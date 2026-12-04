@@ -1,0 +1,23 @@
+name: Sugerir uma ideia
+description: Proponha uma melhoria ou um novo espaço para a comunidade.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Que necessidade ou oportunidade você vê?
+      description: Conte o contexto e quem se beneficiaria.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Como você imagina a solução?
+      description: Descreva a ideia. Rascunhos e exemplos são bem-vindos.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas ou referências
+      description: Opcional.

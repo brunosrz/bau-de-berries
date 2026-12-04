@@ -1,0 +1,39 @@
+name: PR Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      title:
+        description: Commit or PR title to validate
+        required: true
+        default: 'feat: validate conventional commit gate'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: Commit and PR title (Conventional Commits)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Validate title
+        run: python utils/checks.py pr-title
+        env:
+          PR_TITLE: ${{ inputs.title || github.event.pull_request.title || github.event.head_commit.message }}

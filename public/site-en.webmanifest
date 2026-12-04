@@ -1,0 +1,13 @@
+{
+  "name": "Desenvolvedores de Jogos",
+  "short_name": "Desenvolvedores de Jogos",
+  "description": "A 350-member game development community for tutorials, help, independent projects, and plenty of jokes.",
+  "start_url": "/en",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    { "src": "/favicon-192x192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/favicon-512x512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

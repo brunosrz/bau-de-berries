@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" fill="none">
+  <defs>
+    <radialGradient id="halo" cx="50%" cy="48%" r="53%">
+      <stop offset="0" stop-color="#8B5CF6" stop-opacity=".22" />
+      <stop offset=".58" stop-color="#DB2777" stop-opacity=".08" />
+      <stop offset="1" stop-color="#09090B" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="orbit" x1="115" y1="138" x2="534" y2="500" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FDE68A" stop-opacity=".16" />
+      <stop offset=".48" stop-color="#FDA4AF" stop-opacity=".6" />
+      <stop offset="1" stop-color="#C4B5FD" stop-opacity=".22" />
+    </linearGradient>
+    <linearGradient id="core" x1="199" y1="184" x2="443" y2="454" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FDE68A" />
+      <stop offset=".48" stop-color="#FDA4AF" />
+      <stop offset="1" stop-color="#C4B5FD" />
+    </linearGradient>
+    <filter id="soft-glow" x="100" y="100" width="440" height="440" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="30" />
+    </filter>
+  </defs>
+  <circle cx="320" cy="320" r="300" fill="url(#halo)" />
+  <circle cx="320" cy="320" r="238" stroke="url(#orbit)" stroke-opacity=".6" />
+  <circle cx="320" cy="320" r="204" stroke="#fff" stroke-opacity=".07" stroke-dasharray="2 11" />
+  <ellipse cx="320" cy="320" rx="252" ry="122" transform="rotate(-31 320 320)" stroke="url(#orbit)" stroke-opacity=".42" />
+  <ellipse cx="320" cy="320" rx="252" ry="122" transform="rotate(31 320 320)" stroke="#fff" stroke-opacity=".08" />
+  <circle cx="320" cy="320" r="102" fill="#A855F7" fill-opacity=".22" filter="url(#soft-glow)" />
+  <circle cx="320" cy="320" r="85" fill="#131116" stroke="url(#core)" stroke-opacity=".7" stroke-width="1.5" />
+  <circle cx="320" cy="320" r="68" stroke="#fff" stroke-opacity=".08" />
+  <path d="M285 305h17m-8.5-8.5v17m40-6h.1m20 15h.1" stroke="url(#core)" stroke-linecap="round" stroke-width="5" />
+  <path d="M280 354c-13 0-22-9-20-22l4-27c1-9 8-16 18-16h77c10 0 17 7 18 16l4 27c2 13-7 22-20 22-6 0-11-3-15-8l-4-5h-43l-4 5c-4 5-9 8-15 8Z" stroke="url(#core)" stroke-linejoin="round" stroke-width="4" />
+  <path d="M125 164 220 231M515 162 420 231M126 478l96-67m291 67-94-67M320 82v102" stroke="url(#orbit)" stroke-opacity=".4" stroke-dasharray="3 8" />
+  <circle cx="125" cy="164" r="14" fill="#FDE68A" fill-opacity=".18" />
+  <circle cx="125" cy="164" r="6" fill="#FDE68A" />
+  <circle cx="515" cy="162" r="14" fill="#FDA4AF" fill-opacity=".18" />
+  <circle cx="515" cy="162" r="6" fill="#FDA4AF" />
+  <circle cx="126" cy="478" r="14" fill="#6EE7B7" fill-opacity=".18" />
+  <circle cx="126" cy="478" r="6" fill="#6EE7B7" />
+  <circle cx="513" cy="478" r="14" fill="#C4B5FD" fill-opacity=".18" />
+  <circle cx="513" cy="478" r="6" fill="#C4B5FD" />
+  <circle cx="320" cy="82" r="14" fill="#FDBA74" fill-opacity=".18" />
+  <circle cx="320" cy="82" r="6" fill="#FDBA74" />
+</svg>

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.output/
+.tanstack/
+src/paraglide/
+project.inlang/cache/
+project.inlang/.lix/
+project.inlang/.meta.json
+project.inlang/README.md
+pnpm-lock.yaml
+*.gen.ts

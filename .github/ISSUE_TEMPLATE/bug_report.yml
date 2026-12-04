@@ -1,0 +1,36 @@
+name: Relatar um problema
+description: Algo no site não está funcionando como esperado.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Obrigado por ajudar a melhorar o site. Descreva o problema com detalhes suficientes para reproduzi-lo.
+  - type: input
+    id: page
+    attributes:
+      label: Página ou endereço
+      placeholder: https://zueira.brunosrz.com/
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir
+      description: Liste os passos e informe o que aconteceu.
+      placeholder: |
+        1. Abra a página...
+        2. Selecione...
+        3. O resultado foi...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: O que você esperava que acontecesse?
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Navegador e dispositivo
+      placeholder: Firefox no Android, Chrome no Windows...

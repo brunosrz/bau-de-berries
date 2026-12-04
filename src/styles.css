@@ -1,0 +1,80 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --font-display: 'Space Grotesk', sans-serif;
+  --font-mono: 'DM Mono', monospace;
+}
+
+:root {
+  font-family: 'Space Grotesk', sans-serif;
+  color: #faf9f6;
+  background: #101012;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+body {
+  margin: 0;
+  min-width: 320px;
+}
+::selection {
+  color: #101012;
+  background: #f7b84b;
+}
+
+.member-panel {
+  background: #1a1a1e;
+  grid-template-columns: minmax(0, 1fr);
+}
+.member-identity {
+  background: linear-gradient(145deg, #9f1d2e, #e34450);
+}
+.member-blue .member-identity {
+  background: linear-gradient(145deg, #174a8b, #3985ce);
+}
+.member-violet .member-identity {
+  background: linear-gradient(145deg, #56359b, #9573d5);
+}
+.member-amber .member-identity {
+  background: linear-gradient(145deg, #98521b, #d88935);
+}
+.member-mint .member-identity {
+  background: linear-gradient(145deg, #176c5c, #3ba58a);
+}
+.member-panel:nth-child(even) .member-identity {
+  background: linear-gradient(145deg, #174a8b, #3985ce);
+}
+.member-panel:nth-child(even).member-violet .member-identity {
+  background: linear-gradient(145deg, #56359b, #9573d5);
+}
+.member-panel:nth-child(even).member-mint .member-identity {
+  background: linear-gradient(145deg, #176c5c, #3ba58a);
+}
+
+@media (min-width: 64rem) {
+  .member-panel {
+    grid-template-columns: 30% 70%;
+  }
+
+  .member-panel--reverse {
+    grid-template-columns: 70% 30%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
