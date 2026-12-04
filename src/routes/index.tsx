@@ -78,14 +78,12 @@ function Home() {
           href="#top"
           className="font-display flex items-center gap-3 text-sm font-semibold tracking-tight text-white"
         >
-          <span className="grid size-9 place-items-center rounded-xl border border-white/10 bg-white/5 text-amber-300">
-            <img
-              src="/favicon.svg"
-              alt=""
-              aria-hidden="true"
-              className="size-5"
-            />
-          </span>
+          <img
+            src="/favicon.svg"
+            alt=""
+            aria-hidden="true"
+            className="size-9"
+          />
           <span>Desenvolvedores de Jogos</span>
         </a>
         <nav className="flex items-center gap-4 sm:gap-7">
