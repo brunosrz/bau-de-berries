@@ -30,7 +30,9 @@ Preserve alterações não relacionadas presentes no checkout. Este repositório
 - `ROADMAP.md` e `CHANGELOG.md`: fontes em português do roadmap público e histórico de versões.
 - `content/roadmap.en.md`, `content/changelog.en.md` e `content/version.json`: conteúdo em inglês e versão exibida.
 - `src/lib/seo.ts`: metadados canônicos, sociais, hreflang e dados estruturados por rota.
-- `src/components/AnalyticsConsent.tsx`: carregamento opcional do GA4 somente após consentimento explícito.
+- `src/components/PrivacyConsent.tsx`: centro único de preferências; armazenamento necessário da escolha e carregamento opcional do GA4 após autorização específica.
+- `src/routes/privacy.tsx`: aviso público bilíngue de privacidade e controle de preferências.
+- `skills/lgpd/SKILL.md`: orientações reutilizáveis para trabalho de LGPD e privacidade.
 - `docs/seo.md`: configuração de Google Analytics, verificação do Search Console e checklist de SEO.
 
 Use Tailwind para layout e estilos dos componentes. O CSS global deve ficar restrito a imports, tokens, estilos-base e regras que não sejam práticas com utilitários Tailwind.
@@ -47,7 +49,7 @@ Mantenha roadmap e changelog equivalentes nos arquivos em português e inglês. 
 
 Toda rota indexável deve definir título e descrição próprios, canonical absoluto, alternates `hreflang` recíprocos para idiomas publicados, metadados Open Graph/Twitter e dados estruturados que representem o conteúdo real da página. Use `src/lib/seo.ts` para manter esses sinais consistentes sem herdar canonical ou imagem social de outra rota. Mantenha `public/sitemap.xml` e `public/robots.txt` alinhados às rotas canônicas; não inclua previews ou URLs inexistentes.
 
-Analytics é opcional e exige `VITE_GA_MEASUREMENT_ID`; nunca grave IDs privados, tokens ou credenciais no código. O GA4 só pode ser carregado após consentimento afirmativo, e a navegação SPA deve enviar uma única visualização por rota. Configure a verificação do Search Console fora do código, conforme `docs/seo.md`. Não prometa posições, indexação ou rich results.
+Analytics é opcional e exige `VITE_GA_MEASUREMENT_ID`; nunca grave IDs privados, tokens ou credenciais no código. O GA4 só pode ser carregado após escolha afirmativa específica, revogável no centro de privacidade, e a navegação SPA deve enviar uma única visualização por rota. Necessários e analytics não são uma autorização genérica para outras finalidades. Antes de alterar fornecedores, coleta, comunidade externa ou lançar fórum/marketplace, atualize o inventário e o aviso de privacidade; leia `skills/lgpd/SKILL.md`. Configure a verificação do Search Console fora do código, conforme `docs/seo.md`. Não prometa posições, indexação ou rich results.
 
 Ordene chaves de forma determinística com `pnpm i18n:sort`; valide com `pnpm i18n:check`. Compile mensagens com `pnpm i18n:compile` ou por meio de `pnpm typecheck`.
 

@@ -5,7 +5,7 @@ import {
   Scripts,
 } from '@tanstack/react-router';
 import { getLocale } from '../paraglide/runtime.js';
-import { AnalyticsConsent } from '../components/AnalyticsConsent.js';
+import { PrivacyConsent } from '../components/PrivacyConsent.js';
 import '../styles.css';
 
 export const Route = createRootRoute({
@@ -73,7 +73,7 @@ function RootDocument() {
       </head>
       <body>
         <Outlet />
-        <AnalyticsConsent />
+        <PrivacyConsent />
         <Scripts />
       </body>
     </html>
