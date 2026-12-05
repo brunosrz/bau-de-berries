@@ -65,7 +65,7 @@
   "privacy_always_on": "Sempre ativo",
   "privacy_analytics_copy": "Opcional. Se ativada, a Google recebe informações sobre o uso do site por meio do GA4. A medição começa somente após sua escolha.",
   "privacy_analytics_title": "Medição de audiência (Google Analytics)",
-  "privacy_analytics_unconfigured": "Não está ativo neste momento: o site não tem um ID de medição GA4 configurado.",
+  "privacy_analytics_unconfigured": "O GA4 não está configurado, então nenhuma medição é feita. Você pode salvar sua escolha; a medição só começará após a configuração e se a permissão continuar ativa.",
   "privacy_center_copy": "Este site guarda sua escolha de privacidade neste navegador. O Google Analytics só é carregado se você permitir; funções essenciais não dependem dessa escolha. Você pode alterar ou retirar sua permissão a qualquer momento.",
   "privacy_center_kicker": "CENTRO DE PRIVACIDADE",
   "privacy_center_title": "Suas escolhas de privacidade",
