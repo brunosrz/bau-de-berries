@@ -1,27 +1,30 @@
 # Desenvolvedores de Jogos
 
-Um site para uma comunidade de pessoas que criam jogos — cada uma no seu próprio projeto, mas todo mundo com espaço para trocar ideias, pedir ajuda e compartilhar o que está fazendo.
+O site de uma comunidade de pessoas que criam jogos — cada uma no seu próprio projeto, com espaço para trocar ideias, pedir ajuda e compartilhar o que está fazendo. A primeira versão apresenta a comunidade; o roadmap registra a expansão planejada para fórum, publicações e loja.
 
 **[Acesse o site](https://desenvolvedores-jogos.brunosrz.com)** · **[Entre no grupo](https://chat.whatsapp.com/GKgPV9c7P97EZH0wgPLsL?s=cl&p=a&iam=2)**
 
 ## A comunidade
 
-Desenvolvedores de Jogos é uma comunidade independente que reúne criadores em diferentes etapas e áreas do desenvolvimento de jogos. No grupo, a conversa passa por tutoriais, dúvidas técnicas, consultoria entre membros e divulgação de projetos próprios — com a resenha de sempre.
+Desenvolvedores de Jogos é uma comunidade independente que reúne criadores em diferentes etapas e áreas do desenvolvimento de jogos. No grupo, a conversa passa por tutoriais, dúvidas técnicas, consultoria entre membros e divulgação de projetos próprios — com a resenha de sempre. O site atual é institucional e bilíngue; os recursos participativos descritos abaixo ainda são planos.
 
 Cada pessoa toca o próprio jogo. A comunidade ajuda esses projetos a avançarem.
 
-## O site
+## O site e os planos
 
-O site apresenta a equipe de administração e a história da comunidade em português e inglês. Também mantém um espaço público para acompanhar o que já foi lançado, o que está em andamento e os próximos planos.
+Hoje, o site apresenta a equipe de administração e a história da comunidade em português e inglês. A direção futura é ampliar o espaço para participação e publicação: fórum público para leitura, contas via Google ou GitHub para publicar e interagir, e uma loja de jogos e assets com publicação sem custo, preço definido por cada desenvolvedor e contribuições voluntárias.
 
-Entre as iniciativas previstas estão dar visibilidade aos projetos dos membros, abrir espaço para artigos da comunidade e facilitar a publicação de conteúdo. O formato e o andamento dessas ideias ficam registrados no roadmap.
+Também estão nos planos um dashboard para gerenciar publicações, páginas de produtos e posts personalizáveis em Markdown e, se houver limites seguros, HTML/CSS embutido. O compilado semanal de notícias e lançamentos será editado somente pelo Bruno. O podcast acompanhará o compilado e poderá incluir gameplays e entrevistas com desenvolvedores. O armazenamento de arquivos poderá começar com Cloudflare R2, com possibilidade de migração para Amazon S3.
+
+Essas funções ainda não estão disponíveis. A publicação na loja deverá ser gratuita para o desenvolvedor, que poderá definir o preço ou oferecer o produto de graça; usuários também poderão contribuir voluntariamente. O fluxo de cobrança, pagamentos e repasses, eventuais taxas de processamento, moderação, limites de personalização e operação da loja ainda precisam ser definidos. A referência ao itch.io é apenas sobre a agilidade desejada para publicar, sem indicar parceria ou equivalência de serviços. Consulte o [roadmap](ROADMAP.md) para o escopo e as questões em aberto.
 
 ## Acompanhe
 
 - [Roadmap e histórico de atualizações](https://desenvolvedores-jogos.brunosrz.com/roadmap)
+- [Roadmap em texto para compartilhar no WhatsApp](ROADMAP-WHATSAPP.txt)
 - [Comunidade no WhatsApp](https://chat.whatsapp.com/GKgPV9c7P97EZH0wgPLsL?s=cl&p=a&iam=2)
 
-O roadmap registra as iniciativas anunciadas pela comunidade; não representa prazos garantidos. Os planos podem mudar conforme as ideias e necessidades dos membros.
+O roadmap registra a direção anunciada pela comunidade, não funcionalidades disponíveis nem prazos garantidos. Os planos podem mudar conforme as ideias e necessidades dos membros.
 
 ## SEO e publicação
 

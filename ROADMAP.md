@@ -1,26 +1,28 @@
 # Roadmap da comunidade
 
-Este roadmap reúne os compromissos que Bruno mencionou no grupo **Desenvolvedores de Jogos** em 3 de dezembro de 2026. Não há prazos definidos; a ordem abaixo organiza o que foi prometido e o que ainda precisa de detalhamento.
+Este roadmap registra a direção anunciada para o site da comunidade. A primeira versão pública já foi lançada; as demais iniciativas são planos, não funcionalidades disponíveis. Não há prazos de entrega definidos, e a ordem indica áreas de trabalho, não um calendário.
 
 ## Lançado
 
-- [x] Publicar uma primeira versão do site, inicialmente apresentando a administração.
-
-## Em desenvolvimento
-
-Nenhum item foi anunciado como em andamento no momento.
+- [x] **Site institucional bilíngue.** Apresentação da comunidade e da administração, com roadmap e histórico público de versões.
 
 ## Próximas etapas
 
-- [ ] **Publicar projetos e conteúdos dos membros.** Enquanto não houver uma ferramenta de publicação, os membros podem enviar o material ao Bruno para publicação manual.
-- [ ] **Criar um blog da comunidade**, com espaço para posts sobre os projetos e assuntos dos membros.
-- [ ] **Criar um painel de publicação (CMS)** para que os membros possam preparar e gerenciar as próprias publicações.
-- [ ] **Montar um compilado de conteúdo da comunidade.** O formato e o escopo ainda precisam ser definidos.
+- [ ] **Fórum aberto para leitura.** Visitantes poderão acompanhar as publicações sem entrar em uma conta.
+- [ ] **Contas e participação.** Login com Google ou GitHub permitirá criar publicações e participar do fórum. As regras de perfil, moderação, denúncia e remoção ainda precisam ser definidas.
+- [ ] **Publicação de projetos.** Criar espaço para divulgar jogos e outros projetos dos membros, com publicação simples e conteúdo em Markdown. Até existir uma ferramenta, o material poderá ser enviado ao Bruno para publicação manual.
+- [ ] **Loja de jogos e assets.** Permitir que desenvolvedores publiquem jogos e assets sem custo de publicação, escolham o preço ou ofereçam o item gratuitamente e aceitem contribuições voluntárias dos usuários. A experiência deve ser ágil para publicar, inspirada no itch.io.
+- [ ] **Armazenamento de arquivos.** Planejar integração inicial com Cloudflare R2 e uma possível migração futura para Amazon S3. O provedor final, custos de operação, limites e política para arquivos ainda serão definidos.
+- [ ] **Páginas personalizáveis.** Avaliar suporte a Markdown e HTML/CSS embutido para posts do fórum e páginas de produtos da loja. O escopo de HTML/CSS e as proteções contra conteúdo inseguro precisam ser definidos antes da implementação.
+- [ ] **Dashboard de publicação.** Criar uma área para que cada desenvolvedor gerencie seus posts, projetos, produtos e publicações.
+- [ ] **Compilado semanal.** Bruno será o único editor do compilado, reunindo notícias, novidades e lançamentos da semana.
+- [ ] **Podcast.** Produzir episódios ligados ao compilado e, eventualmente, gameplays e entrevistas com desenvolvedores.
 
-## Contexto
+## Princípios e pontos em aberto
 
-A comunidade compartilha ajuda, tutoriais, consultoria e divulgação, mas cada desenvolvedor trabalha nos próprios projetos. O site deve dar espaço para essas iniciativas individuais.
-
-## Origem
-
-Os itens de publicação manual, projetos dos membros, blog, painel e compilado foram mencionados por Bruno na conversa do grupo em 3 de dezembro de 2026. As funcionalidades ainda não têm prazo anunciado.
+- O fórum será público para leitura; publicar e interagir exigirá autenticação por Google ou GitHub.
+- A loja não cobrará para publicar. Preços, doações e eventuais custos de processamento de pagamentos ainda precisam de definição, assim como pagamentos, repasses, tributos, reembolsos e disputas.
+- A referência ao itch.io descreve a agilidade desejada; não implica parceria, cópia de funcionalidades ou equivalência de taxas e serviços.
+- HTML e CSS fornecidos por usuários podem criar riscos de segurança. O nível de personalização e os limites de conteúdo serão definidos antes de disponibilizar esse recurso.
+- Login, fórum, armazenamento, pagamentos e publicação de conteúdo exigirão decisões próprias de privacidade, segurança, moderação, direitos autorais e operação antes do lançamento.
+- Não há datas prometidas. Escopo, tecnologias e sequência podem mudar conforme a comunidade amadurecer e as decisões forem detalhadas.

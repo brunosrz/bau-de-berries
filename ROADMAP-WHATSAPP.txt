@@ -1,36 +1,37 @@
 https://desenvolvedores-jogos.brunosrz.com/
 
 *DESENVOLVEDORES DE JOGOS*
-Uma comunidade independente de 350 pessoas. Cada membro segue com o próprio jogo; juntos, trocamos ajuda, tutoriais, ideias e espaço para mostrar o que estamos criando.
+Uma comunidade independente de pessoas que desenvolvem jogos. Cada pessoa toca o próprio projeto; juntos, trocamos ajuda, tutoriais, ideias e espaço para mostrar o que estamos criando.
 
-*O que queremos construir neste site*
-Um ponto de encontro para apresentar a comunidade e, aos poucos, dar mais visibilidade aos projetos e conhecimentos dos membros.
+*O que queremos construir*
+Além do site institucional que já está no ar, queremos criar um espaço para a comunidade publicar, conversar e encontrar jogos e assets feitos por desenvolvedores independentes.
 
 *ROADMAP DO PROJETO*
 
-1. *Site público — lançado*
-- Apresentar a comunidade, os cinco admins e a proposta do grupo.
+1. *Site institucional — lançado*
+- Apresentar a comunidade e a administração.
 - Disponibilizar o site em português e inglês.
 - Manter um roadmap e um histórico público de atualizações.
 
-2. *Projetos dos membros — próxima etapa*
-- Abrir espaço para divulgar jogos e outros projetos próprios.
-- Enquanto não houver uma ferramenta de publicação, receber os materiais e publicá-los manualmente.
+2. *Fórum da comunidade*
+- Permitir que qualquer pessoa leia as publicações sem entrar em uma conta.
+- Permitir publicar e participar após login com Google ou GitHub.
+- Definir ferramentas e regras de moderação, denúncias e remoção.
 
-3. *Blog da comunidade*
-- Criar um espaço para artigos sobre os projetos, aprendizados e assuntos compartilhados pelos membros.
+3. *Projetos, jogos e assets*
+- Dar espaço para divulgar projetos e publicar jogos e assets.
+- Planejar uma loja sem custo de publicação, onde cada dev escolhe o preço ou disponibiliza de graça.
+- Permitir contribuições voluntárias para apoiar os desenvolvedores, inclusive em itens gratuitos.
+- Planejar armazenamento de arquivos com Cloudflare R2 e possível migração futura para Amazon S3.
 
-4. *Painel de publicação*
-- Preparar um CMS para que os membros possam criar e gerenciar as próprias publicações com mais autonomia.
+4. *Publicação e personalização*
+- Criar um dashboard para cada dev gerenciar posts, projetos e produtos.
+- Avaliar conteúdo em Markdown e personalização com HTML/CSS, definindo limites seguros antes de lançar.
 
-5. *Compilado de conteúdo*
-- Reunir conteúdos úteis da comunidade em um formato que ainda será definido com os membros.
+5. *Compilado semanal e podcast*
+- Publicar um compilado semanal de notícias e lançamentos, editado somente pelo Bruno.
+- Criar um podcast sobre o compilado e, futuramente, fazer gameplays e entrevistas com devs.
 
-_Não há prazos anunciados. As etapas e o formato podem evoluir conforme as necessidades e ideias da comunidade._
-
-*AJUDE A GARANTIR NOSSO DOMÍNIO DEFINITIVO*
-Queremos comprar e manter um domínio próprio para o projeto. Um endereço definitivo facilita encontrar, compartilhar e divulgar o site da comunidade.
-
-*Quer contribuir?* Fale com o Bruno ou com a administração no grupo para combinar a doação. Qualquer ajuda aproxima esse objetivo — e vamos compartilhar o endereço novo com a comunidade quando ele estiver no ar.
+_Essas funcionalidades são planos, ainda não estão disponíveis e não têm prazos anunciados. Pagamentos, repasses, moderação, custos de operação e limites de personalização ainda precisam ser definidos. A referência ao itch.io é sobre agilidade de publicação, sem implicar parceria._
 
 Obrigado por fazer parte dessa construção! 🎮
