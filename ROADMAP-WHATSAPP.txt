@@ -1,9 +1,11 @@
 https://desenvolvedores-jogos.brunosrz.com/
 
 *DESENVOLVEDORES DE JOGOS*
+
 Uma comunidade independente de pessoas que desenvolvem jogos. Cada pessoa toca o próprio projeto; juntos, trocamos ajuda, tutoriais, ideias e espaço para mostrar o que estamos criando.
 
 *O que queremos construir*
+
 Além do site institucional que já está no ar, queremos criar um espaço para a comunidade publicar, conversar e encontrar jogos e assets feitos por desenvolvedores independentes.
 
 *ROADMAP DO PROJETO*
@@ -40,10 +42,14 @@ Criar um podcast sobre o compilado e, futuramente, fazer gameplays e entrevistas
 _Essas funcionalidades são planos, ainda não estão disponíveis e não têm prazos anunciados. Pagamentos, repasses, moderação, custos de operação e limites de personalização ainda precisam ser definidos. A referência ao itch.io é sobre agilidade de publicação, sem implicar parceria._
 
 *PROJETO OPEN SOURCE E SUSTENTABILIDADE*
+
 O software do projeto é open source e está sob a licença GNU AGPL versão 3. Quem operar uma versão modificada pela internet deve oferecer aos usuários dessa versão o código-fonte correspondente. A licença do software não cobre automaticamente os jogos, assets ou conteúdos publicados pelos membros. A futura loja terá fins lucrativos, e a receita líquida será reinvestida nas game jams do grupo, na manutenção do site e nos custos de operação, como impostos, domínio, servidores e armazenamento de arquivos. Os detalhes de taxas e prestação de contas serão definidos antes do lançamento da loja.
 
 *AJUDE A COMPRAR O DOMÍNIO*
+
 As doações via Pix neste momento serão usadas para comprar o domínio definitivo do projeto.
 Chave Pix (celular): +55 35 91017-9164.
+Banco: Nubank.
+Recebedor: Bruno Soares da Silva.
 
 Obrigado por fazer parte dessa construção! 🎮
