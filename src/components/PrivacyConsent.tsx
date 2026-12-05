@@ -261,13 +261,23 @@ export function PrivacyConsent() {
               {m.privacy_reject()}
             </button>
             {settingsOpen ? (
-              <button
-                type="button"
-                onClick={() => savePreferences(analyticsDraft)}
-                className="min-h-10 rounded-full border border-white/20 px-4 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white"
-              >
-                {m.privacy_save()}
-              </button>
+              measurementId && !gpcActive ? (
+                <button
+                  type="button"
+                  onClick={() => savePreferences(analyticsDraft)}
+                  className="min-h-10 rounded-full border border-white/20 px-4 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white"
+                >
+                  {m.privacy_save()}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(false)}
+                  className="min-h-10 rounded-full border border-white/20 px-4 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white"
+                >
+                  {m.privacy_close_button()}
+                </button>
+              )
             ) : (
               <button
                 type="button"
@@ -280,14 +290,15 @@ export function PrivacyConsent() {
                 {m.privacy_customize()}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => savePreferences(true)}
-              disabled={!measurementId || gpcActive}
-              className="min-h-10 rounded-full border border-white/20 px-4 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {m.privacy_accept()}
-            </button>
+            {measurementId && !gpcActive ? (
+              <button
+                type="button"
+                onClick={() => savePreferences(true)}
+                className="min-h-10 rounded-full border border-white/20 px-4 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white"
+              >
+                {m.privacy_accept()}
+              </button>
+            ) : null}
           </div>
         </aside>
       ) : (

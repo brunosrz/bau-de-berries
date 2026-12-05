@@ -35,7 +35,9 @@
 
   <rect x="668" y="254" width="444" height="88" rx="20" fill="#1b1b20" stroke="#ffffff" stroke-opacity=".1" />
   <rect x="688" y="270" width="56" height="56" rx="14" fill="url(#accent)" fill-opacity=".16" />
-  <path d="M701 295h10m-5-5v10m20-3h.1m9 7h.1m-35 12c-5 0-8-4-7-9l2-13c.5-4 4-7 8-7h35c4 0 7.5 3 8 7l2 13c1 5-2 9-7 9-3 0-5-1-7-4l-2-3h-20l-2 3c-2 3-4 4-7 4Z" fill="none" stroke="url(#accent)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+  <g transform="translate(107.85 45) scale(.85)">
+    <path d="M701 295h10m-5-5v10m20-3h.1m9 7h.1m-35 12c-5 0-8-4-7-9l2-13c.5-4 4-7 8-7h35c4 0 7.5 3 8 7l2 13c1 5-2 9-7 9-3 0-5-1-7-4l-2-3h-20l-2 3c-2 3-4 4-7 4Z" fill="none" stroke="url(#accent)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+  </g>
   <text x="760" y="290" fill="#f4f4f5" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="600">Everyone on their own game</text>
   <text x="760" y="316" fill="#a1a1aa" font-family="Inter, Arial, sans-serif" font-size="13">Help, ideas, and project spotlights are shared here.</text>
 
