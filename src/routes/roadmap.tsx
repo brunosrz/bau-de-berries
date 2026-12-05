@@ -9,33 +9,34 @@ import changelogPortuguese from '../../CHANGELOG.md?raw';
 import roadmapEnglish from '../../content/roadmap.en.md?raw';
 import changelogEnglish from '../../content/changelog.en.md?raw';
 import release from '../../content/version.json';
+import { createSeoHead } from '../lib/seo.js';
 
-const siteUrl = 'https://desenvolvedores-jogos.brunosrz.com';
 const repositoryUrl = 'https://github.com/brunosrz/desenvolvedores-de-jogos';
 
 export const Route = createFileRoute('/roadmap')({
   head: () => {
     const locale = getLocale();
-    const englishUrl = `${siteUrl}/en/roadmap`;
-    const canonicalUrl = locale === 'en' ? englishUrl : `${siteUrl}/roadmap`;
+    const isEnglish = locale === 'en';
 
-    return {
-      meta: [
-        { title: m.page_roadmap_title() },
-        { name: 'description', content: m.page_roadmap_desc() },
-        { property: 'og:type', content: 'website' },
-        { property: 'og:site_name', content: 'Desenvolvedores de Jogos' },
-        { property: 'og:title', content: m.page_roadmap_title() },
-        { property: 'og:description', content: m.page_roadmap_desc() },
-        { property: 'og:url', content: canonicalUrl },
+    return createSeoHead({
+      locale,
+      title: m.page_roadmap_title(),
+      description: m.page_roadmap_desc(),
+      canonicalPath: isEnglish ? '/en/roadmap' : '/roadmap',
+      portuguesePath: '/roadmap',
+      englishPath: '/en/roadmap',
+      imageAlt: m.meta_image_alt(),
+      breadcrumbs: [
+        {
+          name: isEnglish ? 'Home' : 'Início',
+          path: isEnglish ? '/en' : '/',
+        },
+        {
+          name: m.page_roadmap_title(),
+          path: isEnglish ? '/en/roadmap' : '/roadmap',
+        },
       ],
-      links: [
-        { rel: 'canonical', href: canonicalUrl },
-        { rel: 'alternate', hrefLang: 'pt-BR', href: `${siteUrl}/roadmap` },
-        { rel: 'alternate', hrefLang: 'en', href: englishUrl },
-        { rel: 'alternate', hrefLang: 'x-default', href: `${siteUrl}/roadmap` },
-      ],
-    };
+    });
   },
   component: RoadmapPage,
 });
