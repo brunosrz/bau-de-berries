@@ -21,7 +21,7 @@ def check_file(path: Path, *, write: bool) -> bool:
     """Verifica ou reescreve um arquivo de mensagens."""
     original = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(original, dict):
-        raise ValueError(f"arquivo de traduções inválido: {path}")
+        raise TypeError(f"arquivo de traduções inválido: {path}")
     ordered = sorted_messages(original)
     if list(original) == list(ordered):
         return True
