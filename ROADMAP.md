@@ -27,5 +27,5 @@ Este roadmap registra a direção anunciada para o site da comunidade. A primeir
 - Login, fórum, armazenamento, pagamentos e publicação de conteúdo exigirão decisões próprias de privacidade, segurança, moderação, direitos autorais e operação antes do lançamento.
 - O software deste repositório está sob GNU AGPL versão 3. Quem operar uma versão modificada pela rede deve oferecer aos usuários dessa versão o código-fonte correspondente, conforme a seção 13. Essa licença não concede automaticamente direitos sobre jogos, assets, marcas ou conteúdo de usuários.
 - A futura loja terá fins lucrativos. A receita líquida será reinvestida em game jams do grupo, manutenção do site e custos de operação, incluindo impostos, domínio, servidores e armazenamento. Modelo de taxas, prestação de contas e custos serão detalhados antes do lançamento.
-- As doações via Pix neste momento são destinadas à compra do domínio definitivo do projeto. Chave Pix (celular): **+55 35 91017-9164**. Banco: **Nubank**. Recebedor: **Bruno Soares da Silva**.
+- As doações via Pix neste momento são destinadas à compra do domínio definitivo do projeto. Chave Pix (e-mail): **bruno.soarxz@gmail.com**. Banco: **Nubank**. Recebedor: **Bruno Soares da Silva**.
 - Não há datas prometidas. Escopo, tecnologias e sequência podem mudar conforme a comunidade amadurecer e as decisões forem detalhadas.

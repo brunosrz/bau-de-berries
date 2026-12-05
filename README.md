@@ -24,7 +24,7 @@ O software deste repositório é open source e está licenciado sob a [GNU AGPL 
 
 A futura loja terá atividade com fins lucrativos. A receita líquida será reinvestida na comunidade: game jams do grupo, manutenção do site e pagamento dos custos necessários para operar, como impostos, domínio, servidores e armazenamento (inicialmente planejado com Cloudflare R2, com possível migração para Amazon S3). A política de taxas, prestação de contas e custos ainda será detalhada antes do lançamento da loja.
 
-No momento, também buscamos doações via Pix para comprar o domínio definitivo do projeto. **Chave Pix (celular): +55 35 91017-9164. Banco: Nubank. Recebedor: Bruno Soares da Silva.**
+No momento, também buscamos doações via Pix para comprar o domínio definitivo do projeto. **Chave Pix (e-mail): bruno.soarxz@gmail.com. Banco: Nubank. Recebedor: Bruno Soares da Silva.**
 
 ## Acompanhe
 
