@@ -67,7 +67,7 @@ pnpm build
 
 Use `skills/frontend-react-i18n/SKILL.md`, `skills/typescript-typing/SKILL.md` e `skills/tdd-testing/SKILL.md` quando a mudança envolver interface, tipos ou testes.
 
-As skills `skills/python-typing/SKILL.md`, `skills/backend-security/SKILL.md` e `skills/electron-security/SKILL.md` foram copiadas como material de referência, mas só se aplicam se o escopo futuro deste repositório passar a incluir essas tecnologias.
+Use `skills/python-typing/SKILL.md` para os scripts Python em `utils/` ou se Python entrar no produto. Use `skills/backend-security/SKILL.md` ao alterar fronteiras server-side; hoje não há autenticação ou API de produto. Use `skills/electron-security/SKILL.md` somente se o repositório passar a incluir uma aplicação Electron.
 
 ## CI e deploy
 

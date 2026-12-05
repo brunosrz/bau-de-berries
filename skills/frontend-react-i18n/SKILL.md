@@ -1,19 +1,26 @@
-# Interface React e i18n da Vectora
+---
+name: frontend-react-i18n
+description: Build or revise React interfaces in this repository while preserving Paraglide localization, TanStack routing, responsive behavior, and accessible interactions.
+metadata:
+  short-description: React UI and Paraglide i18n
+---
+
+# Interface React e internacionalização
 
 ## Quando usar
 
-Use ao alterar páginas, componentes, rotas, hooks, stores, formulários, estados assíncronos ou textos visíveis na interface.
+Use ao alterar rotas, componentes, hooks, estado de interface, interações responsivas ou qualquer texto visível.
 
-## Regras do projeto
+## Regras
 
-- Siga os componentes, tokens e padrões visuais da área próxima. Prefira componentes menores com uma responsabilidade clara; não replique uma tela inteira para uma variante quando o mesmo componente puder receber estado ou propriedades explícitas.
-- Consulte as stores e hooks existentes antes de introduzir estado duplicado. Mantenha efeitos, subscriptions e listeners com ciclo de vida explícito e cleanup garantido.
-- Use os padrões atuais de TanStack Router, TanStack Query e Zustand na área afetada. Preserve invalidação/atualização de cache, cancelamento de requisições e tratamento de loading/error/empty.
-- Todo texto visível ao usuário deve usar `m()` de `@/lib/paraglide/messages` e existir em `frontend/messages/en.json`, `es.json` e `pt.json`. Não coloque texto traduzível direto no JSX.
-- Valide campos e dados vindos de API, IPC, `localStorage` ou URL na fronteira. Use contratos canônicos de `frontend/lib/contracts` para os payloads compartilhados.
-- Cubra comportamento de interação com Vitest/Testing Library, incluindo carregamento, erro, vazio, permissões e cleanup quando forem relevantes.
-- Para mudanças de layout responsivo, preserve os estados compacto e amplo e teste ambos quando a arquitetura permitir; evite implementar uma segunda variante de funcionalidade que omita controles da primeira.
+- Leia o componente e o padrão visual próximos antes de introduzir abstrações. Mantenha componentes com responsabilidades claras e reutilize-os quando variantes diferirem apenas por dados ou estado.
+- Use TanStack Router para rotas, Zustand somente onde o estado compartilhado realmente exigir e Motion conforme os padrões instalados. Não presuma que TanStack Query ou um backend de produto exista.
+- Todo texto de interface deve vir do Paraglide, com chaves equivalentes em `messages/pt.json` e `messages/en.json`; use o módulo gerado em `src/paraglide/` e nunca edite os arquivos gerados manualmente.
+- Para alterar mensagens, mantenha as chaves ordenadas com `pnpm i18n:sort` e verifique com `pnpm i18n:check`. Rode `pnpm typecheck` para recompilar mensagens e conferir referências.
+- Use Tailwind seguindo a área próxima, mantenha navegação por teclado, nomes acessíveis e estados de foco visíveis. Confira layouts estreitos e largos quando o componente for responsivo.
+- Valide dados externos vindos de URL, armazenamento local ou APIs na fronteira; não confie em tipos estáticos como validação em runtime.
+- Leia `src/routeTree.gen.ts` apenas como saída gerada; altere os arquivos de rota e deixe o gerador atualizar a árvore.
 
 ## Verificação
 
-Rode os testes próximos à mudança, `pnpm --dir frontend run typecheck` e `pnpm --dir frontend exec oxlint`. Se alterar mensagens, rode também `pnpm --dir frontend run lint:i18n`; o typecheck já compila as mensagens.
+Use os checks existentes no `package.json`: `pnpm typecheck`, `pnpm lint`, `pnpm check` e, se tocar em mensagens, `pnpm i18n:check`. Este repositório atualmente não declara Vitest/Testing Library; confira dependências e scripts antes de recomendar ou executar uma suíte.

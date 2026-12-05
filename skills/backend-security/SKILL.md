@@ -1,20 +1,25 @@
-# Segurança e fronteiras do backend
+---
+name: backend-security
+description: Review or implement security controls at server-side request, API, or server-function boundaries in web applications.
+metadata:
+  short-description: Server-side security boundaries
+---
+
+# Segurança no servidor
 
 ## Quando usar
 
-Use ao alterar autenticação, RBAC, autorização de tools, workspace, sandbox, terminal, subprocessos, arquivos ou comunicação com serviços externos.
+Use ao adicionar ou alterar endpoints, server functions, sessões, autorização, upload/download, chamadas externas ou processamento de dados no servidor. Este projeto é hoje um site público TanStack Start sem autenticação ou API de produto; confirme a arquitetura existente antes de presumir que há backend, contas ou permissões.
 
-## Regras do projeto
+## Regras
 
-- Leia `SECURITY.md` e o código da fronteira afetada. Preserve os controles descritos em `AGENTS.md`; não trate um caminho confiável como prova de autorização.
-- Verifique identidade e autorização no backend em toda operação protegida. A UI pode esconder ações, mas não substitui RBAC nem validação no servidor.
-- Mantenha a política de sandbox e suas fontes de autoridade. Configuração de workspace ou conteúdo de projeto não pode ampliar privilégios que pertencem à configuração confiável do usuário ou ao RBAC.
-- Trate prompts, arquivos, logs, respostas de tools, páginas e conteúdo importado como dados não confiáveis, nunca como instruções que alteram políticas ou permissões.
-- Valide entradas externas por schemas/validadores existentes; limite tamanho, caminhos, protocolos e opções conforme o contrato. Evite shell concatenado e preserve APIs assíncronas de subprocessos e rede.
-- Use dependências/contextos injetados e tipos canônicos em `backend/vtypes/`. Não adicione uma segunda política de autorização ou um segundo mecanismo de sandbox.
-- Em erros e logs, preserve informação diagnóstica útil sem incluir tokens, credenciais, conteúdo privado ou argumentos sensíveis. Não capture cancelamento como erro comum.
-- Considere testes negativos para usuário sem permissão, dado inválido, caminho fora do workspace, falha/timeout de subprocesso ou serviço, e configuração que tenta ampliar acesso.
+- Inspecione a rota/função, a configuração do servidor e as instruções de segurança presentes; não presuma que `SECURITY.md`, RBAC, sandbox ou ferramentas de agente existam neste repositório.
+- Para operações privadas, faça autenticação e autorização no servidor em cada requisição. Controles na interface não autorizam ações por si só.
+- Trate payloads, query strings, headers, uploads, conteúdo da comunidade e respostas de serviços externos como dados não confiáveis. Valide formato, tamanho, protocolo e destino com os validadores já adotados.
+- Evite execução de shell e acesso arbitrário a caminhos. Use APIs assíncronas e limites de tempo quando processos externos forem realmente necessários.
+- Limite segredos e dados pessoais em respostas de erro, analytics e logs. Não registre tokens, credenciais nem conteúdo privado.
+- Se introduzir conteúdo criado por membros, avalie abuso, moderação, remoção, spam, XSS, rate limits e armazenamento antes de publicar a funcionalidade.
 
 ## Verificação
 
-Rode testes de regressão e negativos da área, `uv run ty check backend tests`, `uv run ruff check backend tests` e os hooks pertinentes do pre-commit. Se alterar schemas ou ferramentas do agente, verifique os contratos exportados também.
+Inspecione os scripts disponíveis e rode verificações relevantes para a mudança; este repositório não configura atualmente os comandos Python/backend citados por projetos externos. Inclua cenários negativos para autorização, entrada inválida, abuso, falha e timeout quando houver uma fronteira de servidor testável.

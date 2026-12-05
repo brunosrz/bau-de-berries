@@ -1,19 +1,24 @@
-# Electron, IPC e atualizações
+---
+name: electron-security
+description: Apply security practices to Electron windows, preload bridges, IPC, permissions, packaging, and desktop-app updates.
+metadata:
+  short-description: Electron and IPC security
+---
+
+# Segurança de aplicações Electron
 
 ## Quando usar
 
-Use ao alterar `frontend/electron/`, IPC, preload, inicialização do backend, permissões da janela ou atualização automática.
+Use somente se este repositório passar a incluir um aplicativo Electron ou alterações de desktop relacionadas. O projeto atual é um site React/TanStack Start e não contém Electron; não aplique caminhos ou pressupostos de outro produto.
 
-## Regras do projeto
+## Regras
 
-- Confira `frontend/electron/electron-builder.yml`, o `electron/tsconfig.json` e os handlers existentes antes de mudar o ciclo de vida ou a política de segurança.
-- Mantenha `contextIsolation` e sandbox da janela conforme a configuração atual. Não habilite `nodeIntegration` nem exponha APIs Node genéricas ao renderer.
-- Exponha pelo preload operações pequenas e específicas. Valide argumentos no processo principal; tipagem TypeScript do renderer não é validação de segurança.
-- Preserve os contratos IPC existentes e atualize os tipos em `frontend/lib/types/vectora-bridge.d.ts` e seus consumidores de forma consistente.
-- Considere navegação externa, protocolos, caminhos de arquivo, permissões, ciclo de vida de processos e mensagens recebidas como fronteiras de confiança.
-- Atualizações devem validar integridade usando o formato de digest e o comportamento já definidos no projeto, manter compatibilidade necessária e falhar com segurança. Não publique binários fora do fluxo oficial de releases.
-- Evite processos ou listeners órfãos: associe criação e encerramento ao ciclo de vida do app/janela e teste falhas de inicialização e encerramento repetido.
+- Antes de mudar uma integração, encontre a configuração e os handlers reais de Electron e confirme as versões instaladas; não invente arquivos, bridges ou contratos.
+- Mantenha `contextIsolation` e sandbox ativos e `nodeIntegration` desativado, salvo se uma análise documentada demonstrar outra necessidade. Nunca exponha uma API Node genérica ao renderer.
+- Exponha operações IPC pequenas, com autorização e validação de argumentos no processo principal. A tipagem no renderer não valida dados em runtime.
+- Trate navegação externa, protocolos, caminhos, permissões, mensagens IPC e atualizações como fronteiras de confiança. Valide integridade de atualizações com o mecanismo efetivamente configurado.
+- Associe processos e listeners ao ciclo de vida da janela; encerre ou remova recursos em falhas e fechamento.
 
 ## Verificação
 
-Rode `pnpm --dir frontend run electron:typecheck`, testes do preload/IPC e `pnpm --dir frontend exec oxlint` nos arquivos alterados. Para alterações de empacotamento/atualização, valide também os checks de build e os testes existentes do fluxo de release.
+Use os comandos configurados no aplicativo Electron quando existir. Verifique tipos, lint, testes IPC/preload e build de distribuição disponíveis; não reutilize comandos ou caminhos específicos de outro projeto.

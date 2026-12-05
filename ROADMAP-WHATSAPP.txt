@@ -1,0 +1,36 @@
+https://desenvolvedores-jogos.brunosrz.com/
+
+*DESENVOLVEDORES DE JOGOS*
+Uma comunidade independente de 350 pessoas. Cada membro segue com o próprio jogo; juntos, trocamos ajuda, tutoriais, ideias e espaço para mostrar o que estamos criando.
+
+*O que queremos construir neste site*
+Um ponto de encontro para apresentar a comunidade e, aos poucos, dar mais visibilidade aos projetos e conhecimentos dos membros.
+
+*ROADMAP DO PROJETO*
+
+1. *Site público — lançado*
+- Apresentar a comunidade, os cinco admins e a proposta do grupo.
+- Disponibilizar o site em português e inglês.
+- Manter um roadmap e um histórico público de atualizações.
+
+2. *Projetos dos membros — próxima etapa*
+- Abrir espaço para divulgar jogos e outros projetos próprios.
+- Enquanto não houver uma ferramenta de publicação, receber os materiais e publicá-los manualmente.
+
+3. *Blog da comunidade*
+- Criar um espaço para artigos sobre os projetos, aprendizados e assuntos compartilhados pelos membros.
+
+4. *Painel de publicação*
+- Preparar um CMS para que os membros possam criar e gerenciar as próprias publicações com mais autonomia.
+
+5. *Compilado de conteúdo*
+- Reunir conteúdos úteis da comunidade em um formato que ainda será definido com os membros.
+
+_Não há prazos anunciados. As etapas e o formato podem evoluir conforme as necessidades e ideias da comunidade._
+
+*AJUDE A GARANTIR NOSSO DOMÍNIO DEFINITIVO*
+Queremos comprar e manter um domínio próprio para o projeto. Um endereço definitivo facilita encontrar, compartilhar e divulgar o site da comunidade.
+
+*Quer contribuir?* Fale com o Bruno ou com a administração no grupo para combinar a doação. Qualquer ajuda aproxima esse objetivo — e vamos compartilhar o endereço novo com a comunidade quando ele estiver no ar.
+
+Obrigado por fazer parte dessa construção! 🎮
