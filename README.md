@@ -18,6 +18,12 @@ Também estão nos planos um dashboard para gerenciar publicações, páginas de
 
 Essas funções ainda não estão disponíveis. A publicação na loja deverá ser gratuita para o desenvolvedor, que poderá definir o preço ou oferecer o produto de graça; usuários também poderão contribuir voluntariamente. O fluxo de cobrança, pagamentos e repasses, eventuais taxas de processamento, moderação, limites de personalização e operação da loja ainda precisam ser definidos. A referência ao itch.io é apenas sobre a agilidade desejada para publicar, sem indicar parceria ou equivalência de serviços. Consulte o [roadmap](ROADMAP.md) para o escopo e as questões em aberto.
 
+## Código aberto e sustentabilidade
+
+O projeto pretende ser open source; a licença de distribuição ainda precisa ser escolhida e publicada neste repositório. A futura loja terá atividade com fins lucrativos. A receita líquida será reinvestida na comunidade: game jams do grupo, manutenção do site e pagamento dos custos necessários para operar, como impostos, domínio, servidores e armazenamento (inicialmente planejado com Cloudflare R2, com possível migração para Amazon S3). A política de taxas, prestação de contas e custos ainda será detalhada antes do lançamento da loja.
+
+No momento, também buscamos doações via Pix para comprar o domínio definitivo do projeto. Para combinar uma contribuição, fale com o Bruno ou com a administração pelo grupo; não há chave Pix publicada neste repositório.
+
 ## Acompanhe
 
 - [Roadmap e histórico de atualizações](https://desenvolvedores-jogos.brunosrz.com/roadmap)

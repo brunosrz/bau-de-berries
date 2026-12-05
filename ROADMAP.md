@@ -25,4 +25,7 @@ Este roadmap registra a direção anunciada para o site da comunidade. A primeir
 - A referência ao itch.io descreve a agilidade desejada; não implica parceria, cópia de funcionalidades ou equivalência de taxas e serviços.
 - HTML e CSS fornecidos por usuários podem criar riscos de segurança. O nível de personalização e os limites de conteúdo serão definidos antes de disponibilizar esse recurso.
 - Login, fórum, armazenamento, pagamentos e publicação de conteúdo exigirão decisões próprias de privacidade, segurança, moderação, direitos autorais e operação antes do lançamento.
+- O projeto pretende ser open source; a licença ainda precisa ser definida e publicada no repositório.
+- A futura loja terá fins lucrativos. A receita líquida será reinvestida em game jams do grupo, manutenção do site e custos de operação, incluindo impostos, domínio, servidores e armazenamento. Modelo de taxas, prestação de contas e custos serão detalhados antes do lançamento.
+- As doações via Pix neste momento são destinadas à compra do domínio definitivo do projeto. A chave não está publicada no repositório; interessados podem falar com Bruno ou com a administração pelo grupo.
 - Não há datas prometidas. Escopo, tecnologias e sequência podem mudar conforme a comunidade amadurecer e as decisões forem detalhadas.
