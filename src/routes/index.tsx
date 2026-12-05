@@ -6,8 +6,25 @@ import { CommunityHeroVisual } from '../components/CommunityHeroVisual';
 import type { Member } from '../components/MemberSection';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
+import { createSeoHead } from '../lib/seo.js';
 
-export const Route = createFileRoute('/')({ component: Home });
+export const Route = createFileRoute('/')({
+  head: () => {
+    const locale = getLocale();
+    const isEnglish = locale === 'en';
+
+    return createSeoHead({
+      locale,
+      title: m.meta_title(),
+      description: m.meta_description(),
+      canonicalPath: isEnglish ? '/en' : '/',
+      portuguesePath: '/',
+      englishPath: '/en',
+      imageAlt: m.meta_image_alt(),
+    });
+  },
+  component: Home,
+});
 
 function getMembers(): Member[] {
   return [

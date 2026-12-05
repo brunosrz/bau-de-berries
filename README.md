@@ -22,3 +22,7 @@ Entre as iniciativas previstas estão dar visibilidade aos projetos dos membros,
 - [Comunidade no WhatsApp](https://chat.whatsapp.com/GKgPV9c7P97EZH0wgPLsL?s=cl&p=a&iam=2)
 
 O roadmap registra as iniciativas anunciadas pela comunidade; não representa prazos garantidos. Os planos podem mudar conforme as ideias e necessidades dos membros.
+
+## SEO e publicação
+
+Consulte [docs/seo.md](docs/seo.md) para configurar Google Analytics, verificar o domínio no Search Console e enviar o sitemap.

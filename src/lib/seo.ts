@@ -1,0 +1,117 @@
+export const SITE_ORIGIN = 'https://desenvolvedores-jogos.brunosrz.com';
+const SITE_NAME = 'Desenvolvedores de Jogos';
+
+type Locale = 'pt' | 'en';
+
+type SeoOptions = {
+  locale: Locale;
+  title: string;
+  description: string;
+  canonicalPath: string;
+  portuguesePath: string;
+  englishPath: string;
+  imageAlt: string;
+  imagePath?: string;
+  breadcrumbs?: { name: string; path: string }[];
+};
+
+function absoluteUrl(path: string) {
+  return new URL(path, SITE_ORIGIN).toString();
+}
+
+export function createSeoHead({
+  locale,
+  title,
+  description,
+  canonicalPath,
+  portuguesePath,
+  englishPath,
+  imageAlt,
+  imagePath = `/social-card-${locale}.png`,
+  breadcrumbs,
+}: SeoOptions) {
+  const canonicalUrl = absoluteUrl(canonicalPath);
+  const imageUrl = absoluteUrl(imagePath);
+  const portugueseUrl = absoluteUrl(portuguesePath);
+  const englishUrl = absoluteUrl(englishPath);
+  const language = locale === 'en' ? 'en' : 'pt-BR';
+  const alternateLanguage = locale === 'en' ? 'pt_BR' : 'en_US';
+  const pageId = `${canonicalUrl}#webpage`;
+
+  const structuredData: Record<string, unknown>[] = [
+    {
+      '@type': 'WebSite',
+      '@id': `${SITE_ORIGIN}/#website`,
+      url: `${SITE_ORIGIN}/`,
+      name: SITE_NAME,
+      inLanguage: ['pt-BR', 'en'],
+    },
+    {
+      '@type': 'WebPage',
+      '@id': pageId,
+      url: canonicalUrl,
+      name: title,
+      description,
+      inLanguage: language,
+      isPartOf: { '@id': `${SITE_ORIGIN}/#website` },
+      primaryImageOfPage: {
+        '@type': 'ImageObject',
+        url: imageUrl,
+        width: 1200,
+        height: 630,
+      },
+    },
+  ];
+
+  if (breadcrumbs?.length) {
+    structuredData.push({
+      '@type': 'BreadcrumbList',
+      itemListElement: breadcrumbs.map((item, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        name: item.name,
+        item: absoluteUrl(item.path),
+      })),
+    });
+  }
+
+  return {
+    meta: [
+      { title },
+      { name: 'description', content: description },
+      { property: 'og:type', content: 'website' },
+      { property: 'og:site_name', content: SITE_NAME },
+      { property: 'og:title', content: title },
+      { property: 'og:description', content: description },
+      { property: 'og:url', content: canonicalUrl },
+      { property: 'og:image', content: imageUrl },
+      { property: 'og:image:secure_url', content: imageUrl },
+      { property: 'og:image:type', content: 'image/png' },
+      { property: 'og:image:width', content: '1200' },
+      { property: 'og:image:height', content: '630' },
+      { property: 'og:image:alt', content: imageAlt },
+      { property: 'og:locale', content: locale === 'en' ? 'en_US' : 'pt_BR' },
+      { property: 'og:locale:alternate', content: alternateLanguage },
+      { name: 'twitter:card', content: 'summary_large_image' },
+      { name: 'twitter:title', content: title },
+      { name: 'twitter:description', content: description },
+      { name: 'twitter:image', content: imageUrl },
+      { name: 'twitter:image:alt', content: imageAlt },
+    ],
+    links: [
+      { rel: 'canonical', href: canonicalUrl },
+      { rel: 'alternate', hrefLang: 'pt-BR', href: portugueseUrl },
+      { rel: 'alternate', hrefLang: 'en', href: englishUrl },
+      { rel: 'alternate', hrefLang: 'x-default', href: portugueseUrl },
+    ],
+    scripts: [
+      {
+        type: 'application/ld+json',
+        children: JSON.stringify({
+          '@context': 'https://schema.org',
+          '@graph': structuredData,
+        }),
+      },
+    ],
+  };
+}

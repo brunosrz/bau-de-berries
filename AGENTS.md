@@ -29,6 +29,9 @@ Preserve alterações não relacionadas presentes no checkout. Este repositório
 - `.github/workflows/ci.yml`: verificações e deploy pela Vercel.
 - `ROADMAP.md` e `CHANGELOG.md`: fontes em português do roadmap público e histórico de versões.
 - `content/roadmap.en.md`, `content/changelog.en.md` e `content/version.json`: conteúdo em inglês e versão exibida.
+- `src/lib/seo.ts`: metadados canônicos, sociais, hreflang e dados estruturados por rota.
+- `src/components/AnalyticsConsent.tsx`: carregamento opcional do GA4 somente após consentimento explícito.
+- `docs/seo.md`: configuração de Google Analytics, verificação do Search Console e checklist de SEO.
 
 Use Tailwind para layout e estilos dos componentes. O CSS global deve ficar restrito a imports, tokens, estilos-base e regras que não sejam práticas com utilitários Tailwind.
 
@@ -39,6 +42,12 @@ Use os padrões oficiais do TanStack Start para entradas de cliente, servidor e 
 Todo texto de interface deve existir nos arquivos Paraglide para português e inglês e ser consumido por mensagens geradas. Não adicione texto visível hardcoded em componentes, exceto nomes próprios e identificadores que não sejam conteúdo traduzível.
 
 Mantenha roadmap e changelog equivalentes nos arquivos em português e inglês. O roadmap registra compromissos realmente anunciados, sem inventar prazos; atualize o número e a data em `content/version.json` junto com cada release publicada.
+
+## SEO e medição
+
+Toda rota indexável deve definir título e descrição próprios, canonical absoluto, alternates `hreflang` recíprocos para idiomas publicados, metadados Open Graph/Twitter e dados estruturados que representem o conteúdo real da página. Use `src/lib/seo.ts` para manter esses sinais consistentes sem herdar canonical ou imagem social de outra rota. Mantenha `public/sitemap.xml` e `public/robots.txt` alinhados às rotas canônicas; não inclua previews ou URLs inexistentes.
+
+Analytics é opcional e exige `VITE_GA_MEASUREMENT_ID`; nunca grave IDs privados, tokens ou credenciais no código. O GA4 só pode ser carregado após consentimento afirmativo, e a navegação SPA deve enviar uma única visualização por rota. Configure a verificação do Search Console fora do código, conforme `docs/seo.md`. Não prometa posições, indexação ou rich results.
 
 Ordene chaves de forma determinística com `pnpm i18n:sort`; valide com `pnpm i18n:check`. Compile mensagens com `pnpm i18n:compile` ou por meio de `pnpm typecheck`.
 
