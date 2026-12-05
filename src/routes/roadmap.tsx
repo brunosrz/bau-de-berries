@@ -239,6 +239,12 @@ function RoadmapPage() {
         >
           {m.page_roadmap_back_home()}
         </a>
+        <a
+          href={isEnglish ? '/en/privacy' : '/privacy'}
+          className="transition hover:text-sky-300"
+        >
+          {m.privacy_page_title()}
+        </a>
       </footer>
     </main>
   );

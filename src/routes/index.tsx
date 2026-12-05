@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { ArrowDown, ArrowUpRight, ExternalLink } from 'lucide-react';
 import { MemberPage, MemberSection } from '../components/MemberSection';
 import { CommunityHeroVisual } from '../components/CommunityHeroVisual';
+import { WhatsAppGroupLink } from '../components/WhatsAppGroupLink';
 import type { Member } from '../components/MemberSection';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
@@ -165,14 +166,7 @@ function Home() {
             >
               {m.hero_cta()} <ArrowDown size={16} />
             </a>
-            <a
-              href="https://chat.whatsapp.com/GKgGPV9c7P97EZH0wgPLsL?s=cl&p=a&iam=2"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex min-h-12 items-center gap-2 rounded-full border border-white/15 bg-white/[.025] px-5 py-3 text-sm font-semibold text-white/80 transition hover:border-emerald-300/70 hover:text-emerald-200"
-            >
-              {m.join_group()} <ExternalLink size={14} />
-            </a>
+            <WhatsAppGroupLink />
           </div>
         </motion.div>
 
@@ -231,6 +225,12 @@ function Home() {
             className="transition hover:text-sky-300"
           >
             {m.nav_roadmap()}
+          </a>
+          <a
+            href={localizeHref('/privacy')}
+            className="transition hover:text-sky-300"
+          >
+            {m.privacy_page_title()}
           </a>
           <span>{m.footer_signoff()}</span>
         </div>
