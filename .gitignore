@@ -2,6 +2,7 @@ node_modules/
 dist/
 .output/
 .tanstack/
+project.inlang/cache/
 .env
 .env.*
 !.env.example

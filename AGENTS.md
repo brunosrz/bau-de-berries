@@ -4,7 +4,7 @@ Estas instruções orientam mudanças neste repositório. Confira a árvore e os
 
 ## Escopo do projeto
 
-Este repositório contém uma landing page independente para apresentar cinco admins de um grupo de desenvolvimento de jogos. A aplicação usa React, TanStack Start, Tailwind CSS, Paraglide, Zustand e Motion. Não há backend Python nem shell Electron neste projeto.
+Este repositório contém o site público de uma comunidade de desenvolvimento de jogos: apresentação dos cinco admins, roadmap e histórico de versões. A aplicação usa React, TanStack Start, Tailwind CSS, Paraglide, Zustand e Motion. Não há backend Python nem shell Electron neste projeto.
 
 Mantenha a interface deliberadamente simples e textual: as seções dos membros não usam fotos. Os conteúdos dos perfis são textos de exemplo até serem substituídos pelo usuário.
 
@@ -27,6 +27,8 @@ Preserve alterações não relacionadas presentes no checkout. Este repositório
 - `messages/{pt,en}.json`: mensagens de interface.
 - `utils/i18n.py`: ordenação e validação das chaves das traduções.
 - `.github/workflows/ci.yml`: verificações e deploy pela Vercel.
+- `ROADMAP.md` e `CHANGELOG.md`: fontes em português do roadmap público e histórico de versões.
+- `content/roadmap.en.md`, `content/changelog.en.md` e `content/version.json`: conteúdo em inglês e versão exibida.
 
 Use Tailwind para layout e estilos dos componentes. O CSS global deve ficar restrito a imports, tokens, estilos-base e regras que não sejam práticas com utilitários Tailwind.
 
@@ -35,6 +37,8 @@ Use os padrões oficiais do TanStack Start para entradas de cliente, servidor e 
 ## Internacionalização
 
 Todo texto de interface deve existir nos arquivos Paraglide para português e inglês e ser consumido por mensagens geradas. Não adicione texto visível hardcoded em componentes, exceto nomes próprios e identificadores que não sejam conteúdo traduzível.
+
+Mantenha roadmap e changelog equivalentes nos arquivos em português e inglês. O roadmap registra compromissos realmente anunciados, sem inventar prazos; atualize o número e a data em `content/version.json` junto com cada release publicada.
 
 Ordene chaves de forma determinística com `pnpm i18n:sort`; valide com `pnpm i18n:check`. Compile mensagens com `pnpm i18n:compile` ou por meio de `pnpm typecheck`.
 

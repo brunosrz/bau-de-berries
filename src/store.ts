@@ -8,7 +8,7 @@ type Store = {
   toggleLike: (id: number) => void;
 };
 
-export const useZueiraStore = create<Store>((set) => ({
+export const useDevsStore = create<Store>((set) => ({
   filter: 'all',
   liked: [],
   setFilter: (filter) => set({ filter }),

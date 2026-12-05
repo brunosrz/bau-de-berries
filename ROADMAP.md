@@ -1,12 +1,16 @@
-# Roadmap do site
+# Roadmap da comunidade
 
 Este roadmap reúne os compromissos que Bruno mencionou no grupo **Desenvolvedores de Jogos** em 3 de dezembro de 2026. Não há prazos definidos; a ordem abaixo organiza o que foi prometido e o que ainda precisa de detalhamento.
 
-## Feito
+## Lançado
 
 - [x] Publicar uma primeira versão do site, inicialmente apresentando a administração.
 
-## Próximos passos
+## Em desenvolvimento
+
+Nenhum item foi anunciado como em andamento no momento.
+
+## Próximas etapas
 
 - [ ] **Publicar projetos e conteúdos dos membros.** Enquanto não houver uma ferramenta de publicação, os membros podem enviar o material ao Bruno para publicação manual.
 - [ ] **Criar um blog da comunidade**, com espaço para posts sobre os projetos e assuntos dos membros.
