@@ -12,12 +12,14 @@ CONVENTIONAL_TITLE = re.compile(
     r"^(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)"
     r"(?:\([a-z0-9][a-z0-9._/-]*\))?!?: \S.*$"
 )
+PR_NUMBER_SUFFIX = re.compile(r"\s+\(#\d+\)$")
 
 
 def check_pr_title() -> int:
     """Validate the pull request title as a Conventional Commit subject."""
     title = os.environ.get("PR_TITLE", "").strip()
-    if len(title) <= 72 and CONVENTIONAL_TITLE.fullmatch(title):
+    subject = PR_NUMBER_SUFFIX.sub("", title)
+    if len(subject) <= 72 and CONVENTIONAL_TITLE.fullmatch(subject):
         print("Título do PR válido.")
         return 0
 
