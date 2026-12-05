@@ -40,9 +40,10 @@ Criar um podcast sobre o compilado e, futuramente, fazer gameplays e entrevistas
 _Essas funcionalidades são planos, ainda não estão disponíveis e não têm prazos anunciados. Pagamentos, repasses, moderação, custos de operação e limites de personalização ainda precisam ser definidos. A referência ao itch.io é sobre agilidade de publicação, sem implicar parceria._
 
 *PROJETO OPEN SOURCE E SUSTENTABILIDADE*
-O projeto pretende ser open source; a licença ainda será definida e publicada no repositório. A futura loja terá fins lucrativos, e a receita líquida será reinvestida nas game jams do grupo, na manutenção do site e nos custos de operação, como impostos, domínio, servidores e armazenamento de arquivos. Os detalhes de taxas e prestação de contas serão definidos antes do lançamento da loja.
+O software do projeto é open source e está sob a licença GNU AGPL versão 3. Quem operar uma versão modificada pela internet deve oferecer aos usuários dessa versão o código-fonte correspondente. A licença do software não cobre automaticamente os jogos, assets ou conteúdos publicados pelos membros. A futura loja terá fins lucrativos, e a receita líquida será reinvestida nas game jams do grupo, na manutenção do site e nos custos de operação, como impostos, domínio, servidores e armazenamento de arquivos. Os detalhes de taxas e prestação de contas serão definidos antes do lançamento da loja.
 
 *AJUDE A COMPRAR O DOMÍNIO*
-As doações via Pix neste momento serão usadas para comprar o domínio definitivo do projeto. Para combinar uma contribuição, fale com o Bruno ou com a administração pelo grupo. A chave Pix não está publicada aqui.
+As doações via Pix neste momento serão usadas para comprar o domínio definitivo do projeto.
+Chave Pix (celular): +55 35 91017-9164.
 
 Obrigado por fazer parte dessa construção! 🎮

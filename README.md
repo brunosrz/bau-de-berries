@@ -20,9 +20,11 @@ Essas funções ainda não estão disponíveis. A publicação na loja deverá s
 
 ## Código aberto e sustentabilidade
 
-O projeto pretende ser open source; a licença de distribuição ainda precisa ser escolhida e publicada neste repositório. A futura loja terá atividade com fins lucrativos. A receita líquida será reinvestida na comunidade: game jams do grupo, manutenção do site e pagamento dos custos necessários para operar, como impostos, domínio, servidores e armazenamento (inicialmente planejado com Cloudflare R2, com possível migração para Amazon S3). A política de taxas, prestação de contas e custos ainda será detalhada antes do lançamento da loja.
+O software deste repositório é open source e está licenciado sob a [GNU AGPL versão 3](LICENSE). Como a AGPL cobre software usado pela rede, quem operar uma versão modificada acessível pela internet deve oferecer aos usuários dessa versão o código-fonte correspondente, conforme a seção 13 da licença. A licença do software não concede automaticamente direitos sobre jogos, assets, marcas ou conteúdo enviados por membros e vendedores.
 
-No momento, também buscamos doações via Pix para comprar o domínio definitivo do projeto. Para combinar uma contribuição, fale com o Bruno ou com a administração pelo grupo; não há chave Pix publicada neste repositório.
+A futura loja terá atividade com fins lucrativos. A receita líquida será reinvestida na comunidade: game jams do grupo, manutenção do site e pagamento dos custos necessários para operar, como impostos, domínio, servidores e armazenamento (inicialmente planejado com Cloudflare R2, com possível migração para Amazon S3). A política de taxas, prestação de contas e custos ainda será detalhada antes do lançamento da loja.
+
+No momento, também buscamos doações via Pix para comprar o domínio definitivo do projeto. **Chave Pix (celular): +55 35 91017-9164.**
 
 ## Acompanhe
 

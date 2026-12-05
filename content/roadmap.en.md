@@ -25,7 +25,7 @@ This roadmap records the announced direction for the community website. The firs
 - The itch.io reference describes the desired speed; it does not imply a partnership, copied features, or equivalent fees and services.
 - User-supplied HTML and CSS can introduce security risks. The level of customization and content limits will be decided before this feature is available.
 - Login, forums, storage, payments, and user-generated content will need specific privacy, security, moderation, copyright, and operational decisions before launch.
-- The project intends to be open source; its license still needs to be selected and added to the repository.
+- The software in this repository is licensed under GNU AGPL version 3. Operators of a modified version over a network must offer its corresponding source code to users of that version, as described in section 13. This license does not automatically grant rights to users' games, assets, brands, or content.
 - The future store will be for profit. Net revenue will be reinvested in the group's game jams, site maintenance, and operating costs, including taxes, domain, servers, and file storage. Fees, cost reporting, and operating costs will be detailed before launch.
-- Pix donations at this stage are for purchasing the project's permanent domain. The Pix key is not published in the repository; interested contributors can contact Bruno or the admins through the group.
+- Pix donations at this stage are for purchasing the project's permanent domain. Pix key (mobile): **+55 35 91017-9164**.
 - No dates have been promised. Scope, technology, and sequence may change as the community grows and decisions are worked out.
