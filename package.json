@@ -1,5 +1,5 @@
 {
-  "name": "zueira-never-ends",
+  "name": "desenvolvedores-de-jogos",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.5.0",
@@ -32,6 +32,9 @@
     "nitro": "3.0.261103-rc",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-sanitize": "^6.0.0",
+    "remark-gfm": "^4.0.1",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.1",
     "zustand": "^5.1.0"

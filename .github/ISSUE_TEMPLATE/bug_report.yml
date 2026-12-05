@@ -9,7 +9,7 @@ body:
     id: page
     attributes:
       label: Página ou endereço
-      placeholder: https://zueira.brunosrz.com/
+      placeholder: https://desenvolvedores-jogos.brunosrz.com/
     validations:
       required: true
   - type: textarea

@@ -100,6 +100,12 @@ function Home() {
             {m.nav_about()}
           </a>
           <a
+            className="hidden text-sm text-white/60 transition hover:text-sky-300 sm:block"
+            href={localizeHref('/roadmap')}
+          >
+            {m.nav_roadmap()}
+          </a>
+          <a
             href={localizeHref('/', { locale: nextLocale })}
             className="rounded-full border border-white/15 px-3 py-1.5 font-mono text-[10px] tracking-widest text-white/75 uppercase transition hover:border-amber-300 hover:text-amber-200"
           >
@@ -202,7 +208,15 @@ function Home() {
 
       <footer className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 border-t border-white/10 px-5 py-7 text-center font-mono text-[9px] tracking-[.16em] text-white/35 uppercase sm:flex-row sm:px-8 sm:text-left">
         <span>Desenvolvedores de Jogos — {m.footer_line()}</span>
-        <span>{m.footer_signoff()}</span>
+        <div className="flex flex-wrap items-center justify-center gap-5 sm:justify-end">
+          <a
+            href={localizeHref('/roadmap')}
+            className="transition hover:text-sky-300"
+          >
+            {m.nav_roadmap()}
+          </a>
+          <span>{m.footer_signoff()}</span>
+        </div>
       </footer>
     </main>
   );

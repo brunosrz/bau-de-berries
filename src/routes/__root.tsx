@@ -8,7 +8,7 @@ import { getLocale } from '../paraglide/runtime.js';
 import { m } from '../paraglide/messages.js';
 import '../styles.css';
 
-const siteUrl = 'https://zueira.brunosrz.com';
+const siteUrl = 'https://desenvolvedores-jogos.brunosrz.com';
 
 export const Route = createRootRoute({
   head: () => {
