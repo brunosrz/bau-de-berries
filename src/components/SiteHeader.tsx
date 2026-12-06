@@ -64,11 +64,19 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
             {link.label}
           </a>
         ))}
-        <LanguageLink activePath={activePath} nextLocale={nextLocale} />
+        <LanguageLink
+          activePath={activePath}
+          locale={locale}
+          nextLocale={nextLocale}
+        />
       </nav>
 
       <div className="flex shrink-0 items-center gap-2 lg:hidden">
-        <LanguageLink activePath={activePath} nextLocale={nextLocale} />
+        <LanguageLink
+          activePath={activePath}
+          locale={locale}
+          nextLocale={nextLocale}
+        />
         <button
           type="button"
           aria-label={menuOpen ? m.nav_close_menu() : m.nav_open_menu()}
@@ -109,18 +117,32 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
 
 function LanguageLink({
   activePath,
+  locale,
   nextLocale,
 }: {
   activePath: SitePath;
+  locale: 'en' | 'pt';
   nextLocale: 'en' | 'pt';
 }) {
   return (
     <a
       href={localizeHref(activePath, { locale: nextLocale })}
       lang={nextLocale === 'en' ? 'en' : 'pt-BR'}
-      className="rounded-full border border-white/15 px-3 py-1.5 font-mono text-[10px] tracking-widest text-white/75 uppercase transition hover:border-sky-300 hover:text-sky-200"
+      aria-label={m.language_toggle_aria({
+        current: locale === 'en' ? 'English' : 'Português',
+        target: nextLocale === 'en' ? 'English' : 'Português',
+      })}
+      className="inline-flex h-[38px] items-center gap-1.5 rounded-[.6rem] border border-white/15 bg-zinc-900 px-2.5 font-mono text-[10px] font-medium tracking-wider uppercase transition hover:border-sky-300/50"
     >
-      {nextLocale}
+      <span className={locale === 'pt' ? 'text-sky-300' : 'text-white'}>
+        PT
+      </span>
+      <span aria-hidden="true" className="text-white/35">
+        /
+      </span>
+      <span className={locale === 'en' ? 'text-sky-300' : 'text-white'}>
+        EN
+      </span>
     </a>
   );
 }
