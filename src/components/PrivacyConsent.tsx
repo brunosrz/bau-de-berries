@@ -141,7 +141,7 @@ export function PrivacyConsent() {
   function savePreferences(analytics: boolean) {
     const value: Preferences = {
       version: 1,
-      analytics: Boolean(analytics && measurementId && !hasGpcSignal()),
+      analytics: Boolean(analytics && !hasGpcSignal()),
       updatedAt: new Date().toISOString(),
     };
     try {
@@ -237,10 +237,8 @@ export function PrivacyConsent() {
                 </span>
                 <input
                   type="checkbox"
-                  checked={
-                    analyticsDraft && Boolean(measurementId) && !gpcActive
-                  }
-                  disabled={!measurementId || gpcActive}
+                  checked={analyticsDraft && !gpcActive}
+                  disabled={gpcActive}
                   onChange={(event) =>
                     setAnalyticsDraft(event.currentTarget.checked)
                   }
@@ -283,7 +281,7 @@ export function PrivacyConsent() {
             <button
               type="button"
               onClick={() => savePreferences(true)}
-              disabled={!measurementId || gpcActive}
+              disabled={gpcActive}
               className="min-h-10 rounded-full border border-white/20 px-4 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               {m.privacy_accept()}
