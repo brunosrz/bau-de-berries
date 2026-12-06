@@ -11,6 +11,7 @@ type SitePath =
   | '/compilado'
   | '/podcast'
   | '/roadmap'
+  | '/gallery'
   | '/privacy';
 
 type SiteHeaderProps = {
@@ -29,6 +30,7 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
     { path: '/compilado', label: m.nav_compilation() },
     { path: '/podcast', label: m.nav_podcast() },
     { path: '/roadmap', label: m.nav_roadmap() },
+    { path: '/gallery', label: m.nav_gallery() },
   ] satisfies { path: SitePath; label: string }[];
 
   return (

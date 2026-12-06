@@ -85,6 +85,18 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/roadmap" />
   </url>
   <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/gallery</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/gallery" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/gallery" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/gallery" />
+  </url>
+  <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/en/gallery</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/gallery" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/gallery" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/gallery" />
+  </url>
+  <url>
     <loc>https://desenvolvedores-jogos.brunosrz.com/privacy</loc>
     <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/privacy" />
     <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/privacy" />

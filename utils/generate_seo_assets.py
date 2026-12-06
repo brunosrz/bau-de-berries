@@ -14,50 +14,146 @@ CARDS = {
     "home": {
         "asset": "home-developer.png",
         "accent": "#38bdf8",
-        "pt": ("Jogos nascem de ideias.", "Crescem em comunidade.", "Um lugar para criar, conversar e", "descobrir jogos independentes."),
-        "en": ("Games begin with ideas.", "They grow in community.", "A place to create, connect, and", "discover independent games."),
+        "pt": (
+            "Jogos nascem de ideias.",
+            "Crescem em comunidade.",
+            "Um lugar para criar, conversar e",
+            "descobrir jogos independentes.",
+        ),
+        "en": (
+            "Games begin with ideas.",
+            "They grow in community.",
+            "A place to create, connect, and",
+            "discover independent games.",
+        ),
     },
     "about": {
         "asset": "community-testing.png",
         "accent": "#34d399",
-        "pt": ("Uma comunidade.", "Cada dev, seu jogo.", "Conheça as pessoas e os projetos", "que fazem parte dessa jornada."),
-        "en": ("One community.", "Every dev, their game.", "Meet the people and projects", "that make up this journey."),
+        "pt": (
+            "Uma comunidade.",
+            "Cada dev, seu jogo.",
+            "Conheça as pessoas e os projetos",
+            "que fazem parte dessa jornada.",
+        ),
+        "en": (
+            "One community.",
+            "Every dev, their game.",
+            "Meet the people and projects",
+            "that make up this journey.",
+        ),
     },
     "forum": {
         "asset": "forum-feedback.png",
         "accent": "#38bdf8",
-        "pt": ("Ideias crescem", "na conversa.", "Troque experiências e compartilhe", "seus projetos com outros devs."),
-        "en": ("Ideas grow", "through conversation.", "Exchange experience and share", "your projects with other developers."),
+        "pt": (
+            "Ideias crescem",
+            "na conversa.",
+            "Troque experiências e compartilhe",
+            "seus projetos com outros devs.",
+        ),
+        "en": (
+            "Ideas grow",
+            "through conversation.",
+            "Exchange experience and share",
+            "your projects with other developers.",
+        ),
     },
     "store": {
         "asset": "store-discovery.png",
         "accent": "#fbbf24",
-        "pt": ("Criações independentes.", "Novas descobertas.", "Encontre jogos, assets e projetos", "feitos por quem cria."),
-        "en": ("Independent creations.", "New discoveries.", "Find games, assets, and projects", "made by their creators."),
+        "pt": (
+            "Criações independentes.",
+            "Novas descobertas.",
+            "Encontre jogos, assets e projetos",
+            "feitos por quem cria.",
+        ),
+        "en": (
+            "Independent creations.",
+            "New discoveries.",
+            "Find games, assets, and projects",
+            "made by their creators.",
+        ),
     },
     "compilado": {
         "asset": "weekly-editorial.png",
         "accent": "#a78bfa",
-        "pt": ("A semana dos jogos,", "em um só lugar.", "Notícias, novidades e lançamentos", "no Compilado semanal."),
-        "en": ("This week in games,", "in one place.", "News, updates, and releases", "in the weekly Compilation."),
+        "pt": (
+            "A semana dos jogos,",
+            "em um só lugar.",
+            "Notícias, novidades e lançamentos",
+            "no Compilado semanal.",
+        ),
+        "en": (
+            "This week in games,",
+            "in one place.",
+            "News, updates, and releases",
+            "in the weekly Compilation.",
+        ),
     },
     "podcast": {
         "asset": "podcast.png",
         "accent": "#fb7185",
-        "pt": ("Boas conversas", "sobre jogos.", "Compilado, gameplays e entrevistas", "com quem desenvolve."),
-        "en": ("Good conversations", "about games.", "Compilation, gameplay, and interviews", "with game developers."),
+        "pt": (
+            "Boas conversas",
+            "sobre jogos.",
+            "Compilado, gameplays e entrevistas",
+            "com quem desenvolve.",
+        ),
+        "en": (
+            "Good conversations",
+            "about games.",
+            "Compilation, gameplay, and interviews",
+            "with game developers.",
+        ),
     },
     "roadmap": {
         "asset": None,
         "accent": "#fbbf24",
-        "pt": ("Uma jornada", "em construção.", "Acompanhe os planos e as", "atualizações da comunidade."),
-        "en": ("A journey", "taking shape.", "Follow the community's plans", "and updates."),
+        "pt": (
+            "Uma jornada",
+            "em construção.",
+            "Acompanhe os planos e as",
+            "atualizações da comunidade.",
+        ),
+        "en": (
+            "A journey",
+            "taking shape.",
+            "Follow the community's plans",
+            "and updates.",
+        ),
     },
     "privacy": {
         "asset": None,
         "accent": "#34d399",
-        "pt": ("Privacidade", "com clareza.", "Entenda como o site trata dados", "e controle suas preferências."),
-        "en": ("Privacy", "with clarity.", "Learn how the site handles data", "and manage your preferences."),
+        "pt": (
+            "Privacidade",
+            "com clareza.",
+            "Entenda como o site trata dados",
+            "e controle suas preferências.",
+        ),
+        "en": (
+            "Privacy",
+            "with clarity.",
+            "Learn how the site handles data",
+            "and manage your preferences.",
+        ),
+    },
+    "gallery": {
+        "asset": "community-testing.png",
+        "accent": "#38bdf8",
+        "pt": (
+            "Artes da",
+            "comunidade.",
+            "Ilustrações, banners e identidade",
+            "visual de quem cria jogos.",
+        ),
+        "en": (
+            "Community",
+            "artwork.",
+            "Illustrations, banners, and visual",
+            "identity for game creators.",
+        ),
     },
 }
 
@@ -141,14 +237,36 @@ def render_png(svg_path: Path, output_path: Path, size: int | None = None) -> No
 
 
 def render_webp(png_path: Path, output_path: Path) -> None:
-    command = ["ffmpeg", "-v", "error", "-y", "-i", str(png_path), "-frames:v", "1", "-c:v", "libwebp", "-quality", "95", "-compression_level", "6", "-preset", "drawing", str(output_path)]
+    command = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        str(png_path),
+        "-frames:v",
+        "1",
+        "-c:v",
+        "libwebp",
+        "-quality",
+        "95",
+        "-compression_level",
+        "6",
+        "-preset",
+        "drawing",
+        str(output_path),
+    ]
     try:
         subprocess.run(command, check=True)
     except FileNotFoundError as error:
-        raise RuntimeError("ffmpeg com suporte a libwebp é necessário para gerar os assets WebP.") from error
+        raise RuntimeError(
+            "ffmpeg com suporte a libwebp é necessário para gerar os assets WebP."
+        ) from error
     except subprocess.CalledProcessError as error:
         output_path.unlink(missing_ok=True)
-        raise RuntimeError("ffmpeg não conseguiu codificar WebP; confira se libwebp está disponível.") from error
+        raise RuntimeError(
+            "ffmpeg não conseguiu codificar WebP; confira se libwebp está disponível."
+        ) from error
     if not output_path.is_file() or output_path.stat().st_size == 0:
         raise RuntimeError(f"A conversão não produziu um WebP válido: {output_path}")
 
@@ -166,13 +284,22 @@ def write_favicon() -> None:
     for size in (16, 32, 48, 180, 192, 512):
         output = "apple-touch-icon.png" if size == 180 else f"favicon-{size}x{size}.png"
         render_png(icon_path, PUBLIC / output, size)
-    images = [(size, (PUBLIC / f"favicon-{size}x{size}.png").read_bytes()) for size in (16, 32, 48)]
+    images = [
+        (size, (PUBLIC / f"favicon-{size}x{size}.png").read_bytes())
+        for size in (16, 32, 48)
+    ]
     offset = 6 + (16 * len(images))
     entries = []
     for size, image in images:
-        entries.append(struct.pack("<BBBBHHII", size, size, 0, 0, 1, 32, len(image), offset))
+        entries.append(
+            struct.pack("<BBBBHHII", size, size, 0, 0, 1, 32, len(image), offset)
+        )
         offset += len(image)
-    ico = struct.pack("<HHH", 0, 1, len(images)) + b"".join(entries) + b"".join(image for _, image in images)
+    ico = (
+        struct.pack("<HHH", 0, 1, len(images))
+        + b"".join(entries)
+        + b"".join(image for _, image in images)
+    )
     (PUBLIC / "favicon.ico").write_bytes(ico)
 
 
