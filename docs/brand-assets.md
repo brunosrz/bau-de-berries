@@ -2,6 +2,8 @@
 
 Os SVGs mantêm textos, fundos e composição editáveis; ilustrações raster transparentes são encaixadas neles para gerar os PNGs finais. Os banners divulgam a comunidade atual; nenhum anuncia fórum, loja ou publicadora já disponíveis.
 
+Os SVGs da logo e do favicon incluem a ilustração do baú dentro do próprio arquivo para funcionar também quando o navegador os carrega como imagem. A versão otimizada de 384 px está em `public/brand/banners/assets/bau-de-berries-bau-mark.png`; o PNG original em tamanho maior continua preservado.
+
 Cada um dos dez banners tem um PNG transparente próprio, incorporado ao SVG que define texto, cores e composição. Os arquivos finais em SVG e PNG estão listados abaixo; os briefings e textos estão no [plano de arte dos banners](banner-art-direction.md).
 
 O baú contém apenas moedas Berries. A frase “O tesouro somos nós” fala dos devs e da comunidade; ela não representa pessoas guardadas dentro do baú.

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import struct
 import subprocess
 from html import escape
@@ -157,8 +158,16 @@ BANNER_STYLES: list[BannerStyle] = [
 ]
 
 
-def raster_image(href: str, x: int, y: int, size: int) -> str:
+def raster_image(href: str, x: int, y: int, size: int, *, embed: bool = False) -> str:
     """Place a transparent raster illustration into a vector composition."""
+    if embed:
+        candidates = (PUBLIC / href, BRAND / href, BANNERS / href)
+        image_path = next((path for path in candidates if path.is_file()), None)
+        if image_path is None:
+            raise FileNotFoundError(f"Could not resolve SVG image asset: {href}")
+        encoded_image = base64.b64encode(image_path.read_bytes()).decode("ascii")
+        href = f"data:image/png;base64,{encoded_image}"
+
     return (
         f'<image href="{href}" x="{x}" y="{y}" width="{size}" '
         f'height="{size}" preserveAspectRatio="xMidYMid meet"/>'
@@ -203,7 +212,7 @@ def icon_svg(chest_href: str) -> str:
   {defs(ACCENT, BERRY, INK)}
   <rect x="14" y="14" width="484" height="484" rx="138" fill="url(#sky)" stroke="{ACCENT}" stroke-opacity=".65" stroke-width="5"/>
   <circle cx="256" cy="250" r="190" fill="url(#halo)"/>
-  {raster_image(chest_href, 20, 20, 472)}
+  {raster_image(chest_href, 20, 20, 472, embed=True)}
   <path d="M130 410h252" stroke="{ACCENT}" stroke-opacity=".5" stroke-width="4" stroke-linecap="round"/>
 </svg>\n'''
 
@@ -212,7 +221,7 @@ def wordmark_svg() -> str:
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
   <title id="title">{NAME}</title><desc id="desc">Baú aberto de moedas Berries e a frase O tesouro somos nós.</desc>
   {defs(ACCENT, BERRY, INK)}
-  {raster_image("banners/assets/bau-de-berries-bau.png", 14, 0, 320)}
+  {raster_image("banners/assets/bau-de-berries-bau-mark.png", 14, 0, 320, embed=True)}
   <text x="360" y="143" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">BAÚ DE</text>
   <text x="360" y="232" fill="url(#word)" font-family="Space Grotesk, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">BERRIES</text>
   <text x="365" y="278" fill="#c7bbc8" font-family="Space Grotesk, sans-serif" font-size="21" letter-spacing="3">O TESOURO SOMOS NÓS · COMUNIDADE DE JOGOS</text>
@@ -337,8 +346,8 @@ def write_ico() -> None:
 
 def main() -> None:
     BRAND.mkdir(parents=True, exist_ok=True)
-    brand_icon = icon_svg("banners/assets/bau-de-berries-bau.png")
-    site_icon = icon_svg("brand/banners/assets/bau-de-berries-bau.png")
+    brand_icon = icon_svg("banners/assets/bau-de-berries-bau-mark.png")
+    site_icon = icon_svg("brand/banners/assets/bau-de-berries-bau-mark.png")
     write_svg(BRAND / "bau-de-berries-marca.svg", brand_icon)
     write_svg(BRAND / "bau-de-berries-logo.svg", wordmark_svg())
     write_svg(BRAND / "whatsapp-grupo.svg", brand_icon)
