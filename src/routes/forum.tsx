@@ -17,8 +17,7 @@ export const Route = createFileRoute('/forum')({
       portuguesePath: '/forum',
       englishPath: '/en/forum',
       imageAlt: m.page_forum_image_alt(),
-      imagePath: '/images/social/forum-feedback.jpg',
-      imageMimeType: 'image/jpeg',
+      imagePath: `/social-card-forum-${locale}.png`,
       breadcrumbs: [
         { name: m.nav_home(), path: isEnglish ? '/en' : '/' },
         {

@@ -17,8 +17,7 @@ export const Route = createFileRoute('/compilado')({
       portuguesePath: '/compilado',
       englishPath: '/en/compilado',
       imageAlt: m.page_compilation_image_alt(),
-      imagePath: '/images/social/weekly-editorial.jpg',
-      imageMimeType: 'image/jpeg',
+      imagePath: `/social-card-compilado-${locale}.png`,
       breadcrumbs: [
         { name: m.nav_home(), path: isEnglish ? '/en' : '/' },
         {

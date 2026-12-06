@@ -17,8 +17,7 @@ export const Route = createFileRoute('/store')({
       portuguesePath: '/store',
       englishPath: '/en/store',
       imageAlt: m.page_store_image_alt(),
-      imagePath: '/images/social/store-discovery.jpg',
-      imageMimeType: 'image/jpeg',
+      imagePath: `/social-card-store-${locale}.png`,
       breadcrumbs: [
         { name: m.nav_home(), path: isEnglish ? '/en' : '/' },
         {

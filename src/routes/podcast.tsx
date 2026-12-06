@@ -17,8 +17,7 @@ export const Route = createFileRoute('/podcast')({
       portuguesePath: '/podcast',
       englishPath: '/en/podcast',
       imageAlt: m.page_podcast_image_alt(),
-      imagePath: '/images/social/podcast.jpg',
-      imageMimeType: 'image/jpeg',
+      imagePath: `/social-card-podcast-${locale}.png`,
       breadcrumbs: [
         { name: m.nav_home(), path: isEnglish ? '/en' : '/' },
         { name: m.nav_podcast(), path: isEnglish ? '/en/podcast' : '/podcast' },

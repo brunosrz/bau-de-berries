@@ -18,22 +18,22 @@ type FeatureLandingProps = {
 const accentStyles = {
   sky: {
     kicker: 'text-sky-300',
-    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(56,189,248,.22),transparent_37%),radial-gradient(ellipse_at_12%_78%,rgba(20,184,166,.15),transparent_32%),#101012]',
+    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(56,189,248,.3),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(20,184,166,.2),transparent_36%),#101012]',
     halo: 'bg-sky-400/10',
   },
   amber: {
     kicker: 'text-amber-200',
-    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(251,191,36,.22),transparent_37%),radial-gradient(ellipse_at_12%_78%,rgba(244,63,94,.15),transparent_32%),#101012]',
+    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(251,191,36,.3),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(244,63,94,.2),transparent_36%),#101012]',
     halo: 'bg-amber-400/10',
   },
   violet: {
     kicker: 'text-violet-300',
-    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(139,92,246,.22),transparent_37%),radial-gradient(ellipse_at_12%_78%,rgba(59,130,246,.15),transparent_32%),#101012]',
+    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(139,92,246,.3),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(59,130,246,.2),transparent_36%),#101012]',
     halo: 'bg-violet-400/10',
   },
   coral: {
     kicker: 'text-rose-300',
-    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(251,113,133,.22),transparent_37%),radial-gradient(ellipse_at_12%_78%,rgba(249,115,22,.15),transparent_32%),#101012]',
+    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(251,113,133,.3),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(249,115,22,.2),transparent_36%),#101012]',
     halo: 'bg-rose-400/10',
   },
 } satisfies Record<FeatureLandingProps['accent'], Record<string, string>>;

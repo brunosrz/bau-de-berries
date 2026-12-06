@@ -26,7 +26,8 @@ export const Route = createFileRoute('/roadmap')({
       canonicalPath: isEnglish ? '/en/roadmap' : '/roadmap',
       portuguesePath: '/roadmap',
       englishPath: '/en/roadmap',
-      imageAlt: m.meta_image_alt(),
+      imageAlt: m.page_roadmap_image_alt(),
+      imagePath: `/social-card-roadmap-${locale}.png`,
       breadcrumbs: [
         {
           name: isEnglish ? 'Home' : 'Início',
@@ -111,7 +112,7 @@ function RoadmapPage() {
     <main className="min-h-screen overflow-hidden">
       <SiteHeader activePath="/roadmap" />
 
-      <section className="relative isolate border-y border-white/10 bg-[radial-gradient(ellipse_at_80%_0%,rgba(54,123,190,0.16),transparent_45%),#101012]">
+      <section className="relative isolate border-y border-white/10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(139,92,246,.26),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(251,191,36,.16),transparent_36%),#101012]">
         <div className="mx-auto max-w-5xl px-5 py-16 sm:px-8 sm:py-20">
           <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
             {m.page_roadmap_kicker()}

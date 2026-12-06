@@ -18,7 +18,8 @@ export const Route = createFileRoute('/privacy')({
       canonicalPath: isEnglish ? '/en/privacy' : '/privacy',
       portuguesePath: '/privacy',
       englishPath: '/en/privacy',
-      imageAlt: m.meta_image_alt(),
+      imageAlt: m.privacy_page_image_alt(),
+      imagePath: `/social-card-privacy-${locale}.png`,
       breadcrumbs: [
         { name: isEnglish ? 'Home' : 'Início', path: isEnglish ? '/en' : '/' },
         {
@@ -59,7 +60,7 @@ function PrivacyPage() {
   return (
     <main className="min-h-screen overflow-hidden">
       <SiteHeader activePath="/privacy" />
-      <section className="relative isolate border-y border-white/10 bg-[radial-gradient(ellipse_at_80%_0%,rgba(54,123,190,0.16),transparent_45%),#101012]">
+      <section className="relative isolate border-y border-white/10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(56,189,248,.26),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(20,184,166,.17),transparent_36%),#101012]">
         <div className="mx-auto max-w-5xl px-5 py-14 sm:px-8 sm:py-16">
           <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
             {m.privacy_page_kicker()}

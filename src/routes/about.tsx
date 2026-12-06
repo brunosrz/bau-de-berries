@@ -23,6 +23,7 @@ export const Route = createFileRoute('/about')({
       portuguesePath: '/about',
       englishPath: '/en/about',
       imageAlt: m.page_about_image_alt(),
+      imagePath: `/social-card-about-${locale}.png`,
       breadcrumbs: [
         { name: m.nav_home(), path: isEnglish ? '/en' : '/' },
         {

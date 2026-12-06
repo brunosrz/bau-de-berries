@@ -11,7 +11,7 @@ type SeoOptions = {
   portuguesePath: string;
   englishPath: string;
   imageAlt: string;
-  imagePath?: string;
+  imagePath: string;
   imageMimeType?: string;
   imageWidth?: number;
   imageHeight?: number;
@@ -30,7 +30,7 @@ export function createSeoHead({
   portuguesePath,
   englishPath,
   imageAlt,
-  imagePath = `/social-card-${locale}.png`,
+  imagePath,
   imageMimeType = 'image/png',
   imageWidth = 1200,
   imageHeight = 630,
