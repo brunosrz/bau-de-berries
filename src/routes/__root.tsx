@@ -17,7 +17,7 @@ export const Route = createRootRoute({
       meta: [
         { charSet: 'utf-8' },
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-        { name: 'author', content: 'Baú de Berries' },
+        { name: 'author', content: 'Desenvolvedores de Jogos' },
         { name: 'robots', content: 'index, follow, max-image-preview:large' },
         { name: 'theme-color', content: '#09090b' },
         { name: 'referrer', content: 'strict-origin-when-cross-origin' },

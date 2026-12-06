@@ -1,8 +1,6 @@
 # SEO, Google Analytics e Search Console
 
-O Baú de Berries oferece conteúdo em português e inglês nas rotas `/` e `/en`, além do roadmap em `/roadmap` e `/en/roadmap`. Cada página define título, descrição, URL canônica, versões de idioma, prévia social e dados estruturados próprios. O sitemap e o `robots.txt` ficam em `public/`.
-
-O nome público mudou para Baú de Berries. O domínio canônico continua `desenvolvedores-jogos.brunosrz.com` até que um domínio definitivo seja comprado, configurado e redirecionado. Não troque canonical, sitemap ou propriedade do Search Console por um domínio ainda indisponível: prepare o redirecionamento permanente e a verificação da propriedade antes da migração. A estratégia de posicionamento, as consultas prioritárias e as regras de uso da marca estão em [docs/brand-positioning.md](brand-positioning.md).
+O site oferece conteúdo em português e inglês nas rotas `/` e `/en`, além do roadmap em `/roadmap` e `/en/roadmap`. Cada página define título, descrição, URL canônica, versões de idioma, prévia social e dados estruturados próprios. O sitemap e o `robots.txt` ficam em `public/`.
 
 ## Assets de SEO e ilustrações
 

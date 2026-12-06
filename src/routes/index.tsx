@@ -192,7 +192,7 @@ function Home() {
       </div>
 
       <footer className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 border-t border-white/10 px-5 py-7 text-center font-mono text-[9px] tracking-[.16em] text-white/35 uppercase sm:flex-row sm:px-8 sm:text-left">
-        <span>Baú de Berries — {m.footer_line()}</span>
+        <span>Desenvolvedores de Jogos — {m.footer_line()}</span>
         <div className="flex flex-wrap items-center justify-center gap-5 sm:justify-end">
           <a
             href={localizeHref('/roadmap')}
