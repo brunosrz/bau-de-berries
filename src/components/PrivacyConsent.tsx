@@ -60,6 +60,7 @@ export function PrivacyConsent() {
   const [preferences, setPreferences] = useState<Preferences | null>(null);
   const [initialized, setInitialized] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [footerOffset, setFooterOffset] = useState(0);
   const [analyticsDraft, setAnalyticsDraft] = useState(false);
   const analyticsInitialized = useRef(false);
   const pageViewPath = useRef<string | null>(null);
@@ -94,6 +95,33 @@ export function PrivacyConsent() {
     window.addEventListener(OPEN_SETTINGS_EVENT, handleOpen);
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, handleOpen);
   }, [preferences]);
+
+  useEffect(() => {
+    const footer = document.querySelector('footer');
+    if (!footer) {
+      setFooterOffset(0);
+      return;
+    }
+
+    let frame = 0;
+    const updateOffset = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const footerTop = footer.getBoundingClientRect().top;
+        const distanceIntoViewport = window.innerHeight - footerTop;
+        setFooterOffset(Math.max(0, distanceIntoViewport + 12));
+      });
+    };
+
+    updateOffset();
+    window.addEventListener('scroll', updateOffset, { passive: true });
+    window.addEventListener('resize', updateOffset);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', updateOffset);
+      window.removeEventListener('resize', updateOffset);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     if (!initialized || !measurementId || !preferences?.analytics || gpcActive)
@@ -295,7 +323,8 @@ export function PrivacyConsent() {
             setAnalyticsDraft(preferences?.analytics === true && !gpcActive);
             setSettingsOpen(true);
           }}
-          className="fixed right-3 bottom-3 z-40 rounded-full border border-white/10 bg-zinc-950/80 px-3 py-2 font-mono text-[10px] tracking-wide text-white/45 backdrop-blur transition hover:border-white/25 hover:text-white/80"
+          style={{ bottom: `${12 + footerOffset}px` }}
+          className="fixed right-3 z-40 rounded-full border border-white/10 bg-zinc-950/80 px-3 py-2 font-mono text-[10px] tracking-wide text-white/45 backdrop-blur transition-[bottom] duration-300 ease-out hover:border-white/25 hover:text-white/80 motion-reduce:transition-none"
         >
           {m.analytics_settings()}
         </button>
