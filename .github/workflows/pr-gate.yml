@@ -1,6 +1,8 @@
 name: PR Gate
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
     types: [opened, edited, synchronize, reopened]
@@ -34,4 +36,4 @@ jobs:
       - name: Validate title
         run: python utils/checks.py pr-title
         env:
-          PR_TITLE: ${{ inputs.title || github.event.pull_request.title }}
+          PR_TITLE: ${{ inputs.title || github.event.pull_request.title || github.event.head_commit.message }}
