@@ -11,7 +11,6 @@ import changelogEnglish from '../../content/changelog.en.md?raw';
 import release from '../../content/version.json';
 import { createSeoHead } from '../lib/seo.js';
 import { SiteHeader } from '../components/SiteHeader.js';
-import { HeroBackdrop } from '../components/HeroBackdrop.js';
 
 const repositoryUrl = 'https://github.com/brunosrz/desenvolvedores-de-jogos';
 
@@ -113,39 +112,33 @@ function RoadmapPage() {
     <main className="min-h-screen overflow-hidden">
       <SiteHeader activePath="/roadmap" />
 
-      <section className="relative isolate border-y border-white/10 bg-[#101012]">
-        <HeroBackdrop
-          primaryColor="rgba(117, 66, 170, 0.18)"
-          secondaryColor="rgba(217, 145, 46, 0.1)"
-        />
-        <div className="mx-auto max-w-5xl px-5 py-16 sm:px-8 sm:py-20">
-          <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
-            {m.page_roadmap_kicker()}
-          </p>
-          <h1 className="font-display mt-4 max-w-3xl text-4xl leading-[1.02] font-semibold tracking-[-.06em] text-white sm:text-5xl lg:text-6xl">
-            {m.page_roadmap_title()}
-          </h1>
-          <p className="mt-5 max-w-2xl text-base leading-7 text-white/60 sm:text-lg sm:leading-8">
-            {m.page_roadmap_desc()}
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3 text-xs font-medium">
-            <a
-              href="#roadmap"
-              className="rounded-full border border-white/15 px-4 py-2.5 text-white/75 transition hover:border-sky-300/50 hover:text-sky-200"
-            >
-              {m.page_roadmap_nav_roadmap()}
-            </a>
-            <a
-              href="#changelog"
-              className="rounded-full border border-white/15 px-4 py-2.5 text-white/75 transition hover:border-sky-300/50 hover:text-sky-200"
-            >
-              {m.page_roadmap_nav_changelog()}
-            </a>
-          </div>
+      <header className="mx-auto max-w-5xl border-b border-white/10 px-5 pt-9 pb-7 sm:px-8 sm:pt-12 sm:pb-9">
+        <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
+          {m.page_roadmap_kicker()}
+        </p>
+        <h1 className="font-display mt-3 max-w-3xl text-3xl leading-[1.04] font-semibold tracking-[-.06em] text-white sm:text-4xl">
+          {m.page_roadmap_title()}
+        </h1>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-white/60 sm:text-base sm:leading-7">
+          {m.page_roadmap_desc()}
+        </p>
+        <div className="mt-5 flex flex-wrap gap-3 text-xs font-medium">
+          <a
+            href="#roadmap"
+            className="rounded-full border border-white/15 px-4 py-2.5 text-white/75 transition hover:border-sky-300/50 hover:text-sky-200"
+          >
+            {m.page_roadmap_nav_roadmap()}
+          </a>
+          <a
+            href="#changelog"
+            className="rounded-full border border-white/15 px-4 py-2.5 text-white/75 transition hover:border-sky-300/50 hover:text-sky-200"
+          >
+            {m.page_roadmap_nav_changelog()}
+          </a>
         </div>
-      </section>
+      </header>
 
-      <div className="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
+      <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
         <section
           id="roadmap"
           className="scroll-mt-8 rounded-3xl border border-white/10 bg-white/[.025] p-6 sm:p-9"
