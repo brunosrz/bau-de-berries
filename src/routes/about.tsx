@@ -118,7 +118,7 @@ function AboutPage() {
             </span>
             {m.hero_kicker()}
           </div>
-          <h1 className="font-display max-w-[12ch] text-[clamp(3.25rem,8vw,5.75rem)] leading-[.94] font-semibold tracking-[-.08em] text-white">
+          <h1 className="font-display max-w-[12ch] text-[clamp(3rem,5vw,3.75rem)] leading-[.96] font-semibold tracking-[-.075em] text-white">
             <span className="block">{m.hero_line_one()}</span>
             <span className="mt-1 block bg-gradient-to-r from-amber-200 via-rose-300 to-violet-300 bg-clip-text text-transparent">
               {m.hero_line_two()}

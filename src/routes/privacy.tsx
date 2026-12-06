@@ -65,7 +65,7 @@ function PrivacyPage() {
           <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
             {m.privacy_page_kicker()}
           </p>
-          <h1 className="font-display mt-4 max-w-3xl text-4xl leading-[1.02] font-semibold tracking-[-.06em] text-white sm:text-6xl">
+          <h1 className="font-display mt-4 max-w-3xl text-4xl leading-[1.02] font-semibold tracking-[-.06em] text-white sm:text-5xl lg:text-6xl">
             {m.privacy_page_title()}
           </h1>
           <p className="mt-5 max-w-2xl text-base leading-7 text-white/60 sm:text-lg sm:leading-8">

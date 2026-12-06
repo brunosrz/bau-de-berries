@@ -126,7 +126,7 @@ function Home() {
             <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase sm:text-xs">
               {m.home_kicker()}
             </p>
-            <h1 className="font-display mt-5 text-5xl leading-[.98] font-semibold tracking-[-.075em] text-white sm:text-7xl lg:text-6xl">
+            <h1 className="font-display mt-5 text-4xl leading-[.98] font-semibold tracking-[-.075em] text-white sm:text-5xl lg:text-6xl">
               <span className="block">{m.home_title_line_one()}</span>
               <span className="mt-2 block bg-gradient-to-r from-amber-200 via-rose-300 to-violet-300 bg-clip-text text-transparent">
                 {m.home_title_line_two()}

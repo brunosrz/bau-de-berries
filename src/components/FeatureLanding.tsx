@@ -63,7 +63,7 @@ export function FeatureLanding({
             >
               {kicker}
             </p>
-            <h1 className="font-display mt-5 text-4xl leading-[1.04] font-semibold tracking-[-.065em] text-white sm:text-6xl lg:text-7xl">
+            <h1 className="font-display mt-5 text-4xl leading-[1.04] font-semibold tracking-[-.065em] text-white sm:text-5xl lg:text-6xl">
               {title}
             </h1>
             <p className="mt-6 max-w-2xl text-base leading-7 text-white/60 sm:text-lg sm:leading-8">
