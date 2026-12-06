@@ -11,6 +11,7 @@ import changelogEnglish from '../../content/changelog.en.md?raw';
 import release from '../../content/version.json';
 import { createSeoHead } from '../lib/seo.js';
 import { SiteHeader } from '../components/SiteHeader.js';
+import { HeroBackdrop } from '../components/HeroBackdrop.js';
 
 const repositoryUrl = 'https://github.com/brunosrz/desenvolvedores-de-jogos';
 
@@ -112,7 +113,11 @@ function RoadmapPage() {
     <main className="min-h-screen overflow-hidden">
       <SiteHeader activePath="/roadmap" />
 
-      <section className="relative isolate border-y border-white/10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(139,92,246,.26),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(251,191,36,.16),transparent_36%),#101012]">
+      <section className="relative isolate border-y border-white/10 bg-[#101012]">
+        <HeroBackdrop
+          primaryColor="rgba(139, 92, 246, 0.26)"
+          secondaryColor="rgba(251, 191, 36, 0.16)"
+        />
         <div className="mx-auto max-w-5xl px-5 py-16 sm:px-8 sm:py-20">
           <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
             {m.page_roadmap_kicker()}

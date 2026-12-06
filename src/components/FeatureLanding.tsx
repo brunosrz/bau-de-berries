@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { FallbackImage } from './FallbackImage.js';
+import { HeroBackdrop } from './HeroBackdrop.js';
 import { m } from '../paraglide/messages.js';
 import { localizeHref } from '../paraglide/runtime.js';
 import { SiteHeader } from './SiteHeader.js';
@@ -18,22 +19,26 @@ type FeatureLandingProps = {
 const accentStyles = {
   sky: {
     kicker: 'text-sky-300',
-    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(56,189,248,.3),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(20,184,166,.2),transparent_36%),#101012]',
+    primaryColor: 'rgba(56, 189, 248, 0.3)',
+    secondaryColor: 'rgba(20, 184, 166, 0.2)',
     halo: 'bg-sky-400/10',
   },
   amber: {
     kicker: 'text-amber-200',
-    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(251,191,36,.3),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(244,63,94,.2),transparent_36%),#101012]',
+    primaryColor: 'rgba(251, 191, 36, 0.3)',
+    secondaryColor: 'rgba(244, 63, 94, 0.2)',
     halo: 'bg-amber-400/10',
   },
   violet: {
     kicker: 'text-violet-300',
-    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(139,92,246,.3),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(59,130,246,.2),transparent_36%),#101012]',
+    primaryColor: 'rgba(139, 92, 246, 0.3)',
+    secondaryColor: 'rgba(59, 130, 246, 0.2)',
     halo: 'bg-violet-400/10',
   },
   coral: {
     kicker: 'text-rose-300',
-    glow: 'bg-[radial-gradient(ellipse_at_78%_45%,rgba(251,113,133,.3),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(249,115,22,.2),transparent_36%),#101012]',
+    primaryColor: 'rgba(251, 113, 133, 0.3)',
+    secondaryColor: 'rgba(249, 115, 22, 0.2)',
     halo: 'bg-rose-400/10',
   },
 } satisfies Record<FeatureLandingProps['accent'], Record<string, string>>;
@@ -53,9 +58,11 @@ export function FeatureLanding({
   return (
     <main className="min-h-screen overflow-hidden bg-[#09090b] text-white">
       <SiteHeader activePath={activePath} />
-      <section
-        className={`relative isolate min-h-[calc(100svh-5rem)] border-y border-white/10 ${styles.glow}`}
-      >
+      <section className="relative isolate min-h-[calc(100svh-5rem)] border-y border-white/10 bg-[#101012]">
+        <HeroBackdrop
+          primaryColor={styles.primaryColor}
+          secondaryColor={styles.secondaryColor}
+        />
         <div className="mx-auto grid min-h-[calc(100svh-5rem)] max-w-7xl items-center gap-12 px-5 py-16 sm:px-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:py-20">
           <div className="max-w-3xl">
             <p

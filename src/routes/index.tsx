@@ -5,6 +5,7 @@ import { SiteHeader } from '../components/SiteHeader.js';
 import { createSeoHead } from '../lib/seo.js';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
+import { HeroBackdrop } from '../components/HeroBackdrop.js';
 
 export const Route = createFileRoute('/')({
   head: () => {
@@ -120,7 +121,11 @@ function Home() {
     <main className="overflow-hidden bg-[#09090b] text-white">
       <SiteHeader activePath="/" />
 
-      <section className="relative isolate overflow-hidden border-y border-white/10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(139,92,246,.2),transparent_37%),radial-gradient(ellipse_at_12%_78%,rgba(249,115,22,.15),transparent_32%),#101012]">
+      <section className="relative isolate overflow-hidden border-y border-white/10 bg-[#101012]">
+        <HeroBackdrop
+          primaryColor="rgba(139, 92, 246, 0.2)"
+          secondaryColor="rgba(249, 115, 22, 0.15)"
+        />
         <div className="mx-auto grid min-h-[min(760px,calc(100svh-5rem))] max-w-7xl items-center gap-8 px-5 py-14 sm:px-8 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,.7fr)] lg:gap-4 lg:py-16">
           <div className="relative z-10 max-w-3xl">
             <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase sm:text-xs">

@@ -6,6 +6,7 @@ import { getLocale, localizeHref } from '../paraglide/runtime.js';
 import { openPrivacySettings } from '../components/PrivacyConsent.js';
 import { createSeoHead } from '../lib/seo.js';
 import { SiteHeader } from '../components/SiteHeader.js';
+import { HeroBackdrop } from '../components/HeroBackdrop.js';
 
 export const Route = createFileRoute('/privacy')({
   head: () => {
@@ -60,7 +61,11 @@ function PrivacyPage() {
   return (
     <main className="min-h-screen overflow-hidden">
       <SiteHeader activePath="/privacy" />
-      <section className="relative isolate border-y border-white/10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(56,189,248,.26),transparent_42%),radial-gradient(ellipse_at_12%_78%,rgba(20,184,166,.17),transparent_36%),#101012]">
+      <section className="relative isolate border-y border-white/10 bg-[#101012]">
+        <HeroBackdrop
+          primaryColor="rgba(56, 189, 248, 0.26)"
+          secondaryColor="rgba(20, 184, 166, 0.17)"
+        />
         <div className="mx-auto max-w-5xl px-5 py-14 sm:px-8 sm:py-16">
           <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
             {m.privacy_page_kicker()}

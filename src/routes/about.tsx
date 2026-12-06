@@ -9,6 +9,7 @@ import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
 import { createSeoHead } from '../lib/seo.js';
 import { SiteHeader } from '../components/SiteHeader.js';
+import { HeroBackdrop } from '../components/HeroBackdrop.js';
 
 export const Route = createFileRoute('/about')({
   head: () => {
@@ -104,7 +105,7 @@ function AboutPage() {
         id="top"
         className="relative isolate mx-auto grid min-h-[calc(100svh-5rem)] max-w-7xl items-center gap-5 px-5 py-12 sm:px-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(25rem,0.95fr)] lg:gap-2 lg:py-8"
       >
-        <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(117,66,170,0.2),transparent_37%),radial-gradient(ellipse_at_12%_78%,rgba(207,67,71,0.12),transparent_32%)]" />
+        <HeroBackdrop />
         <motion.div
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
