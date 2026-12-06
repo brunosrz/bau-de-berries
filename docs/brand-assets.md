@@ -2,7 +2,7 @@
 
 Os SVGs mantêm textos, fundos e composição editáveis; ilustrações raster transparentes são encaixadas neles para gerar os PNGs finais. Os banners divulgam a comunidade atual; nenhum anuncia fórum, loja ou publicadora já disponíveis.
 
-Os dez banners exibidos abaixo ainda são estudos de composição que reutilizam o asset do baú. A próxima série terá um asset próprio para cada tema, conforme o [plano de arte dos banners](banner-art-direction.md).
+Cada um dos dez banners tem um PNG transparente próprio, incorporado ao SVG que define texto, cores e composição. Os arquivos finais em SVG e PNG estão listados abaixo; os briefings e textos estão no [plano de arte dos banners](banner-art-direction.md).
 
 O baú contém apenas moedas Berries. A frase “O tesouro somos nós” fala dos devs e da comunidade; ela não representa pessoas guardadas dentro do baú.
 
@@ -16,7 +16,7 @@ Fontes vetoriais: [marca quadrada](../public/brand/bau-de-berries-marca.svg) · 
 
 Avatar quadrado para o grupo do WhatsApp: [PNG 512 × 512](../public/brand/whatsapp-grupo.png) · [SVG](../public/brand/whatsapp-grupo.svg).
 
-Ilustração raster original do baú com moedas, usada na identidade da marca e nos estudos atuais: [PNG transparente](../public/brand/banners/assets/bau-de-berries-bau.png).
+Ilustração raster original do baú com moedas Berries, usada somente na marca, no avatar e nos favicons: [PNG transparente](../public/brand/banners/assets/bau-de-berries-bau.png).
 
 ## Banners de campanha
 
@@ -62,4 +62,4 @@ Arquivos em SVG e PNG, todos com 1200 × 630 px:
 
 ![Festival de Jogos](../public/brand/banners/10-festival-de-jogos.png)
 
-Os arquivos-fonte ficam em `public/brand/`. Para editar textos, paletas ou estilos, ajuste `utils/generate_seo_assets.py` e rode `pnpm seo:assets`; SVGO aplica formatação aos SVGs no pre-commit. Na série planejada, cada SVG vai compor seu próprio asset transparente e gerar ao lado o PNG pronto para publicação.
+Os SVGs e PNGs transparentes ficam em `public/brand/`. Os dez assets próprios são `01-feira-de-mundos.png`, `02-controle-pixel.png`, `03-dev-gato-cafe.png`, `04-mapa-de-prototipo.png`, `05-arcade-gameplay.png`, `06-pet-jogo-cozy.png`, `07-impressao-independente.png`, `08-build-low-poly.png`, `09-mesa-de-criacao.png` e `10-comunidade-festival.png`, dentro de `public/brand/banners/assets/`. Para editar textos, paletas ou estilos, ajuste `utils/generate_seo_assets.py` e rode `pnpm seo:assets`; SVGO aplica formatação aos SVGs no pre-commit.

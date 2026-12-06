@@ -23,11 +23,13 @@ INK = "#151116"
 class BannerStyle(TypedDict):
     slug: str
     name: str
+    asset: str
     background: str
     accent: str
     secondary: str
     headline: tuple[str, str]
     detail: str
+    cta: str
     art: str
 
 
@@ -35,108 +37,128 @@ BANNER_STYLES: list[BannerStyle] = [
     {
         "slug": "feira-de-mundos",
         "name": "Feira de mundos",
+        "asset": "01-feira-de-mundos.png",
         "background": "#211716",
         "accent": "#f1bd5b",
         "secondary": "#ee7d83",
-        "headline": ("Ideias que viram", "jogos e jornadas."),
-        "detail": "Comunidade brasileira de desenvolvimento de jogos",
+        "headline": ("Cada dev,", "um universo."),
+        "detail": "Uma comunidade brasileira para quem cria jogos.",
+        "cta": "Conheça a comunidade",
         "art": "feira",
     },
     {
         "slug": "pixelaria",
         "name": "Pixelaria",
+        "asset": "02-controle-pixel.png",
         "background": "#171329",
         "accent": "#e99bff",
         "secondary": "#73e8c5",
-        "headline": ("Cada projeto", "abre um mundo."),
-        "detail": "Compartilhe o que você está criando",
+        "headline": ("Seu jogo começa", "com um pixel."),
+        "detail": "Ideias, protótipos e aprendizado compartilhado.",
+        "cta": "Compartilhe o que está criando",
         "art": "pixel",
     },
     {
         "slug": "oficina-de-jogos",
         "name": "Oficina de jogos",
+        "asset": "03-dev-gato-cafe.png",
         "background": "#102334",
         "accent": "#8cdbef",
         "secondary": "#f1bd5b",
-        "headline": ("Jogos se fazem", "em comunidade."),
-        "detail": "Troque ideias, tire dúvidas e mostre seu projeto",
+        "headline": ("Build feita.", "Café servido."),
+        "detail": "Seu projeto também pode avançar com uma boa conversa.",
+        "cta": "Troque uma ideia com a gente",
         "art": "blueprint",
     },
     {
         "slug": "mapa-de-aventuras",
         "name": "Mapa de aventuras",
+        "asset": "04-mapa-de-prototipo.png",
         "background": "#202015",
         "accent": "#e8c76c",
         "secondary": "#b2d18f",
-        "headline": ("Toda jornada", "começa criando."),
-        "detail": "Um ponto de encontro para quem faz jogos",
+        "headline": ("Toda jornada", "começa no papel."),
+        "detail": "Rascunhe, teste, mude o caminho e continue.",
+        "cta": "Converse com outros devs",
         "art": "mapa",
     },
     {
         "slug": "arcade-noturno",
         "name": "Arcade noturno",
+        "asset": "05-arcade-gameplay.png",
         "background": "#100d24",
         "accent": "#fa66c5",
         "secondary": "#63eaff",
-        "headline": ("Crie seu jogo.", "Chame a galera."),
-        "detail": "Projetos independentes e conversas de devs",
+        "headline": ("Crie. Teste.", "Jogue de novo."),
+        "detail": "Desenvolvimento de jogos feito em comunidade.",
+        "cta": "Entre no grupo",
         "art": "arcade",
     },
     {
         "slug": "colheita-cosmica",
         "name": "Colheita cósmica",
+        "asset": "06-pet-jogo-cozy.png",
         "background": "#101623",
         "accent": "#f3aa70",
         "secondary": "#ca9bfa",
-        "headline": ("Mundos novos", "nascem de ideias."),
-        "detail": "Encontre gente que também vive criando jogos",
+        "headline": ("Toda ideia", "merece crescer."),
+        "detail": "Errar, aprender e criar também faz parte da jornada.",
+        "cta": "Venha criar com a gente",
         "art": "cosmico",
     },
     {
         "slug": "impressao-independente",
         "name": "Impressão independente",
+        "asset": "07-impressao-independente.png",
         "background": "#2b1721",
         "accent": "#ffb1a4",
         "secondary": "#f1c75b",
         "headline": ("Feito por devs.", "Cresce em grupo."),
-        "detail": "Uma comunidade aberta a projetos de todo tamanho",
+        "detail": "Mostre seu projeto e compartilhe o processo.",
+        "cta": "Apresente seu jogo",
         "art": "risografia",
     },
     {
         "slug": "mundos-em-construcao",
         "name": "Mundos em construção",
+        "asset": "08-build-low-poly.png",
         "background": "#12251f",
         "accent": "#8fe0b2",
         "secondary": "#f1bd5b",
-        "headline": ("Seu próximo jogo", "começa por aqui."),
-        "detail": "Ajuda, ideias e projetos próprios em movimento",
+        "headline": ("Seu mundo", "começa numa build."),
+        "detail": "Cada protótipo abre um caminho novo.",
+        "cta": "Compartilhe seu projeto",
         "art": "isometrico",
     },
     {
         "slug": "bazar-de-criadores",
         "name": "Bazar de criadores",
+        "asset": "09-mesa-de-criacao.png",
         "background": "#21182c",
         "accent": "#d5a4ff",
         "secondary": "#ffcf70",
-        "headline": ("Uma comunidade", "cheia de mundos."),
-        "detail": "Desenvolvimento de jogos independente no Brasil",
+        "headline": ("Projetos diferentes.", "Uma comunidade."),
+        "detail": "Arte, código, áudio e ideias na mesma conversa.",
+        "cta": "Encontre sua turma",
         "art": "colagem",
     },
     {
         "slug": "festival-de-jogos",
         "name": "Festival de jogos",
+        "asset": "10-comunidade-festival.png",
         "background": "#211526",
         "accent": "#ff9f6e",
         "secondary": "#ffda71",
-        "headline": ("Jogo bom", "também é feito junto."),
+        "headline": ("O tesouro", "somos nós."),
         "detail": "Conheça o Baú de Berries e venha criar com a gente",
+        "cta": "Conheça a comunidade",
         "art": "festival",
     },
 ]
 
 
-def chest_image(href: str, x: int, y: int, size: int) -> str:
-    """Place the painted chest asset into a vector composition."""
+def raster_image(href: str, x: int, y: int, size: int) -> str:
+    """Place a transparent raster illustration into a vector composition."""
     return (
         f'<image href="{href}" x="{x}" y="{y}" width="{size}" '
         f'height="{size}" preserveAspectRatio="xMidYMid meet"/>'
@@ -181,7 +203,7 @@ def icon_svg(chest_href: str) -> str:
   {defs(ACCENT, BERRY, INK)}
   <rect x="14" y="14" width="484" height="484" rx="138" fill="url(#sky)" stroke="{ACCENT}" stroke-opacity=".65" stroke-width="5"/>
   <circle cx="256" cy="250" r="190" fill="url(#halo)"/>
-  {chest_image(chest_href, 20, 20, 472)}
+  {raster_image(chest_href, 20, 20, 472)}
   <path d="M130 410h252" stroke="{ACCENT}" stroke-opacity=".5" stroke-width="4" stroke-linecap="round"/>
 </svg>\n'''
 
@@ -190,7 +212,7 @@ def wordmark_svg() -> str:
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
   <title id="title">{NAME}</title><desc id="desc">Baú aberto de moedas Berries e a frase O tesouro somos nós.</desc>
   {defs(ACCENT, BERRY, INK)}
-  {chest_image("banners/assets/bau-de-berries-bau.png", 14, 0, 320)}
+  {raster_image("banners/assets/bau-de-berries-bau.png", 14, 0, 320)}
   <text x="360" y="143" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">BAÚ DE</text>
   <text x="360" y="232" fill="url(#word)" font-family="Space Grotesk, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">BERRIES</text>
   <text x="365" y="278" fill="#c7bbc8" font-family="Space Grotesk, sans-serif" font-size="21" letter-spacing="3">O TESOURO SOMOS NÓS · COMUNIDADE DE JOGOS</text>
@@ -204,10 +226,12 @@ def banner_svg(style: BannerStyle, index: int) -> str:
     headline = [escape(line) for line in style["headline"]]
     name = escape(style["name"])
     detail = escape(style["detail"])
+    cta = escape(style["cta"])
+    cta_width = min(max(len(style["cta"]) * 9 + 44, 170), 350)
     text_color = "#fff8f0"
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
   <title id="title">{NAME} — {name}</title>
-  <desc id="desc">{detail}. Um baú de moedas Berries celebra a comunidade de quem cria jogos.</desc>
+  <desc id="desc">{detail}. Uma ilustração original celebra diferentes formas de criar jogos em comunidade.</desc>
   {defs(accent, secondary, bg)}
   <rect width="1200" height="630" fill="url(#sky)"/>
   <circle cx="940" cy="314" r="340" fill="url(#halo)"/>
@@ -219,8 +243,10 @@ def banner_svg(style: BannerStyle, index: int) -> str:
   <text x="58" y="306" fill="url(#word)" font-family="Space Grotesk, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.8">{headline[1]}</text>
   <path d="M60 350h88" stroke="{accent}" stroke-width="4" stroke-linecap="round"/>
   <text x="58" y="398" fill="#e9e0e9" font-family="Space Grotesk, sans-serif" font-size="19">{detail}</text>
+  <rect x="58" y="438" width="{cta_width}" height="52" rx="26" fill="{accent}"/>
+  <text x="{58 + cta_width // 2}" y="471" text-anchor="middle" fill="#151116" font-family="Space Grotesk, sans-serif" font-size="16" font-weight="700">{cta}</text>
   <text x="58" y="564" fill="#c6bbc8" font-family="DM Mono, monospace" font-size="12" letter-spacing="1.2">O TESOURO SOMOS NÓS · DESENVOLVIMENTO DE JOGOS</text>
-  {chest_image("assets/bau-de-berries-bau.png", 680, 60, 500)}
+  {raster_image(f"assets/{style['asset']}", 680, 60, 500)}
   <path d="M58 590h1084" stroke="#ffffff" stroke-opacity=".12"/>
   <text x="1140" y="615" text-anchor="end" fill="#fff8f0" fill-opacity=".55" font-family="DM Mono, monospace" font-size="10">{index:02d} / 10</text>
 </svg>\n'''
@@ -256,7 +282,7 @@ def social_card_svg(locale: str) -> str:
   <text x="76" y="226" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="67" font-weight="700" letter-spacing="-3">{line_one}</text>
   <text x="76" y="306" fill="url(#word)" font-family="Space Grotesk, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.7">{line_two}</text>
   <text x="80" y="367" fill="#d0c6d1" font-family="Space Grotesk, sans-serif" font-size="19">{detail}</text>
-  {chest_image("brand/banners/assets/bau-de-berries-bau.png", 680, 60, 490)}
+  {raster_image("brand/banners/assets/10-comunidade-festival.png", 680, 60, 490)}
   <text x="80" y="532" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="700">BAÚ DE <tspan fill="{ACCENT}">BERRIES</tspan></text>
   <text x="80" y="561" fill="#c7bbc8" font-family="DM Mono, monospace" font-size="11" letter-spacing="1.8">{closing}</text>
 </svg>\n'''

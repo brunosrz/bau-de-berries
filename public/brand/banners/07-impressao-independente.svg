@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" aria-labelledby="title desc" viewBox="0 0 1200 630">
   <title>Baú de Berries — Impressão independente</title>
   <desc>
-    Uma comunidade aberta a projetos de todo tamanho. Um baú de moedas Berries celebra a comunidade de quem cria jogos.
+    Mostre seu projeto e compartilhe o processo.. Uma ilustração original celebra diferentes formas de criar jogos em comunidade.
   </desc>
   <defs>
     <linearGradient id="a" x1="0" x2="1" y1="0" y2="1">
@@ -28,9 +28,11 @@
   <text x="58" y="236" fill="#fff8f0" font-family="Space Grotesk, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.8">Feito por devs.</text>
   <text x="58" y="306" fill="url(#c)" font-family="Space Grotesk, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.8">Cresce em grupo.</text>
   <path stroke="#ffb1a4" stroke-linecap="round" stroke-width="4" d="M60 350h88"/>
-  <text x="58" y="398" fill="#e9e0e9" font-family="Space Grotesk, sans-serif" font-size="19">Uma comunidade aberta a projetos de todo tamanho</text>
+  <text x="58" y="398" fill="#e9e0e9" font-family="Space Grotesk, sans-serif" font-size="19">Mostre seu projeto e compartilhe o processo.</text>
+  <rect width="206" height="52" x="58" y="438" fill="#ffb1a4" rx="26"/>
+  <text x="161" y="471" fill="#151116" font-family="Space Grotesk, sans-serif" font-size="16" font-weight="700" text-anchor="middle">Apresente seu jogo</text>
   <text x="58" y="564" fill="#c6bbc8" font-family="DM Mono, monospace" font-size="12" letter-spacing="1.2">O TESOURO SOMOS NÓS · DESENVOLVIMENTO DE JOGOS</text>
-  <image width="500" height="500" x="680" y="60" href="assets/bau-de-berries-bau.png"/>
+  <image width="500" height="500" x="680" y="60" href="assets/07-impressao-independente.png"/>
   <path stroke="#fff" stroke-opacity=".12" d="M58 590h1084"/>
   <text x="1140" y="615" fill="#fff8f0" fill-opacity=".55" font-family="DM Mono, monospace" font-size="10" text-anchor="end">07 / 10</text>
 </svg>

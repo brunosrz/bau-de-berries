@@ -1,6 +1,6 @@
 # Plano de arte dos banners do Baú de Berries
 
-Este documento define a próxima série de dez banners. Cada peça terá uma ilustração principal própria: o baú com moedas fica reservado ao símbolo da marca e não será repetido como assunto dos banners. Os briefings e textos abaixo são propostas para revisão antes de produzir os assets.
+Este documento registra a série produzida de dez banners. Cada peça tem uma ilustração principal própria: o baú com moedas fica reservado ao símbolo da marca e não é repetido como assunto dos banners. Os briefings orientaram a produção dos assets e os textos foram aplicados nas composições finais.
 
 ## Direção geral
 
@@ -195,12 +195,11 @@ Este documento define a próxima série de dez banners. Cada peça terá uma ilu
 
 **Arquivo previsto:** `assets/10-comunidade-festival.png`.
 
-## Produção depois da revisão
+## Produção concluída
 
-1. Revisar os dez textos, assets e direções visuais deste plano.
-2. Produzir dez PNGs transparentes separados, sem títulos nem logos, usando cada briefing como prompt próprio.
-3. Conferir o recorte, a legibilidade em 1200 × 630 e a distinção entre as dez cenas.
-4. Atualizar o gerador para associar cada banner ao seu próprio PNG, mantendo a composição gráfica e tipográfica em SVG.
-5. Renderizar os dez PNGs finais, conferir a galeria e só então substituir as prévias atuais.
+1. Os dez PNGs transparentes foram produzidos individualmente, sem títulos nem logos.
+2. O gerador associa cada banner ao seu próprio asset e mantém textos, fundo e grafismos em SVG.
+3. Os SVGs finais são renderizados em PNG 1200 × 630 para publicação.
+4. Os cards sociais usam a arte da comunidade (banner 10); o baú permanece somente na marca, no avatar e nos favicons.
 
-Até essa revisão, os banners já existentes são estudos de composição, não a série final de assets.
+Os arquivos finais, a galeria e os nomes dos assets estão em [Materiais da marca](brand-assets.md). Para regenerar as composições depois de editar SVGs ou textos, rode `pnpm seo:assets`.
