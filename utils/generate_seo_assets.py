@@ -1,379 +1,189 @@
 #!/usr/bin/env python3
-"""Generate the Baú de Berries identity, SEO cards, and campaign banners."""
+"""Generate localized, route-specific social cards and site icons."""
 
-from __future__ import annotations
-
-import base64
 import struct
 import subprocess
 from html import escape
 from pathlib import Path
-from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "public"
-BRAND = PUBLIC / "brand"
-BANNERS = BRAND / "banners"
 
-NAME = "Baú de Berries"
-ACCENT = "#f1bd5b"
-BERRY = "#d95c85"
-INK = "#151116"
-
-
-class BannerStyle(TypedDict):
-    slug: str
-    name: str
-    asset: str
-    background: str
-    accent: str
-    secondary: str
-    headline: tuple[str, str]
-    detail: str
-    cta: str
-    art: str
-
-
-BANNER_STYLES: list[BannerStyle] = [
-    {
-        "slug": "feira-de-mundos",
-        "name": "Feira de mundos",
-        "asset": "01-feira-de-mundos.png",
-        "background": "#211716",
-        "accent": "#f1bd5b",
-        "secondary": "#ee7d83",
-        "headline": ("Cada dev,", "um universo."),
-        "detail": "Uma comunidade brasileira para quem cria jogos.",
-        "cta": "Conheça a comunidade",
-        "art": "feira",
+# Each public page gets its own message and illustration in both languages.
+CARDS = {
+    "home": {
+        "asset": "home-developer.png",
+        "accent": "#38bdf8",
+        "pt": ("Jogos nascem de ideias.", "Crescem em comunidade.", "Um lugar para criar, conversar e", "descobrir jogos independentes."),
+        "en": ("Games begin with ideas.", "They grow in community.", "A place to create, connect, and", "discover independent games."),
     },
-    {
-        "slug": "pixelaria",
-        "name": "Pixelaria",
-        "asset": "02-controle-pixel.png",
-        "background": "#171329",
-        "accent": "#e99bff",
-        "secondary": "#73e8c5",
-        "headline": ("Seu jogo começa", "com um pixel."),
-        "detail": "Ideias, protótipos e aprendizado compartilhado.",
-        "cta": "Compartilhe o que está criando",
-        "art": "pixel",
+    "about": {
+        "asset": "community-testing.png",
+        "accent": "#34d399",
+        "pt": ("Uma comunidade.", "Cada dev, seu jogo.", "Conheça as pessoas e os projetos", "que fazem parte dessa jornada."),
+        "en": ("One community.", "Every dev, their game.", "Meet the people and projects", "that make up this journey."),
     },
-    {
-        "slug": "oficina-de-jogos",
-        "name": "Oficina de jogos",
-        "asset": "03-dev-gato-cafe.png",
-        "background": "#102334",
-        "accent": "#8cdbef",
-        "secondary": "#f1bd5b",
-        "headline": ("Build feita.", "Café servido."),
-        "detail": "Seu projeto também pode avançar com uma boa conversa.",
-        "cta": "Troque uma ideia com a gente",
-        "art": "blueprint",
+    "forum": {
+        "asset": "forum-feedback.png",
+        "accent": "#38bdf8",
+        "pt": ("Ideias crescem", "na conversa.", "Troque experiências e compartilhe", "seus projetos com outros devs."),
+        "en": ("Ideas grow", "through conversation.", "Exchange experience and share", "your projects with other developers."),
     },
-    {
-        "slug": "mapa-de-aventuras",
-        "name": "Mapa de aventuras",
-        "asset": "04-mapa-de-prototipo.png",
-        "background": "#202015",
-        "accent": "#e8c76c",
-        "secondary": "#b2d18f",
-        "headline": ("Toda jornada", "começa no papel."),
-        "detail": "Rascunhe, teste, mude o caminho e continue.",
-        "cta": "Converse com outros devs",
-        "art": "mapa",
+    "store": {
+        "asset": "store-discovery.png",
+        "accent": "#fbbf24",
+        "pt": ("Criações independentes.", "Novas descobertas.", "Encontre jogos, assets e projetos", "feitos por quem cria."),
+        "en": ("Independent creations.", "New discoveries.", "Find games, assets, and projects", "made by their creators."),
     },
-    {
-        "slug": "arcade-noturno",
-        "name": "Arcade noturno",
-        "asset": "05-arcade-gameplay.png",
-        "background": "#100d24",
-        "accent": "#fa66c5",
-        "secondary": "#63eaff",
-        "headline": ("Crie. Teste.", "Jogue de novo."),
-        "detail": "Desenvolvimento de jogos feito em comunidade.",
-        "cta": "Entre no grupo",
-        "art": "arcade",
+    "compilado": {
+        "asset": "weekly-editorial.png",
+        "accent": "#a78bfa",
+        "pt": ("A semana dos jogos,", "em um só lugar.", "Notícias, novidades e lançamentos", "no Compilado semanal."),
+        "en": ("This week in games,", "in one place.", "News, updates, and releases", "in the weekly Compilation."),
     },
-    {
-        "slug": "colheita-cosmica",
-        "name": "Colheita cósmica",
-        "asset": "06-pet-jogo-cozy.png",
-        "background": "#101623",
-        "accent": "#f3aa70",
-        "secondary": "#ca9bfa",
-        "headline": ("Toda ideia", "merece crescer."),
-        "detail": "Errar, aprender e criar também faz parte da jornada.",
-        "cta": "Venha criar com a gente",
-        "art": "cosmico",
+    "podcast": {
+        "asset": "podcast.png",
+        "accent": "#fb7185",
+        "pt": ("Boas conversas", "sobre jogos.", "Compilado, gameplays e entrevistas", "com quem desenvolve."),
+        "en": ("Good conversations", "about games.", "Compilation, gameplay, and interviews", "with game developers."),
     },
-    {
-        "slug": "impressao-independente",
-        "name": "Impressão independente",
-        "asset": "07-impressao-independente.png",
-        "background": "#2b1721",
-        "accent": "#ffb1a4",
-        "secondary": "#f1c75b",
-        "headline": ("Feito por devs.", "Cresce em grupo."),
-        "detail": "Mostre seu projeto e compartilhe o processo.",
-        "cta": "Apresente seu jogo",
-        "art": "risografia",
+    "roadmap": {
+        "asset": None,
+        "accent": "#fbbf24",
+        "pt": ("Uma jornada", "em construção.", "Acompanhe os planos e as", "atualizações da comunidade."),
+        "en": ("A journey", "taking shape.", "Follow the community's plans", "and updates."),
     },
-    {
-        "slug": "mundos-em-construcao",
-        "name": "Mundos em construção",
-        "asset": "08-build-low-poly.png",
-        "background": "#12251f",
-        "accent": "#8fe0b2",
-        "secondary": "#f1bd5b",
-        "headline": ("Seu mundo", "começa numa build."),
-        "detail": "Cada protótipo abre um caminho novo.",
-        "cta": "Compartilhe seu projeto",
-        "art": "isometrico",
+    "privacy": {
+        "asset": None,
+        "accent": "#34d399",
+        "pt": ("Privacidade", "com clareza.", "Entenda como o site trata dados", "e controle suas preferências."),
+        "en": ("Privacy", "with clarity.", "Learn how the site handles data", "and manage your preferences."),
     },
-    {
-        "slug": "bazar-de-criadores",
-        "name": "Bazar de criadores",
-        "asset": "09-mesa-de-criacao.png",
-        "background": "#21182c",
-        "accent": "#d5a4ff",
-        "secondary": "#ffcf70",
-        "headline": ("Projetos diferentes.", "Uma comunidade."),
-        "detail": "Arte, código, áudio e ideias na mesma conversa.",
-        "cta": "Encontre sua turma",
-        "art": "colagem",
-    },
-    {
-        "slug": "festival-de-jogos",
-        "name": "Festival de jogos",
-        "asset": "10-comunidade-festival.png",
-        "background": "#211526",
-        "accent": "#ff9f6e",
-        "secondary": "#ffda71",
-        "headline": ("O tesouro", "somos nós."),
-        "detail": "Conheça o Baú de Berries e venha criar com a gente",
-        "cta": "Conheça a comunidade",
-        "art": "festival",
-    },
-]
+}
 
 
-def raster_image(href: str, x: int, y: int, size: int, *, embed: bool = False) -> str:
-    """Place a transparent raster illustration into a vector composition."""
-    if embed:
-        candidates = (PUBLIC / href, BRAND / href, BANNERS / href)
-        image_path = next((path for path in candidates if path.is_file()), None)
-        if image_path is None:
-            raise FileNotFoundError(f"Could not resolve SVG image asset: {href}")
-        encoded_image = base64.b64encode(image_path.read_bytes()).decode("ascii")
-        href = f"data:image/png;base64,{encoded_image}"
+def icon_svg() -> str:
+    return """<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#211716"/><stop offset="1" stop-color="#151116"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe39a"/><stop offset="1" stop-color="#d99b32"/></linearGradient></defs>
+  <rect x="12" y="12" width="488" height="488" rx="128" fill="url(#bg)" stroke="#f1bd5b" stroke-width="8"/>
+  <path d="M104 220 139 155h234l35 65v177H104z" fill="#7a3d2b" stroke="url(#gold)" stroke-width="22" stroke-linejoin="round"/><path d="M104 220h304v61H104z" fill="#e7ad43" stroke="url(#gold)" stroke-width="14"/><path d="M220 280h72v62h-72z" rx="12" fill="#211716" stroke="#f5d078" stroke-width="12"/><circle cx="256" cy="314" r="9" fill="#f5d078"/>
+  <circle cx="205" cy="200" r="24" fill="#f5d078" stroke="#a96d26" stroke-width="5"/><circle cx="256" cy="184" r="24" fill="#f5d078" stroke="#a96d26" stroke-width="5"/><circle cx="307" cy="200" r="24" fill="#f5d078" stroke="#a96d26" stroke-width="5"/><path d="M205 187v26m-9-13h18m42-29v26m-9-13h18m42-10v26m-9-13h18" stroke="#a96d26" stroke-width="4" stroke-linecap="round"/>
+</svg>
+"""
 
-    return (
-        f'<image href="{href}" x="{x}" y="{y}" width="{size}" '
-        f'height="{size}" preserveAspectRatio="xMidYMid meet"/>'
+
+def illustration_svg(page: str, asset: str | None, accent: str) -> str:
+    if asset:
+        image_path = PUBLIC / "images" / "platform" / asset
+        if not image_path.is_file():
+            raise FileNotFoundError(f"Ilustração ausente para {page}: {image_path}")
+        return f'<image href="images/platform/{escape(asset)}" x="632" y="90" width="520" height="450" preserveAspectRatio="xMidYMid meet"/>'
+
+    if page == "roadmap":
+        return f'''<g transform="translate(700 145)" fill="none" stroke="{accent}" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M35 250c90-190 175 150 280-45s155-80 175-145" stroke-width="8" stroke-opacity=".75"/>
+  <circle cx="35" cy="250" r="17" fill="#101012" stroke-width="7"/><circle cx="175" cy="236" r="17" fill="#101012" stroke-width="7"/><circle cx="315" cy="205" r="17" fill="#101012" stroke-width="7"/><circle cx="490" cy="60" r="17" fill="#101012" stroke-width="7"/>
+  <path d="M35 285v42m140-55v55m140-87v48m175-228v48" stroke-width="2" stroke-dasharray="4 8" stroke-opacity=".4"/>
+</g>'''
+    return f'''<g transform="translate(785 135)" fill="none" stroke="{accent}" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M90 35h190l80 80v250H90z" stroke-width="7" stroke-opacity=".8"/><path d="M280 35v80h80M130 165h185M130 210h185M130 255h110" stroke-width="9" stroke-opacity=".55"/>
+  <path d="m210 330 40 40 90-105" stroke-width="15"/><circle cx="250" cy="330" r="120" stroke-width="5" stroke-opacity=".25"/>
+</g>'''
+
+
+def card_svg(page: str, locale: str, data: dict[str, object]) -> str:
+    line_one, line_two, description_one, description_two = data[locale]  # type: ignore[misc]
+    accent = str(data["accent"])
+    community_label = (
+        "BRAZILIAN GAME DEVELOPMENT COMMUNITY"
+        if locale == "en"
+        else "COMUNIDADE BRASILEIRA DE DESENVOLVIMENTO DE JOGOS"
     )
-
-
-def defs(accent: str, secondary: str, background: str) -> str:
-    return f"""<defs>
-  <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="{background}"/><stop offset="1" stop-color="#0c0b11"/></linearGradient>
-  <linearGradient id="word" x1="0" y1="0" x2="1" y2="0"><stop stop-color="{accent}"/><stop offset="1" stop-color="{secondary}"/></linearGradient>
-  <radialGradient id="halo"><stop stop-color="{secondary}" stop-opacity=".36"/><stop offset="1" stop-color="{secondary}" stop-opacity="0"/></radialGradient>
-  <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="{accent}" stroke-opacity=".13"/></pattern>
-  <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-</defs>"""
-
-
-def motif(style: str, accent: str, secondary: str) -> str:
-    if style == "feira":
-        return f'''<path d="M720 223c105-148 286-176 420-57" fill="none" stroke="{accent}" stroke-width="5" stroke-dasharray="2 15" stroke-linecap="round" opacity=".6"/><circle cx="1068" cy="134" r="62" fill="url(#halo)"/>'''
-    if style == "pixel":
-        return f'''<rect x="710" y="96" width="440" height="410" fill="url(#grid)"/><path d="M742 176h32v32h-32zm320 208h32v32h-32zm-64-272h32v32h-32zm-256 288h32v32h-32z" fill="{accent}"/><circle cx="1080" cy="167" r="95" fill="url(#halo)"/>'''
-    if style == "blueprint":
-        return f'''<rect x="690" y="48" width="510" height="530" fill="url(#grid)"/><path d="M718 96h425v420H718z" fill="none" stroke="{accent}" stroke-opacity=".3" stroke-dasharray="6 9"/><path d="M735 110h24m-12-12v24m370 368h24m-12-12v24" stroke="{secondary}" stroke-width="4"/>'''
-    if style == "mapa":
-        return f'''<path d="M720 177c106-102 185 62 300-27s153 51 78 168-192 93-228 215-179 59-195-27 112-119 45-193-62-101 0-136Zm80 6c78-68 152 51 240-17s120 40 60 126-153 77-183 176-142 45-153-21 87-92 35-150-49-78 1-114Zm59 17c52-43 113 35 174-8s87 27 42 86-111 56-132 127-101 31-109-14 61-67 24-107-35-55 1-84Z" fill="none" stroke="{accent}" stroke-opacity=".45" stroke-width="2"/><path d="M780 138 1080 445" stroke="{secondary}" stroke-width="3" stroke-dasharray="6 12"/>'''
-    if style == "arcade":
-        return f'''<rect x="710" y="80" width="435" height="450" rx="30" fill="none" stroke="{accent}" stroke-width="3" filter="url(#glow)"/><path d="M710 143h435M752 490h350" stroke="{secondary}" stroke-opacity=".55"/><circle cx="1082" cy="114" r="9" fill="{secondary}" filter="url(#glow)"/>'''
-    if style == "cosmico":
-        return f'''<circle cx="930" cy="310" r="252" fill="url(#halo)"/><ellipse cx="930" cy="312" rx="252" ry="122" transform="rotate(-28 930 312)" fill="none" stroke="{accent}" stroke-opacity=".55"/><ellipse cx="930" cy="312" rx="252" ry="122" transform="rotate(28 930 312)" fill="none" stroke="{secondary}" stroke-opacity=".34"/><circle cx="1110" cy="211" r="11" fill="{accent}"/><circle cx="762" cy="381" r="8" fill="{secondary}"/><circle cx="987" cy="77" r="7" fill="{accent}"/>'''
-    if style == "risografia":
-        return f'''<circle cx="950" cy="303" r="210" fill="{secondary}" opacity=".18"/><circle cx="916" cy="281" r="210" fill="{accent}" opacity=".16"/><path d="M720 477c111-60 269-70 445-2" fill="none" stroke="{accent}" stroke-width="4" stroke-dasharray="4 12"/>'''
-    if style == "isometrico":
-        return f'''<path d="M934 82 1183 226v216L934 586 685 442V226z" fill="none" stroke="{accent}" stroke-opacity=".38" stroke-width="3"/><path d="m934 82 0 216m249-72-249 72-249-72m249 72v288" fill="none" stroke="{secondary}" stroke-opacity=".32" stroke-width="3"/>'''
-    if style == "colagem":
-        return f'''<path d="m746 100 230-50 168 102-48 82-172-27-140 44z" fill="{accent}" opacity=".15"/><path d="m724 423 91-88 145 33 88 112-198 88z" fill="{secondary}" opacity=".18"/><circle cx="1090" cy="143" r="72" fill="none" stroke="{accent}" stroke-width="3" stroke-dasharray="12 9"/>'''
-    return f'''<path d="M704 410c45-164 92-230 192-260m34-3c101 35 179 143 208 276" fill="none" stroke="{accent}" stroke-width="5" stroke-linecap="round"/><path d="M735 436 830 478l94-49 108 62 104-57" fill="none" stroke="{secondary}" stroke-width="5" stroke-linecap="round"/><circle cx="928" cy="119" r="15" fill="{accent}"/><circle cx="1060" cy="184" r="10" fill="{secondary}"/>'''
-
-
-def icon_svg(chest_href: str) -> str:
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">{NAME}</title><desc id="desc">Um baú aberto e cheio de moedas Berries, referência ao tesouro da comunidade.</desc>
-  {defs(ACCENT, BERRY, INK)}
-  <rect x="14" y="14" width="484" height="484" rx="138" fill="url(#sky)" stroke="{ACCENT}" stroke-opacity=".65" stroke-width="5"/>
-  <circle cx="256" cy="250" r="190" fill="url(#halo)"/>
-  {raster_image(chest_href, 20, 20, 472, embed=True)}
-  <path d="M130 410h252" stroke="{ACCENT}" stroke-opacity=".5" stroke-width="4" stroke-linecap="round"/>
-</svg>\n'''
-
-
-def wordmark_svg() -> str:
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
-  <title id="title">{NAME}</title><desc id="desc">Baú aberto de moedas Berries e a frase O tesouro somos nós.</desc>
-  {defs(ACCENT, BERRY, INK)}
-  {raster_image("banners/assets/bau-de-berries-bau-mark.png", 14, 0, 320, embed=True)}
-  <text x="360" y="143" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">BAÚ DE</text>
-  <text x="360" y="232" fill="url(#word)" font-family="Space Grotesk, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">BERRIES</text>
-  <text x="365" y="278" fill="#c7bbc8" font-family="Space Grotesk, sans-serif" font-size="21" letter-spacing="3">O TESOURO SOMOS NÓS · COMUNIDADE DE JOGOS</text>
-</svg>\n"""
-
-
-def banner_svg(style: BannerStyle, index: int) -> str:
-    bg = style["background"]
-    accent = style["accent"]
-    secondary = style["secondary"]
-    headline = [escape(line) for line in style["headline"]]
-    name = escape(style["name"])
-    detail = escape(style["detail"])
-    cta = escape(style["cta"])
-    cta_width = min(max(len(style["cta"]) * 9 + 44, 170), 350)
-    text_color = "#fff8f0"
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
-  <title id="title">{NAME} — {name}</title>
-  <desc id="desc">{detail}. Uma ilustração original celebra diferentes formas de criar jogos em comunidade.</desc>
-  {defs(accent, secondary, bg)}
-  <rect width="1200" height="630" fill="url(#sky)"/>
-  <circle cx="940" cy="314" r="340" fill="url(#halo)"/>
-  {motif(style["art"], accent, secondary)}
-  <path d="M54 62h14" stroke="{accent}" stroke-width="5" stroke-linecap="round"/>
-  <text x="82" y="68" fill="#fff8f0" font-family="Space Grotesk, sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">BAÚ DE <tspan fill="{accent}">BERRIES</tspan></text>
-  <text x="58" y="105" fill="{accent}" font-family="DM Mono, monospace" font-size="11" letter-spacing="2.5">{name.upper()}</text>
-  <text x="58" y="236" fill="{text_color}" font-family="Space Grotesk, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.8">{headline[0]}</text>
-  <text x="58" y="306" fill="url(#word)" font-family="Space Grotesk, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.8">{headline[1]}</text>
-  <path d="M60 350h88" stroke="{accent}" stroke-width="4" stroke-linecap="round"/>
-  <text x="58" y="398" fill="#e9e0e9" font-family="Space Grotesk, sans-serif" font-size="19">{detail}</text>
-  <rect x="58" y="438" width="{cta_width}" height="52" rx="26" fill="{accent}"/>
-  <text x="{58 + cta_width // 2}" y="471" text-anchor="middle" fill="#151116" font-family="Space Grotesk, sans-serif" font-size="16" font-weight="700">{cta}</text>
-  <text x="58" y="564" fill="#c6bbc8" font-family="DM Mono, monospace" font-size="12" letter-spacing="1.2">O TESOURO SOMOS NÓS · DESENVOLVIMENTO DE JOGOS</text>
-  {raster_image(f"assets/{style['asset']}", 680, 60, 500)}
-  <path d="M58 590h1084" stroke="#ffffff" stroke-opacity=".12"/>
-  <text x="1140" y="615" text-anchor="end" fill="#fff8f0" fill-opacity=".55" font-family="DM Mono, monospace" font-size="10">{index:02d} / 10</text>
-</svg>\n'''
-
-
-def social_card_svg(locale: str) -> str:
-    if locale == "en":
-        kicker = "A BRAZILIAN GAME DEVELOPMENT COMMUNITY"
-        line_one, line_two = "Every dev.", "A world of their own."
-        detail = "The people who make games are the real treasure."
-        description = (
-            "A Brazilian game development community for sharing projects and ideas."
-        )
-    else:
-        kicker = "COMUNIDADE BRASILEIRA DE DESENVOLVIMENTO DE JOGOS"
-        line_one, line_two = "Cada dev,", "um universo."
-        detail = "O tesouro de um jogo são as pessoas que o criam."
-        description = "Comunidade brasileira de desenvolvimento de jogos e projetos independentes."
-    line_one = escape(line_one)
-    line_two = escape(line_two)
-    detail = escape(detail)
-    closing = (
-        "CREATE · SHARE · PLAY" if locale == "en" else "CRIAR · COMPARTILHAR · JOGAR"
-    )
+    title = escape(f"{line_one} {line_two}")
+    copy_one = escape(description_one)
+    copy_two = escape(description_two)
+    art = illustration_svg(page, data["asset"], accent)  # type: ignore[arg-type]
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title description">
-  <title id="title">{NAME}</title><desc id="description">{description}</desc>
-  {defs(ACCENT, BERRY, INK)}
-  <rect width="1200" height="630" fill="url(#sky)"/>
-  <circle cx="942" cy="310" r="365" fill="url(#halo)"/>
-  {motif("cosmico", ACCENT, BERRY)}
-  <rect x="24" y="24" width="1152" height="582" rx="28" fill="none" stroke="#fff" stroke-opacity=".11"/>
-  <text x="78" y="106" fill="{ACCENT}" font-family="DM Mono, monospace" font-size="12" letter-spacing="2.5">{kicker}</text>
-  <text x="76" y="226" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="67" font-weight="700" letter-spacing="-3">{line_one}</text>
-  <text x="76" y="306" fill="url(#word)" font-family="Space Grotesk, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.7">{line_two}</text>
-  <text x="80" y="367" fill="#d0c6d1" font-family="Space Grotesk, sans-serif" font-size="19">{detail}</text>
-  {raster_image("brand/banners/assets/10-comunidade-festival.png", 680, 60, 490)}
-  <text x="80" y="532" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="700">BAÚ DE <tspan fill="{ACCENT}">BERRIES</tspan></text>
-  <text x="80" y="561" fill="#c7bbc8" font-family="DM Mono, monospace" font-size="11" letter-spacing="1.8">{closing}</text>
-</svg>\n'''
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#101012"/><stop offset="1" stop-color="#15121a"/></linearGradient>
+    <linearGradient id="title-accent" x1="0" y1="0" x2="1" y2="0"><stop stop-color="{accent}"/><stop offset="1" stop-color="#fda4af"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="{accent}" stop-opacity=".2"/><stop offset="1" stop-color="{accent}" stop-opacity="0"/></radialGradient>
+  </defs>
+  <title id="title">{title} | Baú de Berries</title><desc id="description">{copy_one} {copy_two}</desc>
+  <rect width="1200" height="630" fill="url(#background)"/><ellipse cx="920" cy="330" rx="420" ry="340" fill="url(#glow)"/>
+  <rect x="58" y="66" width="48" height="6" rx="3" fill="{accent}"/>
+  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">BAÚ DE BERRIES</text>
+  <text x="64" y="245" fill="#faf9f6" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">{escape(line_one)}</text>
+  <text x="64" y="315" fill="url(#title-accent)" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">{escape(line_two)}</text>
+  <path d="M65 365h92" stroke="{accent}" stroke-width="5" stroke-linecap="round"/>
+  <text x="64" y="410" fill="#d4d4d8" font-family="Arial,sans-serif" font-size="20">{copy_one}</text>
+  <text x="64" y="443" fill="#d4d4d8" font-family="Arial,sans-serif" font-size="20">{copy_two}</text>
+  {art}
+  <path d="M64 566h1072" stroke="#fff" stroke-opacity=".12"/>
+  <text x="64" y="598" fill="#a1a1aa" font-family="Arial,sans-serif" font-size="13" letter-spacing="2">{community_label}</text>
+</svg>
+'''
 
 
-def render_png(svg_path: Path, output_path: Path, width: int, height: int) -> None:
-    subprocess.run(
-        [
-            "rsvg-convert",
-            "--format=png",
-            f"--width={width}",
-            f"--height={height}",
-            f"--output={output_path}",
-            str(svg_path),
-        ],
-        check=True,
-    )
+def render_png(svg_path: Path, output_path: Path, size: int | None = None) -> None:
+    command = ["rsvg-convert", "--format=png"]
+    if size is None:
+        command.extend(["--width=1200", "--height=630"])
+    else:
+        command.extend([f"--width={size}", f"--height={size}"])
+    command.extend([f"--output={output_path}", str(svg_path)])
+    subprocess.run(command, check=True)
+    if not output_path.is_file() or output_path.stat().st_size == 0:
+        raise RuntimeError(f"A conversão não produziu um PNG válido: {output_path}")
 
 
-def write_svg(path: Path, contents: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(contents, encoding="utf-8")
+def render_webp(png_path: Path, output_path: Path) -> None:
+    command = ["ffmpeg", "-v", "error", "-y", "-i", str(png_path), "-frames:v", "1", "-c:v", "libwebp", "-quality", "95", "-compression_level", "6", "-preset", "drawing", str(output_path)]
+    try:
+        subprocess.run(command, check=True)
+    except FileNotFoundError as error:
+        raise RuntimeError("ffmpeg com suporte a libwebp é necessário para gerar os assets WebP.") from error
+    except subprocess.CalledProcessError as error:
+        output_path.unlink(missing_ok=True)
+        raise RuntimeError("ffmpeg não conseguiu codificar WebP; confira se libwebp está disponível.") from error
+    if not output_path.is_file() or output_path.stat().st_size == 0:
+        raise RuntimeError(f"A conversão não produziu um WebP válido: {output_path}")
 
 
-def write_ico() -> None:
-    images = [
-        (size, (PUBLIC / f"favicon-{size}x{size}.png").read_bytes())
-        for size in (16, 32, 48)
-    ]
-    offset = 6 + 16 * len(images)
-    entries: list[bytes] = []
-    for size, data in images:
-        entries.append(
-            struct.pack(
-                "<BBBBHHII",
-                size,
-                size,
-                0,
-                0,
-                1,
-                32,
-                len(data),
-                offset,
-            )
-        )
-        offset += len(data)
-    contents = struct.pack("<HHH", 0, 1, len(images)) + b"".join(entries)
-    (PUBLIC / "favicon.ico").write_bytes(
-        contents + b"".join(data for _, data in images)
-    )
+def render_platform_webp_fallbacks() -> None:
+    platform_assets = PUBLIC / "images" / "platform"
+    if platform_assets.is_dir():
+        for png_path in sorted(platform_assets.glob("*.png")):
+            render_webp(png_path, png_path.with_suffix(".webp"))
+
+
+def write_favicon() -> None:
+    icon_path = PUBLIC / "favicon.svg"
+    icon_path.write_text(icon_svg(), encoding="utf-8")
+    for size in (16, 32, 48, 180, 192, 512):
+        output = "apple-touch-icon.png" if size == 180 else f"favicon-{size}x{size}.png"
+        render_png(icon_path, PUBLIC / output, size)
+    images = [(size, (PUBLIC / f"favicon-{size}x{size}.png").read_bytes()) for size in (16, 32, 48)]
+    offset = 6 + (16 * len(images))
+    entries = []
+    for size, image in images:
+        entries.append(struct.pack("<BBBBHHII", size, size, 0, 0, 1, 32, len(image), offset))
+        offset += len(image)
+    ico = struct.pack("<HHH", 0, 1, len(images)) + b"".join(entries) + b"".join(image for _, image in images)
+    (PUBLIC / "favicon.ico").write_bytes(ico)
 
 
 def main() -> None:
-    BRAND.mkdir(parents=True, exist_ok=True)
-    brand_icon = icon_svg("banners/assets/bau-de-berries-bau-mark.png")
-    site_icon = icon_svg("brand/banners/assets/bau-de-berries-bau-mark.png")
-    write_svg(BRAND / "bau-de-berries-marca.svg", brand_icon)
-    write_svg(BRAND / "bau-de-berries-logo.svg", wordmark_svg())
-    write_svg(BRAND / "whatsapp-grupo.svg", brand_icon)
-    write_svg(PUBLIC / "favicon.svg", site_icon)
-    render_png(
-        BRAND / "bau-de-berries-marca.svg", BRAND / "bau-de-berries-marca.png", 512, 512
-    )
-    render_png(
-        BRAND / "bau-de-berries-logo.svg", BRAND / "bau-de-berries-logo.png", 1280, 320
-    )
-    render_png(BRAND / "whatsapp-grupo.svg", BRAND / "whatsapp-grupo.png", 512, 512)
-
-    for size in (16, 32, 48, 180, 192, 512):
-        output = "apple-touch-icon.png" if size == 180 else f"favicon-{size}x{size}.png"
-        render_png(PUBLIC / "favicon.svg", PUBLIC / output, size, size)
-    write_ico()
-
-    for locale in ("pt", "en"):
-        svg_path = PUBLIC / f"social-card-{locale}.svg"
-        write_svg(svg_path, social_card_svg(locale))
-        render_png(svg_path, PUBLIC / f"social-card-{locale}.png", 1200, 630)
-
-    for index, style in enumerate(BANNER_STYLES, start=1):
-        svg_path = BANNERS / f"{index:02d}-{style['slug']}.svg"
-        write_svg(svg_path, banner_svg(style, index))
-        render_png(svg_path, svg_path.with_suffix(".png"), 1200, 630)
+    PUBLIC.mkdir(exist_ok=True)
+    for page, data in CARDS.items():
+        for locale in ("pt", "en"):
+            svg_path = PUBLIC / f"social-card-{page}-{locale}.svg"
+            svg_path.write_text(card_svg(page, locale, data), encoding="utf-8")
+            png_path = svg_path.with_suffix(".png")
+            render_png(svg_path, png_path)
+            render_webp(png_path, svg_path.with_suffix(".webp"))
+    write_favicon()
+    render_platform_webp_fallbacks()
 
 
 if __name__ == "__main__":

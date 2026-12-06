@@ -7,6 +7,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { m } from '../paraglide/messages.js';
+import { PointerTilt } from './PointerTilt.js';
 
 const admins = [
   { mark: 'B', color: 'bg-rose-400' },
@@ -18,7 +19,7 @@ const admins = [
 
 export function CommunityHeroVisual() {
   return (
-    <div className="relative mx-auto aspect-square w-full max-w-[35rem]">
+    <PointerTilt className="relative mx-auto aspect-square w-full max-w-[35rem]">
       <img
         src="/hero-community.svg"
         alt=""
@@ -139,6 +140,6 @@ export function CommunityHeroVisual() {
           </span>
         </div>
       </motion.div>
-    </div>
+    </PointerTilt>
   );
 }

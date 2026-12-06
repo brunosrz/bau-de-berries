@@ -10,6 +10,7 @@ import roadmapEnglish from '../../content/roadmap.en.md?raw';
 import changelogEnglish from '../../content/changelog.en.md?raw';
 import release from '../../content/version.json';
 import { createSeoHead } from '../lib/seo.js';
+import { SiteHeader } from '../components/SiteHeader.js';
 
 const repositoryUrl = 'https://github.com/brunosrz/desenvolvedores-de-jogos';
 
@@ -25,7 +26,8 @@ export const Route = createFileRoute('/roadmap')({
       canonicalPath: isEnglish ? '/en/roadmap' : '/roadmap',
       portuguesePath: '/roadmap',
       englishPath: '/en/roadmap',
-      imageAlt: m.meta_image_alt(),
+      imageAlt: m.page_roadmap_image_alt(),
+      imagePath: `/social-card-roadmap-${locale}.png`,
       breadcrumbs: [
         {
           name: isEnglish ? 'Home' : 'Início',
@@ -108,80 +110,9 @@ function RoadmapPage() {
 
   return (
     <main className="min-h-screen overflow-hidden">
-      <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-5 sm:px-8">
-        <a
-          href={isEnglish ? '/en' : '/'}
-          className="font-display flex items-center gap-3 text-sm font-semibold tracking-tight text-white"
-        >
-          <img
-            src="/favicon.svg"
-            alt=""
-            aria-hidden="true"
-            className="size-9"
-          />
-          <span>Baú de Berries</span>
-        </a>
-        <nav
-          className="flex items-center gap-4 sm:gap-7"
-          aria-label={m.nav_main()}
-        >
-          <a
-            href={isEnglish ? '/en#equipe' : '/#equipe'}
-            className="text-sm text-white/60 transition hover:text-white"
-          >
-            {m.nav_team()}
-          </a>
-          <a
-            href={isEnglish ? '/en#final' : '/#final'}
-            className="hidden text-sm text-white/60 transition hover:text-white sm:block"
-          >
-            {m.nav_about()}
-          </a>
-          <a
-            href={isEnglish ? '/en/roadmap' : '/roadmap'}
-            aria-current="page"
-            className="hidden text-sm text-sky-300 transition sm:block"
-          >
-            {m.nav_roadmap()}
-          </a>
-          <a
-            href={isEnglish ? '/roadmap' : '/en/roadmap'}
-            className="rounded-full border border-white/15 px-3 py-1.5 font-mono text-[10px] tracking-widest text-white/75 uppercase transition hover:border-sky-300 hover:text-sky-200"
-          >
-            {isEnglish ? 'PT' : 'EN'}
-          </a>
-        </nav>
-      </header>
+      <SiteHeader activePath="/roadmap" />
 
-      <section className="relative isolate border-y border-white/10 bg-[radial-gradient(ellipse_at_80%_0%,rgba(54,123,190,0.16),transparent_45%),#101012]">
-        <div className="mx-auto max-w-5xl px-5 py-16 sm:px-8 sm:py-20">
-          <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
-            {m.page_roadmap_kicker()}
-          </p>
-          <h1 className="font-display mt-4 max-w-3xl text-4xl leading-[1.02] font-semibold tracking-[-.06em] text-white sm:text-6xl">
-            {m.page_roadmap_title()}
-          </h1>
-          <p className="mt-5 max-w-2xl text-base leading-7 text-white/60 sm:text-lg sm:leading-8">
-            {m.page_roadmap_desc()}
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3 text-xs font-medium">
-            <a
-              href="#roadmap"
-              className="rounded-full border border-white/15 px-4 py-2.5 text-white/75 transition hover:border-sky-300/50 hover:text-sky-200"
-            >
-              {m.page_roadmap_nav_roadmap()}
-            </a>
-            <a
-              href="#changelog"
-              className="rounded-full border border-white/15 px-4 py-2.5 text-white/75 transition hover:border-sky-300/50 hover:text-sky-200"
-            >
-              {m.page_roadmap_nav_changelog()}
-            </a>
-          </div>
-        </div>
-      </section>
-
-      <div className="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
+      <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
         <section
           id="roadmap"
           className="scroll-mt-8 rounded-3xl border border-white/10 bg-white/[.025] p-6 sm:p-9"
