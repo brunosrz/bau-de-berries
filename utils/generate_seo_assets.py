@@ -136,60 +136,74 @@ BANNER_STYLES: list[BannerStyle] = [
 
 
 def chest_illustration(style: str = "standard") -> str:
-    """Draw an original treasure chest with berry-shaped gems."""
-    if style == "pixel":
-        return """<g shape-rendering="crispEdges" transform="translate(760 190)">
-  <rect x="32" y="46" width="260" height="86" fill="#9c5a50"/><rect x="16" y="62" width="292" height="70" fill="#d99459"/>
-  <rect x="32" y="132" width="260" height="142" fill="#9c5a50"/><rect x="48" y="148" width="228" height="110" fill="#bd704f"/>
-  <rect x="48" y="148" width="32" height="110" fill="#f1bd5b"/><rect x="244" y="148" width="32" height="110" fill="#f1bd5b"/>
-  <rect x="144" y="146" width="40" height="60" fill="#f1bd5b"/><rect x="128" y="176" width="72" height="38" fill="#f1bd5b"/>
-  <rect x="144" y="166" width="20" height="20" fill="#d95c85"/><rect x="164" y="156" width="20" height="20" fill="#ee7d83"/><rect x="164" y="176" width="20" height="20" fill="#7653a5"/>
-  <rect x="32" y="258" width="260" height="18" fill="#f1bd5b"/>
-</g>"""
+    """Draw an original open chest overflowing with gold berry coins."""
+    stroke = "#9edcf0" if style == "blueprint" else "#5d3542"
+    outline = style == "blueprint"
+    pixel = 'shape-rendering="crispEdges"' if style == "pixel" else ""
+    chest_fill = "none" if outline else "url(#wood)"
+    coin_fill = "#171329" if outline else "url(#coinGold)"
 
-    if style == "blueprint":
-        return """<g transform="translate(748 166)" fill="none" stroke="#8cdbef" stroke-linejoin="round" stroke-linecap="round">
-  <path d="M36 122 76 54q7-12 20-12h156q13 0 20 12l40 68" stroke-width="8"/>
-  <path d="M48 128h252v146H48z" stroke-width="8"/><path d="M82 130v142m184-142v142M48 174h252" stroke-width="5"/>
-  <path d="M154 172h40v46h-40z" stroke="#f1bd5b" stroke-width="6"/><circle cx="164" cy="186" r="5" fill="#f1bd5b"/><circle cx="184" cy="186" r="5" fill="#f1bd5b"/>
-  <circle cx="174" cy="199" r="8" fill="#d95c85" stroke="none"/><circle cx="187" cy="192" r="8" fill="#ee7d83" stroke="none"/><circle cx="187" cy="206" r="8" fill="#7653a5" stroke="none"/>
-  <path d="M36 292h264m-224 16h184" stroke-width="4" opacity=".65"/>
-</g>"""
-
-    if style == "isometrico":
-        return """<g transform="translate(746 178)" stroke="#f8dfb0" stroke-width="5" stroke-linejoin="round">
-  <path d="M38 118 174 42l136 76-136 78z" fill="#bd704f"/><path d="M38 118v128l136 78V196z" fill="#8e4d52"/>
-  <path d="M310 118v128l-136 78V196z" fill="#653f67"/><path d="M62 113 91 63q6-10 18-10h130q12 0 18 10l29 50" fill="#d99459"/>
-  <path d="M174 93v161m-100-96v107m200-107v107" fill="none" stroke="#f1bd5b" stroke-width="8"/>
-  <path d="M153 151h42v51h-42z" fill="#f1bd5b"/><circle cx="166" cy="166" r="7" fill="#d95c85" stroke="none"/><circle cx="180" cy="158" r="7" fill="#ee7d83" stroke="none"/><circle cx="180" cy="174" r="7" fill="#7653a5" stroke="none"/>
-</g>"""
-
-    outline = style in {"blueprint", "mapa", "neon"}
-    fill_chest = "none" if outline else "url(#wood)"
-    stroke = (
-        "#b8e5b4" if style == "mapa" else "#ff8bce" if style == "neon" else "#f2d8b5"
+    # Each berry coin has its own engraved three-berry mark, not an existing
+    # franchise's currency emblem. Their overlaps read as a generous pile.
+    coin_positions = (
+        (62, 115, 20, -12),
+        (91, 91, 19, 12),
+        (124, 111, 22, -7),
+        (157, 84, 20, 10),
+        (190, 106, 23, -14),
+        (225, 86, 20, 14),
+        (259, 108, 22, -9),
+        (291, 91, 19, 8),
+        (320, 116, 18, 15),
+        (78, 143, 18, 10),
+        (111, 137, 21, -13),
+        (146, 142, 19, 8),
+        (181, 137, 22, -9),
+        (217, 143, 20, 13),
+        (252, 137, 21, -11),
+        (287, 143, 19, 9),
     )
-    stroke_width = 8 if style == "neon" else 6
-    glow = 'filter="url(#glow)"' if style == "neon" else ""
-    return f"""<g transform="translate(754 166)" fill="none" stroke-linecap="round" stroke-linejoin="round" {glow}>
-  <path d="M36 116 72 56q9-15 26-15h160q17 0 26 15l36 60" fill="{fill_chest}" stroke="{stroke}" stroke-width="{stroke_width}"/>
-  <path d="M46 120h300v152H46z" fill="{fill_chest}" stroke="{stroke}" stroke-width="{stroke_width}"/>
-  <path d="M83 124v144m226-144v144M48 170h296" stroke="{ACCENT}" stroke-width="10"/>
-  <path d="M151 166h90v82h-90z" fill="{fill_chest}" stroke="{ACCENT}" stroke-width="7"/>
-  <circle cx="183" cy="191" r="13" fill="url(#fruit)" stroke="none"/>
-  <circle cx="207" cy="191" r="13" fill="url(#fruit)" stroke="none"/>
-  <circle cx="195" cy="212" r="13" fill="url(#fruit)" stroke="none"/>
-  <path d="M188 177q-4-10 4-13m9 13q2-10 11-11" stroke="#8fe0b2" stroke-width="4"/>
-  <circle cx="180" cy="188" r="3" fill="#ffe4a2" stroke="none"/>
-  <path d="M54 276h284" stroke="{stroke}" stroke-width="6"/>
-</g>"""
+    coins = "".join(
+        f'''<g transform="translate({x} {y}) rotate({angle})">
+  <ellipse cy="5" rx="{radius}" ry="{radius * 0.76:.1f}" fill="#120d12" opacity=".36"/>
+  <ellipse rx="{radius}" ry="{radius * 0.76:.1f}" fill="#9a5c24" stroke="#ffe6a0" stroke-width="2"/>
+  <ellipse rx="{radius - 4}" ry="{(radius - 4) * 0.76:.1f}" fill="{coin_fill}" stroke="#d89439" stroke-width="2"/>
+  <g transform="scale(.72 .68)" fill="#a86b30" stroke="#fff0bd" stroke-width="1.4">
+    <circle cx="-6" cy="-3" r="5"/><circle cx="5" cy="-4" r="5"/><circle cx="0" cy="5" r="5"/>
+    <path d="M-2 -10q-1-5 3-7m5 13q4-4 8-2" fill="none" stroke-width="2"/>
+  </g>
+  <ellipse rx="{radius - 7}" ry="{(radius - 7) * 0.76:.1f}" fill="none" stroke="#fff0bd" stroke-opacity=".55" stroke-width="1.5"/>
+</g>'''
+        for x, y, radius, angle in coin_positions
+    )
+
+    return f'''<g transform="translate(754 166)" stroke-linejoin="round" stroke-linecap="round" {pixel}>
+  <ellipse cx="190" cy="290" rx="170" ry="18" fill="#07060a" opacity=".42"/>
+  <!-- Raised lid behind the treasure: its dark inner panel makes the chest read open. -->
+  <path d="M43 145 65 76q6-18 25-18h198q19 0 25 18l23 69-26 17H69z" fill="{chest_fill}" stroke="{stroke}" stroke-width="7"/>
+  <path d="M73 133 89 83q3-9 14-9h172q11 0 14 9l16 50-28 15H99z" fill="#2a1720" stroke="{ACCENT}" stroke-width="5"/>
+  <path d="M102 122 114 91h150l12 31-28 14H130z" fill="url(#coinGold)" opacity=".3"/>
+  <!-- A heap of individual round berry coins rises above the rim. -->
+  {coins}
+  <!-- Chest body, front rim, and broad bands. -->
+  <path d="M35 146h310l-12 119q-2 20-23 20H70q-21 0-23-20z" fill="{chest_fill}" stroke="{stroke}" stroke-width="7"/>
+  <path d="M48 167h284v91H48z" fill="#633b39" opacity=".55"/>
+  <path d="M64 154v112M316 154v112M42 177h296M51 258h278" fill="none" stroke="{ACCENT}" stroke-width="11"/>
+  <path d="M75 189h232v60H75z" fill="#3c252e" stroke="{ACCENT}" stroke-width="4"/>
+  <path d="M163 194h58v62h-58z" fill="{chest_fill}" stroke="{ACCENT}" stroke-width="6"/>
+  <circle cx="192" cy="218" r="8" fill="url(#coinGold)" stroke="#fff0bd" stroke-width="2"/>
+  <!-- A few coins have spilled in front of the chest. -->
+  <g transform="translate(70 279) rotate(-12)"><ellipse rx="22" ry="10" fill="url(#coinGold)" stroke="#fff0bd" stroke-width="3"/><ellipse rx="11" ry="5" fill="none" stroke="#a86b30" stroke-width="2"/></g>
+  <g transform="translate(306 282) rotate(14)"><ellipse rx="24" ry="11" fill="url(#coinGold)" stroke="#fff0bd" stroke-width="3"/><ellipse rx="12" ry="5.5" fill="none" stroke="#a86b30" stroke-width="2"/></g>
+  <path d="M51 294h278" stroke="{stroke}" stroke-width="5" opacity=".8"/>
+</g>'''
 
 
 def defs(accent: str, secondary: str, background: str) -> str:
     return f"""<defs>
   <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="{background}"/><stop offset="1" stop-color="#0c0b11"/></linearGradient>
   <linearGradient id="wood" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="{accent}"/><stop offset="1" stop-color="{secondary}"/></linearGradient>
-  <linearGradient id="fruit" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffb1a4"/><stop offset="1" stop-color="#b93f75"/></linearGradient>
+  <radialGradient id="coinGold" cx=".35" cy=".25" r=".8"><stop stop-color="#fff2b1"/><stop offset=".48" stop-color="#f3c64f"/><stop offset="1" stop-color="#d88925"/></radialGradient>
   <linearGradient id="word" x1="0" y1="0" x2="1" y2="0"><stop stop-color="{accent}"/><stop offset="1" stop-color="{secondary}"/></linearGradient>
   <radialGradient id="halo"><stop stop-color="{secondary}" stop-opacity=".36"/><stop offset="1" stop-color="{secondary}" stop-opacity="0"/></radialGradient>
   <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="{accent}" stroke-opacity=".13"/></pattern>
@@ -199,7 +213,7 @@ def defs(accent: str, secondary: str, background: str) -> str:
 
 def motif(style: str, accent: str, secondary: str) -> str:
     if style == "feira":
-        return f'''<path d="M750 151h310l42 64H708z" fill="{accent}" opacity=".28"/><path d="M708 215h394" stroke="{accent}" stroke-width="8" stroke-dasharray="26 14" opacity=".8"/><circle cx="1068" cy="134" r="62" fill="url(#halo)"/>'''
+        return f'''<path d="M720 223c105-148 286-176 420-57" fill="none" stroke="{accent}" stroke-width="5" stroke-dasharray="2 15" stroke-linecap="round" opacity=".6"/><circle cx="1068" cy="134" r="62" fill="url(#halo)"/>'''
     if style == "pixel":
         return f'''<rect x="710" y="96" width="440" height="410" fill="url(#grid)"/><path d="M742 176h32v32h-32zm320 208h32v32h-32zm-64-272h32v32h-32zm-256 288h32v32h-32z" fill="{accent}"/><circle cx="1080" cy="167" r="95" fill="url(#halo)"/>'''
     if style == "blueprint":
@@ -221,7 +235,7 @@ def motif(style: str, accent: str, secondary: str) -> str:
 
 def icon_svg() -> str:
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">{NAME}</title><desc id="desc">Um baú aberto com três berries brilhantes.</desc>
+  <title id="title">{NAME}</title><desc id="desc">Um baú aberto transbordando moedas douradas de berries.</desc>
   {defs(ACCENT, BERRY, INK)}
   <rect x="14" y="14" width="484" height="484" rx="138" fill="url(#sky)" stroke="{ACCENT}" stroke-opacity=".65" stroke-width="5"/>
   <circle cx="256" cy="250" r="190" fill="url(#halo)"/>

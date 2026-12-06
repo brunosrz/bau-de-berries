@@ -31,14 +31,14 @@ Este documento orienta o uso público da marca, os materiais de divulgação e a
 - Prefira chamadas concretas: compartilhar um projeto, trocar uma ideia, entrar na comunidade.
 - Mostre a ambição sem prometer datas, resultados de vendas, visibilidade garantida ou sucesso comercial.
 - Separe claramente o que existe hoje do que está no roadmap.
-- Evite tratar o nome ou a identidade como produto oficial de qualquer franquia. O emblema de baú com berries é uma ilustração própria; não use personagens, logotipos, bandeiras, moedas ou desenhos de terceiros.
+- Evite apresentar a marca como produto oficial de qualquer franquia. O símbolo mostra um baú cheio de moedas douradas de berries, com uma gravação própria; não reproduza personagens, logotipos ou o desenho oficial das moedas de outras obras.
 
 ## Sistema de marca
 
 - **Nome:** Baú de Berries.
 - **Assinatura principal:** “Ideias viram jogos. Mundos se criam juntos.”
 - **Descritor:** “Comunidade brasileira de desenvolvimento de jogos”.
-- **Símbolo:** baú original com um cacho de berries no fecho, desenhado para continuar legível em tamanho pequeno.
+- **Símbolo:** baú aberto e cheio de moedas douradas de berries, desenhadas com uma gravação original para continuar legível em tamanho pequeno.
 - **Cores de referência:** ameixa escura `#151116`, dourado `#f1bd5b`, berry `#d95c85` e violeta `#7653a5`.
 - **Tipografia:** Space Grotesk para títulos e textos; DM Mono em pequenos rótulos técnicos.
 
