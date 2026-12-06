@@ -40,6 +40,7 @@ function CompilationPage() {
       description={m.page_compilation_hero_copy()}
       accent="violet"
       image="/images/platform/weekly-editorial.webp"
+      pngFallback="/images/platform/weekly-editorial.png"
       imageAlt={m.page_compilation_image_alt()}
     />
   );

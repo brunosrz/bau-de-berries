@@ -37,6 +37,7 @@ function PodcastPage() {
       description={m.page_podcast_hero_copy()}
       accent="coral"
       image="/images/platform/podcast.webp"
+      pngFallback="/images/platform/podcast.png"
       imageAlt={m.page_podcast_image_alt()}
     />
   );

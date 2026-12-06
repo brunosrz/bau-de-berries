@@ -211,6 +211,53 @@ def render_png(svg_path: Path, output_path: Path, size: int | None = None) -> No
         command.extend([f"--width={size}", f"--height={size}"])
     command.extend([f"--output={output_path}", str(svg_path)])
     subprocess.run(command, check=True)
+    if not output_path.is_file() or output_path.stat().st_size == 0:
+        raise RuntimeError(f"A conversão não produziu um PNG válido: {output_path}")
+
+
+def render_webp(png_path: Path, output_path: Path) -> None:
+    command = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        str(png_path),
+        "-frames:v",
+        "1",
+        "-c:v",
+        "libwebp",
+        "-quality",
+        "95",
+        "-compression_level",
+        "6",
+        "-preset",
+        "drawing",
+        str(output_path),
+    ]
+    try:
+        subprocess.run(command, check=True)
+    except FileNotFoundError as error:
+        raise RuntimeError(
+            "ffmpeg com suporte a libwebp é necessário para gerar os assets WebP."
+        ) from error
+    except subprocess.CalledProcessError as error:
+        output_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            "ffmpeg não conseguiu codificar WebP; confira se libwebp está disponível."
+        ) from error
+
+    if not output_path.is_file() or output_path.stat().st_size == 0:
+        raise RuntimeError(f"A conversão não produziu um WebP válido: {output_path}")
+
+
+def render_platform_webp_fallbacks() -> None:
+    platform_assets = PUBLIC / "images" / "platform"
+    if not platform_assets.is_dir():
+        return
+
+    for png_path in sorted(platform_assets.glob("*.png")):
+        render_webp(png_path, png_path.with_suffix(".webp"))
 
 
 def main() -> None:
@@ -218,13 +265,17 @@ def main() -> None:
     for locale, copy in CARDS.items():
         svg_path = PUBLIC / f"social-card-{locale}.svg"
         svg_path.write_text(card_svg(copy), encoding="utf-8")
-        render_png(svg_path, PUBLIC / f"social-card-{locale}.png")
+        png_path = PUBLIC / f"social-card-{locale}.png"
+        render_png(svg_path, png_path)
+        render_webp(png_path, PUBLIC / f"social-card-{locale}.webp")
 
     icon_path = PUBLIC / "favicon.svg"
     icon_path.write_text(icon_svg(), encoding="utf-8")
     for size in (16, 32, 48, 180, 192, 512):
         output = "apple-touch-icon.png" if size == 180 else f"favicon-{size}x{size}.png"
         render_png(icon_path, PUBLIC / output, size)
+
+    render_platform_webp_fallbacks()
 
     ico_images = [
         (size, (PUBLIC / f"favicon-{size}x{size}.png").read_bytes())

@@ -40,6 +40,7 @@ function StorePage() {
       description={m.page_store_hero_copy()}
       accent="amber"
       image="/images/platform/store-discovery.webp"
+      pngFallback="/images/platform/store-discovery.png"
       imageAlt={m.page_store_image_alt()}
     />
   );

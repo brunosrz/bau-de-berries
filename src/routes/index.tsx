@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { ArrowDown, ArrowUpRight } from 'lucide-react';
+import { FallbackImage } from '../components/FallbackImage.js';
 import { SiteHeader } from '../components/SiteHeader.js';
 import { createSeoHead } from '../lib/seo.js';
 import { m } from '../paraglide/messages.js';
@@ -33,6 +34,7 @@ type HomeFeature = {
   description: string;
   cta: string;
   image: string;
+  pngFallback: string;
   alt: string;
   accent: 'sky' | 'amber' | 'violet' | 'emerald' | 'coral';
   featured?: boolean;
@@ -48,6 +50,7 @@ function Home() {
       description: m.home_store_copy(),
       cta: m.home_store_cta(),
       image: '/images/platform/store-discovery.webp',
+      pngFallback: '/images/platform/store-discovery.png',
       alt: m.home_store_image_alt(),
       accent: 'amber',
       featured: true,
@@ -60,6 +63,7 @@ function Home() {
       description: m.home_forum_copy(),
       cta: m.home_forum_cta(),
       image: '/images/platform/forum-feedback.webp',
+      pngFallback: '/images/platform/forum-feedback.png',
       alt: m.home_forum_image_alt(),
       accent: 'sky',
     },
@@ -71,6 +75,7 @@ function Home() {
       description: m.home_publish_copy(),
       cta: m.home_publish_cta(),
       image: '/images/platform/project-publishing.webp',
+      pngFallback: '/images/platform/project-publishing.png',
       alt: m.home_publish_image_alt(),
       accent: 'emerald',
     },
@@ -82,6 +87,7 @@ function Home() {
       description: m.home_compilation_copy(),
       cta: m.home_compilation_cta(),
       image: '/images/platform/weekly-editorial.webp',
+      pngFallback: '/images/platform/weekly-editorial.png',
       alt: m.home_compilation_image_alt(),
       accent: 'violet',
     },
@@ -93,6 +99,7 @@ function Home() {
       description: m.home_podcast_copy(),
       cta: m.home_podcast_cta(),
       image: '/images/platform/podcast.webp',
+      pngFallback: '/images/platform/podcast.png',
       alt: m.home_podcast_image_alt(),
       accent: 'coral',
     },
@@ -104,6 +111,7 @@ function Home() {
       description: m.home_about_copy(),
       cta: m.home_about_cta(),
       image: '/images/platform/community-testing.webp',
+      pngFallback: '/images/platform/community-testing.png',
       alt: m.home_about_image_alt(),
       accent: 'sky',
     },
@@ -113,7 +121,7 @@ function Home() {
     <main className="overflow-hidden bg-[#09090b] text-white">
       <SiteHeader activePath="/" />
 
-      <section className="relative isolate overflow-hidden border-y border-white/10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(251,146,60,.15),transparent_36%),radial-gradient(ellipse_at_12%_90%,rgba(56,189,248,.13),transparent_34%),#101012]">
+      <section className="relative isolate overflow-hidden border-y border-white/10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(139,92,246,.2),transparent_37%),radial-gradient(ellipse_at_12%_78%,rgba(249,115,22,.15),transparent_32%),#101012]">
         <div className="mx-auto grid min-h-[min(760px,calc(100svh-5rem))] max-w-7xl items-center gap-8 px-5 py-14 sm:px-8 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,.7fr)] lg:gap-4 lg:py-16">
           <div className="relative z-10 max-w-3xl">
             <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase sm:text-xs">
@@ -149,8 +157,9 @@ function Home() {
               aria-hidden="true"
               className="absolute inset-10 rounded-full bg-orange-400/10 blur-3xl"
             />
-            <img
-              src="/images/platform/home-developer.webp"
+            <FallbackImage
+              webpSrc="/images/platform/home-developer.webp"
+              pngSrc="/images/platform/home-developer.png"
               alt={m.home_hero_image_alt()}
               className="relative w-full drop-shadow-[0_30px_45px_rgba(0,0,0,.38)]"
               fetchPriority="high"
@@ -257,8 +266,9 @@ function HomeFeatureSection({ feature }: { feature: HomeFeature }) {
           aria-hidden="true"
           className={`absolute inset-8 rounded-full blur-3xl ${feature.accent === 'amber' ? 'bg-amber-400/10' : feature.accent === 'sky' ? 'bg-sky-400/10' : feature.accent === 'violet' ? 'bg-violet-400/10' : feature.accent === 'emerald' ? 'bg-emerald-400/10' : 'bg-rose-400/10'}`}
         />
-        <img
-          src={feature.image}
+        <FallbackImage
+          webpSrc={feature.image}
+          pngSrc={feature.pngFallback}
           alt={feature.alt}
           loading="lazy"
           className="relative max-h-[23rem] w-full object-contain drop-shadow-[0_22px_35px_rgba(0,0,0,.28)]"

@@ -40,6 +40,7 @@ function ForumPage() {
       description={m.page_forum_hero_copy()}
       accent="sky"
       image="/images/platform/forum-feedback.webp"
+      pngFallback="/images/platform/forum-feedback.png"
       imageAlt={m.page_forum_image_alt()}
     />
   );

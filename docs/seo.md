@@ -2,6 +2,12 @@
 
 O site oferece conteúdo em português e inglês nas rotas `/` e `/en`, além do roadmap em `/roadmap` e `/en/roadmap`. Cada página define título, descrição, URL canônica, versões de idioma, prévia social e dados estruturados próprios. O sitemap e o `robots.txt` ficam em `public/`.
 
+## Assets de SEO e ilustrações
+
+Execute `pnpm seo:assets` para gerar as prévias sociais em SVG, PNG e WebP, os ícones PNG e as versões WebP das ilustrações PNG em `public/images/platform/`. O PNG é mantido como fonte sem perda; a conversão WebP usa `ffmpeg` com `libwebp` em qualidade 95. A ferramenta de vetores necessária para renderizar os SVGs é `rsvg-convert`.
+
+As ilustrações da interface carregam WebP primeiro e trocam para o PNG correspondente quando a imagem falha, inclusive quando o navegador não suporta WebP. Pré-visualizações sociais continuam apontando para PNG ou JPEG por compatibilidade com leitores de metadados.
+
 ## Google Analytics 4
 
 1. Crie uma propriedade GA4 e um fluxo da Web para `https://desenvolvedores-jogos.brunosrz.com`.
