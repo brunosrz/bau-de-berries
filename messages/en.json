@@ -65,7 +65,7 @@
   "privacy_always_on": "Always on",
   "privacy_analytics_copy": "Optional. If enabled, Google receives information about site use through GA4. Measurement starts only after you choose to allow it.",
   "privacy_analytics_title": "Audience measurement (Google Analytics)",
-  "privacy_analytics_unconfigured": "Not active right now: this site has no GA4 measurement ID configured.",
+  "privacy_analytics_unconfigured": "GA4 is not configured, so no measurement is taking place. You can save your choice; measurement will only start after configuration if permission is still enabled.",
   "privacy_center_copy": "This site stores your privacy choice in this browser. Google Analytics loads only if you allow it; essential functions do not depend on that choice. You can change or withdraw permission at any time.",
   "privacy_center_kicker": "PRIVACY CENTER",
   "privacy_center_title": "Your privacy choices",
