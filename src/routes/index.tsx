@@ -235,7 +235,7 @@ function HomeFeatureSection({ feature }: { feature: HomeFeature }) {
       id={feature.id}
       className={`my-5 grid scroll-mt-8 items-center gap-6 overflow-hidden rounded-[2rem] border px-5 py-8 sm:my-8 sm:px-10 sm:py-12 md:grid-cols-[minmax(0,1fr)_minmax(18rem,.8fr)] md:gap-10 ${cardStyles[feature.accent]}`}
     >
-      <div>
+      <div className="order-2 md:order-1">
         <p
           className={`font-mono text-[10px] tracking-[.24em] uppercase ${feature.accent === 'amber' ? 'text-amber-200' : feature.accent === 'sky' ? 'text-sky-200' : feature.accent === 'violet' ? 'text-violet-200' : feature.accent === 'emerald' ? 'text-emerald-200' : 'text-rose-200'}`}
         >
@@ -263,7 +263,7 @@ function HomeFeatureSection({ feature }: { feature: HomeFeature }) {
           {feature.cta} <ArrowUpRight size={15} />
         </a>
       </div>
-      <div className="relative mx-auto w-full max-w-xl">
+      <div className="relative order-1 mx-auto w-full max-w-xl md:order-2">
         <div
           aria-hidden="true"
           className={`absolute inset-8 rounded-full blur-3xl ${feature.accent === 'amber' ? 'bg-amber-400/10' : feature.accent === 'sky' ? 'bg-sky-400/10' : feature.accent === 'violet' ? 'bg-violet-400/10' : feature.accent === 'emerald' ? 'bg-emerald-400/10' : 'bg-rose-400/10'}`}
