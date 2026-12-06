@@ -64,13 +64,10 @@ CARDS = {
 
 def icon_svg() -> str:
     return """<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#09090b"/><stop offset="1" stop-color="#21172b"/></linearGradient>
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset=".5" stop-color="#fda4af"/><stop offset="1" stop-color="#c4b5fd"/></linearGradient>
-  </defs>
-  <rect x="12" y="12" width="488" height="488" rx="128" fill="url(#bg)" stroke="url(#accent)" stroke-width="8"/>
-  <path d="M140 186h92a70 70 0 0 1 0 140h-92z" fill="none" stroke="url(#accent)" stroke-width="26" stroke-linejoin="round"/>
-  <circle cx="345" cy="216" r="18" fill="#fda4af"/><circle cx="389" cy="260" r="18" fill="#c4b5fd"/><circle cx="345" cy="304" r="18" fill="#fde68a"/>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#211716"/><stop offset="1" stop-color="#151116"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe39a"/><stop offset="1" stop-color="#d99b32"/></linearGradient></defs>
+  <rect x="12" y="12" width="488" height="488" rx="128" fill="url(#bg)" stroke="#f1bd5b" stroke-width="8"/>
+  <path d="M104 220 139 155h234l35 65v177H104z" fill="#7a3d2b" stroke="url(#gold)" stroke-width="22" stroke-linejoin="round"/><path d="M104 220h304v61H104z" fill="#e7ad43" stroke="url(#gold)" stroke-width="14"/><path d="M220 280h72v62h-72z" rx="12" fill="#211716" stroke="#f5d078" stroke-width="12"/><circle cx="256" cy="314" r="9" fill="#f5d078"/>
+  <circle cx="205" cy="200" r="24" fill="#f5d078" stroke="#a96d26" stroke-width="5"/><circle cx="256" cy="184" r="24" fill="#f5d078" stroke="#a96d26" stroke-width="5"/><circle cx="307" cy="200" r="24" fill="#f5d078" stroke="#a96d26" stroke-width="5"/><path d="M205 187v26m-9-13h18m42-29v26m-9-13h18m42-10v26m-9-13h18" stroke="#a96d26" stroke-width="4" stroke-linecap="round"/>
 </svg>
 """
 
@@ -112,10 +109,10 @@ def card_svg(page: str, locale: str, data: dict[str, object]) -> str:
     <linearGradient id="title-accent" x1="0" y1="0" x2="1" y2="0"><stop stop-color="{accent}"/><stop offset="1" stop-color="#fda4af"/></linearGradient>
     <radialGradient id="glow"><stop stop-color="{accent}" stop-opacity=".2"/><stop offset="1" stop-color="{accent}" stop-opacity="0"/></radialGradient>
   </defs>
-  <title id="title">{title} | Desenvolvedores de Jogos</title><desc id="description">{copy_one} {copy_two}</desc>
+  <title id="title">{title} | Baú de Berries</title><desc id="description">{copy_one} {copy_two}</desc>
   <rect width="1200" height="630" fill="url(#background)"/><ellipse cx="920" cy="330" rx="420" ry="340" fill="url(#glow)"/>
   <rect x="58" y="66" width="48" height="6" rx="3" fill="{accent}"/>
-  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">DESENVOLVEDORES DE JOGOS</text>
+  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">BAÚ DE BERRIES</text>
   <text x="64" y="245" fill="#faf9f6" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">{escape(line_one)}</text>
   <text x="64" y="315" fill="url(#title-accent)" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">{escape(line_two)}</text>
   <path d="M65 365h92" stroke="{accent}" stroke-width="5" stroke-linecap="round"/>

@@ -1,4 +1,4 @@
-# Roadmap da comunidade
+# Roadmap do Baú de Berries
 
 Este roadmap registra a direção anunciada para o site da comunidade. A primeira versão pública já foi lançada; as demais iniciativas são planos, não funcionalidades disponíveis. Não há prazos de entrega definidos, e a ordem indica áreas de trabalho, não um calendário.
 
