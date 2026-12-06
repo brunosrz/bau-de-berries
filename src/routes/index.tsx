@@ -166,12 +166,6 @@ function Home() {
               className="relative w-full drop-shadow-[0_30px_45px_rgba(0,0,0,.38)]"
               fetchPriority="high"
             />
-            <a
-              href={localizeHref('/store')}
-              className="absolute right-0 bottom-2 inline-flex items-center gap-2 rounded-full border border-amber-100/20 bg-zinc-950/85 px-4 py-2.5 text-xs font-semibold text-amber-100 shadow-xl backdrop-blur transition hover:bg-zinc-900 sm:right-4 sm:bottom-5 sm:text-sm"
-            >
-              {m.home_store_cta()} <ArrowUpRight size={15} />
-            </a>
           </div>
         </div>
       </section>
