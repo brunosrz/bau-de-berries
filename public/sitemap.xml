@@ -13,6 +13,66 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/" />
   </url>
   <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/about</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/about" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/about" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/about" />
+  </url>
+  <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/en/about</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/about" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/about" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/about" />
+  </url>
+  <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/forum</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/forum" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/forum" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/forum" />
+  </url>
+  <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/en/forum</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/forum" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/forum" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/forum" />
+  </url>
+  <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/store</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/store" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/store" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/store" />
+  </url>
+  <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/en/store</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/store" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/store" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/store" />
+  </url>
+  <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/compilado</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/compilado" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/compilado" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/compilado" />
+  </url>
+  <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/en/compilado</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/compilado" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/compilado" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/compilado" />
+  </url>
+  <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/podcast</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/podcast" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/podcast" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/podcast" />
+  </url>
+  <url>
+    <loc>https://desenvolvedores-jogos.brunosrz.com/en/podcast</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/podcast" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/podcast" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://desenvolvedores-jogos.brunosrz.com/podcast" />
+  </url>
+  <url>
     <loc>https://desenvolvedores-jogos.brunosrz.com/roadmap</loc>
     <xhtml:link rel="alternate" hreflang="pt-BR" href="https://desenvolvedores-jogos.brunosrz.com/roadmap" />
     <xhtml:link rel="alternate" hreflang="en" href="https://desenvolvedores-jogos.brunosrz.com/en/roadmap" />
