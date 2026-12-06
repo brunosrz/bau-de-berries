@@ -114,8 +114,8 @@ function Home() {
       <SiteHeader activePath="/" />
 
       <section className="relative isolate overflow-hidden border-y border-white/10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(251,146,60,.15),transparent_36%),radial-gradient(ellipse_at_12%_90%,rgba(56,189,248,.13),transparent_34%),#101012]">
-        <div className="mx-auto grid min-h-[min(760px,calc(100svh-5rem))] max-w-7xl items-center gap-8 px-5 py-14 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(25rem,1.05fr)] lg:gap-4 lg:py-16">
-          <div className="relative z-10 max-w-2xl">
+        <div className="mx-auto grid min-h-[min(760px,calc(100svh-5rem))] max-w-7xl items-center gap-8 px-5 py-14 sm:px-8 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,.7fr)] lg:gap-4 lg:py-16">
+          <div className="relative z-10 max-w-3xl">
             <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase sm:text-xs">
               {m.home_kicker()}
             </p>
@@ -144,13 +144,13 @@ function Home() {
             </div>
           </div>
 
-          <div className="relative mx-auto w-full max-w-2xl lg:-mr-12">
+          <div className="relative mx-auto w-full max-w-xl">
             <div
               aria-hidden="true"
               className="absolute inset-10 rounded-full bg-orange-400/10 blur-3xl"
             />
             <img
-              src="/images/platform/home-developer.png"
+              src="/images/platform/home-developer.webp"
               alt={m.home_hero_image_alt()}
               className="relative w-full drop-shadow-[0_30px_45px_rgba(0,0,0,.38)]"
               fetchPriority="high"
