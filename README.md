@@ -42,4 +42,4 @@ Consulte [docs/seo.md](docs/seo.md) para configurar Google Analytics, verificar 
 
 ## Identidade e divulgação
 
-O nome público é **Baú de Berries**. O posicionamento, as mensagens e o planejamento de busca estão em [docs/brand-positioning.md](docs/brand-positioning.md). A marca vetorial, o avatar do WhatsApp, os cards de SEO e dez estilos de banner estão catalogados em [docs/brand-assets.md](docs/brand-assets.md).
+O nome público é **Baú de Berries**. O posicionamento, as mensagens e o planejamento de busca estão em [docs/brand-positioning.md](docs/brand-positioning.md). A marca, o avatar do WhatsApp, os cards de SEO e a galeria de banners estão em [docs/brand-assets.md](docs/brand-assets.md); os briefings e textos propostos para dez assets diferentes estão em [docs/banner-art-direction.md](docs/banner-art-direction.md).
