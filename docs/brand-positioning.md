@@ -44,7 +44,7 @@ Este documento orienta o uso público da marca, os materiais de divulgação e a
 
 ## Arquivos de identidade
 
-Os SVGs são as fontes editáveis. Os PNGs servem para plataformas que não aceitam SVG.
+Os SVGs são as fontes editáveis da composição; a ilustração detalhada do baú é um PNG transparente encaixado nos SVGs. Os PNGs finais servem às plataformas que não aceitam SVG.
 
 - Marca quadrada: `public/brand/bau-de-berries-marca.svg` e `.png`.
 - Assinatura horizontal: `public/brand/bau-de-berries-logo.svg`.

@@ -135,80 +135,17 @@ BANNER_STYLES: list[BannerStyle] = [
 ]
 
 
-def chest_illustration(style: str = "standard") -> str:
-    """Draw a dimensional, open treasure chest packed only with Berries coins."""
-    outline = style == "blueprint"
-    pixel = 'shape-rendering="crispEdges"' if style == "pixel" else ""
-    wood_fill = "none" if outline else "url(#wood)"
-    coin_positions = (
-        (55, 126, 17, -10, "gold"),
-        (78, 102, 18, 9, "silver"),
-        (104, 126, 20, 13, "gold"),
-        (130, 99, 17, -12, "copper"),
-        (157, 123, 20, 8, "gold"),
-        (184, 96, 18, 12, "silver"),
-        (211, 123, 19, -14, "gold"),
-        (239, 99, 18, 11, "copper"),
-        (266, 125, 20, 8, "gold"),
-        (293, 102, 17, -12, "silver"),
-        (321, 128, 16, 12, "gold"),
-        (70, 148, 17, 9, "copper"),
-        (98, 145, 19, -10, "gold"),
-        (128, 151, 17, 13, "silver"),
-        (158, 146, 18, -7, "gold"),
-        (190, 151, 18, 11, "copper"),
-        (221, 146, 19, -13, "gold"),
-        (252, 151, 18, 8, "silver"),
-        (283, 146, 19, -9, "gold"),
-        (314, 151, 17, 12, "copper"),
+def chest_image(href: str, x: int, y: int, size: int) -> str:
+    """Place the painted chest asset into a vector composition."""
+    return (
+        f'<image href="{href}" x="{x}" y="{y}" width="{size}" '
+        f'height="{size}" preserveAspectRatio="xMidYMid meet"/>'
     )
-    coins = "".join(
-        f'''<g transform="translate({x} {y}) rotate({angle})">
-  <ellipse cy="5" rx="{radius}" ry="{radius * 0.68:.1f}" fill="#120c11" opacity=".42"/>
-  <ellipse rx="{radius}" ry="{radius * 0.68:.1f}" fill="url(#coinEdge)" stroke="#ffe7a4" stroke-width="1.8"/>
-  <ellipse rx="{radius - 3}" ry="{(radius - 3) * 0.68:.1f}" fill="url(#coin{metal.title()})" stroke="#8a5929" stroke-width="1.3"/>
-  <ellipse rx="{radius - 6}" ry="{(radius - 6) * 0.68:.1f}" fill="none" stroke="#fff1c4" stroke-opacity=".8" stroke-width="1" stroke-dasharray="1 3"/>
-  <path d="M-4 -7v14m0-14h4a3.5 3.5 0 0 1 0 7h-4m0 0h4.5a3.5 3.5 0 0 1 0 7H-4" fill="none" stroke="#75451f" stroke-width="2"/>
-</g>'''
-        for x, y, radius, angle, metal in coin_positions
-    )
-    lock = "#8ddcf0" if outline else "#f7d878"
-    chest_outline = "#8ddcf0" if outline else "#382027"
-
-    return f'''<g transform="translate(744 132)" stroke-linejoin="round" stroke-linecap="round" {pixel}>
-  <ellipse cx="190" cy="296" rx="184" ry="19" fill="#07060a" opacity=".5"/>
-  <!-- Curved lid, hinged open behind the deep chest cavity. -->
-  <path d="m24 164 5-77q1-24 20-39l45-35Q110 2 130 2h123q21 0 37 12l42 33q18 14 20 39l5 78z" fill="{wood_fill}" stroke="{chest_outline}" stroke-width="8"/>
-  <path d="m49 151 4-58q1-14 12-22l42-31q9-7 23-7h104q14 0 24 7l39 30q11 8 12 22l4 59-31 16H81z" fill="#24131a" stroke="{lock}" stroke-width="5"/>
-  <path d="m70 145 4-48 42-32q10-7 23-7h88q14 0 24 7l38 30 4 50-34 15H99z" fill="url(#treasureGlow)" opacity=".75"/>
-  <path d="M48 153v-57m284 57V96" fill="none" stroke="{lock}" stroke-width="12"/>
-  <!-- Dense, mixed-metal currency pile. The engraved B is an original coin face. -->
-  {coins}
-  <!-- Faceted wooden front, visible depth on both sides, and carved planks. -->
-  <path d="m29 154 41 15v116l-31-16z" fill="#61352b" stroke="{chest_outline}" stroke-width="7"/>
-  <path d="m70 167 267-5-15 128H69z" fill="{wood_fill}" stroke="{chest_outline}" stroke-width="8"/>
-  <path d="m82 184 244-4m-247 41 240-3m-245 43 235 4" fill="none" stroke="#552c28" stroke-opacity=".55" stroke-width="4"/>
-  <path d="M94 170v112m223-116-13 118" fill="none" stroke="{lock}" stroke-width="12"/>
-  <path d="m39 170 307-6-3 19-300 6zm29 95 255 5-2 18-248-2z" fill="url(#coinGold)" stroke="#7c4c2d" stroke-width="3"/>
-  <path d="m147 194 103-2-4 66-96-1z" fill="#3a2025" stroke="{lock}" stroke-width="5"/>
-  <circle cx="198" cy="223" r="17" fill="url(#coinGold)" stroke="#fff0c0" stroke-width="3"/>
-  <path d="M196 214v18m0-18h5a4 4 0 0 1 0 8h-5m0 0h5a4 4 0 0 1 0 8h-5" fill="none" stroke="#75451f" stroke-width="2.5"/>
-  <!-- A few coins have tumbled onto the ground. -->
-  <g transform="translate(63 286) rotate(-14)"><ellipse rx="24" ry="11" fill="url(#coinEdge)" stroke="#fff0c0" stroke-width="3"/><ellipse rx="18" ry="7" fill="url(#coinGold)" stroke="#a66b31" stroke-width="2"/></g>
-  <g transform="translate(316 289) rotate(12)"><ellipse rx="27" ry="12" fill="url(#coinEdge)" stroke="#fff0c0" stroke-width="3"/><ellipse rx="21" ry="8" fill="url(#coinSilver)" stroke="#687782" stroke-width="2"/></g>
-  <path d="M39 304h308" stroke="{chest_outline}" stroke-width="5" opacity=".8"/>
-</g>'''
 
 
 def defs(accent: str, secondary: str, background: str) -> str:
     return f"""<defs>
   <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="{background}"/><stop offset="1" stop-color="#0c0b11"/></linearGradient>
-  <linearGradient id="wood" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#b8753e"/><stop offset=".5" stop-color="#81502f"/><stop offset="1" stop-color="#492832"/></linearGradient>
-  <radialGradient id="coinGold" cx=".35" cy=".25" r=".8"><stop stop-color="#fff2b1"/><stop offset=".48" stop-color="#f3c64f"/><stop offset="1" stop-color="#d88925"/></radialGradient>
-  <linearGradient id="coinEdge" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff2bd"/><stop offset=".48" stop-color="#e5a93f"/><stop offset="1" stop-color="#9c5c25"/></linearGradient>
-  <radialGradient id="coinSilver" cx=".3" cy=".2" r=".9"><stop stop-color="#fff"/><stop offset=".55" stop-color="#b8c4ca"/><stop offset="1" stop-color="#687782"/></radialGradient>
-  <radialGradient id="coinCopper" cx=".3" cy=".2" r=".9"><stop stop-color="#ffe0b0"/><stop offset=".55" stop-color="#c97d5c"/><stop offset="1" stop-color="#754337"/></radialGradient>
-  <radialGradient id="treasureGlow"><stop stop-color="#fff0a0" stop-opacity=".62"/><stop offset="1" stop-color="#f3b445" stop-opacity=".06"/></radialGradient>
   <linearGradient id="word" x1="0" y1="0" x2="1" y2="0"><stop stop-color="{accent}"/><stop offset="1" stop-color="{secondary}"/></linearGradient>
   <radialGradient id="halo"><stop stop-color="{secondary}" stop-opacity=".36"/><stop offset="1" stop-color="{secondary}" stop-opacity="0"/></radialGradient>
   <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="{accent}" stroke-opacity=".13"/></pattern>
@@ -238,13 +175,13 @@ def motif(style: str, accent: str, secondary: str) -> str:
     return f'''<path d="M704 410c45-164 92-230 192-260m34-3c101 35 179 143 208 276" fill="none" stroke="{accent}" stroke-width="5" stroke-linecap="round"/><path d="M735 436 830 478l94-49 108 62 104-57" fill="none" stroke="{secondary}" stroke-width="5" stroke-linecap="round"/><circle cx="928" cy="119" r="15" fill="{accent}"/><circle cx="1060" cy="184" r="10" fill="{secondary}"/>'''
 
 
-def icon_svg() -> str:
+def icon_svg(chest_href: str) -> str:
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
   <title id="title">{NAME}</title><desc id="desc">Um baú aberto e cheio de moedas Berries, referência ao tesouro da comunidade.</desc>
   {defs(ACCENT, BERRY, INK)}
   <rect x="14" y="14" width="484" height="484" rx="138" fill="url(#sky)" stroke="{ACCENT}" stroke-opacity=".65" stroke-width="5"/>
   <circle cx="256" cy="250" r="190" fill="url(#halo)"/>
-  <g transform="translate(-650 -30) scale(.95)">{chest_illustration()}</g>
+  {chest_image(chest_href, 20, 20, 472)}
   <path d="M130 410h252" stroke="{ACCENT}" stroke-opacity=".5" stroke-width="4" stroke-linecap="round"/>
 </svg>\n'''
 
@@ -253,7 +190,7 @@ def wordmark_svg() -> str:
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
   <title id="title">{NAME}</title><desc id="desc">Baú aberto de moedas Berries e a frase O tesouro somos nós.</desc>
   {defs(ACCENT, BERRY, INK)}
-  <g transform="translate(-475 -68) scale(.72)">{chest_illustration()}</g>
+  {chest_image("banners/assets/bau-de-berries-bau.png", 14, 0, 320)}
   <text x="360" y="143" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">BAÚ DE</text>
   <text x="360" y="232" fill="url(#word)" font-family="Space Grotesk, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">BERRIES</text>
   <text x="365" y="278" fill="#c7bbc8" font-family="Space Grotesk, sans-serif" font-size="21" letter-spacing="3">O TESOURO SOMOS NÓS · COMUNIDADE DE JOGOS</text>
@@ -267,7 +204,6 @@ def banner_svg(style: BannerStyle, index: int) -> str:
     headline = [escape(line) for line in style["headline"]]
     name = escape(style["name"])
     detail = escape(style["detail"])
-    icon = chest_illustration(style["art"])
     text_color = "#fff8f0"
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
   <title id="title">{NAME} — {name}</title>
@@ -284,7 +220,7 @@ def banner_svg(style: BannerStyle, index: int) -> str:
   <path d="M60 350h88" stroke="{accent}" stroke-width="4" stroke-linecap="round"/>
   <text x="58" y="398" fill="#e9e0e9" font-family="Space Grotesk, sans-serif" font-size="19">{detail}</text>
   <text x="58" y="564" fill="#c6bbc8" font-family="DM Mono, monospace" font-size="12" letter-spacing="1.2">O TESOURO SOMOS NÓS · DESENVOLVIMENTO DE JOGOS</text>
-  <g>{icon}</g>
+  {chest_image("assets/bau-de-berries-bau.png", 680, 60, 500)}
   <path d="M58 590h1084" stroke="#ffffff" stroke-opacity=".12"/>
   <text x="1140" y="615" text-anchor="end" fill="#fff8f0" fill-opacity=".55" font-family="DM Mono, monospace" font-size="10">{index:02d} / 10</text>
 </svg>\n'''
@@ -320,7 +256,7 @@ def social_card_svg(locale: str) -> str:
   <text x="76" y="226" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="67" font-weight="700" letter-spacing="-3">{line_one}</text>
   <text x="76" y="306" fill="url(#word)" font-family="Space Grotesk, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.7">{line_two}</text>
   <text x="80" y="367" fill="#d0c6d1" font-family="Space Grotesk, sans-serif" font-size="19">{detail}</text>
-  <g>{chest_illustration()}</g>
+  {chest_image("brand/banners/assets/bau-de-berries-bau.png", 680, 60, 490)}
   <text x="80" y="532" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="700">BAÚ DE <tspan fill="{ACCENT}">BERRIES</tspan></text>
   <text x="80" y="561" fill="#c7bbc8" font-family="DM Mono, monospace" font-size="11" letter-spacing="1.8">{closing}</text>
 </svg>\n'''
@@ -375,11 +311,12 @@ def write_ico() -> None:
 
 def main() -> None:
     BRAND.mkdir(parents=True, exist_ok=True)
-    icon = icon_svg()
-    write_svg(BRAND / "bau-de-berries-marca.svg", icon)
+    brand_icon = icon_svg("banners/assets/bau-de-berries-bau.png")
+    site_icon = icon_svg("brand/banners/assets/bau-de-berries-bau.png")
+    write_svg(BRAND / "bau-de-berries-marca.svg", brand_icon)
     write_svg(BRAND / "bau-de-berries-logo.svg", wordmark_svg())
-    write_svg(BRAND / "whatsapp-grupo.svg", icon)
-    write_svg(PUBLIC / "favicon.svg", icon)
+    write_svg(BRAND / "whatsapp-grupo.svg", brand_icon)
+    write_svg(PUBLIC / "favicon.svg", site_icon)
     render_png(
         BRAND / "bau-de-berries-marca.svg", BRAND / "bau-de-berries-marca.png", 512, 512
     )

@@ -1,6 +1,6 @@
 # Materiais da marca
 
-Originais vetoriais e versões PNG do Baú de Berries. Os banners foram desenhados para divulgação da comunidade atual; nenhum deles anuncia fórum, loja ou publicadora já disponíveis.
+Os SVGs mantêm textos, fundos e composição editáveis; uma ilustração raster transparente do baú é encaixada neles para gerar os PNGs finais. Os banners divulgam a comunidade atual; nenhum anuncia fórum, loja ou publicadora já disponíveis.
 
 O baú contém apenas moedas Berries. A frase “O tesouro somos nós” fala dos devs e da comunidade; ela não representa pessoas guardadas dentro do baú.
 
@@ -13,6 +13,8 @@ O baú contém apenas moedas Berries. A frase “O tesouro somos nós” fala do
 Fontes vetoriais: [marca quadrada](../public/brand/bau-de-berries-marca.svg) · [assinatura horizontal](../public/brand/bau-de-berries-logo.svg).
 
 Avatar quadrado para o grupo do WhatsApp: [PNG 512 × 512](../public/brand/whatsapp-grupo.png) · [SVG](../public/brand/whatsapp-grupo.svg).
+
+Ilustração raster original do baú com moedas, incorporada pelas composições SVG: [PNG transparente](../public/brand/banners/assets/bau-de-berries-bau.png).
 
 ## Banners de campanha
 
@@ -58,4 +60,4 @@ Arquivos em SVG e PNG, todos com 1200 × 630 px:
 
 ![Festival de Jogos](../public/brand/banners/10-festival-de-jogos.png)
 
-Os arquivos-fonte ficam em `public/brand/`. Para editar textos, paletas ou estilos, ajuste `utils/generate_seo_assets.py` e rode `pnpm seo:assets`; SVGO aplica formatação aos SVGs no pre-commit.
+Os arquivos-fonte ficam em `public/brand/`. Para editar textos, paletas ou estilos, ajuste `utils/generate_seo_assets.py` e rode `pnpm seo:assets`; SVGO aplica formatação aos SVGs no pre-commit. Cada SVG de banner referencia a ilustração transparente em `public/brand/banners/assets/`; o PNG ao lado é a arte composta pronta para publicação.
