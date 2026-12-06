@@ -13,14 +13,14 @@
       <stop offset="1" stop-color="#a78bfa" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <title>A semana dos jogos, em um só lugar. | Desenvolvedores de Jogos</title>
+  <title>A semana dos jogos, em um só lugar. | Baú de Berries</title>
   <desc>
     Notícias, novidades e lançamentos no Compilado semanal.
   </desc>
   <path fill="url(#a)" d="M0 0h1200v630H0z"/>
   <ellipse cx="920" cy="330" fill="url(#b)" rx="420" ry="340"/>
   <rect width="48" height="6" x="58" y="66" fill="#a78bfa" rx="3"/>
-  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">DESENVOLVEDORES DE JOGOS</text>
+  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">BAÚ DE BERRIES</text>
   <text x="64" y="245" fill="#faf9f6" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">A semana dos jogos,</text>
   <text x="64" y="315" fill="url(#c)" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">em um só lugar.</text>
   <path stroke="#a78bfa" stroke-linecap="round" stroke-width="5" d="M65 365h92"/>

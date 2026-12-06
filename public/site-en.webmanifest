@@ -1,7 +1,7 @@
 {
-  "name": "Desenvolvedores de Jogos",
-  "short_name": "Desenvolvedores de Jogos",
-  "description": "A 350-member game development community for tutorials, help, independent projects, and plenty of jokes.",
+  "name": "Baú de Berries — Game Development",
+  "short_name": "Baú de Berries",
+  "description": "A Brazilian game development community for sharing ideas and independent projects.",
   "start_url": "/en",
   "display": "standalone",
   "background_color": "#09090b",
