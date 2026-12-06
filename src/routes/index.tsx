@@ -37,7 +37,6 @@ type HomeFeature = {
   pngFallback: string;
   alt: string;
   accent: 'sky' | 'amber' | 'violet' | 'emerald' | 'coral';
-  featured?: boolean;
 };
 
 function Home() {
@@ -53,7 +52,6 @@ function Home() {
       pngFallback: '/images/platform/store-discovery.png',
       alt: m.home_store_image_alt(),
       accent: 'amber',
-      featured: true,
     },
     {
       id: 'forum',
@@ -222,7 +220,15 @@ function Home() {
 }
 
 function HomeFeatureSection({ feature }: { feature: HomeFeature }) {
-  const accentStyles = {
+  const cardStyles = {
+    sky: 'border-sky-300/15 bg-sky-300/[.035]',
+    amber: 'border-amber-200/20 bg-amber-200/[.04]',
+    violet: 'border-violet-300/15 bg-violet-300/[.035]',
+    emerald: 'border-emerald-300/15 bg-emerald-300/[.035]',
+    coral: 'border-rose-300/15 bg-rose-300/[.035]',
+  } satisfies Record<HomeFeature['accent'], string>;
+
+  const buttonStyles = {
     sky: 'border-sky-300/20 bg-sky-300/[.06]',
     amber: 'border-amber-200/25 bg-amber-200/[.07]',
     violet: 'border-violet-300/20 bg-violet-300/[.06]',
@@ -233,9 +239,9 @@ function HomeFeatureSection({ feature }: { feature: HomeFeature }) {
   return (
     <section
       id={feature.id}
-      className={`grid scroll-mt-8 items-center gap-6 border-t border-white/10 py-10 sm:py-14 md:grid-cols-[minmax(0,1fr)_minmax(18rem,.8fr)] md:gap-10 ${feature.featured ? 'my-5 overflow-hidden rounded-[2rem] border border-amber-200/20 bg-[radial-gradient(ellipse_at_70%_50%,rgba(251,191,36,.12),transparent_55%),rgba(255,255,255,.025)] px-5 py-8 sm:my-8 sm:px-10 sm:py-12' : ''}`}
+      className={`my-5 grid scroll-mt-8 items-center gap-6 overflow-hidden rounded-[2rem] border px-5 py-8 sm:my-8 sm:px-10 sm:py-12 md:grid-cols-[minmax(0,1fr)_minmax(18rem,.8fr)] md:gap-10 ${cardStyles[feature.accent]}`}
     >
-      <div className={feature.featured ? 'order-2 md:order-1' : ''}>
+      <div>
         <p
           className={`font-mono text-[10px] tracking-[.24em] uppercase ${feature.accent === 'amber' ? 'text-amber-200' : feature.accent === 'sky' ? 'text-sky-200' : feature.accent === 'violet' ? 'text-violet-200' : feature.accent === 'emerald' ? 'text-emerald-200' : 'text-rose-200'}`}
         >
@@ -258,14 +264,12 @@ function HomeFeatureSection({ feature }: { feature: HomeFeature }) {
         </p>
         <a
           href={localizeHref(feature.path)}
-          className={`mt-6 inline-flex min-h-11 w-fit items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold text-white/90 transition hover:-translate-y-0.5 hover:border-white/40 ${accentStyles[feature.accent]}`}
+          className={`mt-6 inline-flex min-h-11 w-fit items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold text-white/90 transition hover:-translate-y-0.5 hover:border-white/40 ${buttonStyles[feature.accent]}`}
         >
           {feature.cta} <ArrowUpRight size={15} />
         </a>
       </div>
-      <div
-        className={`relative mx-auto w-full max-w-xl ${feature.featured ? 'order-1 md:order-2' : ''}`}
-      >
+      <div className="relative mx-auto w-full max-w-xl">
         <div
           aria-hidden="true"
           className={`absolute inset-8 rounded-full blur-3xl ${feature.accent === 'amber' ? 'bg-amber-400/10' : feature.accent === 'sky' ? 'bg-sky-400/10' : feature.accent === 'violet' ? 'bg-violet-400/10' : feature.accent === 'emerald' ? 'bg-emerald-400/10' : 'bg-rose-400/10'}`}
