@@ -1,4 +1,5 @@
 import type { ImgHTMLAttributes, SyntheticEvent } from 'react';
+import { PointerTilt } from './PointerTilt.js';
 
 type FallbackImageProps = Omit<
   ImgHTMLAttributes<HTMLImageElement>,
@@ -27,5 +28,9 @@ export function FallbackImage({
     onError?.(event);
   }
 
-  return <img {...imageProps} src={webpSrc} onError={handleError} />;
+  return (
+    <PointerTilt className="w-full">
+      <img {...imageProps} src={webpSrc} onError={handleError} />
+    </PointerTilt>
+  );
 }
