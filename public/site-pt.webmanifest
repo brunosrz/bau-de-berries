@@ -1,7 +1,7 @@
 {
-  "name": "Baú de Berries — Desenvolvimento de jogos",
-  "short_name": "Baú de Berries",
-  "description": "Comunidade brasileira de desenvolvimento de jogos, troca de ideias e projetos independentes.",
+  "name": "Desenvolvedores de Jogos",
+  "short_name": "Desenvolvedores de Jogos",
+  "description": "Uma comunidade de 350 membros ligada ao desenvolvimento de jogos, com tutoriais, ajuda, projetos próprios e muita zueira.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#09090b",

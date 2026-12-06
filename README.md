@@ -1,14 +1,12 @@
-# Baú de Berries
+# Desenvolvedores de Jogos
 
-![Identidade do Baú de Berries](public/brand/bau-de-berries-logo.png)
-
-Baú de Berries é o site de uma comunidade de pessoas que criam jogos — cada uma no seu próprio projeto, com espaço para trocar ideias, pedir ajuda e compartilhar o que está fazendo. A primeira versão apresenta a comunidade; o roadmap registra a expansão planejada para fórum, publicações e loja.
+O site de uma comunidade de pessoas que criam jogos — cada uma no seu próprio projeto, com espaço para trocar ideias, pedir ajuda e compartilhar o que está fazendo. A primeira versão apresenta a comunidade; o roadmap registra a expansão planejada para fórum, publicações e loja.
 
 **[Acesse o site](https://desenvolvedores-jogos.brunosrz.com)** · **[Entre no grupo](https://chat.whatsapp.com/GKgPV9c7P97EZH0wgPLsL?s=cl&p=a&iam=2)**
 
 ## A comunidade
 
-Baú de Berries é uma comunidade independente que reúne criadores em diferentes etapas e áreas do desenvolvimento de jogos. No grupo, a conversa passa por tutoriais, dúvidas técnicas, consultoria entre membros e divulgação de projetos próprios — com a resenha de sempre. O site atual é institucional e bilíngue; os recursos participativos descritos abaixo ainda são planos.
+Desenvolvedores de Jogos é uma comunidade independente que reúne criadores em diferentes etapas e áreas do desenvolvimento de jogos. No grupo, a conversa passa por tutoriais, dúvidas técnicas, consultoria entre membros e divulgação de projetos próprios — com a resenha de sempre. O site atual é institucional e bilíngue; os recursos participativos descritos abaixo ainda são planos.
 
 Cada pessoa toca o próprio jogo. A comunidade ajuda esses projetos a avançarem.
 
@@ -39,7 +37,3 @@ O roadmap registra a direção anunciada pela comunidade, não funcionalidades d
 ## SEO e publicação
 
 Consulte [docs/seo.md](docs/seo.md) para configurar Google Analytics, verificar o domínio no Search Console e enviar o sitemap.
-
-## Identidade e divulgação
-
-O nome público é **Baú de Berries**. O posicionamento, as mensagens e o planejamento de busca estão em [docs/brand-positioning.md](docs/brand-positioning.md). A marca, o avatar do WhatsApp, os cards de SEO e a galeria de banners estão em [docs/brand-assets.md](docs/brand-assets.md); os briefings e textos propostos para dez assets diferentes estão em [docs/banner-art-direction.md](docs/banner-art-direction.md).
