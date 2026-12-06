@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" aria-labelledby="title desc" viewBox="0 0 1200 630">
+  <title>Baú de Berries — Impressão independente</title>
+  <desc>
+    Uma comunidade aberta a projetos de todo tamanho. Ilustração original de um baú com berries.
+  </desc>
+  <defs>
+    <linearGradient id="a" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#2b1721"/>
+      <stop offset="1" stop-color="#0c0b11"/>
+    </linearGradient>
+    <linearGradient id="d" x1="0" x2=".8" y1="0" y2="1">
+      <stop stop-color="#ffb1a4"/>
+      <stop offset="1" stop-color="#f1c75b"/>
+    </linearGradient>
+    <linearGradient id="e" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#ffb1a4"/>
+      <stop offset="1" stop-color="#b93f75"/>
+    </linearGradient>
+    <linearGradient id="c" x1="0" x2="1" y1="0" y2="0">
+      <stop stop-color="#ffb1a4"/>
+      <stop offset="1" stop-color="#f1c75b"/>
+    </linearGradient>
+    <radialGradient id="b">
+      <stop stop-color="#f1c75b" stop-opacity=".36"/>
+      <stop offset="1" stop-color="#f1c75b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#a)" d="M0 0h1200v630H0z"/>
+  <circle cx="940" cy="314" r="340" fill="url(#b)"/>
+  <circle cx="950" cy="303" r="210" fill="#f1c75b" opacity=".18"/>
+  <circle cx="916" cy="281" r="210" fill="#ffb1a4" opacity=".16"/>
+  <path fill="none" stroke="#ffb1a4" stroke-dasharray="4 12" stroke-width="4" d="M720 477c111-60 269-70 445-2"/>
+  <path stroke="#ffb1a4" stroke-linecap="round" stroke-width="5" d="M54 62h14"/>
+  <text x="82" y="68" fill="#fff8f0" font-family="Space Grotesk, sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">BAÚ DE <tspan fill="#ffb1a4">BERRIES</tspan></text>
+  <text x="58" y="105" fill="#ffb1a4" font-family="DM Mono, monospace" font-size="11" letter-spacing="2.5">IMPRESSÃO INDEPENDENTE</text>
+  <text x="58" y="236" fill="#fff8f0" font-family="Space Grotesk, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.8">Feito por devs.</text>
+  <text x="58" y="306" fill="url(#c)" font-family="Space Grotesk, sans-serif" font-size="58" font-weight="700" letter-spacing="-2.8">Cresce em grupo.</text>
+  <path stroke="#ffb1a4" stroke-linecap="round" stroke-width="4" d="M60 350h88"/>
+  <text x="58" y="398" fill="#e9e0e9" font-family="Space Grotesk, sans-serif" font-size="19">Uma comunidade aberta a projetos de todo tamanho</text>
+  <text x="58" y="564" fill="#c6bbc8" font-family="DM Mono, monospace" font-size="12" letter-spacing="1.2">DESENVOLVIMENTO DE JOGOS · BRASIL</text>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(754 166)">
+    <path fill="url(#d)" stroke="#f2d8b5" stroke-width="6" d="m36 116 36-60q9-15 26-15h160q17 0 26 15l36 60"/>
+    <path fill="url(#d)" stroke="#f2d8b5" stroke-width="6" d="M46 120h300v152H46z"/>
+    <path stroke="#f1bd5b" stroke-width="10" d="M83 124v144m226-144v144M48 170h296"/>
+    <path fill="url(#d)" stroke="#f1bd5b" stroke-width="7" d="M151 166h90v82h-90z"/>
+    <circle cx="183" cy="191" r="13" fill="url(#e)"/>
+    <circle cx="207" cy="191" r="13" fill="url(#e)"/>
+    <circle cx="195" cy="212" r="13" fill="url(#e)"/>
+    <path stroke="#8fe0b2" stroke-width="4" d="M188 177q-4-10 4-13m9 13q2-10 11-11"/>
+    <circle cx="180" cy="188" r="3" fill="#ffe4a2"/>
+    <path stroke="#f2d8b5" stroke-width="6" d="M54 276h284"/>
+  </g>
+  <path stroke="#fff" stroke-opacity=".12" d="M58 590h1084"/>
+  <text x="1140" y="615" fill="#fff8f0" fill-opacity=".55" font-family="DM Mono, monospace" font-size="10" text-anchor="end">07 / 10</text>
+</svg>

@@ -167,7 +167,7 @@ function PrivacyPage() {
       </article>
       <footer className="border-t border-white/10 px-5 py-6 text-center font-mono text-[9px] tracking-[.16em] text-white/35 uppercase">
         <a href={homeHref} className="transition hover:text-sky-300">
-          Desenvolvedores de Jogos
+          Baú de Berries
         </a>{' '}
         · {m.privacy_updated()}
       </footer>

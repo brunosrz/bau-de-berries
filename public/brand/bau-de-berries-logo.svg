@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" aria-labelledby="title desc" viewBox="0 0 1280 320">
+  <title>Baú de Berries</title>
+  <desc>
+    Marca do Baú de Berries, comunidade de desenvolvimento de jogos.
+  </desc>
+  <defs>
+    <linearGradient id="a" x1="0" x2=".8" y1="0" y2="1">
+      <stop stop-color="#f1bd5b"/>
+      <stop offset="1" stop-color="#d95c85"/>
+    </linearGradient>
+    <linearGradient id="b" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#ffb1a4"/>
+      <stop offset="1" stop-color="#b93f75"/>
+    </linearGradient>
+    <linearGradient id="c" x1="0" x2="1" y1="0" y2="0">
+      <stop stop-color="#f1bd5b"/>
+      <stop offset="1" stop-color="#d95c85"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="matrix(.72 0 0 .72 67.88 51.52)">
+    <path fill="url(#a)" stroke="#f2d8b5" stroke-width="6" d="m36 116 36-60q9-15 26-15h160q17 0 26 15l36 60"/>
+    <path fill="url(#a)" stroke="#f2d8b5" stroke-width="6" d="M46 120h300v152H46z"/>
+    <path stroke="#f1bd5b" stroke-width="10" d="M83 124v144m226-144v144M48 170h296"/>
+    <path fill="url(#a)" stroke="#f1bd5b" stroke-width="7" d="M151 166h90v82h-90z"/>
+    <circle cx="183" cy="191" r="13" fill="url(#b)"/>
+    <circle cx="207" cy="191" r="13" fill="url(#b)"/>
+    <circle cx="195" cy="212" r="13" fill="url(#b)"/>
+    <path stroke="#8fe0b2" stroke-width="4" d="M188 177q-4-10 4-13m9 13q2-10 11-11"/>
+    <circle cx="180" cy="188" r="3" fill="#ffe4a2"/>
+    <path stroke="#f2d8b5" stroke-width="6" d="M54 276h284"/>
+  </g>
+  <text x="360" y="143" fill="#fff9f0" font-family="Space Grotesk, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">BAÚ DE</text>
+  <text x="360" y="232" fill="url(#c)" font-family="Space Grotesk, sans-serif" font-size="78" font-weight="700" letter-spacing="-3">BERRIES</text>
+  <text x="365" y="278" fill="#c7bbc8" font-family="Space Grotesk, sans-serif" font-size="21" letter-spacing="3">COMUNIDADE DE DESENVOLVIMENTO DE JOGOS</text>
+</svg>

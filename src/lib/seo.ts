@@ -1,5 +1,5 @@
 export const SITE_ORIGIN = 'https://desenvolvedores-jogos.brunosrz.com';
-const SITE_NAME = 'Desenvolvedores de Jogos';
+const SITE_NAME = 'Baú de Berries';
 
 type Locale = 'pt' | 'en';
 
@@ -40,11 +40,24 @@ export function createSeoHead({
 
   const structuredData: Record<string, unknown>[] = [
     {
+      '@type': 'Organization',
+      '@id': `${SITE_ORIGIN}/#organization`,
+      name: SITE_NAME,
+      url: `${SITE_ORIGIN}/`,
+      logo: {
+        '@type': 'ImageObject',
+        url: absoluteUrl('/brand/bau-de-berries-marca.png'),
+        width: 512,
+        height: 512,
+      },
+    },
+    {
       '@type': 'WebSite',
       '@id': `${SITE_ORIGIN}/#website`,
       url: `${SITE_ORIGIN}/`,
       name: SITE_NAME,
       inLanguage: ['pt-BR', 'en'],
+      publisher: { '@id': `${SITE_ORIGIN}/#organization` },
     },
     {
       '@type': 'WebPage',
