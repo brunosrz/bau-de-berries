@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as CompiladoRouteImport } from './routes/compilado'
 import { Route as ForumRouteImport } from './routes/forum'
+import { Route as GalleryRouteImport } from './routes/gallery'
 import { Route as PodcastRouteImport } from './routes/podcast'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RoadmapRouteImport } from './routes/roadmap'
@@ -36,6 +37,11 @@ const CompiladoRoute = CompiladoRouteImport.update({
 const ForumRoute = ForumRouteImport.update({
   id: '/forum',
   path: '/forum',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GalleryRoute = GalleryRouteImport.update({
+  id: '/gallery',
+  path: '/gallery',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PodcastRoute = PodcastRouteImport.update({
@@ -64,6 +70,7 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/compilado': typeof CompiladoRoute
   '/forum': typeof ForumRoute
+  '/gallery': typeof GalleryRoute
   '/podcast': typeof PodcastRoute
   '/privacy': typeof PrivacyRoute
   '/roadmap': typeof RoadmapRoute
@@ -74,6 +81,7 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/compilado': typeof CompiladoRoute
   '/forum': typeof ForumRoute
+  '/gallery': typeof GalleryRoute
   '/podcast': typeof PodcastRoute
   '/privacy': typeof PrivacyRoute
   '/roadmap': typeof RoadmapRoute
@@ -85,6 +93,7 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/compilado': typeof CompiladoRoute
   '/forum': typeof ForumRoute
+  '/gallery': typeof GalleryRoute
   '/podcast': typeof PodcastRoute
   '/privacy': typeof PrivacyRoute
   '/roadmap': typeof RoadmapRoute
@@ -97,6 +106,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/compilado'
     | '/forum'
+    | '/gallery'
     | '/podcast'
     | '/privacy'
     | '/roadmap'
@@ -107,6 +117,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/compilado'
     | '/forum'
+    | '/gallery'
     | '/podcast'
     | '/privacy'
     | '/roadmap'
@@ -117,6 +128,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/compilado'
     | '/forum'
+    | '/gallery'
     | '/podcast'
     | '/privacy'
     | '/roadmap'
@@ -128,6 +140,7 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   CompiladoRoute: typeof CompiladoRoute
   ForumRoute: typeof ForumRoute
+  GalleryRoute: typeof GalleryRoute
   PodcastRoute: typeof PodcastRoute
   PrivacyRoute: typeof PrivacyRoute
   RoadmapRoute: typeof RoadmapRoute
@@ -162,6 +175,13 @@ declare module '@tanstack/react-router' {
       path: '/forum'
       fullPath: '/forum'
       preLoaderRoute: typeof ForumRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/gallery': {
+      id: '/gallery'
+      path: '/gallery'
+      fullPath: '/gallery'
+      preLoaderRoute: typeof GalleryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/podcast': {
@@ -200,6 +220,7 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   CompiladoRoute: CompiladoRoute,
   ForumRoute: ForumRoute,
+  GalleryRoute: GalleryRoute,
   PodcastRoute: PodcastRoute,
   PrivacyRoute: PrivacyRoute,
   RoadmapRoute: RoadmapRoute,
