@@ -10,6 +10,7 @@ import roadmapEnglish from '../../content/roadmap.en.md?raw';
 import changelogEnglish from '../../content/changelog.en.md?raw';
 import release from '../../content/version.json';
 import { createSeoHead } from '../lib/seo.js';
+import { SiteHeader } from '../components/SiteHeader.js';
 
 const repositoryUrl = 'https://github.com/brunosrz/desenvolvedores-de-jogos';
 
@@ -108,50 +109,7 @@ function RoadmapPage() {
 
   return (
     <main className="min-h-screen overflow-hidden">
-      <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-5 sm:px-8">
-        <a
-          href={isEnglish ? '/en' : '/'}
-          className="font-display flex items-center gap-3 text-sm font-semibold tracking-tight text-white"
-        >
-          <img
-            src="/favicon.svg"
-            alt=""
-            aria-hidden="true"
-            className="size-9"
-          />
-          <span>Desenvolvedores de Jogos</span>
-        </a>
-        <nav
-          className="flex items-center gap-4 sm:gap-7"
-          aria-label={m.nav_main()}
-        >
-          <a
-            href={isEnglish ? '/en#equipe' : '/#equipe'}
-            className="text-sm text-white/60 transition hover:text-white"
-          >
-            {m.nav_team()}
-          </a>
-          <a
-            href={isEnglish ? '/en#final' : '/#final'}
-            className="hidden text-sm text-white/60 transition hover:text-white sm:block"
-          >
-            {m.nav_about()}
-          </a>
-          <a
-            href={isEnglish ? '/en/roadmap' : '/roadmap'}
-            aria-current="page"
-            className="hidden text-sm text-sky-300 transition sm:block"
-          >
-            {m.nav_roadmap()}
-          </a>
-          <a
-            href={isEnglish ? '/roadmap' : '/en/roadmap'}
-            className="rounded-full border border-white/15 px-3 py-1.5 font-mono text-[10px] tracking-widest text-white/75 uppercase transition hover:border-sky-300 hover:text-sky-200"
-          >
-            {isEnglish ? 'PT' : 'EN'}
-          </a>
-        </nav>
-      </header>
+      <SiteHeader activePath="/roadmap" />
 
       <section className="relative isolate border-y border-white/10 bg-[radial-gradient(ellipse_at_80%_0%,rgba(54,123,190,0.16),transparent_45%),#101012]">
         <div className="mx-auto max-w-5xl px-5 py-16 sm:px-8 sm:py-20">

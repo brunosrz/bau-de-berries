@@ -1,13 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { motion } from 'motion/react';
-import { ArrowDown, ArrowUpRight, ExternalLink } from 'lucide-react';
-import { MemberPage, MemberSection } from '../components/MemberSection';
-import { CommunityHeroVisual } from '../components/CommunityHeroVisual';
-import { WhatsAppGroupLink } from '../components/WhatsAppGroupLink';
-import type { Member } from '../components/MemberSection';
+import { ArrowDown, ArrowUpRight } from 'lucide-react';
+import { SiteHeader } from '../components/SiteHeader.js';
+import { createSeoHead } from '../lib/seo.js';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
-import { createSeoHead } from '../lib/seo.js';
 
 export const Route = createFileRoute('/')({
   head: () => {
@@ -22,200 +18,173 @@ export const Route = createFileRoute('/')({
       portuguesePath: '/',
       englishPath: '/en',
       imageAlt: m.meta_image_alt(),
+      imagePath: '/images/social/home-developer.jpg',
+      imageMimeType: 'image/jpeg',
     });
   },
   component: Home,
 });
 
-function getMembers(): Member[] {
-  return [
-    {
-      number: '01',
-      name: 'Bruno',
-      role: m.bruno_role(),
-      color: 'rose',
-      mark: 'B.',
-      intro: m.bruno_intro(),
-      footer: m.member_footer(),
-      paragraphs: [m.bruno_body(), m.bruno_detail()],
-    },
-    {
-      number: '02',
-      name: 'D',
-      role: m.d_role(),
-      color: 'blue',
-      mark: 'D',
-      intro: m.d_intro(),
-      footer: m.member_footer(),
-      paragraphs: [m.d_body(), m.d_detail()],
-      reverse: true,
-    },
-    {
-      number: '03',
-      name: 'Luna',
-      role: m.luna_role(),
-      color: 'violet',
-      mark: '☾',
-      intro: m.luna_intro(),
-      footer: m.member_footer(),
-      paragraphs: [m.luna_body(), m.luna_detail()],
-    },
-    {
-      number: '04',
-      name: 'Pato',
-      role: m.pato_role(),
-      color: 'amber',
-      mark: '🦆',
-      intro: m.pato_intro(),
-      footer: m.member_footer(),
-      paragraphs: [m.pato_body(), m.pato_detail()],
-      reverse: true,
-    },
-    {
-      number: '05',
-      name: 'Kilzer',
-      role: m.kilzer_role(),
-      color: 'mint',
-      mark: 'K',
-      intro: m.kilzer_intro(),
-      footer: m.member_footer(),
-      paragraphs: [m.kilzer_body(), m.kilzer_detail()],
-    },
-  ];
-}
+type HomeFeature = {
+  id: string;
+  path: '/about' | '/forum' | '/store' | '/compilado' | '/podcast';
+  number: string;
+  title: string;
+  description: string;
+  cta: string;
+  image: string;
+  alt: string;
+  accent: 'sky' | 'amber' | 'violet' | 'emerald' | 'coral';
+  featured?: boolean;
+};
 
 function Home() {
-  const members = getMembers();
-  const locale = getLocale();
-  const nextLocale = locale === 'pt' ? 'en' : 'pt';
+  const features: HomeFeature[] = [
+    {
+      id: 'loja',
+      path: '/store',
+      number: '01',
+      title: m.home_store_title(),
+      description: m.home_store_copy(),
+      cta: m.home_store_cta(),
+      image: '/images/platform/store-discovery.webp',
+      alt: m.home_store_image_alt(),
+      accent: 'amber',
+      featured: true,
+    },
+    {
+      id: 'forum',
+      path: '/forum',
+      number: '02',
+      title: m.home_forum_title(),
+      description: m.home_forum_copy(),
+      cta: m.home_forum_cta(),
+      image: '/images/platform/forum-feedback.webp',
+      alt: m.home_forum_image_alt(),
+      accent: 'sky',
+    },
+    {
+      id: 'publicacao',
+      path: '/forum',
+      number: '03',
+      title: m.home_publish_title(),
+      description: m.home_publish_copy(),
+      cta: m.home_publish_cta(),
+      image: '/images/platform/project-publishing.webp',
+      alt: m.home_publish_image_alt(),
+      accent: 'emerald',
+    },
+    {
+      id: 'compilado',
+      path: '/compilado',
+      number: '04',
+      title: m.home_compilation_title(),
+      description: m.home_compilation_copy(),
+      cta: m.home_compilation_cta(),
+      image: '/images/platform/weekly-editorial.webp',
+      alt: m.home_compilation_image_alt(),
+      accent: 'violet',
+    },
+    {
+      id: 'podcast',
+      path: '/podcast',
+      number: '05',
+      title: m.home_podcast_title(),
+      description: m.home_podcast_copy(),
+      cta: m.home_podcast_cta(),
+      image: '/images/platform/podcast.webp',
+      alt: m.home_podcast_image_alt(),
+      accent: 'coral',
+    },
+    {
+      id: 'sobre',
+      path: '/about',
+      number: '06',
+      title: m.home_about_title(),
+      description: m.home_about_copy(),
+      cta: m.home_about_cta(),
+      image: '/images/platform/community-testing.webp',
+      alt: m.home_about_image_alt(),
+      accent: 'sky',
+    },
+  ];
 
   return (
-    <main className="overflow-hidden">
-      <header className="mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-5 sm:px-8">
-        <a
-          href="#top"
-          className="font-display flex items-center gap-3 text-sm font-semibold tracking-tight text-white"
-        >
-          <img
-            src="/favicon.svg"
-            alt=""
-            aria-hidden="true"
-            className="size-9"
-          />
-          <span>Desenvolvedores de Jogos</span>
-        </a>
-        <nav className="flex items-center gap-4 sm:gap-7">
-          <a
-            className="hidden text-sm text-white/60 transition hover:text-white sm:block"
-            href="#equipe"
-          >
-            {m.nav_team()}
-          </a>
-          <a
-            className="hidden text-sm text-white/60 transition hover:text-white sm:block"
-            href="#final"
-          >
-            {m.nav_about()}
-          </a>
-          <a
-            className="hidden text-sm text-white/60 transition hover:text-sky-300 sm:block"
-            href={localizeHref('/roadmap')}
-          >
-            {m.nav_roadmap()}
-          </a>
-          <a
-            href={localizeHref('/', { locale: nextLocale })}
-            className="rounded-full border border-white/15 px-3 py-1.5 font-mono text-[10px] tracking-widest text-white/75 uppercase transition hover:border-amber-300 hover:text-amber-200"
-          >
-            {nextLocale}
-          </a>
-        </nav>
-      </header>
+    <main className="overflow-hidden bg-[#09090b] text-white">
+      <SiteHeader activePath="/" />
+
+      <section className="relative isolate overflow-hidden border-y border-white/10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(251,146,60,.15),transparent_36%),radial-gradient(ellipse_at_12%_90%,rgba(56,189,248,.13),transparent_34%),#101012]">
+        <div className="mx-auto grid min-h-[min(760px,calc(100svh-5rem))] max-w-7xl items-center gap-8 px-5 py-14 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(25rem,1.05fr)] lg:gap-4 lg:py-16">
+          <div className="relative z-10 max-w-2xl">
+            <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase sm:text-xs">
+              {m.home_kicker()}
+            </p>
+            <h1 className="font-display mt-5 text-5xl leading-[.98] font-semibold tracking-[-.075em] text-white sm:text-7xl lg:text-[5rem]">
+              <span className="block">{m.home_title_line_one()}</span>
+              <span className="mt-2 block bg-gradient-to-r from-amber-200 via-rose-300 to-violet-300 bg-clip-text text-transparent">
+                {m.home_title_line_two()}
+              </span>
+            </h1>
+            <p className="mt-6 max-w-xl text-base leading-7 text-white/65 sm:text-lg sm:leading-8">
+              {m.home_intro()}
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <a
+                href="#plataforma"
+                className="inline-flex min-h-12 items-center gap-3 rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950 transition hover:-translate-y-0.5 hover:bg-amber-100"
+              >
+                {m.home_explore_cta()} <ArrowDown size={16} />
+              </a>
+              <a
+                href={localizeHref('/store')}
+                className="inline-flex min-h-12 items-center gap-2 rounded-full border border-amber-200/35 bg-amber-200/[.08] px-5 py-3 text-sm font-semibold text-amber-100 transition hover:-translate-y-0.5 hover:bg-amber-200/[.14]"
+              >
+                {m.home_store_cta()} <ArrowUpRight size={15} />
+              </a>
+            </div>
+          </div>
+
+          <div className="relative mx-auto w-full max-w-2xl lg:-mr-12">
+            <div
+              aria-hidden="true"
+              className="absolute inset-10 rounded-full bg-orange-400/10 blur-3xl"
+            />
+            <img
+              src="/images/platform/home-developer.png"
+              alt={m.home_hero_image_alt()}
+              className="relative w-full drop-shadow-[0_30px_45px_rgba(0,0,0,.38)]"
+              fetchPriority="high"
+            />
+            <a
+              href={localizeHref('/store')}
+              className="absolute right-0 bottom-2 inline-flex items-center gap-2 rounded-full border border-amber-100/20 bg-zinc-950/85 px-4 py-2.5 text-xs font-semibold text-amber-100 shadow-xl backdrop-blur transition hover:bg-zinc-900 sm:right-4 sm:bottom-5 sm:text-sm"
+            >
+              {m.home_store_cta()} <ArrowUpRight size={15} />
+            </a>
+          </div>
+        </div>
+      </section>
 
       <section
-        id="top"
-        className="relative isolate mx-auto grid min-h-[calc(100svh-5rem)] max-w-7xl items-center gap-5 px-5 py-12 sm:px-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(25rem,0.95fr)] lg:gap-2 lg:py-8"
+        id="plataforma"
+        className="mx-auto max-w-7xl scroll-mt-8 px-5 pt-20 sm:px-8 sm:pt-28"
       >
-        <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_78%_45%,rgba(117,66,170,0.2),transparent_37%),radial-gradient(ellipse_at_12%_78%,rgba(207,67,71,0.12),transparent_32%)]" />
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.65 }}
-          className="relative z-10 max-w-2xl py-7 lg:py-0"
-        >
-          <div className="mb-6 flex items-center gap-3 font-mono text-[10px] tracking-[.18em] text-white/55 uppercase sm:text-xs">
-            <span className="relative grid size-2 place-items-center">
-              <span className="absolute size-2 animate-ping rounded-full bg-emerald-300/50" />
-              <span className="relative size-1.5 rounded-full bg-emerald-300" />
-            </span>
-            {m.hero_kicker()}
-          </div>
-          <h1 className="font-display max-w-[12ch] text-[clamp(3.25rem,8vw,5.75rem)] leading-[.94] font-semibold tracking-[-.08em] text-white">
-            <span className="block">{m.hero_line_one()}</span>
-            <span className="mt-1 block bg-gradient-to-r from-amber-200 via-rose-300 to-violet-300 bg-clip-text text-transparent">
-              {m.hero_line_two()}
-            </span>
-          </h1>
-          <p className="mt-6 max-w-xl text-base leading-7 text-white/60 sm:text-lg sm:leading-8">
-            {m.hero_copy()}
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <a
-              href="#equipe"
-              className="inline-flex min-h-12 items-center gap-3 rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950 transition hover:-translate-y-0.5 hover:bg-amber-200"
-            >
-              {m.hero_cta()} <ArrowDown size={16} />
-            </a>
-            <WhatsAppGroupLink />
-          </div>
-        </motion.div>
-
-        <CommunityHeroVisual />
+        <p className="font-mono text-[10px] tracking-[.28em] text-white/40 uppercase">
+          {m.home_platform_kicker()}
+        </p>
+        <h2 className="font-display mt-3 max-w-3xl text-3xl leading-tight font-semibold tracking-[-.065em] text-white sm:text-5xl">
+          {m.home_platform_title()}
+        </h2>
+        <p className="mt-4 max-w-2xl text-sm leading-7 text-white/55 sm:text-base sm:leading-8">
+          {m.home_platform_copy()}
+        </p>
       </section>
 
-      <section id="equipe" className="pt-8 pb-10">
-        <div className="mx-auto max-w-6xl px-5 pb-4 sm:px-8">
-          <p className="font-mono text-[10px] tracking-[.28em] text-amber-200/70 uppercase">
-            {m.team_kicker()}
-          </p>
-          <h2 className="font-display mt-3 text-3xl font-semibold tracking-[-.06em] text-white sm:text-5xl">
-            {m.team_title()}
-          </h2>
-        </div>
-        <MemberPage>
-          {members.map((member) => (
-            <MemberSection key={member.number} member={member} />
-          ))}
-        </MemberPage>
-      </section>
-
-      <section id="final" className="mx-auto max-w-6xl px-5 py-24 sm:px-8">
-        <div className="rounded-[2rem] border border-white/10 bg-gradient-to-br from-white/[.07] to-white/[.02] px-7 py-12 text-center sm:px-12 sm:py-16">
-          <p className="font-mono text-[10px] tracking-[.28em] text-amber-200/70 uppercase">
-            {m.outro_kicker()}
-          </p>
-          <h2 className="font-display mx-auto mt-5 max-w-3xl text-4xl leading-tight font-semibold tracking-[-.07em] text-white sm:text-6xl">
-            {m.outro_title()}
-          </h2>
-          <p className="mx-auto mt-5 max-w-xl text-sm leading-7 text-white/55 sm:text-base">
-            {m.outro_copy()}
-          </p>
-          <a
-            href="https://www.youtube.com/@yatsuragames"
-            target="_blank"
-            rel="noreferrer"
-            className="mt-8 inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-amber-200"
-          >
-            {m.allen_cta()} <ExternalLink size={15} />
-          </a>
-          <a
-            href="#top"
-            className="mt-7 flex items-center justify-center gap-2 text-sm font-semibold text-white/60 transition hover:text-amber-200"
-          >
-            {m.back_top()} <ArrowUpRight size={15} />
-          </a>
-        </div>
-      </section>
+      <div className="mx-auto max-w-7xl px-5 pb-16 sm:px-8 sm:pb-24">
+        {features.map((feature) => (
+          <HomeFeatureSection key={feature.id} feature={feature} />
+        ))}
+      </div>
 
       <footer className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 border-t border-white/10 px-5 py-7 text-center font-mono text-[9px] tracking-[.16em] text-white/35 uppercase sm:flex-row sm:px-8 sm:text-left">
         <span>Desenvolvedores de Jogos — {m.footer_line()}</span>
@@ -236,5 +205,65 @@ function Home() {
         </div>
       </footer>
     </main>
+  );
+}
+
+function HomeFeatureSection({ feature }: { feature: HomeFeature }) {
+  const accentStyles = {
+    sky: 'border-sky-300/20 bg-sky-300/[.06]',
+    amber: 'border-amber-200/25 bg-amber-200/[.07]',
+    violet: 'border-violet-300/20 bg-violet-300/[.06]',
+    emerald: 'border-emerald-300/20 bg-emerald-300/[.06]',
+    coral: 'border-rose-300/20 bg-rose-300/[.06]',
+  } satisfies Record<HomeFeature['accent'], string>;
+
+  return (
+    <section
+      id={feature.id}
+      className={`grid scroll-mt-8 items-center gap-6 border-t border-white/10 py-10 sm:py-14 md:grid-cols-[minmax(0,1fr)_minmax(18rem,.8fr)] md:gap-10 ${feature.featured ? 'my-5 overflow-hidden rounded-[2rem] border border-amber-200/20 bg-[radial-gradient(ellipse_at_70%_50%,rgba(251,191,36,.12),transparent_55%),rgba(255,255,255,.025)] px-5 py-8 sm:my-8 sm:px-10 sm:py-12' : ''}`}
+    >
+      <div className={feature.featured ? 'order-2 md:order-1' : ''}>
+        <p
+          className={`font-mono text-[10px] tracking-[.24em] uppercase ${feature.accent === 'amber' ? 'text-amber-200' : feature.accent === 'sky' ? 'text-sky-200' : feature.accent === 'violet' ? 'text-violet-200' : feature.accent === 'emerald' ? 'text-emerald-200' : 'text-rose-200'}`}
+        >
+          {feature.number} ·{' '}
+          {feature.id === 'loja'
+            ? m.nav_store()
+            : feature.id === 'forum' || feature.id === 'publicacao'
+              ? m.nav_forum()
+              : feature.id === 'compilado'
+                ? m.nav_compilation()
+                : feature.id === 'podcast'
+                  ? m.nav_podcast()
+                  : m.nav_about()}
+        </p>
+        <h3 className="font-display mt-3 max-w-2xl text-2xl leading-tight font-semibold tracking-[-.055em] text-white sm:text-4xl">
+          {feature.title}
+        </h3>
+        <p className="mt-3 max-w-2xl text-sm leading-7 text-white/60 sm:text-base sm:leading-8">
+          {feature.description}
+        </p>
+        <a
+          href={localizeHref(feature.path)}
+          className={`mt-6 inline-flex min-h-11 w-fit items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold text-white/90 transition hover:-translate-y-0.5 hover:border-white/40 ${accentStyles[feature.accent]}`}
+        >
+          {feature.cta} <ArrowUpRight size={15} />
+        </a>
+      </div>
+      <div
+        className={`relative mx-auto w-full max-w-xl ${feature.featured ? 'order-1 md:order-2' : ''}`}
+      >
+        <div
+          aria-hidden="true"
+          className={`absolute inset-8 rounded-full blur-3xl ${feature.accent === 'amber' ? 'bg-amber-400/10' : feature.accent === 'sky' ? 'bg-sky-400/10' : feature.accent === 'violet' ? 'bg-violet-400/10' : feature.accent === 'emerald' ? 'bg-emerald-400/10' : 'bg-rose-400/10'}`}
+        />
+        <img
+          src={feature.image}
+          alt={feature.alt}
+          loading="lazy"
+          className="relative max-h-[23rem] w-full object-contain drop-shadow-[0_22px_35px_rgba(0,0,0,.28)]"
+        />
+      </div>
+    </section>
   );
 }

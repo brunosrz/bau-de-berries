@@ -12,6 +12,9 @@ type SeoOptions = {
   englishPath: string;
   imageAlt: string;
   imagePath?: string;
+  imageMimeType?: string;
+  imageWidth?: number;
+  imageHeight?: number;
   breadcrumbs?: { name: string; path: string }[];
 };
 
@@ -28,6 +31,9 @@ export function createSeoHead({
   englishPath,
   imageAlt,
   imagePath = `/social-card-${locale}.png`,
+  imageMimeType = 'image/png',
+  imageWidth = 1200,
+  imageHeight = 630,
   breadcrumbs,
 }: SeoOptions) {
   const canonicalUrl = absoluteUrl(canonicalPath);
@@ -57,8 +63,8 @@ export function createSeoHead({
       primaryImageOfPage: {
         '@type': 'ImageObject',
         url: imageUrl,
-        width: 1200,
-        height: 630,
+        width: imageWidth,
+        height: imageHeight,
       },
     },
   ];
@@ -86,9 +92,9 @@ export function createSeoHead({
       { property: 'og:url', content: canonicalUrl },
       { property: 'og:image', content: imageUrl },
       { property: 'og:image:secure_url', content: imageUrl },
-      { property: 'og:image:type', content: 'image/png' },
-      { property: 'og:image:width', content: '1200' },
-      { property: 'og:image:height', content: '630' },
+      { property: 'og:image:type', content: imageMimeType },
+      { property: 'og:image:width', content: String(imageWidth) },
+      { property: 'og:image:height', content: String(imageHeight) },
       { property: 'og:image:alt', content: imageAlt },
       { property: 'og:locale', content: locale === 'en' ? 'en_US' : 'pt_BR' },
       { property: 'og:locale:alternate', content: alternateLanguage },

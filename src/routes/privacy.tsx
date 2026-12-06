@@ -1,10 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { ArrowLeft, ExternalLink, ShieldCheck } from 'lucide-react';
+import { ExternalLink, ShieldCheck } from 'lucide-react';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
 import { openPrivacySettings } from '../components/PrivacyConsent.js';
 import { createSeoHead } from '../lib/seo.js';
+import { SiteHeader } from '../components/SiteHeader.js';
 
 export const Route = createFileRoute('/privacy')({
   head: () => {
@@ -53,26 +54,11 @@ function PolicySection({
 }
 
 function PrivacyPage() {
-  const isEnglish = getLocale() === 'en';
   const homeHref = localizeHref('/');
 
   return (
     <main className="min-h-screen overflow-hidden">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-5 py-5 sm:px-8">
-        <a
-          href={homeHref}
-          className="inline-flex items-center gap-2 text-sm text-white/65 transition hover:text-white"
-        >
-          <ArrowLeft size={15} />
-          {m.page_roadmap_back_home()}
-        </a>
-        <a
-          href={localizeHref('/privacy', { locale: isEnglish ? 'pt' : 'en' })}
-          className="rounded-full border border-white/15 px-3 py-1.5 font-mono text-[10px] tracking-widest text-white/75 uppercase transition hover:border-sky-300 hover:text-sky-200"
-        >
-          {isEnglish ? 'PT' : 'EN'}
-        </a>
-      </header>
+      <SiteHeader activePath="/privacy" />
       <section className="relative isolate border-y border-white/10 bg-[radial-gradient(ellipse_at_80%_0%,rgba(54,123,190,0.16),transparent_45%),#101012]">
         <div className="mx-auto max-w-5xl px-5 py-14 sm:px-8 sm:py-16">
           <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">

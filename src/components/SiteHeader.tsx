@@ -1,0 +1,126 @@
+import { useState } from 'react';
+import { Menu, X } from 'lucide-react';
+import { m } from '../paraglide/messages.js';
+import { getLocale, localizeHref } from '../paraglide/runtime.js';
+
+type SitePath =
+  | '/'
+  | '/about'
+  | '/forum'
+  | '/store'
+  | '/compilado'
+  | '/podcast'
+  | '/roadmap'
+  | '/privacy';
+
+type SiteHeaderProps = {
+  activePath: SitePath;
+};
+
+export function SiteHeader({ activePath }: SiteHeaderProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const locale = getLocale();
+  const nextLocale = locale === 'pt' ? 'en' : 'pt';
+  const links = [
+    { path: '/', label: m.nav_home() },
+    { path: '/about', label: m.nav_about() },
+    { path: '/forum', label: m.nav_forum() },
+    { path: '/store', label: m.nav_store() },
+    { path: '/compilado', label: m.nav_compilation() },
+    { path: '/podcast', label: m.nav_podcast() },
+    { path: '/roadmap', label: m.nav_roadmap() },
+  ] satisfies { path: SitePath; label: string }[];
+
+  return (
+    <header className="relative z-30 mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
+      <a
+        href={localizeHref('/')}
+        className="font-display flex min-w-0 items-center gap-3 text-sm font-semibold tracking-tight text-white"
+      >
+        <img
+          src="/favicon.svg"
+          alt=""
+          aria-hidden="true"
+          className="size-9 shrink-0"
+        />
+        <span className="truncate">Desenvolvedores de Jogos</span>
+      </a>
+
+      <nav
+        aria-label={m.nav_main()}
+        className="hidden items-center gap-5 lg:flex xl:gap-7"
+      >
+        {links.map((link) => (
+          <a
+            key={link.path}
+            href={localizeHref(link.path)}
+            aria-current={activePath === link.path ? 'page' : undefined}
+            className={`text-sm whitespace-nowrap transition ${
+              activePath === link.path
+                ? 'text-sky-300'
+                : 'text-white/60 hover:text-white'
+            }`}
+          >
+            {link.label}
+          </a>
+        ))}
+        <LanguageLink activePath={activePath} nextLocale={nextLocale} />
+      </nav>
+
+      <div className="flex shrink-0 items-center gap-2 lg:hidden">
+        <LanguageLink activePath={activePath} nextLocale={nextLocale} />
+        <button
+          type="button"
+          aria-label={menuOpen ? m.nav_close_menu() : m.nav_open_menu()}
+          aria-expanded={menuOpen}
+          aria-controls="site-navigation-mobile"
+          onClick={() => setMenuOpen((open) => !open)}
+          className="grid size-10 place-items-center rounded-full border border-white/15 text-white/80 transition hover:border-sky-300 hover:text-sky-200"
+        >
+          {menuOpen ? <X size={18} /> : <Menu size={18} />}
+        </button>
+      </div>
+
+      <nav
+        id="site-navigation-mobile"
+        aria-label={m.nav_main()}
+        aria-hidden={!menuOpen}
+        className={`absolute top-full right-4 left-4 gap-1 rounded-2xl border border-white/10 bg-zinc-950/95 p-3 shadow-2xl backdrop-blur sm:right-8 sm:left-8 ${menuOpen ? 'grid' : 'hidden'}`}
+      >
+        {links.map((link) => (
+          <a
+            key={link.path}
+            href={localizeHref(link.path)}
+            aria-current={activePath === link.path ? 'page' : undefined}
+            onClick={() => setMenuOpen(false)}
+            className={`rounded-xl px-4 py-3 text-sm transition ${
+              activePath === link.path
+                ? 'bg-sky-300/10 text-sky-200'
+                : 'text-white/70 hover:bg-white/[.06] hover:text-white'
+            }`}
+          >
+            {link.label}
+          </a>
+        ))}
+      </nav>
+    </header>
+  );
+}
+
+function LanguageLink({
+  activePath,
+  nextLocale,
+}: {
+  activePath: SitePath;
+  nextLocale: 'en' | 'pt';
+}) {
+  return (
+    <a
+      href={localizeHref(activePath, { locale: nextLocale })}
+      lang={nextLocale === 'en' ? 'en' : 'pt-BR'}
+      className="rounded-full border border-white/15 px-3 py-1.5 font-mono text-[10px] tracking-widest text-white/75 uppercase transition hover:border-sky-300 hover:text-sky-200"
+    >
+      {nextLocale}
+    </a>
+  );
+}
