@@ -12,6 +12,7 @@ type SitePath =
   | '/podcast'
   | '/roadmap'
   | '/gallery'
+  | '/contributions'
   | '/privacy';
 
 type SiteHeaderProps = {

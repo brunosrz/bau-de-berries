@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as CompiladoRouteImport } from './routes/compilado'
+import { Route as ContributionsRouteImport } from './routes/contributions'
 import { Route as ForumRouteImport } from './routes/forum'
 import { Route as GalleryRouteImport } from './routes/gallery'
 import { Route as PodcastRouteImport } from './routes/podcast'
@@ -32,6 +33,11 @@ const AboutRoute = AboutRouteImport.update({
 const CompiladoRoute = CompiladoRouteImport.update({
   id: '/compilado',
   path: '/compilado',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContributionsRoute = ContributionsRouteImport.update({
+  id: '/contributions',
+  path: '/contributions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForumRoute = ForumRouteImport.update({
@@ -69,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/compilado': typeof CompiladoRoute
+  '/contributions': typeof ContributionsRoute
   '/forum': typeof ForumRoute
   '/gallery': typeof GalleryRoute
   '/podcast': typeof PodcastRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/compilado': typeof CompiladoRoute
+  '/contributions': typeof ContributionsRoute
   '/forum': typeof ForumRoute
   '/gallery': typeof GalleryRoute
   '/podcast': typeof PodcastRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/compilado': typeof CompiladoRoute
+  '/contributions': typeof ContributionsRoute
   '/forum': typeof ForumRoute
   '/gallery': typeof GalleryRoute
   '/podcast': typeof PodcastRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/compilado'
+    | '/contributions'
     | '/forum'
     | '/gallery'
     | '/podcast'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/compilado'
+    | '/contributions'
     | '/forum'
     | '/gallery'
     | '/podcast'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/compilado'
+    | '/contributions'
     | '/forum'
     | '/gallery'
     | '/podcast'
@@ -139,6 +151,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
   CompiladoRoute: typeof CompiladoRoute
+  ContributionsRoute: typeof ContributionsRoute
   ForumRoute: typeof ForumRoute
   GalleryRoute: typeof GalleryRoute
   PodcastRoute: typeof PodcastRoute
@@ -168,6 +181,13 @@ declare module '@tanstack/react-router' {
       path: '/compilado'
       fullPath: '/compilado'
       preLoaderRoute: typeof CompiladoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contributions': {
+      id: '/contributions'
+      path: '/contributions'
+      fullPath: '/contributions'
+      preLoaderRoute: typeof ContributionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forum': {
@@ -219,6 +239,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   CompiladoRoute: CompiladoRoute,
+  ContributionsRoute: ContributionsRoute,
   ForumRoute: ForumRoute,
   GalleryRoute: GalleryRoute,
   PodcastRoute: PodcastRoute,
