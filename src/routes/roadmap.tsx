@@ -115,8 +115,8 @@ function RoadmapPage() {
 
       <section className="relative isolate border-y border-white/10 bg-[#101012]">
         <HeroBackdrop
-          primaryColor="rgba(139, 92, 246, 0.26)"
-          secondaryColor="rgba(251, 191, 36, 0.16)"
+          primaryColor="rgba(117, 66, 170, 0.18)"
+          secondaryColor="rgba(217, 145, 46, 0.1)"
         />
         <div className="mx-auto max-w-5xl px-5 py-16 sm:px-8 sm:py-20">
           <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">

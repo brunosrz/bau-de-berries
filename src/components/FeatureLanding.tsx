@@ -19,20 +19,20 @@ type FeatureLandingProps = {
 const accentStyles = {
   sky: {
     kicker: 'text-sky-300',
-    primaryColor: 'rgba(56, 189, 248, 0.3)',
-    secondaryColor: 'rgba(20, 184, 166, 0.2)',
+    primaryColor: 'rgba(56, 125, 190, 0.18)',
+    secondaryColor: 'rgba(207, 67, 71, 0.1)',
     halo: 'bg-sky-400/10',
   },
   amber: {
     kicker: 'text-amber-200',
-    primaryColor: 'rgba(251, 191, 36, 0.3)',
-    secondaryColor: 'rgba(244, 63, 94, 0.2)',
+    primaryColor: 'rgba(217, 145, 46, 0.18)',
+    secondaryColor: 'rgba(207, 67, 71, 0.1)',
     halo: 'bg-amber-400/10',
   },
   violet: {
     kicker: 'text-violet-300',
-    primaryColor: 'rgba(139, 92, 246, 0.3)',
-    secondaryColor: 'rgba(59, 130, 246, 0.2)',
+    primaryColor: 'rgba(117, 66, 170, 0.18)',
+    secondaryColor: 'rgba(94, 78, 150, 0.1)',
     halo: 'bg-violet-400/10',
   },
   coral: {
