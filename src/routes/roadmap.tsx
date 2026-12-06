@@ -112,32 +112,6 @@ function RoadmapPage() {
     <main className="min-h-screen overflow-hidden">
       <SiteHeader activePath="/roadmap" />
 
-      <header className="mx-auto max-w-5xl border-b border-white/10 px-5 pt-9 pb-7 sm:px-8 sm:pt-12 sm:pb-9">
-        <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
-          {m.page_roadmap_kicker()}
-        </p>
-        <h1 className="font-display mt-3 max-w-3xl text-3xl leading-[1.04] font-semibold tracking-[-.06em] text-white sm:text-4xl">
-          {m.page_roadmap_title()}
-        </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-white/60 sm:text-base sm:leading-7">
-          {m.page_roadmap_desc()}
-        </p>
-        <div className="mt-5 flex flex-wrap gap-3 text-xs font-medium">
-          <a
-            href="#roadmap"
-            className="rounded-full border border-white/15 px-4 py-2.5 text-white/75 transition hover:border-sky-300/50 hover:text-sky-200"
-          >
-            {m.page_roadmap_nav_roadmap()}
-          </a>
-          <a
-            href="#changelog"
-            className="rounded-full border border-white/15 px-4 py-2.5 text-white/75 transition hover:border-sky-300/50 hover:text-sky-200"
-          >
-            {m.page_roadmap_nav_changelog()}
-          </a>
-        </div>
-      </header>
-
       <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
         <section
           id="roadmap"
