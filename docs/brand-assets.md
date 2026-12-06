@@ -2,6 +2,8 @@
 
 Originais vetoriais e versões PNG do Baú de Berries. Os banners foram desenhados para divulgação da comunidade atual; nenhum deles anuncia fórum, loja ou publicadora já disponíveis.
 
+O baú contém apenas moedas Berries. A frase “O tesouro somos nós” fala dos devs e da comunidade; ela não representa pessoas guardadas dentro do baú.
+
 ## Marca
 
 ![Marca quadrada do Baú de Berries](../public/brand/bau-de-berries-marca.png)

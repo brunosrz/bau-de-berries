@@ -6,9 +6,9 @@ Este documento orienta o uso público da marca, os materiais de divulgação e a
 
 **Baú de Berries é uma comunidade brasileira para quem cria jogos.** É um lugar para trocar conhecimento, pedir ajuda, mostrar projetos próprios e encontrar outras pessoas que também estão construindo seus jogos.
 
-**Ideia central:** cada dev escolhe o próprio caminho; a comunidade ajuda a jornada a avançar.
+**Ideia central:** Baú de Berries é um baú do tesouro com outro nome. O nome usa “Berries” como plural de Beli, a moeda de _One Piece_. O baú da ilustração está cheio dessas moedas; na comunidade, o tesouro de verdade são os devs.
 
-**Frase de marca:** “Cada dev, um universo. Juntos no jogo.”
+**Frase de marca:** “Cada dev, um universo. O tesouro somos nós.”
 
 **Promessa atual:** conversa e colaboração entre pessoas que desenvolvem jogos, com acesso ao grupo comunitário no WhatsApp e apresentação pública da equipe e dos planos.
 
@@ -31,14 +31,14 @@ Este documento orienta o uso público da marca, os materiais de divulgação e a
 - Prefira chamadas concretas: compartilhar um projeto, trocar uma ideia, entrar na comunidade.
 - Mostre a ambição sem prometer datas, resultados de vendas, visibilidade garantida ou sucesso comercial.
 - Separe claramente o que existe hoje do que está no roadmap.
-- Evite apresentar a marca como produto oficial de qualquer franquia. O símbolo mostra um baú cheio de moedas douradas de berries, com uma gravação própria; não reproduza personagens, logotipos ou o desenho oficial das moedas de outras obras.
+- A referência às moedas Berries de _One Piece_ é uma inspiração para o conceito, não uma associação oficial. Desenhe um baú cheio apenas de moedas, sem colocar pessoas dentro dele; use gravações autorais e não reproduza personagens, logotipos ou o desenho oficial da moeda.
 
 ## Sistema de marca
 
 - **Nome:** Baú de Berries.
-- **Assinatura principal:** “Ideias viram jogos. Mundos se criam juntos.”
+- **Assinatura principal:** “O tesouro somos nós.”
 - **Descritor:** “Comunidade brasileira de desenvolvimento de jogos”.
-- **Símbolo:** baú aberto e cheio de moedas douradas de berries, desenhadas com uma gravação original para continuar legível em tamanho pequeno.
+- **Símbolo:** baú de madeira aberto e cheio de moedas Berries douradas, prateadas e acobreadas. O desenho mostra apenas o baú e as moedas. A ideia de que a comunidade é o verdadeiro tesouro aparece nas mensagens, não como pessoas guardadas dentro do baú.
 - **Cores de referência:** ameixa escura `#151116`, dourado `#f1bd5b`, berry `#d95c85` e violeta `#7653a5`.
 - **Tipografia:** Space Grotesk para títulos e textos; DM Mono em pequenos rótulos técnicos.
 
@@ -96,7 +96,7 @@ Não repetir palavras-chave artificialmente. Cada página deve responder a uma n
 
 ### Descrição curta
 
-Baú de Berries é uma comunidade brasileira de desenvolvimento de jogos. Troque ideias, peça ajuda e compartilhe os projetos que está criando.
+Baú de Berries é uma comunidade brasileira de desenvolvimento de jogos. Troque ideias, peça ajuda e compartilhe seus projetos. O tesouro somos nós.
 
 ### Bio curta
 
