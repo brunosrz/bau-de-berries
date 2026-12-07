@@ -6,6 +6,7 @@ import { createSeoHead } from '../lib/seo.js';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
 import { HeroBackdrop } from '../components/HeroBackdrop.js';
+import { WhatsAppGroupLink } from '../components/WhatsAppGroupLink.js';
 
 export const Route = createFileRoute('/')({
   head: () => {
@@ -163,12 +164,7 @@ function Home() {
               >
                 {m.home_explore_cta()} <ArrowDown size={16} />
               </a>
-              <a
-                href={localizeHref('/store')}
-                className="inline-flex min-h-12 items-center gap-2 rounded-full border border-amber-200/35 bg-amber-200/[.08] px-5 py-3 text-sm font-semibold text-amber-100 transition hover:-translate-y-0.5 hover:bg-amber-200/[.14]"
-              >
-                {m.home_store_cta()} <ArrowUpRight size={15} />
-              </a>
+              <WhatsAppGroupLink />
             </div>
           </div>
 
