@@ -18,7 +18,7 @@
     "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --emit-ts-declarations",
     "seo:assets": "uv run --no-project python utils/generate_seo_assets.py && pnpm svg:optimize",
     "banners:generate": "uv run --no-project python utils/generate_community_banners.py && svgo --config=svgo.config.mjs --multipass --pretty --indent=2 --final-newline --eol=lf public/brand/banners/*.svg",
-    "svg:optimize": "svgo --config=svgo.config.mjs --multipass --pretty --indent=2 --final-newline --eol=lf public/*.svg",
+    "svg:optimize": "svgo --config=svgo.config.mjs --multipass --pretty --indent=2 --final-newline --eol=lf public/*.svg public/brand/*.svg",
     "i18n:sort": "uv run --no-project python utils/i18n.py --write",
     "i18n:check": "uv run --no-project python utils/i18n.py --check"
   },

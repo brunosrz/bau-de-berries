@@ -13,14 +13,14 @@
       <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <title>Ideias crescem na conversa. | Desenvolvedores de Jogos</title>
+  <title>Ideias crescem na conversa. | Baú de Berries</title>
   <desc>
     Troque experiências e compartilhe seus projetos com outros devs.
   </desc>
   <path fill="url(#a)" d="M0 0h1200v630H0z"/>
   <ellipse cx="920" cy="330" fill="url(#b)" rx="420" ry="340"/>
-  <rect width="48" height="6" x="58" y="66" fill="#38bdf8" rx="3"/>
-  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">DESENVOLVEDORES DE JOGOS</text>
+  <image width="52" height="52" x="58" y="46" href="brand/brand-mark.svg"/>
+  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">BAÚ DE BERRIES</text>
   <text x="64" y="245" fill="#faf9f6" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">Ideias crescem</text>
   <text x="64" y="315" fill="url(#c)" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">na conversa.</text>
   <path stroke="#38bdf8" stroke-linecap="round" stroke-width="5" d="M65 365h92"/>

@@ -272,7 +272,7 @@ function SupportPage() {
             href={localizeHref('/')}
             className="transition hover:text-emerald-200"
           >
-            Desenvolvedores de Jogos
+            {m.site_name()}
           </a>
           <a
             href={localizeHref('/privacy')}

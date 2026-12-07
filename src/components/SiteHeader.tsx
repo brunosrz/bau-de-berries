@@ -46,7 +46,7 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
           aria-hidden="true"
           className="size-9 shrink-0"
         />
-        <span className="truncate">Desenvolvedores de Jogos</span>
+        <span className="truncate">{m.site_name()}</span>
       </a>
 
       <nav

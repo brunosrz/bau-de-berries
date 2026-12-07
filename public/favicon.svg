@@ -1,18 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" aria-labelledby="title" viewBox="0 0 512 512">
+  <title>Baú de Berries</title>
   <defs>
-    <linearGradient id="a" x1="0" x2="1" y1="0" y2="1">
-      <stop offset="0" stop-color="#09090b"/>
-      <stop offset="1" stop-color="#21172b"/>
+    <linearGradient id="a" x1="76" x2="438" y1="40" y2="468" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#261a25"/>
+      <stop offset="1" stop-color="#0e0c11"/>
     </linearGradient>
-    <linearGradient id="b" x1="0" x2="1" y1="0" y2="1">
-      <stop offset="0" stop-color="#fde68a"/>
-      <stop offset=".5" stop-color="#fda4af"/>
-      <stop offset="1" stop-color="#c4b5fd"/>
+    <linearGradient id="d" x1="119" x2="390" y1="128" y2="402" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffe49a"/>
+      <stop offset=".45" stop-color="#e9a83e"/>
+      <stop offset="1" stop-color="#a95726"/>
     </linearGradient>
+    <linearGradient id="j" x1="138" x2="378" y1="246" y2="409" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8c4038"/>
+      <stop offset=".52" stop-color="#57282c"/>
+      <stop offset="1" stop-color="#351c27"/>
+    </linearGradient>
+    <linearGradient id="c" x1="164" x2="353" y1="113" y2="245" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a8523e"/>
+      <stop offset="1" stop-color="#54252d"/>
+    </linearGradient>
+    <linearGradient id="g" x1="165" x2="205" y1="178" y2="224" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff9a72"/>
+      <stop offset="1" stop-color="#c83445"/>
+    </linearGradient>
+    <linearGradient id="h" x1="226" x2="283" y1="164" y2="225" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#d38bd1"/>
+      <stop offset="1" stop-color="#6f3a82"/>
+    </linearGradient>
+    <linearGradient id="i" x1="310" x2="360" y1="176" y2="224" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b8d8e7"/>
+      <stop offset="1" stop-color="#557da6"/>
+    </linearGradient>
+    <linearGradient id="f" x1="214" x2="301" y1="148" y2="173" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b8a957"/>
+      <stop offset="1" stop-color="#4b693c"/>
+    </linearGradient>
+    <clipPath id="e">
+      <path d="M124 110h264v120H124z"/>
+    </clipPath>
+    <pattern id="k" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="4" r="1" fill="#ffe6b2" opacity=".16"/>
+      <circle cx="15" cy="13" r=".8" fill="#160d15" opacity=".28"/>
+      <path stroke="#ffe6b2" stroke-opacity=".07" d="M1 19h6m7-16h4"/>
+    </pattern>
+    <filter id="b" width="376" height="382" x="68" y="76" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
   </defs>
-  <rect width="488" height="488" x="12" y="12" fill="url(#a)" stroke="url(#b)" stroke-width="8" rx="128"/>
-  <path fill="none" stroke="url(#b)" stroke-linejoin="round" stroke-width="26" d="M140 186h92a70 70 0 0 1 0 140h-92z"/>
-  <circle cx="345" cy="216" r="18" fill="#fda4af"/>
-  <circle cx="389" cy="260" r="18" fill="#c4b5fd"/>
-  <circle cx="345" cy="304" r="18" fill="#fde68a"/>
+  <rect width="488" height="488" x="12" y="12" fill="url(#a)" stroke="#d79a42" stroke-opacity=".55" stroke-width="8" rx="128"/>
+  <ellipse cx="258" cy="414" fill="#050407" filter="url(#b)" opacity=".7" rx="167" ry="25"/>
+  <g stroke="#3b1d22" stroke-linejoin="round">
+    <path fill="url(#c)" stroke="url(#d)" stroke-width="16" d="m122 215 40-78c8-16 24-26 42-26h105c18 0 34 10 42 26l40 78-27 35H149z"/>
+    <path fill="none" stroke="#e9a64b" stroke-linecap="round" stroke-opacity=".62" stroke-width="9" d="M166 181h180m-162-35h145"/>
+    <path fill="#321721" stroke="#6d372f" stroke-width="6" d="M137 202c76 27 162 27 238 0l-7 57H144z"/>
+    <g stroke="#71332f" stroke-width="4" clip-path="url(#e)">
+      <ellipse cx="151" cy="222" fill="url(#d)" rx="23" ry="11"/>
+      <ellipse cx="187" cy="231" fill="url(#d)" rx="24" ry="12"/>
+      <ellipse cx="339" cy="231" fill="url(#d)" rx="24" ry="12"/>
+      <ellipse cx="375" cy="220" fill="url(#d)" rx="22" ry="11"/>
+      <path fill="url(#f)" stroke="#39432e" d="M209 171c-10-18 11-27 21-12 10-15 31-6 21 12l-21 11zm60-9c-7-17 13-23 21-9 9-13 27-7 22 8l-23 12zm55 12c-4-15 12-20 19-8 8-11 24-6 19 8l-19 12z"/>
+      <g fill="url(#g)">
+        <circle cx="169" cy="205" r="18"/>
+        <circle cx="188" cy="194" r="18"/>
+        <circle cx="207" cy="207" r="18"/>
+        <circle cx="188" cy="218" r="18"/>
+      </g>
+      <g fill="url(#h)">
+        <circle cx="243" cy="184" r="17"/>
+        <circle cx="263" cy="184" r="17"/>
+        <circle cx="231" cy="203" r="17"/>
+        <circle cx="252" cy="204" r="18"/>
+        <circle cx="275" cy="203" r="17"/>
+        <circle cx="242" cy="222" r="17"/>
+        <circle cx="264" cy="222" r="17"/>
+      </g>
+      <g fill="url(#i)">
+        <circle cx="314" cy="204" r="19"/>
+        <circle cx="334" cy="194" r="19"/>
+        <circle cx="353" cy="206" r="18"/>
+        <circle cx="333" cy="216" r="19"/>
+      </g>
+      <path fill="none" stroke="#ffe4ad" stroke-linecap="round" d="M181 191c4 2 7 5 8 9m58-27c4 1 7 4 8 8m83-3c3 2 5 5 6 8"/>
+    </g>
+    <path fill="url(#d)" stroke-width="7" d="M116 218h280l-17 54H133z"/>
+    <path fill="url(#j)" stroke="url(#d)" stroke-width="15" d="M137 258h238v116c0 17-14 31-31 31H168c-17 0-31-14-31-31z"/>
+    <path fill="none" stroke="#c76d49" stroke-opacity=".7" stroke-width="8" d="M150 299h213m-213 40h213"/>
+    <path fill="none" stroke="#efb557" stroke-width="12" d="M158 283v105m197-105v105"/>
+    <path fill="url(#d)" stroke-width="7" d="M230 253h52v42h-52z"/>
+    <path fill="#301923" stroke="#f6ce73" stroke-width="5" d="M256 261c-10 0-17 7-17 16 0 6 3 11 8 14v16h18v-16c5-3 8-8 8-14 0-9-7-16-17-16Z"/>
+    <circle cx="157" cy="278" r="7" fill="#ffe19a" stroke="#8c4e2c" stroke-width="4"/>
+    <circle cx="355" cy="278" r="7" fill="#ffe19a" stroke="#8c4e2c" stroke-width="4"/>
+    <circle cx="157" cy="386" r="7" fill="#ffe19a" stroke="#8c4e2c" stroke-width="4"/>
+    <circle cx="355" cy="386" r="7" fill="#ffe19a" stroke="#8c4e2c" stroke-width="4"/>
+    <path fill="none" stroke="#fff0bb" stroke-linecap="round" stroke-opacity=".75" stroke-width="5" d="M112 230h288"/>
+  </g>
+  <path fill="url(#k)" d="m124 215 40-78c8-16 24-26 42-26h105c18 0 34 10 42 26l40 78m-256 43h238v116c0 17-14 31-31 31H168c-17 0-31-14-31-31z" opacity=".7"/>
 </svg>

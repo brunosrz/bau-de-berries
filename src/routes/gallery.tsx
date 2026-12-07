@@ -364,7 +364,7 @@ function GalleryPage() {
         </section>
       </div>
       <footer className="border-t border-white/10 px-5 py-7 text-center font-mono text-[9px] tracking-[.16em] text-white/35 uppercase">
-        Desenvolvedores de Jogos — {m.gallery_footer()}
+        {m.site_name()} — {m.gallery_footer()}
       </footer>
     </main>
   );

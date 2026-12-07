@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the selected Desenvolvedores de Jogos campaign banners."""
+"""Generate the selected Baú de Berries campaign banners."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "public"
 BANNERS = PUBLIC / "brand" / "banners"
 ASSETS = BANNERS / "assets"
-NAME = "Desenvolvedores de Jogos"
+NAME = "Baú de Berries"
 
 
 class BannerStyle(TypedDict):
@@ -103,7 +103,7 @@ def raster_image(href: str, x: int, y: int, size: int) -> str:
 
 def logo_image(x: int, y: int, size: int) -> str:
     """Embed the existing site mark so exported banners use the current logo."""
-    logo_path = PUBLIC / "favicon.svg"
+    logo_path = PUBLIC / "brand" / "brand-mark.svg"
     logo_data = base64.b64encode(logo_path.read_bytes()).decode("ascii")
     return (
         f'<image href="data:image/svg+xml;base64,{logo_data}" x="{x}" y="{y}" '
