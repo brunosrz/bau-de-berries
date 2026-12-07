@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" aria-labelledby="title description" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="a" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#101012"/>
+      <stop offset="1" stop-color="#15121a"/>
+    </linearGradient>
+    <linearGradient id="c" x1="0" x2="1" y1="0" y2="0">
+      <stop stop-color="#34d399"/>
+      <stop offset="1" stop-color="#fda4af"/>
+    </linearGradient>
+    <radialGradient id="b">
+      <stop stop-color="#34d399" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <title>Community contributions. | Desenvolvedores de Jogos</title>
+  <desc>
+    A community grows with the people who believe in it.
+  </desc>
+  <path fill="url(#a)" d="M0 0h1200v630H0z"/>
+  <ellipse cx="920" cy="330" fill="url(#b)" rx="420" ry="340"/>
+  <rect width="48" height="6" x="58" y="66" fill="#34d399" rx="3"/>
+  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">DESENVOLVEDORES DE JOGOS</text>
+  <text x="64" y="245" fill="#faf9f6" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">Community</text>
+  <text x="64" y="315" fill="url(#c)" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">contributions.</text>
+  <path stroke="#34d399" stroke-linecap="round" stroke-width="5" d="M65 365h92"/>
+  <text x="64" y="410" fill="#d4d4d8" font-family="Arial,sans-serif" font-size="20">A community grows with</text>
+  <text x="64" y="443" fill="#d4d4d8" font-family="Arial,sans-serif" font-size="20">the people who believe in it.</text>
+  <image width="520" height="450" x="632" y="90" href="images/platform/community-testing.png"/>
+  <path stroke="#fff" stroke-opacity=".12" d="M64 566h1072"/>
+  <text x="64" y="598" fill="#a1a1aa" font-family="Arial,sans-serif" font-size="13" letter-spacing="2">BRAZILIAN GAME DEVELOPMENT COMMUNITY</text>
+</svg>

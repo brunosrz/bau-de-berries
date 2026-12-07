@@ -105,6 +105,9 @@ function PrivacyPage() {
         <PolicySection title={m.privacy_scope_title()}>
           <p>{m.privacy_scope_copy()}</p>
         </PolicySection>
+        <PolicySection id="donations" title={m.privacy_donations_title()}>
+          <p>{m.privacy_donations_copy()}</p>
+        </PolicySection>
         <PolicySection title={m.privacy_controller_title()}>
           <p>{m.privacy_controller_copy()}</p>
           <p>

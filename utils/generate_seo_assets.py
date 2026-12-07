@@ -155,6 +155,22 @@ CARDS = {
             "identity for game creators.",
         ),
     },
+    "contributions": {
+        "asset": "community-testing.png",
+        "accent": "#34d399",
+        "pt": (
+            "Impulso",
+            "coletivo.",
+            "Uma comunidade cresce com",
+            "quem acredita nela.",
+        ),
+        "en": (
+            "Community",
+            "contributions.",
+            "A community grows with",
+            "the people who believe in it.",
+        ),
+    },
 }
 
 
