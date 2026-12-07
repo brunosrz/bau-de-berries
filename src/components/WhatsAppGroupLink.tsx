@@ -3,7 +3,7 @@ import { ExternalLink, MessageCircle } from 'lucide-react';
 import { m } from '../paraglide/messages.js';
 
 const groupUrl =
-  'https://chat.whatsapp.com/GKgGPV9c7P97EZH0wgPLsL?s=cl&p=a&iam=2';
+  'https://chat.whatsapp.com/LPFWnrQjzFSB3eMxXvBCYN?s=cl&p=a&iam=2';
 
 export function WhatsAppGroupLink() {
   const [open, setOpen] = useState(false);
