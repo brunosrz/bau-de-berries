@@ -28,7 +28,13 @@ export const Route = createFileRoute('/')({
 
 type HomeFeature = {
   id: string;
-  path: '/about' | '/forum' | '/store' | '/compilado' | '/podcast';
+  path:
+    | '/about'
+    | '/forum'
+    | '/store'
+    | '/compilado'
+    | '/podcast'
+    | '/contributions';
   number: string;
   title: string;
   description: string;
@@ -112,6 +118,18 @@ function Home() {
       pngFallback: '/images/platform/community-testing.png',
       alt: m.home_about_image_alt(),
       accent: 'sky',
+    },
+    {
+      id: 'apoio',
+      path: '/contributions',
+      number: '07',
+      title: m.home_contributions_title(),
+      description: m.home_contributions_copy(),
+      cta: m.home_contributions_cta(),
+      image: '/images/platform/community-testing.webp',
+      pngFallback: '/images/platform/community-testing.png',
+      alt: m.home_contributions_image_alt(),
+      accent: 'emerald',
     },
   ];
 
@@ -242,13 +260,15 @@ function HomeFeatureSection({ feature }: { feature: HomeFeature }) {
           {feature.number} ·{' '}
           {feature.id === 'loja'
             ? m.nav_store()
-            : feature.id === 'forum' || feature.id === 'publicacao'
-              ? m.nav_forum()
-              : feature.id === 'compilado'
-                ? m.nav_compilation()
-                : feature.id === 'podcast'
-                  ? m.nav_podcast()
-                  : m.nav_about()}
+            : feature.id === 'apoio'
+              ? m.contributions_page_name()
+              : feature.id === 'forum' || feature.id === 'publicacao'
+                ? m.nav_forum()
+                : feature.id === 'compilado'
+                  ? m.nav_compilation()
+                  : feature.id === 'podcast'
+                    ? m.nav_podcast()
+                    : m.nav_about()}
         </p>
         <h3 className="font-display mt-3 max-w-2xl text-2xl leading-tight font-semibold tracking-[-.055em] text-white sm:text-4xl">
           {feature.title}
