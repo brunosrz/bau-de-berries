@@ -2,7 +2,7 @@
 
 O site de uma comunidade de pessoas que criam jogos — cada uma no seu próprio projeto, com espaço para trocar ideias, pedir ajuda e compartilhar o que está fazendo. A primeira versão apresenta a comunidade; o roadmap registra a expansão planejada para fórum, publicações e loja.
 
-**[Acesse o site](https://desenvolvedores-jogos.brunosrz.com)** · **[Entre no grupo](https://chat.whatsapp.com/GKgPV9c7P97EZH0wgPLsL?s=cl&p=a&iam=2)**
+**[Acesse o site](https://desenvolvedores-jogos.brunosrz.com)** · **[Entre no grupo](https://chat.whatsapp.com/LPFWnrQjzFSB3eMxXvBCYN?s=cl&p=a&iam=2)**
 
 ## A comunidade
 
@@ -30,7 +30,7 @@ No momento, também buscamos doações via Pix para comprar o domínio definitiv
 
 - [Roadmap e histórico de atualizações](https://desenvolvedores-jogos.brunosrz.com/roadmap)
 - [Roadmap em texto para compartilhar no WhatsApp](ROADMAP-WHATSAPP.txt)
-- [Comunidade no WhatsApp](https://chat.whatsapp.com/GKgPV9c7P97EZH0wgPLsL?s=cl&p=a&iam=2)
+- [Comunidade no WhatsApp](https://chat.whatsapp.com/LPFWnrQjzFSB3eMxXvBCYN?s=cl&p=a&iam=2)
 
 O roadmap registra a direção anunciada pela comunidade, não funcionalidades disponíveis nem prazos garantidos. Os planos podem mudar conforme as ideias e necessidades dos membros.
 
