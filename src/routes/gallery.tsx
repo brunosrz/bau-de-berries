@@ -21,8 +21,8 @@ const brandAssets: GalleryAsset[] = [
   {
     title: () => m.gallery_asset_logo(),
     description: () => m.gallery_asset_logo_desc(),
-    src: '/favicon.svg',
-    format: 'SVG',
+    src: '/brand/favicon-options/favicon-option-3-128.png',
+    format: 'PNG · 128 × 128',
   },
   {
     title: () => m.gallery_asset_favicon(),

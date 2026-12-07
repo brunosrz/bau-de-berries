@@ -103,10 +103,10 @@ def raster_image(href: str, x: int, y: int, size: int) -> str:
 
 def logo_image(x: int, y: int, size: int) -> str:
     """Embed the existing site mark so exported banners use the current logo."""
-    logo_path = PUBLIC / "brand" / "brand-mark.svg"
+    logo_path = PUBLIC / "brand" / "favicon-options" / "favicon-option-3-128.png"
     logo_data = base64.b64encode(logo_path.read_bytes()).decode("ascii")
     return (
-        f'<image href="data:image/svg+xml;base64,{logo_data}" x="{x}" y="{y}" '
+        f'<image href="data:image/png;base64,{logo_data}" x="{x}" y="{y}" '
         f'width="{size}" height="{size}" preserveAspectRatio="xMidYMid meet"/>'
     )
 
@@ -184,8 +184,12 @@ def render_png(svg_path: Path, output_path: Path) -> None:
 
 def main() -> None:
     BANNERS.mkdir(parents=True, exist_ok=True)
-    if not (PUBLIC / "favicon.svg").is_file():
-        raise FileNotFoundError("O logo atual deve existir em public/favicon.svg")
+    if not (
+        PUBLIC / "brand" / "favicon-options" / "favicon-option-3-128.png"
+    ).is_file():
+        raise FileNotFoundError(
+            "O ícone selecionado deve existir em public/brand/favicon-options"
+        )
 
     for index, style in enumerate(BANNER_STYLES, start=1):
         asset_path = ASSETS / style["asset"]

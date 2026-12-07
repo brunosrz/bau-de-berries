@@ -215,7 +215,7 @@ def card_svg(page: str, locale: str, data: dict[str, object]) -> str:
   </defs>
   <title id="title">{title} | {site_name}</title><desc id="description">{copy_one} {copy_two}</desc>
   <rect width="1200" height="630" fill="url(#background)"/><ellipse cx="920" cy="330" rx="420" ry="340" fill="url(#glow)"/>
-  <image href="brand/brand-mark.svg" x="58" y="46" width="52" height="52" preserveAspectRatio="xMidYMid meet"/>
+  <image href="brand/favicon-options/favicon-option-3-128.png" x="58" y="46" width="52" height="52" preserveAspectRatio="xMidYMid meet"/>
   <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">{brand_label}</text>
   <text x="64" y="245" fill="#faf9f6" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">{escape(line_one)}</text>
   <text x="64" y="315" fill="url(#title-accent)" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">{escape(line_two)}</text>
@@ -236,6 +236,27 @@ def render_png(svg_path: Path, output_path: Path, size: int | None = None) -> No
     else:
         command.extend([f"--width={size}", f"--height={size}"])
     command.extend([f"--output={output_path}", str(svg_path)])
+    subprocess.run(command, check=True)
+    if not output_path.is_file() or output_path.stat().st_size == 0:
+        raise RuntimeError(f"A conversão não produziu um PNG válido: {output_path}")
+
+
+def render_png_from_image(source_path: Path, output_path: Path, size: int) -> None:
+    command = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        str(source_path),
+        "-vf",
+        f"scale={size}:{size}:force_original_aspect_ratio=decrease:flags=lanczos,pad={size}:{size}:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
+        "-frames:v",
+        "1",
+        "-pix_fmt",
+        "rgba",
+        str(output_path),
+    ]
     subprocess.run(command, check=True)
     if not output_path.is_file() or output_path.stat().st_size == 0:
         raise RuntimeError(f"A conversão não produziu um PNG válido: {output_path}")
@@ -284,12 +305,13 @@ def render_platform_webp_fallbacks() -> None:
 
 
 def write_favicon() -> None:
-    icon_path = PUBLIC / "favicon.svg"
-    brand_mark = PUBLIC / "brand" / "brand-mark.svg"
-    icon_path.write_text(brand_mark.read_text(encoding="utf-8"), encoding="utf-8")
-    for size in (16, 32, 48, 180, 192, 512):
+    icon_source = PUBLIC / "brand" / "favicon-options" / "favicon-option-3-128.png"
+    original_chest = PUBLIC / "bau-tesouro-frutas-moedas.png"
+    for size in (16, 32, 48):
+        render_png_from_image(icon_source, PUBLIC / f"favicon-{size}x{size}.png", size)
+    for size in (180, 192, 512):
         output = "apple-touch-icon.png" if size == 180 else f"favicon-{size}x{size}.png"
-        render_png(icon_path, PUBLIC / output, size)
+        render_png_from_image(original_chest, PUBLIC / output, size)
     images = [
         (size, (PUBLIC / f"favicon-{size}x{size}.png").read_bytes())
         for size in (16, 32, 48)

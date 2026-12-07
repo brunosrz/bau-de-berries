@@ -41,7 +41,7 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
         className="font-display flex min-w-0 items-center gap-3 text-sm font-semibold tracking-tight text-white"
       >
         <img
-          src="/favicon.svg"
+          src="/brand/favicon-options/favicon-option-3-128.png"
           alt=""
           aria-hidden="true"
           className="size-9 shrink-0"
