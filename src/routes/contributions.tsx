@@ -62,7 +62,12 @@ function formatCurrency(amountInCents: number, locale: 'pt' | 'en') {
 function SupportPage() {
   const locale = getLocale();
   const total = formatCurrency(totalInCents, locale);
-  const goalAmount = formatCurrency(5100, locale);
+  const goalInCents = 10200;
+  const goalAmount = formatCurrency(goalInCents, locale);
+  const goalProgress = Math.min(
+    Math.round((totalInCents / goalInCents) * 100),
+    100,
+  );
 
   return (
     <main className="min-h-screen overflow-hidden bg-[#09090b] text-white">
@@ -106,7 +111,7 @@ function SupportPage() {
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="font-mono text-[10px] tracking-[.22em] text-amber-200/80 uppercase">
-                  {m.contributions_first_goal_label()}
+                  {m.contributions_second_goal_label()}
                 </p>
                 <h2 className="font-display mt-3 text-2xl font-semibold tracking-[-.05em] text-white sm:text-3xl">
                   {m.contributions_domain_goal_title()}
@@ -116,27 +121,33 @@ function SupportPage() {
                 </p>
               </div>
               <span className="rounded-full border border-emerald-300/25 bg-emerald-300/10 px-3 py-1.5 font-mono text-[9px] tracking-[.12em] text-emerald-200 uppercase">
-                {m.contributions_goal_reached()}
+                {m.contributions_first_goal_reached()}
               </span>
             </div>
             <div
               className="mt-7"
               role="progressbar"
-              aria-valuenow={100}
+              aria-valuenow={goalProgress}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-label={m.contributions_goal_progress_aria()}
+              aria-label={m.contributions_goal_progress_aria({
+                current: total,
+                goal: goalAmount,
+              })}
             >
               <div className="flex justify-between gap-4 font-mono text-[10px] tracking-[.12em] text-white/55">
                 <span>{total}</span>
                 <span>{goalAmount}</span>
               </div>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
-                <div className="h-full w-full rounded-full bg-gradient-to-r from-emerald-300 to-amber-200" />
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-300 to-amber-200"
+                  style={{ width: `${goalProgress}%` }}
+                />
               </div>
             </div>
             <p className="mt-5 text-xs leading-5 text-white/45">
-              {m.contributions_next_goal_note()}
+              {m.contributions_second_goal_note()}
             </p>
           </div>
         </section>
