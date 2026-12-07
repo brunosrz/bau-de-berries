@@ -5,6 +5,7 @@ import {
   Scripts,
 } from '@tanstack/react-router';
 import { getLocale } from '../paraglide/runtime.js';
+import { m } from '../paraglide/messages.js';
 import { PrivacyConsent } from '../components/PrivacyConsent.js';
 import '../styles.css';
 
@@ -17,7 +18,7 @@ export const Route = createRootRoute({
       meta: [
         { charSet: 'utf-8' },
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-        { name: 'author', content: 'Desenvolvedores de Jogos' },
+        { name: 'author', content: m.site_name() },
         { name: 'robots', content: 'index, follow, max-image-preview:large' },
         { name: 'theme-color', content: '#09090b' },
         { name: 'referrer', content: 'strict-origin-when-cross-origin' },
@@ -31,8 +32,13 @@ export const Route = createRootRoute({
           : []),
       ],
       links: [
-        { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
         { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' },
+        {
+          rel: 'icon',
+          type: 'image/png',
+          sizes: '128x128',
+          href: '/brand/favicon-options/favicon-option-3-128.png',
+        },
         {
           rel: 'icon',
           type: 'image/png',

@@ -1,5 +1,8 @@
-export const SITE_ORIGIN = 'https://desenvolvedores-jogos.brunosrz.com';
-const SITE_NAME = 'Desenvolvedores de Jogos';
+export const SITE_ORIGIN = 'https://www.baudeberries.com';
+const SITE_NAME: Record<Locale, string> = {
+  pt: 'Baú de Berries',
+  en: 'Berries Bounty',
+};
 
 type Locale = 'pt' | 'en';
 
@@ -49,7 +52,7 @@ export function createSeoHead({
       '@type': 'WebSite',
       '@id': `${SITE_ORIGIN}/#website`,
       url: `${SITE_ORIGIN}/`,
-      name: SITE_NAME,
+      name: SITE_NAME[locale],
       inLanguage: ['pt-BR', 'en'],
     },
     {
@@ -86,7 +89,7 @@ export function createSeoHead({
       { title },
       { name: 'description', content: description },
       { property: 'og:type', content: 'website' },
-      { property: 'og:site_name', content: SITE_NAME },
+      { property: 'og:site_name', content: SITE_NAME[locale] },
       { property: 'og:title', content: title },
       { property: 'og:description', content: description },
       { property: 'og:url', content: canonicalUrl },

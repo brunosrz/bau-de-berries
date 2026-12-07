@@ -174,19 +174,6 @@ CARDS = {
 }
 
 
-def icon_svg() -> str:
-    return """<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#09090b"/><stop offset="1" stop-color="#21172b"/></linearGradient>
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset=".5" stop-color="#fda4af"/><stop offset="1" stop-color="#c4b5fd"/></linearGradient>
-  </defs>
-  <rect x="12" y="12" width="488" height="488" rx="128" fill="url(#bg)" stroke="url(#accent)" stroke-width="8"/>
-  <path d="M140 186h92a70 70 0 0 1 0 140h-92z" fill="none" stroke="url(#accent)" stroke-width="26" stroke-linejoin="round"/>
-  <circle cx="345" cy="216" r="18" fill="#fda4af"/><circle cx="389" cy="260" r="18" fill="#c4b5fd"/><circle cx="345" cy="304" r="18" fill="#fde68a"/>
-</svg>
-"""
-
-
 def illustration_svg(page: str, asset: str | None, accent: str) -> str:
     if asset:
         image_path = PUBLIC / "images" / "platform" / asset
@@ -215,6 +202,8 @@ def card_svg(page: str, locale: str, data: dict[str, object]) -> str:
         else "COMUNIDADE BRASILEIRA DE DESENVOLVIMENTO DE JOGOS"
     )
     title = escape(f"{line_one} {line_two}")
+    site_name = "Berries Bounty" if locale == "en" else "Baú de Berries"
+    brand_label = escape(site_name.upper())
     copy_one = escape(description_one)
     copy_two = escape(description_two)
     art = illustration_svg(page, data["asset"], accent)  # type: ignore[arg-type]
@@ -224,10 +213,10 @@ def card_svg(page: str, locale: str, data: dict[str, object]) -> str:
     <linearGradient id="title-accent" x1="0" y1="0" x2="1" y2="0"><stop stop-color="{accent}"/><stop offset="1" stop-color="#fda4af"/></linearGradient>
     <radialGradient id="glow"><stop stop-color="{accent}" stop-opacity=".2"/><stop offset="1" stop-color="{accent}" stop-opacity="0"/></radialGradient>
   </defs>
-  <title id="title">{title} | Desenvolvedores de Jogos</title><desc id="description">{copy_one} {copy_two}</desc>
+  <title id="title">{title} | {site_name}</title><desc id="description">{copy_one} {copy_two}</desc>
   <rect width="1200" height="630" fill="url(#background)"/><ellipse cx="920" cy="330" rx="420" ry="340" fill="url(#glow)"/>
-  <rect x="58" y="66" width="48" height="6" rx="3" fill="{accent}"/>
-  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">DESENVOLVEDORES DE JOGOS</text>
+  <image href="brand/favicon-options/favicon-option-3-128.png" x="58" y="46" width="52" height="52" preserveAspectRatio="xMidYMid meet"/>
+  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">{brand_label}</text>
   <text x="64" y="245" fill="#faf9f6" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">{escape(line_one)}</text>
   <text x="64" y="315" fill="url(#title-accent)" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">{escape(line_two)}</text>
   <path d="M65 365h92" stroke="{accent}" stroke-width="5" stroke-linecap="round"/>
@@ -247,6 +236,27 @@ def render_png(svg_path: Path, output_path: Path, size: int | None = None) -> No
     else:
         command.extend([f"--width={size}", f"--height={size}"])
     command.extend([f"--output={output_path}", str(svg_path)])
+    subprocess.run(command, check=True)
+    if not output_path.is_file() or output_path.stat().st_size == 0:
+        raise RuntimeError(f"A conversão não produziu um PNG válido: {output_path}")
+
+
+def render_png_from_image(source_path: Path, output_path: Path, size: int) -> None:
+    command = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        str(source_path),
+        "-vf",
+        f"scale={size}:{size}:force_original_aspect_ratio=decrease:flags=lanczos,pad={size}:{size}:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
+        "-frames:v",
+        "1",
+        "-pix_fmt",
+        "rgba",
+        str(output_path),
+    ]
     subprocess.run(command, check=True)
     if not output_path.is_file() or output_path.stat().st_size == 0:
         raise RuntimeError(f"A conversão não produziu um PNG válido: {output_path}")
@@ -295,11 +305,13 @@ def render_platform_webp_fallbacks() -> None:
 
 
 def write_favicon() -> None:
-    icon_path = PUBLIC / "favicon.svg"
-    icon_path.write_text(icon_svg(), encoding="utf-8")
-    for size in (16, 32, 48, 180, 192, 512):
+    icon_source = PUBLIC / "brand" / "favicon-options" / "favicon-option-3-128.png"
+    original_chest = PUBLIC / "bau-tesouro-frutas-moedas.png"
+    for size in (16, 32, 48):
+        render_png_from_image(icon_source, PUBLIC / f"favicon-{size}x{size}.png", size)
+    for size in (180, 192, 512):
         output = "apple-touch-icon.png" if size == 180 else f"favicon-{size}x{size}.png"
-        render_png(icon_path, PUBLIC / output, size)
+        render_png_from_image(original_chest, PUBLIC / output, size)
     images = [
         (size, (PUBLIC / f"favicon-{size}x{size}.png").read_bytes())
         for size in (16, 32, 48)

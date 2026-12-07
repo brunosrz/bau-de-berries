@@ -1,12 +1,12 @@
-# Desenvolvedores de Jogos
+# Baú de Berries
 
 O site de uma comunidade de pessoas que criam jogos — cada uma no seu próprio projeto, com espaço para trocar ideias, pedir ajuda e compartilhar o que está fazendo. A primeira versão apresenta a comunidade; o roadmap registra a expansão planejada para fórum, publicações e loja.
 
-**[Acesse o site](https://desenvolvedores-jogos.brunosrz.com)** · **[Entre no grupo](https://chat.whatsapp.com/LPFWnrQjzFSB3eMxXvBCYN?s=cl&p=a&iam=2)**
+**[Acesse o site](https://www.baudeberries.com)** · **[Entre no grupo](https://chat.whatsapp.com/LPFWnrQjzFSB3eMxXvBCYN?s=cl&p=a&iam=2)**
 
 ## A comunidade
 
-Desenvolvedores de Jogos é uma comunidade independente que reúne criadores em diferentes etapas e áreas do desenvolvimento de jogos. No grupo, a conversa passa por tutoriais, dúvidas técnicas, consultoria entre membros e divulgação de projetos próprios — com a resenha de sempre. O site atual é institucional e bilíngue; os recursos participativos descritos abaixo ainda são planos.
+Baú de Berries é uma comunidade independente que reúne criadores em diferentes etapas e áreas do desenvolvimento de jogos. No grupo, a conversa passa por tutoriais, dúvidas técnicas, consultoria entre membros e divulgação de projetos próprios — com a resenha de sempre. O site atual é institucional e bilíngue; os recursos participativos descritos abaixo ainda são planos.
 
 Cada pessoa toca o próprio jogo. A comunidade ajuda esses projetos a avançarem.
 
@@ -28,7 +28,7 @@ No momento, também buscamos doações via Pix para comprar o domínio definitiv
 
 ## Acompanhe
 
-- [Roadmap e histórico de atualizações](https://desenvolvedores-jogos.brunosrz.com/roadmap)
+- [Roadmap e histórico de atualizações](https://www.baudeberries.com/roadmap)
 - [Roadmap em texto para compartilhar no WhatsApp](ROADMAP-WHATSAPP.txt)
 - [Comunidade no WhatsApp](https://chat.whatsapp.com/LPFWnrQjzFSB3eMxXvBCYN?s=cl&p=a&iam=2)
 
