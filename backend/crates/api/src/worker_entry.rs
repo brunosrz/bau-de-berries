@@ -3,6 +3,7 @@ use serde::Serialize;
 use worker::{Context, Env, Method, Request, Response, Result};
 
 const GRAPHQL_PATH: &str = "/graphql";
+const LOCAL_BINDINGS_PATH: &str = "/__local/bindings";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
 
 #[derive(Serialize)]
@@ -10,9 +11,23 @@ struct PublicError {
     error: &'static str,
 }
 
-#[event(fetch)]
+#[worker::event(fetch)]
 pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<Response> {
-    if request.url()?.path() != GRAPHQL_PATH {
+    let path = request.url()?.path().to_owned();
+    if path == LOCAL_BINDINGS_PATH {
+        if !is_local(&env) {
+            return Response::error("not found", 404);
+        }
+        if request.method() != Method::Get {
+            return Response::error("method not allowed", 405);
+        }
+        return match crate::verify_local_bindings(&env).await {
+            Ok(probe) => Response::from_json(&probe),
+            Err(error) => Response::from_json(&PublicError { error })
+                .map(|response| response.with_status(500)),
+        };
+    }
+    if path != GRAPHQL_PATH {
         return Response::error("not found", 404);
     }
 
@@ -31,12 +46,14 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if request.method() == Method::Options {
         let mut response = Response::empty()?.with_status(204);
         set_cors_headers(&mut response, origin.as_deref())?;
-        response.headers_mut()?.set("Access-Control-Allow-Methods", "POST, OPTIONS")?;
         response
-            .headers_mut()?
+            .headers_mut()
+            .set("Access-Control-Allow-Methods", "POST, OPTIONS")?;
+        response
+            .headers_mut()
             .set("Access-Control-Allow-Headers", "Content-Type")?;
         response
-            .headers_mut()?
+            .headers_mut()
             .set("Access-Control-Max-Age", "600")?;
         return Ok(response);
     }
@@ -111,9 +128,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     let graphql_response = crate::build_schema().execute(graphql_request).await;
     let mut response = Response::from_json(&graphql_response)?;
     set_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut()?.set("Cache-Control", "no-store")?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
     response
-        .headers_mut()?
+        .headers_mut()
         .set("X-Content-Type-Options", "nosniff")?;
     Ok(response)
 }
@@ -147,16 +164,16 @@ async fn rate_limit_allowed(request: &Request, env: &Env) -> bool {
 
 fn response_with_cors(mut response: Response, origin: Option<&str>) -> Result<Response> {
     set_cors_headers(&mut response, origin)?;
-    response.headers_mut()?.set("Cache-Control", "no-store")?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
 
 fn set_cors_headers(response: &mut Response, origin: Option<&str>) -> Result<()> {
     if let Some(origin) = origin {
         response
-            .headers_mut()?
+            .headers_mut()
             .set("Access-Control-Allow-Origin", origin)?;
-        response.headers_mut()?.set("Vary", "Origin")?;
+        response.headers_mut().set("Vary", "Origin")?;
     }
     Ok(())
 }

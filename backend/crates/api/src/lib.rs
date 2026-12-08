@@ -1,8 +1,12 @@
 //! Schema GraphQL e contratos públicos da API Rust.
 
 use async_graphql::{EmptySubscription, Object, Schema};
+use serde::Serialize;
 
 pub type ApiSchema = Schema<QueryRoot, MutationRoot, EmptySubscription>;
+
+#[cfg(target_arch = "wasm32")]
+mod worker_entry;
 
 pub struct QueryRoot;
 
@@ -23,19 +27,12 @@ impl MutationRoot {
         }
         Ok(value)
     }
-
-    async fn verify_local_bindings(
-        &self,
-        ctx: &async_graphql::Context<'_>,
-    ) -> async_graphql::Result<LocalBindingProbe> {
-        verify_local_bindings(ctx).await
-    }
 }
 
-#[derive(async_graphql::SimpleObject)]
+#[derive(Serialize)]
 pub struct LocalBindingProbe {
-    pub d1_migration: bool,
-    pub r2_round_trip: bool,
+    d1_migration: bool,
+    r2_round_trip: bool,
 }
 
 pub fn build_schema() -> ApiSchema {
@@ -46,83 +43,62 @@ pub fn build_schema() -> ApiSchema {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn verify_local_bindings(
-    ctx: &async_graphql::Context<'_>,
-) -> async_graphql::Result<LocalBindingProbe> {
-    use worker::{Data, Env};
+async fn verify_local_bindings(env: &worker::Env) -> Result<LocalBindingProbe, &'static str> {
+    use worker::D1Type;
 
-    let env = ctx
-        .data::<Env>()
-        .map_err(|_| async_graphql::Error::new("verificação local indisponível"))?;
     let mode = env
         .var("APP_ENV")
         .map(|value| value.to_string())
         .unwrap_or_default();
     if mode != "local" {
-        return Err(async_graphql::Error::new(
-            "operação disponível somente no ambiente local",
-        ));
+        return Err("operação disponível somente no ambiente local");
     }
 
-    let database = env
-        .d1("DB")
-        .map_err(|_| async_graphql::Error::new("D1 indisponível"))?;
-    let migration_name = "operation_records";
+    let database = env.d1("DB").map_err(|_| "D1 indisponível")?;
+    let migration_name = D1Type::Text("operation_records");
     let query = database
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?1")
         .bind_refs([&migration_name])
-        .map_err(|_| async_graphql::Error::new("verificação D1 falhou"))?;
+        .map_err(|_| "verificação D1 falhou")?;
     let d1_migration = query
         .first::<String>(Some("name"))
         .await
-        .map_err(|_| async_graphql::Error::new("verificação D1 falhou"))?
+        .map_err(|_| "verificação D1 falhou")?
         .is_some();
     if !d1_migration {
-        return Err(async_graphql::Error::new("migração D1 não aplicada"));
+        return Err("migração D1 não aplicada");
     }
 
-    let bucket = env
-        .bucket("OBJECTS")
-        .map_err(|_| async_graphql::Error::new("R2 indisponível"))?;
+    let bucket = env.bucket("OBJECTS").map_err(|_| "R2 indisponível")?;
     let key = format!("local-probes/{}", uuid::Uuid::new_v4());
     let payload = b"local binding probe".to_vec();
     bucket
         .put(&key, worker::Data::Bytes(payload.clone()))
         .execute()
         .await
-        .map_err(|_| async_graphql::Error::new("gravação R2 falhou"))?;
+        .map_err(|_| "gravação R2 falhou")?;
 
     let object = bucket
         .get(&key)
         .execute()
         .await
-        .map_err(|_| async_graphql::Error::new("leitura R2 falhou"))?
-        .ok_or_else(|| async_graphql::Error::new("objeto R2 não encontrado"))?;
+        .map_err(|_| "leitura R2 falhou")?
+        .ok_or("objeto R2 não encontrado")?;
     let stored = object
+        .body()
+        .ok_or("objeto R2 sem conteúdo")?
         .bytes()
         .await
-        .map_err(|_| async_graphql::Error::new("leitura R2 falhou"))?;
-    bucket
-        .delete(&key)
-        .await
-        .map_err(|_| async_graphql::Error::new("limpeza R2 falhou"))?;
+        .map_err(|_| "leitura R2 falhou")?;
+    bucket.delete(&key).await.map_err(|_| "limpeza R2 falhou")?;
     if stored != payload {
-        return Err(async_graphql::Error::new("verificação R2 falhou"));
+        return Err("verificação R2 falhou");
     }
 
     Ok(LocalBindingProbe {
         d1_migration,
         r2_round_trip: true,
     })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-async fn verify_local_bindings(
-    _ctx: &async_graphql::Context<'_>,
-) -> async_graphql::Result<LocalBindingProbe> {
-    Err(async_graphql::Error::new(
-        "operação disponível somente no runtime local de Workers",
-    ))
 }
 
 #[cfg(test)]
