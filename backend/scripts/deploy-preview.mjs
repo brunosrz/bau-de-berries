@@ -135,6 +135,11 @@ function runWrangler(args, { input, config = configPath } = {}) {
     input,
     env: process.env,
   });
+  if (result.error) {
+    throw new Error(
+      `Could not start Wrangler command: ${result.error.message}`,
+    );
+  }
   if (result.status !== 0)
     throw new Error(`wrangler ${args[0]} failed with status ${result.status}`);
 }
@@ -142,12 +147,17 @@ function runWrangler(args, { input, config = configPath } = {}) {
 try {
   runWrangler(['d1', 'migrations', 'apply', 'DB', '--remote']);
   runWrangler(['deploy']);
+  const fallbackEntryPath = join(tempDirectory, 'preview-not-found.mjs');
+  await writeFile(
+    fallbackEntryPath,
+    `export default { async fetch() { return Response.json({ error: 'Preview API not found' }, { status: 404 }); } };`,
+  );
   const fallbackConfigPath = join(tempDirectory, 'fallback.jsonc');
   await writeFile(
     fallbackConfigPath,
     JSON.stringify({
       name: 'bau-de-berries-api-preview-fallback',
-      main: resolve('backend/scripts/preview-not-found.mjs'),
+      main: './preview-not-found.mjs',
       compatibility_date: '2026-12-07',
       workers_dev: false,
       routes: [{ pattern: `api-preview.${zoneName}/*`, zone_name: zoneName }],
