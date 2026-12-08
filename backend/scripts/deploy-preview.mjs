@@ -1,0 +1,173 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import process from 'node:process';
+import { spawnSync } from 'node:child_process';
+
+const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+const pullRequestId = process.env.GITHUB_PR_NUMBER;
+if (!accountId || !apiToken || !/^\d+$/.test(pullRequestId ?? '')) {
+  throw new Error(
+    'Cloudflare credentials and a numeric GITHUB_PR_NUMBER are required.',
+  );
+}
+
+const previewPrefix = `/pr-${pullRequestId}`;
+const databaseName = `bau-de-berries-pr-${pullRequestId}`;
+const bucketName = `bau-de-berries-objects-pr-${pullRequestId}`;
+const workerName = `bau-de-berries-api-pr-${pullRequestId}`;
+const zoneName = 'baudeberries.com';
+const routePattern = `api-preview.${zoneName}${previewPrefix}/*`;
+const apiBaseUrl = `https://api-preview.${zoneName}${previewPrefix}`;
+const tokenHeader = { Authorization: `Bearer ${apiToken}` };
+
+async function cloudflare(path, init = {}) {
+  const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
+    ...init,
+    headers: {
+      ...tokenHeader,
+      'Content-Type': 'application/json',
+      ...init.headers,
+    },
+  });
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error(
+      `Cloudflare API failed (${response.status}): ${JSON.stringify(result.errors ?? [])}`,
+    );
+  }
+  return result.result;
+}
+
+const zones = await cloudflare(`/zones?name=${zoneName}&status=active`);
+const zone = zones.find((item) => item.name === zoneName);
+if (!zone)
+  throw new Error(`Cloudflare zone ${zoneName} is unavailable to this token.`);
+const previewDnsName = `api-preview.${zoneName}`;
+const records = await cloudflare(
+  `/zones/${zone.id}/dns_records?name=${previewDnsName}`,
+);
+if (records.length === 0) {
+  await cloudflare(`/zones/${zone.id}/dns_records`, {
+    method: 'POST',
+    body: JSON.stringify({
+      type: 'CNAME',
+      name: previewDnsName,
+      content: zoneName,
+      proxied: true,
+      ttl: 1,
+    }),
+  });
+} else if (records.some((record) => record.proxied !== true)) {
+  throw new Error(
+    `${previewDnsName} exists but is not proxied through Cloudflare.`,
+  );
+}
+
+const databases = await cloudflare(`/accounts/${accountId}/d1/database`);
+let database = databases.find((item) => item.name === databaseName);
+if (!database) {
+  const created = await cloudflare(`/accounts/${accountId}/d1/database`, {
+    method: 'POST',
+    body: JSON.stringify({ name: databaseName }),
+  });
+  database = created;
+}
+
+const bucketResponse = await cloudflare(`/accounts/${accountId}/r2/buckets`);
+let bucket = bucketResponse.buckets?.find((item) => item.name === bucketName);
+if (!bucket) {
+  await cloudflare(`/accounts/${accountId}/r2/buckets`, {
+    method: 'POST',
+    body: JSON.stringify({ name: bucketName }),
+  });
+  bucket = { name: bucketName };
+}
+
+const tempDirectory = await mkdtemp(join(tmpdir(), 'bau-api-preview-'));
+const configPath = join(tempDirectory, 'wrangler.jsonc');
+const config = {
+  name: workerName,
+  main: resolve('backend/crates/api/build/index.js'),
+  compatibility_date: '2026-12-07',
+  workers_dev: false,
+  upload_source_maps: true,
+  routes: [{ pattern: routePattern, zone_name: zoneName }],
+  vars: {
+    APP_ENV: 'preview',
+    PREVIEW_PATH_PREFIX: previewPrefix,
+    ALLOWED_ORIGINS: 'https://*.vercel.app',
+    PUBLIC_API_URL: apiBaseUrl,
+    PUBLIC_SITE_URL: 'https://www.baudeberries.com',
+    EMAIL_FROM: 'contato@baudeberries.com',
+  },
+  send_email: [{ name: 'EMAIL' }],
+  d1_databases: [
+    {
+      binding: 'DB',
+      database_name: database.name,
+      database_id: database.uuid,
+      migrations_dir: resolve('backend/migrations'),
+    },
+  ],
+  r2_buckets: [{ binding: 'OBJECTS', bucket_name: bucket.name }],
+  ratelimits: [
+    {
+      name: 'GRAPHQL_RATE_LIMITER',
+      namespace_id: String(Number(pullRequestId) + 20000),
+      simple: { limit: 60, period: 60 },
+    },
+  ],
+  observability: { enabled: true, head_sampling_rate: 0.1 },
+};
+await writeFile(configPath, JSON.stringify(config, null, 2));
+
+function runWrangler(args, { input, config = configPath } = {}) {
+  const wranglerCommand = process.env.WRANGLER_COMMAND;
+  const command = wranglerCommand || 'pnpm';
+  const commandArgs = wranglerCommand
+    ? [...args]
+    : ['exec', 'wrangler', ...args];
+  commandArgs.push('--config', config);
+  const result = spawnSync(command, commandArgs, {
+    stdio: input === undefined ? 'inherit' : ['pipe', 'inherit', 'inherit'],
+    input,
+    env: process.env,
+  });
+  if (result.status !== 0)
+    throw new Error(`wrangler ${args[0]} failed with status ${result.status}`);
+}
+
+try {
+  runWrangler(['d1', 'migrations', 'apply', 'DB', '--remote']);
+  runWrangler(['deploy']);
+  const fallbackConfigPath = join(tempDirectory, 'fallback.jsonc');
+  await writeFile(
+    fallbackConfigPath,
+    JSON.stringify({
+      name: 'bau-de-berries-api-preview-fallback',
+      main: resolve('backend/scripts/preview-not-found.mjs'),
+      compatibility_date: '2026-12-07',
+      workers_dev: false,
+      routes: [{ pattern: `api-preview.${zoneName}/*`, zone_name: zoneName }],
+    }),
+  );
+  runWrangler(['deploy'], { config: fallbackConfigPath });
+  const runtimeSecrets = Object.fromEntries(
+    [
+      'GOOGLE_OAUTH_CLIENT_ID',
+      'GOOGLE_OAUTH_CLIENT_SECRET',
+      'GITHUB_OAUTH_CLIENT_ID',
+      'GITHUB_OAUTH_CLIENT_SECRET',
+    ]
+      .map((name) => [name, process.env[name]])
+      .filter((entry) => Boolean(entry[1])),
+  );
+  if (Object.keys(runtimeSecrets).length > 0) {
+    runWrangler(['secret', 'bulk'], { input: JSON.stringify(runtimeSecrets) });
+  }
+  console.log(`Preview API deployed for PR #${pullRequestId} at ${apiBaseUrl}`);
+} finally {
+  await rm(tempDirectory, { recursive: true, force: true });
+}
