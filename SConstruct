@@ -59,9 +59,11 @@ PNPM = shutil.which("pnpm") or "pnpm"
 VERCEL = shutil.which("vercel") or "vercel"
 
 
-def _run(command, *, input_text=None, env=None):
+def _run(command, *, input_text=None, env=None, unset_env=()):
     """Run a command without logging its input values."""
     merged_env = {**CONFIG, **(env or {})}
+    for name in unset_env:
+        merged_env.pop(name, None)
     print(f"\n>> {' '.join(str(part) for part in command)}")
     try:
         result = subprocess.run(
@@ -195,21 +197,37 @@ def _deploy_cloudflare_preview(preview_id):
 
 
 def _check_vercel():
-    _require(("VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID"), "Vercel")
-    if not shutil.which("vercel"):
+    _require(("VERCEL_ORG_ID", "VERCEL_PROJECT_ID"), "Vercel")
+    if not shutil.which(VERCEL):
         raise SystemExit(
             "Instale a Vercel CLI (`pnpm add --global vercel`) antes de continuar."
         )
 
 
+def _run_vercel(args, *, input_text=None, env=None):
+    """Use the local Vercel CLI login, ignoring any stale API token in .env."""
+    _run(
+        [VERCEL, *args],
+        input_text=input_text,
+        env=env,
+        unset_env=("VERCEL_TOKEN",),
+    )
+
+
 def _link_vercel(environment):
-    if not (ROOT / ".vercel" / "project.json").is_file():
-        _run(
+    linked = any(
+        (ROOT / ".vercel" / filename).is_file()
+        for filename in ("project.json", "repo.json")
+    )
+    if not linked:
+        _run_vercel(
             [
-                VERCEL,
-                "pull",
+                "link",
                 "--yes",
-                f"--environment={environment}",
+                "--scope",
+                CONFIG["VERCEL_ORG_ID"],
+                "--project",
+                CONFIG["VERCEL_PROJECT_ID"],
             ]
         )
 
@@ -223,9 +241,8 @@ def _sync_vercel_environment(environment):
         if not value:
             print(f">> {name} vazio; valor remoto existente preservado")
             continue
-        _run(
+        _run_vercel(
             [
-                VERCEL,
                 "env",
                 "add",
                 name,
@@ -254,18 +271,17 @@ def _selected_vercel_environments():
 def _deploy_vercel_preview(preview_id):
     _check_vercel()
     _sync_vercel_environment("preview")
-    _run(
+    _run_vercel(
         [
-            VERCEL,
             "pull",
             "--yes",
             "--environment=preview",
         ],
         env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
     )
-    _run([VERCEL, "build"], env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id})
-    _run(
-        [VERCEL, "deploy", "--prebuilt", "--yes"],
+    _run_vercel(["build"], env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id})
+    _run_vercel(
+        ["deploy", "--prebuilt", "--yes"],
         env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
     )
 
@@ -276,7 +292,6 @@ def _action_preview(target, source, env):
         (
             "CLOUDFLARE_ACCOUNT_ID",
             "CLOUDFLARE_API_TOKEN",
-            "VERCEL_TOKEN",
             "VERCEL_ORG_ID",
             "VERCEL_PROJECT_ID",
         ),
@@ -284,7 +299,7 @@ def _action_preview(target, source, env):
     )
     _check_cloudflare()
     _check_vercel()
-    _run([VERCEL, "whoami"])
+    _run_vercel(["whoami"])
     _deploy_cloudflare_preview(preview_id)
     _deploy_vercel_preview(preview_id)
 
@@ -294,18 +309,16 @@ def _deploy_vercel_prod():
     _link_vercel("production")
     _sync_vercel_environment("preview")
     _sync_vercel_environment("production")
-    _run(
+    _run_vercel(
         [
-            VERCEL,
             "pull",
             "--yes",
             "--environment=production",
         ]
     )
-    _run([VERCEL, "build", "--prod"])
-    _run(
+    _run_vercel(["build", "--prod"])
+    _run_vercel(
         [
-            VERCEL,
             "deploy",
             "--prebuilt",
             "--prod",
@@ -319,7 +332,6 @@ def _action_prod(target, source, env):
         (
             "CLOUDFLARE_ACCOUNT_ID",
             "CLOUDFLARE_API_TOKEN",
-            "VERCEL_TOKEN",
             "VERCEL_ORG_ID",
             "VERCEL_PROJECT_ID",
         ),
@@ -327,7 +339,7 @@ def _action_prod(target, source, env):
     )
     _check_cloudflare()
     _check_vercel()
-    _run([VERCEL, "whoami"])
+    _run_vercel(["whoami"])
     _deploy_cloudflare_prod()
     _deploy_vercel_prod()
 
