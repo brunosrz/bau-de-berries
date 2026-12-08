@@ -70,9 +70,11 @@ pnpm cf:deploy
 
 O deploy usa o ambiente base de produção. `pnpm cf:dev` seleciona o ambiente local explicitamente. O Worker local carrega a migration automaticamente; `pnpm cf:d1:migrate:local` também pode ser usado para aplicar ou conferir migrations antes do teste. O ID `1001` do rate limiter em `wrangler.toml` precisa ser único na conta Cloudflare; escolha outro inteiro se ele já estiver em uso.
 
-## CI e deploy manual
+## CI e deploy pelo SCons
 
-O workflow `Quality checks` executa checks em pull requests para qualquer branch e em pushes para `main`/`master`. Ele não recebe secrets e não publica deployments. Faça deploy manualmente pela máquina configurada: `scons cloudflare-prod` aplica migrations e publica produção; `scons cloudflare-preview PREVIEW_ID=<n>` publica o Worker isolado no ID informado. O alvo combinado `scons preview PREVIEW_ID=<n>` publica também o site Vercel com o mesmo ID.
+O GitHub Actions valida pull requests para qualquer branch e publica/atualiza a API preview para PRs internos. O Worker, D1 e bucket são nomeados com o número da PR; novos commits atualizam o preview existente em `https://api-preview.baudeberries.com/pr-<n>`. A integração Git nativa da Vercel publica o site e `VERCEL_GIT_PULL_REQUEST_ID` faz o frontend apontar para a mesma rota. PRs de forks não recebem credenciais.
+
+Os comandos manuais são `scons preview` (site + API no ID local fixo 1212), `scons prod` (site + API de produção), `scons env` (sincroniza configurações sem compilar/publicar código), `scons lint` e `scons tests`. O deploy automático precisa dos GitHub Actions Secrets `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`, com permissões mínimas para Worker, D1, R2, DNS e rotas; não sincroniza secrets OAuth nem envs da Vercel.
 
 `R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY` são credenciais opcionais para clientes externos que usam a API S3 do R2. A API Rust usa o binding `OBJECTS`; não coloque essas chaves nos secrets do Worker ou do GitHub Actions.
 

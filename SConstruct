@@ -1,13 +1,11 @@
 """SCons workflows for the Baú de Berries site and Cloudflare API.
 
 Local commands (from the repository root):
-    scons                         show targets
-    scons quality                 run the repository quality checks
-    scons cloudflare-preview PREVIEW_ID=123  deploy and smoke-test an isolated API
-    scons cloudflare-prod         sync OAuth secrets, migrate D1 and deploy API
-    scons vercel-env-sync         sync public build envs into Vercel
-    scons vercel-preview          sync Preview envs, build and deploy a preview
-    scons vercel-prod             sync Preview/Production envs and deploy production
+    scons preview                 deploy API + site to the fixed local preview ID 1212
+    scons prod                    deploy API + site to production
+    scons env                     sync configured variables/secrets without building or deploying code
+    scons lint                    run frontend and Rust lint checks
+    scons tests                   run Rust, GraphQL and local Worker tests
 
 SCons reads the ignored .env file, then applies shell values and explicit
 NAME=value arguments (highest priority). Deploys are initiated manually.
@@ -17,7 +15,6 @@ generated config, log file or repository file.
 
 import json
 import os
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -97,18 +94,14 @@ def _action_help(target, source, env):
         """
 Baú de Berries — SCons
 
-  Verificações
-    scons quality                 i18n, format, lint, typecheck, build e testes Rust/Worker
+  Deploy e configuração
+    scons preview                 API Cloudflare + site Vercel no ID fixo 1212
+    scons prod                    API Cloudflare + site Vercel em produção
+    scons env                     sincroniza variáveis/secrets sem publicar código
 
-  Cloudflare Workers
-    scons cloudflare-preview PREVIEW_ID=123  publica e testa a API isolada
-    scons preview PREVIEW_ID=123  publica API e site usando o mesmo ID
-    scons cloudflare-prod         sincroniza secrets OAuth, aplica migrations e publica api.baudeberries.com
-
-  Vercel
-    scons vercel-env-sync         atualiza VITE_* no Vercel (VERCEL_ENVIRONMENTS, padrão: preview,production)
-    scons vercel-preview          sincroniza Preview, compila e publica uma deployment de preview
-    scons vercel-prod             sincroniza Preview/Production, compila e publica produção
+  Qualidade
+    scons lint                    lint frontend e Rust
+    scons tests                   testes Rust, GraphQL e Worker local
 
   Ambiente
     Valores do shell têm prioridade; valores ausentes podem vir de .env.
@@ -119,30 +112,25 @@ Baú de Berries — SCons
     )
 
 
-def _action_quality(target, source, env):
+def _action_tests(target, source, env):
     for command in (
-        [PNPM, "i18n:check"],
         [PNPM, "graphql:schema:check"],
         [PNPM, "cf:build"],
         [PNPM, "cf:test:local"],
         [PNPM, "graphql:check"],
+        ["cargo", "test", "--manifest-path", "backend/Cargo.toml", "--workspace"],
+    ):
+        _run(command)
+
+
+def _action_lint(target, source, env):
+    for command in (
+        [PNPM, "i18n:check"],
         [PNPM, "check"],
         [PNPM, "lint"],
         [PNPM, "typecheck"],
         ["cargo", "fmt", "--manifest-path", "backend/Cargo.toml", "--check"],
-        ["cargo", "test", "--manifest-path", "backend/Cargo.toml", "--workspace"],
-        [
-            "cargo",
-            "clippy",
-            "--manifest-path",
-            "backend/Cargo.toml",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ],
-        [PNPM, "build"],
+        ["cargo", "clippy", "--manifest-path", "backend/Cargo.toml", "--workspace", "--all-targets", "--", "-D", "warnings"],
     ):
         _run(command)
 
@@ -152,7 +140,7 @@ def _check_cloudflare():
     _run([PNPM, "exec", "wrangler", "whoami"])
 
 
-def _sync_cloudflare_secrets():
+def _sync_cloudflare_secrets(worker_name=None):
     secrets = {
         name: CONFIG[name]
         for name in CLOUDFLARE_RUNTIME_SECRETS
@@ -161,19 +149,16 @@ def _sync_cloudflare_secrets():
     if not secrets:
         print(">> nenhum secret OAuth foi definido; os existentes serão preservados")
         return
-    _run(
-        [PNPM, "exec", "wrangler", "secret", "bulk", "--config", "wrangler.toml"],
-        input_text=json.dumps(secrets),
-    )
+    command = [PNPM, "exec", "wrangler", "secret", "bulk"]
+    if worker_name:
+        command.extend(["--name", worker_name])
+    else:
+        command.extend(["--config", "wrangler.toml"])
+    _run(command, input_text=json.dumps(secrets))
     print(f">> secrets OAuth enviados ao Worker: {', '.join(sorted(secrets))}")
 
 
-def _action_cloudflare_secrets(target, source, env):
-    _check_cloudflare()
-    _sync_cloudflare_secrets()
-
-
-def _action_cloudflare_prod(target, source, env):
+def _deploy_cloudflare_prod():
     _check_cloudflare()
     _run([PNPM, "cf:build"])
     _run([PNPM, "cf:d1:migrate:remote"])
@@ -183,21 +168,6 @@ def _action_cloudflare_prod(target, source, env):
         [PNPM, "cf:test:remote"],
         env={"CLOUDFLARE_WORKER_URL": "https://api.baudeberries.com"},
     )
-
-
-def _action_cloudflare_preview(target, source, env):
-    _deploy_cloudflare_preview(_preview_id())
-
-
-def _preview_id():
-    preview_id = (
-        CONFIG.get("PREVIEW_ID", "").strip()
-        or CONFIG.get("GITHUB_PR_NUMBER", "").strip()
-        or CONFIG.get("VERCEL_GIT_PULL_REQUEST_ID", "").strip()
-    )
-    if not re.fullmatch(r"[1-9][0-9]*", preview_id):
-        raise SystemExit("Informe PREVIEW_ID=<número> para publicar o preview associado.")
-    return preview_id
 
 
 def _deploy_cloudflare_preview(preview_id):
@@ -280,16 +250,6 @@ def _selected_vercel_environments():
     return selected
 
 
-def _action_vercel_env_sync(target, source, env):
-    environments = _selected_vercel_environments()
-    for environment in environments:
-        _sync_vercel_environment(environment)
-
-
-def _action_vercel_preview(target, source, env):
-    _deploy_vercel_preview(_preview_id())
-
-
 def _deploy_vercel_preview(preview_id):
     _check_vercel()
     _sync_vercel_environment("preview")
@@ -310,7 +270,7 @@ def _deploy_vercel_preview(preview_id):
 
 
 def _action_preview(target, source, env):
-    preview_id = _preview_id()
+    preview_id = "1212"
     _require(
         (
             "CLOUDFLARE_ACCOUNT_ID",
@@ -328,7 +288,7 @@ def _action_preview(target, source, env):
     _deploy_vercel_preview(preview_id)
 
 
-def _action_vercel_prod(target, source, env):
+def _deploy_vercel_prod():
     _check_vercel()
     _link_vercel("production")
     _sync_vercel_environment("preview")
@@ -353,18 +313,42 @@ def _action_vercel_prod(target, source, env):
     )
 
 
+def _action_prod(target, source, env):
+    _require(
+        (
+            "CLOUDFLARE_ACCOUNT_ID",
+            "CLOUDFLARE_API_TOKEN",
+            "VERCEL_TOKEN",
+            "VERCEL_ORG_ID",
+            "VERCEL_PROJECT_ID",
+        ),
+        "Deploy de produção",
+    )
+    _check_cloudflare()
+    _check_vercel()
+    _run([VERCEL, "whoami"])
+    _deploy_cloudflare_prod()
+    _deploy_vercel_prod()
+
+
+def _action_env(target, source, env):
+    _check_cloudflare()
+    _check_vercel()
+    for environment in _selected_vercel_environments():
+        _sync_vercel_environment(environment)
+    _sync_cloudflare_secrets()
+    _sync_cloudflare_secrets("bau-de-berries-api-pr-1212")
+
+
 Environment(ENV=CONFIG)
 help_target = Alias("help", [], _action_help)
 targets = [
     help_target,
-    Alias("quality", [], _action_quality),
-    Alias("cloudflare-secrets", [], _action_cloudflare_secrets),
-    Alias("cloudflare-preview", [], _action_cloudflare_preview),
-    Alias("cloudflare-prod", [], _action_cloudflare_prod),
+    Alias("lint", [], _action_lint),
+    Alias("tests", [], _action_tests),
     Alias("preview", [], _action_preview),
-    Alias("vercel-env-sync", [], _action_vercel_env_sync),
-    Alias("vercel-preview", [], _action_vercel_preview),
-    Alias("vercel-prod", [], _action_vercel_prod),
+    Alias("prod", [], _action_prod),
+    Alias("env", [], _action_env),
 ]
 for target in targets:
     AlwaysBuild(target)

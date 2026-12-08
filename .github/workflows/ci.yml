@@ -1,5 +1,4 @@
-# Deploy and provider environment sync are manual SCons operations on the
-# developer's machine. This workflow never receives deployment credentials.
+# Deploy credentials are intentionally excluded from this workflow.
 name: Quality checks
 
 on:

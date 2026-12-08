@@ -8,11 +8,13 @@ import process from 'node:process';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  const previewId = env.VERCEL_GIT_PULL_REQUEST_ID;
+  const vercelEnvironment = process.env.VERCEL_ENV ?? env.VERCEL_ENV;
+  const previewId =
+    process.env.VERCEL_GIT_PULL_REQUEST_ID ?? env.VERCEL_GIT_PULL_REQUEST_ID;
   const apiUrl =
-    env.VERCEL_ENV === 'preview' && previewId
+    vercelEnvironment === 'preview' && previewId
       ? `https://api-preview.baudeberries.com/pr-${previewId}/graphql`
-      : env.VERCEL_ENV === 'production'
+      : vercelEnvironment === 'production'
         ? 'https://api.baudeberries.com/graphql'
         : (env.VITE_API_URL ?? 'http://localhost:8787/graphql');
 
