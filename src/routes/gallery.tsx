@@ -3,6 +3,7 @@ import { ArrowDownToLine, ExternalLink } from 'lucide-react';
 import { m } from '../paraglide/messages.js';
 import { getLocale } from '../paraglide/runtime.js';
 import { createSeoHead } from '../lib/seo.js';
+import { localizeHref } from '../paraglide/runtime.js';
 import { SiteHeader } from '../components/SiteHeader.js';
 import { FallbackImage } from '../components/FallbackImage.js';
 import { HeroBackdrop } from '../components/HeroBackdrop.js';
@@ -364,7 +365,15 @@ function GalleryPage() {
         </section>
       </div>
       <footer className="border-t border-white/10 px-5 py-7 text-center font-mono text-[9px] tracking-[.16em] text-white/35 uppercase">
-        {m.site_name()} — {m.gallery_footer()}
+        <div>
+          {m.site_name()} — {m.gallery_footer()}
+        </div>
+        <a
+          href={localizeHref('/terms')}
+          className="mt-3 inline-block transition hover:text-sky-300"
+        >
+          {m.terms_page_title()}
+        </a>
       </footer>
     </main>
   );

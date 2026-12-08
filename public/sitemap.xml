@@ -120,4 +120,16 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://www.baudeberries.com/en/privacy" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.baudeberries.com/privacy" />
   </url>
+  <url>
+    <loc>https://www.baudeberries.com/terms</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://www.baudeberries.com/terms" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.baudeberries.com/en/terms" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.baudeberries.com/terms" />
+  </url>
+  <url>
+    <loc>https://www.baudeberries.com/en/terms</loc>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://www.baudeberries.com/terms" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://www.baudeberries.com/en/terms" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.baudeberries.com/terms" />
+  </url>
 </urlset>

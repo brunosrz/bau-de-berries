@@ -18,6 +18,7 @@ const MAX_FORUM_MEDIA_BYTES: usize = 5 * 1024 * 1024;
 const LOCAL_BINDINGS_PATH: &str = "/__local/bindings";
 const LOCAL_OPERATIONS_PATH: &str = "/__local/operations";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
+const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
 #[derive(Serialize)]
 struct LocalOperationsProbe {
@@ -88,6 +89,10 @@ struct EmailRegisterInput {
     display_name: String,
     confirmation_subject: String,
     confirmation_body: String,
+    #[serde(default)]
+    terms_accepted: bool,
+    #[serde(default)]
+    terms_version: String,
     #[serde(rename = "ageConfirmed")]
     age_confirmed: bool,
 }
@@ -246,6 +251,7 @@ struct OAuthCallback {
 struct OAuthStateRecord {
     provider: String,
     code_verifier: String,
+    terms_version: String,
 }
 
 #[derive(Deserialize)]
@@ -568,6 +574,8 @@ fn parse_forum_subresource_path(path: &str) -> Option<(String, &'static str)> {
 struct OAuthStartQuery {
     #[serde(rename = "ageConfirmed")]
     age_confirmed: Option<String>,
+    #[serde(rename = "termsVersion")]
+    terms_version: Option<String>,
 }
 
 async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Result<Response> {
@@ -578,10 +586,14 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
         return Response::error("limite de requisições excedido", 429);
     }
     let query = match request.query::<OAuthStartQuery>() {
-        Ok(query) if query.age_confirmed.as_deref() == Some("1") => query,
+        Ok(query)
+            if query.age_confirmed.as_deref() == Some("1")
+                && query.terms_version.as_deref() == Some(CURRENT_TERMS_VERSION) =>
+        {
+            query
+        }
         _ => return oauth_failure_redirect(env),
     };
-    let _ = query;
     let client_id_name = match provider {
         OAuthProvider::Google => "GOOGLE_OAUTH_CLIENT_ID",
         OAuthProvider::Github => "GITHUB_OAUTH_CLIENT_ID",
@@ -606,9 +618,10 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
     let code_verifier = worker::D1Type::Text(&verifier);
+    let terms_version = worker::D1Type::Text(CURRENT_TERMS_VERSION);
     if database
-        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, expires_at) VALUES (?1, ?2, ?3, datetime('now', '+10 minutes'))")
-        .bind_refs([&hash, &provider_name, &code_verifier])?
+        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, expires_at) VALUES (?1, ?2, ?3, ?4, datetime('now', '+10 minutes'))")
+        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version])?
         .run()
         .await
         .is_err()
@@ -686,7 +699,7 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
     let state_record = database
-        .prepare("SELECT provider, code_verifier FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
+        .prepare("SELECT provider, code_verifier, terms_version FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash, &provider_name])?
         .first::<OAuthStateRecord>(None)
         .await?;
@@ -694,6 +707,9 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         return oauth_failure_redirect(env);
     };
     if state_record.provider != provider.name() {
+        return oauth_failure_redirect(env);
+    }
+    if state_record.terms_version != CURRENT_TERMS_VERSION {
         return oauth_failure_redirect(env);
     }
     if database
@@ -711,10 +727,13 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         Ok(profile) => profile,
         Err(_) => return oauth_failure_redirect(env),
     };
-    let account_id = match persist_provider_account(&database, provider, profile).await {
-        Ok(id) => id,
-        Err(_) => return oauth_failure_redirect(env),
-    };
+    let account_id =
+        match persist_provider_account(&database, provider, profile, &state_record.terms_version)
+            .await
+        {
+            Ok(id) => id,
+            Err(_) => return oauth_failure_redirect(env),
+        };
     let session_token = new_token();
     let csrf_token = new_token();
     if create_session(&database, &account_id, &session_token, &csrf_token)
@@ -833,6 +852,7 @@ async fn persist_provider_account(
     database: &worker::D1Database,
     provider: OAuthProvider,
     identity: (String, String, Option<String>),
+    terms_version: &str,
 ) -> Result<String> {
     let (subject, display_name, avatar_url) = identity;
     let subject = if subject.len() <= 255 && !subject.is_empty() {
@@ -851,9 +871,10 @@ async fn persist_provider_account(
     let provider_subject = worker::D1Type::Text(&subject);
     let name = worker::D1Type::Text(&display_name);
     let avatar = worker::D1Type::Text(avatar_url.as_deref().unwrap_or(""));
+    let terms_version = worker::D1Type::Text(terms_version);
     database
-        .prepare("INSERT INTO forum_accounts (id, provider, provider_subject, display_name, avatar_url, age_attested_at) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), CURRENT_TIMESTAMP) ON CONFLICT(provider, provider_subject) DO UPDATE SET display_name = excluded.display_name, avatar_url = excluded.avatar_url")
-        .bind_refs([&id, &provider_name, &provider_subject, &name, &avatar])?
+        .prepare("INSERT INTO forum_accounts (id, provider, provider_subject, display_name, avatar_url, age_attested_at, terms_version, terms_accepted_at) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), CURRENT_TIMESTAMP, ?6, CURRENT_TIMESTAMP) ON CONFLICT(provider, provider_subject) DO UPDATE SET display_name = excluded.display_name, avatar_url = excluded.avatar_url, terms_version = excluded.terms_version, terms_accepted_at = CURRENT_TIMESTAMP")
+        .bind_refs([&id, &provider_name, &provider_subject, &name, &avatar, &terms_version])?
         .run()
         .await?;
     let account = database
@@ -951,18 +972,29 @@ fn oauth_failure_redirect(env: &Env) -> Result<Response> {
 }
 
 async fn register_email_account(mut request: Request, env: &Env) -> Result<Response> {
-    if request.method() != Method::Post {
-        return Response::error("method not allowed", 405);
-    }
-    if !is_local(env) && !rate_limit_allowed(&request, env).await {
-        return Response::error("limite de requisições excedido", 429);
-    }
     let origin = request.headers().get("Origin")?;
     let allowed = env.var("ALLOWED_ORIGINS")?.to_string();
     if !origin_is_allowed(origin.as_deref(), &allowed) {
         return api_cors_response(
             Response::error("origin not allowed", 403)?,
             origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_cors_response(
+            Response::error("method not allowed", 405)?,
+            origin.as_deref(),
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
         );
     }
     let body = request.bytes().await?;
@@ -979,9 +1011,19 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
         }
     };
     if !input.age_confirmed {
-        return api_cors_response(
-            Response::error("age confirmation required", 400)?,
+        return api_error(
             origin.as_deref(),
+            400,
+            "AGE_CONFIRMATION_REQUIRED",
+            "confirmação de idade necessária",
+        );
+    }
+    if !input.terms_accepted || input.terms_version != CURRENT_TERMS_VERSION {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "TERMS_REQUIRED",
+            "aceite dos termos necessário",
         );
     }
     let email = match normalize_email(&input.email) {
@@ -1018,8 +1060,9 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
     let name = worker::D1Type::Text(&display_name);
     let password_hash = hash_password(&input.password, &new_token());
     let encoded_hash = worker::D1Type::Text(&password_hash);
-    let insert = database.prepare("INSERT INTO forum_accounts (id, provider, provider_subject, email, password_hash, email_verified_at, display_name, avatar_url, age_attested_at) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, NULL, CURRENT_TIMESTAMP) ON CONFLICT(provider, provider_subject) DO UPDATE SET password_hash = excluded.password_hash, display_name = excluded.display_name WHERE forum_accounts.email_verified_at IS NULL")
-        .bind_refs([&id, &provider, &subject, &public_email, &encoded_hash, &name])?;
+    let terms_version = worker::D1Type::Text(&input.terms_version);
+    let insert = database.prepare("INSERT INTO forum_accounts (id, provider, provider_subject, email, password_hash, email_verified_at, display_name, avatar_url, age_attested_at, terms_version, terms_accepted_at) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, NULL, CURRENT_TIMESTAMP, ?7, CURRENT_TIMESTAMP) ON CONFLICT(provider, provider_subject) DO UPDATE SET password_hash = excluded.password_hash, display_name = excluded.display_name, terms_version = excluded.terms_version, terms_accepted_at = CURRENT_TIMESTAMP WHERE forum_accounts.email_verified_at IS NULL")
+        .bind_refs([&id, &provider, &subject, &public_email, &encoded_hash, &name, &terms_version])?;
     let insert_result = match insert.run().await {
         Ok(result) => result,
         Err(_) => {
@@ -1075,9 +1118,11 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
     .await
     .is_err()
     {
-        return api_cors_response(
-            Response::error("email delivery unavailable", 503)?,
+        return api_error(
             origin.as_deref(),
+            503,
+            "EMAIL_DELIVERY_UNAVAILABLE",
+            "não foi possível entregar o e-mail de confirmação",
         );
     }
     let mut response =
@@ -1110,18 +1155,29 @@ async fn send_email_confirmation(
 }
 
 async fn login_email_account(mut request: Request, env: &Env) -> Result<Response> {
-    if request.method() != Method::Post {
-        return Response::error("method not allowed", 405);
-    }
-    if !is_local(env) && !rate_limit_allowed(&request, env).await {
-        return Response::error("limite de requisições excedido", 429);
-    }
     let origin = request.headers().get("Origin")?;
     let allowed = env.var("ALLOWED_ORIGINS")?.to_string();
     if !origin_is_allowed(origin.as_deref(), &allowed) {
         return api_cors_response(
             Response::error("origin not allowed", 403)?,
             origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_cors_response(
+            Response::error("method not allowed", 405)?,
+            origin.as_deref(),
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
         );
     }
     let body = request.bytes().await?;
@@ -2631,6 +2687,20 @@ mod tests {
             allowlist
         ));
         assert!(origin_is_allowed(None, allowlist));
+    }
+
+    #[test]
+    fn cors_accepts_vercel_previews_but_rejects_suffix_spoofing() {
+        let allowlist = "https://*.vercel.app";
+        assert!(origin_is_allowed(
+            Some("https://bau-de-berries-git-feature-team.vercel.app"),
+            allowlist
+        ));
+        assert!(!origin_is_allowed(Some("https://vercel.app"), allowlist));
+        assert!(!origin_is_allowed(
+            Some("https://feature.vercel.app.attacker.example"),
+            allowlist
+        ));
     }
 
     #[test]

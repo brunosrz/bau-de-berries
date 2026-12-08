@@ -13,7 +13,8 @@ type SitePath =
   | '/roadmap'
   | '/gallery'
   | '/contributions'
-  | '/privacy';
+  | '/privacy'
+  | '/terms';
 
 type SiteHeaderProps = {
   activePath: SitePath;

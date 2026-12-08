@@ -12,10 +12,6 @@ declare global {
   interface Window {
     dataLayer?: IArguments[];
     gtag?: (...args: unknown[]) => void;
-    __privacyGpc?: boolean;
-  }
-  interface Navigator {
-    globalPrivacyControl?: boolean;
   }
 }
 
@@ -25,12 +21,6 @@ const configuredMeasurementId = import.meta.env.VITE_GA_MEASUREMENT_ID;
 const measurementId = /^G-[A-Z0-9]+$/.test(configuredMeasurementId ?? '')
   ? configuredMeasurementId
   : undefined;
-
-function hasGpcSignal() {
-  return (
-    typeof navigator !== 'undefined' && navigator.globalPrivacyControl === true
-  );
-}
 
 function loadPreferences(): Preferences | null {
   try {
@@ -63,26 +53,9 @@ export function PrivacyConsent() {
   const [footerOffset, setFooterOffset] = useState(0);
   const analyticsInitialized = useRef(false);
   const pageViewPath = useRef<string | null>(null);
-  const gpcActive = hasGpcSignal();
-
   useEffect(() => {
     const current = loadPreferences();
-    const gpc = hasGpcSignal();
-    if (gpc && current?.analytics) {
-      const updated = {
-        version: 1 as const,
-        analytics: false,
-        updatedAt: new Date().toISOString(),
-      };
-      try {
-        window.localStorage.setItem(PREFERENCES_KEY, JSON.stringify(updated));
-      } catch {
-        /* The current visit still honors GPC. */
-      }
-      setPreferences(updated);
-    } else {
-      setPreferences(current);
-    }
+    setPreferences(current);
     setInitialized(true);
   }, []);
 
@@ -120,8 +93,7 @@ export function PrivacyConsent() {
   }, [pathname]);
 
   useEffect(() => {
-    if (!initialized || !measurementId || !preferences?.analytics || gpcActive)
-      return;
+    if (!initialized || !measurementId || !preferences?.analytics) return;
 
     const dataLayer = (window.dataLayer = window.dataLayer ?? []);
     window.gtag = function () {
@@ -144,13 +116,12 @@ export function PrivacyConsent() {
       document.head.appendChild(script);
       analyticsInitialized.current = true;
     }
-  }, [gpcActive, initialized, preferences]);
+  }, [initialized, preferences]);
 
   useEffect(() => {
     if (
       !preferences?.analytics ||
       !analyticsInitialized.current ||
-      gpcActive ||
       pageViewPath.current === pathname
     )
       return;
@@ -160,12 +131,12 @@ export function PrivacyConsent() {
       page_title: document.title,
     });
     pageViewPath.current = pathname;
-  }, [gpcActive, pathname, preferences]);
+  }, [pathname, preferences]);
 
   function savePreferences(analytics: boolean) {
     const value: Preferences = {
       version: 1,
-      analytics: Boolean(analytics && !hasGpcSignal()),
+      analytics,
       updatedAt: new Date().toISOString(),
     };
     try {
@@ -242,8 +213,7 @@ export function PrivacyConsent() {
             <button
               type="button"
               onClick={() => savePreferences(true)}
-              disabled={gpcActive}
-              className="min-h-10 rounded-full border border-white/20 px-4 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="min-h-10 rounded-full border border-white/20 px-4 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white"
             >
               {m.privacy_accept()}
             </button>

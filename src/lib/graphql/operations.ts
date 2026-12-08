@@ -69,6 +69,34 @@ export type ForumComment = {
 const apiEndpoint =
   import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql';
 
+export class ForumApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(`Forum API request failed with status ${status}`);
+    this.name = 'ForumApiError';
+  }
+}
+
+async function forumApiError(response: Response): Promise<ForumApiError> {
+  let code: string | null = null;
+  try {
+    const value: unknown = await response.json();
+    if (
+      value &&
+      typeof value === 'object' &&
+      'code' in value &&
+      typeof value.code === 'string'
+    ) {
+      code = value.code;
+    }
+  } catch {
+    // Error bodies are intentionally not surfaced; only a stable code is used.
+  }
+  return new ForumApiError(response.status, code);
+}
+
 export async function getForumPosts(variables: {
   first: number;
   after?: string | null;
@@ -131,6 +159,8 @@ export async function registerEmailForumAccount(input: {
   password: string;
   displayName: string;
   ageConfirmed: boolean;
+  termsAccepted: boolean;
+  termsVersion: string;
   confirmationSubject: string;
   confirmationBody: string;
 }): Promise<{ localVerifyUrl: string | null }> {
@@ -146,7 +176,7 @@ export async function registerEmailForumAccount(input: {
       body: JSON.stringify(input),
     },
   );
-  if (!response.ok) throw new Error(`Email login failed: ${response.status}`);
+  if (!response.ok) throw await forumApiError(response);
   const value: unknown = await response.json();
   if (
     !value ||
@@ -176,7 +206,7 @@ export async function loginEmailForumAccount(input: {
       body: JSON.stringify(input),
     },
   );
-  if (!response.ok) throw new Error(`Email login failed: ${response.status}`);
+  if (!response.ok) throw await forumApiError(response);
   const value: unknown = await response.json();
   if (!isForumSession(value) || !value.account || !value.csrfToken) {
     throw new Error('Invalid email login response');

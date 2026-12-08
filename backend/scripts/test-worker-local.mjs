@@ -275,6 +275,64 @@ async function main() {
   ) {
     throw new Error('OAuth callback accepted an unbound state value');
   }
+  const oauthWithoutTerms = await fetch(
+    `${baseUrl}/auth/google/start?ageConfirmed=1`,
+    { redirect: 'manual' },
+  );
+  if (
+    oauthWithoutTerms.status !== 302 ||
+    !oauthWithoutTerms.headers.get('location')?.includes('auth=failed')
+  ) {
+    throw new Error('OAuth start skipped Terms of Use acceptance');
+  }
+  const oauthWithStaleTerms = await fetch(
+    `${baseUrl}/auth/google/start?ageConfirmed=1&termsVersion=outdated`,
+    { redirect: 'manual' },
+  );
+  if (
+    oauthWithStaleTerms.status !== 302 ||
+    !oauthWithStaleTerms.headers.get('location')?.includes('auth=failed')
+  ) {
+    throw new Error('OAuth start accepted an outdated Terms of Use version');
+  }
+  for (const path of ['/auth/email/register', '/auth/email/login']) {
+    const preflight = await fetch(`${baseUrl}${path}`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    });
+    if (
+      preflight.status !== 204 ||
+      preflight.headers.get('Access-Control-Allow-Origin') !==
+        'http://localhost:5173' ||
+      !preflight.headers
+        .get('Access-Control-Allow-Methods')
+        ?.includes('POST') ||
+      !preflight.headers
+        .get('Access-Control-Allow-Headers')
+        ?.toLowerCase()
+        .includes('content-type')
+    ) {
+      throw new Error(`Email auth CORS preflight failed for ${path}`);
+    }
+  }
+  const untrustedEmailAuthPreflight = await fetch(
+    `${baseUrl}/auth/email/login`,
+    {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://attacker.example',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    },
+  );
+  if (untrustedEmailAuthPreflight.status !== 403) {
+    throw new Error('Email auth CORS accepted an untrusted origin');
+  }
   const expiredEmailConfirmation = await fetch(
     `${baseUrl}/auth/email/verify?token=expired-email-confirmation-token-for-regression`,
     { redirect: 'manual' },
@@ -330,6 +388,8 @@ async function main() {
     password: 'short',
     displayName: 'Pessoa E-mail',
     ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-08',
     confirmationSubject: 'Confirme seu e-mail',
     confirmationBody: 'Abra {verificationUrl}',
   });
@@ -341,6 +401,8 @@ async function main() {
     password: 'Correct Horse Battery Staple!',
     displayName: 'Pessoa E-mail',
     ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-08',
     confirmationSubject: 'Confirme seu e-mail',
     confirmationBody: 'Abra {verificationUrl}',
   });
@@ -351,6 +413,36 @@ async function main() {
     throw new Error(
       'Email account registration or local verification link failed',
     );
+  }
+  const registrationWithoutTerms = await jsonRequest('/auth/email/register', {
+    email: 'another@example.com',
+    password: 'Correct Horse Battery Staple!',
+    displayName: 'Sem Termos',
+    ageConfirmed: true,
+    confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (
+    registrationWithoutTerms.response.status !== 400 ||
+    registrationWithoutTerms.body.code !== 'TERMS_REQUIRED'
+  ) {
+    throw new Error('Email registration skipped Terms of Use acceptance');
+  }
+  const registrationWithStaleTerms = await jsonRequest('/auth/email/register', {
+    email: 'outdated@example.com',
+    password: 'Correct Horse Battery Staple!',
+    displayName: 'Termos Antigos',
+    ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: 'outdated',
+    confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (
+    registrationWithStaleTerms.response.status !== 400 ||
+    registrationWithStaleTerms.body.code !== 'TERMS_REQUIRED'
+  ) {
+    throw new Error('Email registration accepted an outdated Terms version');
   }
   const unverifiedLogin = await jsonRequest('/auth/email/login', {
     email: 'member@example.com',
@@ -394,6 +486,16 @@ async function main() {
     wrongEmailPassword.body.code !== 'INVALID_CREDENTIALS'
   ) {
     throw new Error('Email login accepted an incorrect password');
+  }
+  const unknownEmailLogin = await jsonRequest('/auth/email/login', {
+    email: 'missing@example.com',
+    password: 'Wrong Password Here',
+  });
+  if (
+    unknownEmailLogin.response.status !== wrongEmailPassword.response.status ||
+    unknownEmailLogin.body.code !== wrongEmailPassword.body.code
+  ) {
+    throw new Error('Email login reveals whether an account exists');
   }
   const emailLogin = await jsonRequest('/auth/email/login', {
     email: 'member@example.com',

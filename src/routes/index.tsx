@@ -210,6 +210,12 @@ function Home() {
           >
             {m.privacy_page_title()}
           </a>
+          <a
+            href={localizeHref('/terms')}
+            className="transition hover:text-sky-300"
+          >
+            {m.terms_page_title()}
+          </a>
           <span>{m.footer_signoff()}</span>
         </div>
       </footer>

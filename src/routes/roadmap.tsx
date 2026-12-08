@@ -178,6 +178,12 @@ function RoadmapPage() {
         >
           {m.privacy_page_title()}
         </a>
+        <a
+          href={isEnglish ? '/en/terms' : '/terms'}
+          className="transition hover:text-sky-300"
+        >
+          {m.terms_page_title()}
+        </a>
       </footer>
     </main>
   );
