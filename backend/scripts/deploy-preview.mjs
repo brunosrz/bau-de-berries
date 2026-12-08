@@ -98,7 +98,8 @@ const config = {
   vars: {
     APP_ENV: 'preview',
     PREVIEW_PATH_PREFIX: previewPrefix,
-    ALLOWED_ORIGINS: 'https://*.vercel.app',
+    ALLOWED_ORIGINS:
+      'https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app',
     PUBLIC_API_URL: apiBaseUrl,
     PUBLIC_SITE_URL: 'https://www.baudeberries.com',
     EMAIL_FROM: 'contato@baudeberries.com',

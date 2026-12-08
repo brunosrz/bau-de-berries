@@ -1,3 +1,4 @@
+use crate::origin_is_allowed;
 use async_graphql::Request as GraphqlRequest;
 use serde::Serialize;
 use worker::{Context, Env, Method, Request, Response, Result};
@@ -19,7 +20,14 @@ struct PublicError {
 
 #[worker::event(fetch)]
 pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<Response> {
-    let path = request.url()?.path().to_owned();
+    let request_path = request.url()?.path().to_owned();
+    let preview_prefix = env
+        .var("PREVIEW_PATH_PREFIX")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let Some(path) = crate::strip_preview_path_prefix(&request_path, &preview_prefix) else {
+        return Response::error("not found", 404);
+    };
     if path == LOCAL_OPERATIONS_PATH {
         if !is_local(&env) {
             return Response::error("not found", 404);
@@ -156,15 +164,6 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     Ok(response)
 }
 
-fn origin_is_allowed(origin: Option<&str>, allowed_origins: &str) -> bool {
-    origin.is_none_or(|origin| {
-        allowed_origins
-            .split(',')
-            .map(str::trim)
-            .any(|allowed| !allowed.is_empty() && allowed == origin)
-    })
-}
-
 fn is_local(env: &Env) -> bool {
     env.var("APP_ENV")
         .is_ok_and(|value| value.to_string() == "local")
@@ -201,7 +200,8 @@ fn set_cors_headers(response: &mut Response, origin: Option<&str>) -> Result<()>
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_GRAPHQL_BODY_BYTES, origin_is_allowed};
+    use super::MAX_GRAPHQL_BODY_BYTES;
+    use crate::origin_is_allowed;
 
     #[test]
     fn cors_accepts_only_exact_configured_origins() {

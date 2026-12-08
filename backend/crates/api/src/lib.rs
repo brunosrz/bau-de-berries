@@ -79,6 +79,60 @@ fn encode_cursor(index: usize) -> String {
     URL_SAFE_NO_PAD.encode(format!("v1:{index}"))
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn strip_preview_path_prefix<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    if prefix.is_empty() {
+        return Some(path);
+    }
+
+    if !prefix.starts_with('/') || prefix.ends_with('/') {
+        return None;
+    }
+
+    let remainder = path.strip_prefix(prefix)?;
+    if remainder.is_empty() {
+        return Some("/");
+    }
+    remainder.starts_with('/').then_some(remainder)
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn origin_is_allowed(origin: Option<&str>, allowed_origins: &str) -> bool {
+    origin.is_none_or(|origin| {
+        allowed_origins
+            .split(',')
+            .map(str::trim)
+            .any(|allowed| origin_matches(origin, allowed))
+    })
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn origin_matches(origin: &str, allowed: &str) -> bool {
+    if origin == allowed {
+        return true;
+    }
+
+    let Some(host_pattern) = allowed.strip_prefix("https://") else {
+        return false;
+    };
+    let Some((prefix, suffix)) = host_pattern.split_once('*') else {
+        return false;
+    };
+    if suffix.contains('*') || prefix.is_empty() || suffix.is_empty() {
+        return false;
+    }
+
+    let Some(host) = origin.strip_prefix("https://") else {
+        return false;
+    };
+    host.len() > prefix.len() + suffix.len()
+        && host.starts_with(prefix)
+        && host.ends_with(suffix)
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+}
+
 fn decode_cursor(cursor: &str) -> Option<usize> {
     let decoded = URL_SAFE_NO_PAD.decode(cursor).ok()?;
     let decoded = std::str::from_utf8(&decoded).ok()?;
@@ -197,8 +251,47 @@ async fn verify_local_bindings(env: &worker::Env) -> Result<LocalBindingProbe, &
 
 #[cfg(test)]
 mod tests {
-    use super::build_schema;
+    use super::{build_schema, origin_is_allowed, strip_preview_path_prefix};
     use async_graphql::Request;
+
+    #[test]
+    fn preview_path_prefix_is_removed_only_at_a_path_boundary() {
+        assert_eq!(
+            strip_preview_path_prefix("/pr-26/graphql", "/pr-26"),
+            Some("/graphql")
+        );
+        assert_eq!(strip_preview_path_prefix("/pr-26", "/pr-26"), Some("/"));
+        assert_eq!(strip_preview_path_prefix("/pr-260/graphql", "/pr-26"), None);
+        assert_eq!(strip_preview_path_prefix("/graphql", ""), Some("/graphql"));
+    }
+
+    #[test]
+    fn cors_allows_only_the_configured_vercel_project_subdomains() {
+        let allowlist = "https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app";
+        assert!(origin_is_allowed(
+            Some("https://www.baudeberries.com"),
+            allowlist
+        ));
+        assert!(origin_is_allowed(
+            Some("https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app"),
+            allowlist
+        ));
+        assert!(!origin_is_allowed(
+            Some("https://bau-de-berries-git-feat-forum.vercel.app"),
+            allowlist
+        ));
+        assert!(!origin_is_allowed(
+            Some("https://bau-de-berries-git-feat-forum.vercel.app"),
+            allowlist
+        ));
+        assert!(!origin_is_allowed(
+            Some(
+                "https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app.evil.test"
+            ),
+            allowlist
+        ));
+        assert!(origin_is_allowed(None, allowlist));
+    }
 
     #[tokio::test]
     async fn graph_ql_sample_query_and_mutation_are_executable() {
