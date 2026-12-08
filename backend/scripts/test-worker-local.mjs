@@ -20,6 +20,25 @@ const migration = spawnSync(
 if (migration.status !== 0) {
   throw new Error('Local D1 migrations failed');
 }
+const fixtures = spawnSync(
+  process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+  [
+    'exec',
+    'wrangler',
+    'd1',
+    'execute',
+    'DB',
+    '--local',
+    '--env',
+    'local',
+    '--command',
+    "INSERT OR REPLACE INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, project_url, status, published_at) VALUES ('00000000-0000-4000-8000-000000000001', 'Projeto de teste recente', '**Markdown** recente', 'Pessoa teste', 'https://avatars.example/test.png', 'https://example.com/recent', 'published', '2026-12-08 12:00:00'), ('00000000-0000-4000-8000-000000000002', 'Projeto de teste anterior', 'Conteúdo anterior', 'Pessoa teste', NULL, NULL, 'published', '2026-12-07 12:00:00'), ('00000000-0000-4000-8000-000000000003', 'Rascunho privado', 'Não deve aparecer', 'Pessoa teste', NULL, NULL, 'pending', NULL), ('00000000-0000-4000-8000-000000000004', 'Publicação oculta', 'Não deve aparecer', 'Pessoa teste', NULL, NULL, 'hidden', NULL) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body_markdown=excluded.body_markdown, author_display_name=excluded.author_display_name, author_avatar_url=excluded.author_avatar_url, project_url=excluded.project_url, status=excluded.status, published_at=excluded.published_at",
+  ],
+  { stdio: 'inherit' },
+);
+if (fixtures.status !== 0) {
+  throw new Error('Local D1 forum fixtures failed');
+}
 const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 const worker = spawn(
   command,
@@ -119,6 +138,50 @@ async function main() {
   const query = await queryResponse.json();
   if (query.data?.backendCapabilities?.api !== 'graphql') {
     throw new Error('GraphQL capability query failed');
+  }
+
+  const forumPageResponse = await fetch(`${baseUrl}/forum/posts?first=1`);
+  const forumPage = await forumPageResponse.json();
+  const forumFirst = forumPage;
+  if (
+    forumFirst?.nodes?.length !== 1 ||
+    forumFirst.nodes[0].id !== '00000000-0000-4000-8000-000000000001' ||
+    forumFirst.nodes[0].authorAvatarUrl !==
+      'https://avatars.example/test.png' ||
+    !forumFirst.pageInfo.hasNextPage ||
+    !forumFirst.pageInfo.endCursor
+  ) {
+    throw new Error(
+      `Public forum first page or profile fields failed: ${JSON.stringify(forumPage)}`,
+    );
+  }
+  const forumNextResponse = await fetch(
+    `${baseUrl}/forum/posts?first=1&after=${encodeURIComponent(forumFirst.pageInfo.endCursor)}`,
+  );
+  const forumNext = await forumNextResponse.json();
+  if (
+    forumNext?.nodes?.[0]?.id !== '00000000-0000-4000-8000-000000000002' ||
+    forumNext.pageInfo.hasNextPage
+  ) {
+    throw new Error('Public forum cursor continuation failed');
+  }
+  const invalidForumPage = await fetch(`${baseUrl}/forum/posts?first=0`);
+  const invalidForumPageBody = await invalidForumPage.json();
+  if (
+    invalidForumPage.status !== 400 ||
+    invalidForumPageBody.code !== 'INVALID_PAGINATION'
+  ) {
+    throw new Error('Forum accepted invalid page size');
+  }
+  const invalidForumCursor = await fetch(
+    `${baseUrl}/forum/posts?after=invalid`,
+  );
+  const invalidForumCursorBody = await invalidForumCursor.json();
+  if (
+    invalidForumCursor.status !== 400 ||
+    invalidForumCursorBody.code !== 'INVALID_PAGINATION'
+  ) {
+    throw new Error('Forum accepted invalid cursor');
   }
 
   const mutationResponse = await fetch(`${baseUrl}/graphql`, {
