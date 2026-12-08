@@ -49,6 +49,9 @@ impl ObjectMetadata {
         if !allowed_content_type(&self.content_type) {
             return Err(StorageError::InvalidContentType);
         }
+        if !content_signature_matches(&self.content_type, bytes) {
+            return Err(StorageError::InvalidContentSignature);
+        }
         if self.sha256_hex.len() != 64
             || !self.sha256_hex.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
@@ -68,8 +71,18 @@ impl ObjectMetadata {
 fn allowed_content_type(content_type: &str) -> bool {
     matches!(
         content_type,
-        "application/zip" | "application/octet-stream" | "image/jpeg" | "image/png" | "image/webp"
+        "application/zip" | "image/jpeg" | "image/png" | "image/webp"
     )
+}
+
+fn content_signature_matches(content_type: &str, bytes: &[u8]) -> bool {
+    match content_type {
+        "application/zip" => bytes.starts_with(b"PK\x03\x04"),
+        "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
+        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/webp" => bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP",
+        _ => false,
+    }
 }
 
 #[derive(Clone, Debug, Error, Eq, PartialEq)]
@@ -80,6 +93,8 @@ pub enum StorageError {
     InvalidSize,
     #[error("tipo de arquivo não permitido")]
     InvalidContentType,
+    #[error("assinatura do arquivo não corresponde ao tipo declarado")]
+    InvalidContentSignature,
     #[error("checksum SHA-256 inválido")]
     InvalidChecksum,
     #[error("checksum do objeto não confere")]
@@ -88,6 +103,8 @@ pub enum StorageError {
     NotFound,
     #[error("acesso negado ao objeto")]
     Forbidden,
+    #[error("objeto já existe")]
+    AlreadyExists,
     #[error("falha no armazenamento")]
     Provider,
 }
@@ -103,12 +120,71 @@ pub trait ObjectStore {
 
     async fn get(&self, key: &ObjectKey, requester_id: &str) -> Result<Vec<u8>, StorageError>;
 
-    async fn delete(&self, key: &ObjectKey) -> Result<(), StorageError>;
+    async fn delete(&self, key: &ObjectKey, requester_id: &str) -> Result<(), StorageError>;
+}
+
+/// Armazenamento fake para testes de contrato; R2 deve implementar as mesmas regras.
+#[cfg(test)]
+pub struct MemoryObjectStore(
+    std::cell::RefCell<std::collections::HashMap<ObjectKey, (Vec<u8>, ObjectMetadata)>>,
+);
+
+#[cfg(test)]
+impl MemoryObjectStore {
+    pub fn new() -> Self {
+        Self(std::cell::RefCell::new(std::collections::HashMap::new()))
+    }
+}
+
+#[cfg(test)]
+impl Default for MemoryObjectStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+#[async_trait(?Send)]
+impl ObjectStore for MemoryObjectStore {
+    async fn put(
+        &self,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+        metadata: ObjectMetadata,
+    ) -> Result<(), StorageError> {
+        metadata.validate(&bytes)?;
+        let mut objects = self.0.borrow_mut();
+        if objects.contains_key(key) {
+            return Err(StorageError::AlreadyExists);
+        }
+        objects.insert(key.clone(), (bytes, metadata));
+        Ok(())
+    }
+    async fn get(&self, key: &ObjectKey, requester_id: &str) -> Result<Vec<u8>, StorageError> {
+        let objects = self.0.borrow();
+        let (bytes, metadata) = objects.get(key).ok_or(StorageError::NotFound)?;
+        if metadata.visibility == ObjectVisibility::Private && metadata.owner_id != requester_id {
+            return Err(StorageError::Forbidden);
+        }
+        Ok(bytes.clone())
+    }
+    async fn delete(&self, key: &ObjectKey, requester_id: &str) -> Result<(), StorageError> {
+        let mut objects = self.0.borrow_mut();
+        let (_, metadata) = objects.get(key).ok_or(StorageError::NotFound)?;
+        if metadata.owner_id != requester_id {
+            return Err(StorageError::Forbidden);
+        }
+        objects.remove(key);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_OBJECT_BYTES, ObjectKey, ObjectMetadata, ObjectVisibility, StorageError};
+    use super::{
+        MAX_OBJECT_BYTES, MemoryObjectStore, ObjectKey, ObjectMetadata, ObjectStore,
+        ObjectVisibility, StorageError,
+    };
     use sha2::{Digest, Sha256};
 
     fn metadata(bytes: &[u8]) -> ObjectMetadata {
@@ -134,7 +210,7 @@ mod tests {
 
     #[test]
     fn metadata_rejects_client_controlled_content_and_size() {
-        let bytes = b"image";
+        let bytes = b"\x89PNG\r\n\x1a\nimage";
         assert_eq!(metadata(bytes).validate(bytes), Ok(()));
 
         let mut invalid_type = metadata(bytes);
@@ -151,7 +227,7 @@ mod tests {
 
     #[test]
     fn metadata_rejects_malformed_checksum_and_missing_owner() {
-        let bytes = b"image";
+        let bytes = b"\x89PNG\r\n\x1a\nimage";
         let mut invalid_checksum = metadata(bytes);
         invalid_checksum.sha256_hex = Sha256::digest(b"another image")
             .iter()
@@ -179,7 +255,7 @@ mod tests {
 
     #[test]
     fn metadata_rejects_bytes_that_differ_from_the_declared_checksum() {
-        let bytes = b"image";
+        let bytes = b"\x89PNG\r\n\x1a\nimage";
         let mut mismatch = metadata(bytes);
         mismatch.sha256_hex = Sha256::digest(b"another image")
             .iter()
@@ -189,5 +265,52 @@ mod tests {
             mismatch.validate(bytes),
             Err(StorageError::ChecksumMismatch)
         );
+    }
+    #[test]
+    fn metadata_rejects_a_mismatched_file_signature() {
+        let bytes = b"<html>not a png</html>";
+        assert_eq!(
+            metadata(bytes).validate(bytes),
+            Err(StorageError::InvalidContentSignature)
+        );
+    }
+
+    #[tokio::test]
+    async fn memory_store_enforces_visibility_and_owner_deletion() {
+        let store = MemoryObjectStore::new();
+        let key = ObjectKey::generate();
+        let bytes = b"\x89PNG\r\n\x1a\nimage".to_vec();
+        store
+            .put(&key, bytes.clone(), metadata(&bytes))
+            .await
+            .unwrap();
+        assert_eq!(
+            store.get(&key, "account-2").await,
+            Err(StorageError::Forbidden)
+        );
+        assert_eq!(
+            store.delete(&key, "account-2").await,
+            Err(StorageError::Forbidden)
+        );
+        assert_eq!(store.get(&key, "account-1").await, Ok(bytes.clone()));
+        store.delete(&key, "account-1").await.unwrap();
+        assert_eq!(
+            store.get(&key, "account-1").await,
+            Err(StorageError::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn reviewed_public_objects_are_readable_by_other_accounts() {
+        let store = MemoryObjectStore::default();
+        let key = ObjectKey::generate();
+        let bytes = b"\x89PNG\r\n\x1a\nimage".to_vec();
+        let mut public_metadata = metadata(&bytes);
+        public_metadata.visibility = ObjectVisibility::PublicAfterReview;
+        store
+            .put(&key, bytes.clone(), public_metadata)
+            .await
+            .unwrap();
+        assert_eq!(store.get(&key, "account-2").await, Ok(bytes));
     }
 }

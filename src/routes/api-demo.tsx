@@ -1,9 +1,10 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { createSeoHead } from '../lib/seo.js';
 import {
   echoValue,
+  getBackendModules,
   getBackendCapabilities,
 } from '../lib/graphql/operations.js';
 import { m } from '../paraglide/messages.js';
@@ -38,6 +39,17 @@ function ApiDemo() {
     retry: false,
   });
   const echo = useMutation({ mutationFn: echoValue });
+  const modules = useInfiniteQuery({
+    queryKey: ['backend-modules', 3],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      getBackendModules({ first: 3, after: pageParam }),
+    getNextPageParam: (lastPage) =>
+      lastPage.backendModules.pageInfo.hasNextPage
+        ? lastPage.backendModules.pageInfo.endCursor
+        : undefined,
+    retry: false,
+  });
 
   return (
     <main className="min-h-screen bg-[#09090b] px-5 py-12 text-white sm:px-8">
@@ -90,6 +102,41 @@ function ApiDemo() {
                 value={capabilities.data.backendCapabilities.objectStorage}
               />
             </dl>
+          ) : null}
+        </section>
+
+        <section className="mt-5 rounded-2xl border border-white/10 bg-white/[.03] p-6">
+          <h2 className="text-lg font-semibold">{m.api_demo_modules()}</h2>
+          {modules.data ? (
+            <>
+              <ul className="mt-4 grid gap-2 sm:grid-cols-3">
+                {modules.data.pages
+                  .flatMap((page) => page.backendModules.nodes)
+                  .map((module) => (
+                    <li
+                      key={module.name}
+                      className="rounded-lg border border-white/10 px-3 py-2 font-mono text-sm"
+                    >
+                      {module.name}{' '}
+                      <span className="text-white/45">· {module.state}</span>
+                    </li>
+                  ))}
+              </ul>
+              {modules.hasNextPage ? (
+                <button
+                  type="button"
+                  className="mt-4 rounded-full border border-white/20 px-4 py-2 text-sm hover:bg-white/10"
+                  disabled={modules.isFetchingNextPage}
+                  onClick={() => void modules.fetchNextPage()}
+                >
+                  {modules.isFetchingNextPage
+                    ? m.api_demo_loading()
+                    : m.api_demo_load_more()}
+                </button>
+              ) : null}
+            </>
+          ) : modules.isPending ? (
+            <p className="mt-3 text-white/60">{m.api_demo_loading()}</p>
           ) : null}
         </section>
 

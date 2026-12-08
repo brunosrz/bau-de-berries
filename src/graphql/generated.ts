@@ -16,6 +16,18 @@ export type BackendCapabilities = {
   persistence: Scalars['String']['output'];
 };
 
+export type BackendModule = {
+  __typename?: 'BackendModule';
+  name: Scalars['String']['output'];
+  state: Scalars['String']['output'];
+};
+
+export type BackendModulesPage = {
+  __typename?: 'BackendModulesPage';
+  nodes: Array<BackendModule>;
+  pageInfo: PageInfo;
+};
+
 export type MutationRoot = {
   __typename?: 'MutationRoot';
   echo: Scalars['String']['output'];
@@ -25,10 +37,22 @@ export type MutationRootEchoArgs = {
   value: Scalars['String']['input'];
 };
 
+export type PageInfo = {
+  __typename?: 'PageInfo';
+  endCursor?: Maybe<Scalars['String']['output']>;
+  hasNextPage: Scalars['Boolean']['output'];
+};
+
 export type QueryRoot = {
   __typename?: 'QueryRoot';
   backendCapabilities: BackendCapabilities;
+  backendModules: BackendModulesPage;
   foundationStatus: Scalars['String']['output'];
+};
+
+export type QueryRootBackendModulesArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  first?: InputMaybe<Scalars['Int']['input']>;
 };
 
 /** Internal type. DO NOT USE DIRECTLY. */
@@ -46,6 +70,18 @@ export type BackendCapabilitiesQuery = {
     api: string;
     persistence: string;
     objectStorage: string;
+  };
+};
+
+export type BackendModulesQueryVariables = Exact<{
+  first?: number | null | undefined;
+  after?: string | null | undefined;
+}>;
+
+export type BackendModulesQuery = {
+  backendModules: {
+    nodes: Array<{ name: string; state: string }>;
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
   };
 };
 

@@ -4,13 +4,29 @@ type BackendCapabilities {
   objectStorage: String!
 }
 
+type BackendModule {
+  name: String!
+  state: String!
+}
+
+type BackendModulesPage {
+  nodes: [BackendModule!]!
+  pageInfo: PageInfo!
+}
+
 type MutationRoot {
   echo(value: String!): String!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  endCursor: String
 }
 
 type QueryRoot {
   foundationStatus: String!
   backendCapabilities: BackendCapabilities!
+  backendModules(first: Int, after: String): BackendModulesPage!
 }
 
 """

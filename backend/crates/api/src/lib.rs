@@ -1,6 +1,7 @@
 //! Schema GraphQL e contratos públicos da API Rust.
 
-use async_graphql::{EmptySubscription, Object, Schema};
+use async_graphql::{EmptySubscription, ErrorExtensions, Object, Schema};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 
 pub mod d1_operations;
@@ -25,6 +26,82 @@ impl QueryRoot {
             object_storage: "cloudflare_r2",
         }
     }
+
+    async fn backend_modules(
+        &self,
+        first: Option<i32>,
+        after: Option<String>,
+    ) -> async_graphql::Result<BackendModulesPage> {
+        let first = first.unwrap_or(3);
+        if !(1..=25).contains(&first) {
+            return Err(async_graphql::Error::new("limite de paginação inválido")
+                .extend_with(|_, extensions| extensions.set("code", "INVALID_PAGINATION")));
+        }
+        let start = match after {
+            Some(cursor) => decode_cursor(&cursor).ok_or_else(|| {
+                async_graphql::Error::new("cursor de paginação inválido")
+                    .extend_with(|_, extensions| extensions.set("code", "INVALID_PAGINATION"))
+            })?,
+            None => 0,
+        };
+        let modules = [
+            "identity",
+            "community",
+            "catalog",
+            "commerce",
+            "editorial",
+            "storage",
+            "api",
+        ];
+        if start > modules.len() {
+            return Err(async_graphql::Error::new("cursor de paginação inválido")
+                .extend_with(|_, extensions| extensions.set("code", "INVALID_PAGINATION")));
+        }
+        let end = (start + first as usize).min(modules.len());
+        let nodes = modules[start..end]
+            .iter()
+            .map(|name| BackendModule {
+                name,
+                state: "foundation_only",
+            })
+            .collect::<Vec<_>>();
+        Ok(BackendModulesPage {
+            nodes,
+            page_info: PageInfo {
+                has_next_page: end < modules.len(),
+                end_cursor: (end > start).then(|| encode_cursor(end)),
+            },
+        })
+    }
+}
+
+fn encode_cursor(index: usize) -> String {
+    URL_SAFE_NO_PAD.encode(format!("v1:{index}"))
+}
+
+fn decode_cursor(cursor: &str) -> Option<usize> {
+    let decoded = URL_SAFE_NO_PAD.decode(cursor).ok()?;
+    let decoded = std::str::from_utf8(&decoded).ok()?;
+    let index = decoded.strip_prefix("v1:")?.parse::<usize>().ok()?;
+    (index > 0).then_some(index)
+}
+
+#[derive(async_graphql::SimpleObject)]
+pub struct BackendModule {
+    name: &'static str,
+    state: &'static str,
+}
+
+#[derive(async_graphql::SimpleObject)]
+pub struct BackendModulesPage {
+    nodes: Vec<BackendModule>,
+    page_info: PageInfo,
+}
+
+#[derive(async_graphql::SimpleObject)]
+pub struct PageInfo {
+    has_next_page: bool,
+    end_cursor: Option<String>,
 }
 
 #[derive(async_graphql::SimpleObject)]
@@ -138,6 +215,54 @@ mod tests {
             .await;
         assert!(mutation.errors.is_empty());
         assert_eq!(mutation.data.to_string(), "{echo: \"teste\"}");
+    }
+
+    #[tokio::test]
+    async fn backend_modules_use_stable_cursors_and_enforce_bounds() {
+        let schema = build_schema();
+        let first = schema.execute(Request::new("{ backendModules(first: 2) { nodes { name state } pageInfo { hasNextPage endCursor } } }")).await;
+        assert!(first.errors.is_empty());
+        let json = first.data.into_json().unwrap();
+        let cursor = json["backendModules"]["pageInfo"]["endCursor"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(json["backendModules"]["nodes"][0]["name"], "identity");
+        assert_eq!(json["backendModules"]["pageInfo"]["hasNextPage"], true);
+        let next = schema.execute(Request::new(format!("{{ backendModules(first: 2, after: \"{cursor}\") {{ nodes {{ name }} pageInfo {{ hasNextPage }} }} }}"))).await;
+        assert!(next.errors.is_empty());
+        assert!(next.data.to_string().contains("catalog"));
+
+        let invalid = schema
+            .execute(Request::new(
+                "{ backendModules(first: 0) { nodes { name } } }",
+            ))
+            .await;
+        assert_eq!(
+            invalid.errors[0]
+                .extensions
+                .as_ref()
+                .unwrap()
+                .get("code")
+                .map(ToString::to_string)
+                .as_deref(),
+            Some("\"INVALID_PAGINATION\"")
+        );
+        let invalid_cursor = schema
+            .execute(Request::new(
+                "{ backendModules(after: \"invalid\") { nodes { name } } }",
+            ))
+            .await;
+        assert_eq!(
+            invalid_cursor.errors[0]
+                .extensions
+                .as_ref()
+                .unwrap()
+                .get("code")
+                .map(ToString::to_string)
+                .as_deref(),
+            Some("\"INVALID_PAGINATION\"")
+        );
     }
 
     #[tokio::test]

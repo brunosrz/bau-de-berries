@@ -16,7 +16,7 @@ Este documento registra decisões confirmadas e limites da fundação. As funcio
 
 A implementação atual é `async-graphql` no Worker. O schema configura profundidade máxima 8 e complexidade máxima 100; o transporte limita corpo a 64 KiB, aceita somente POST JSON (e OPTIONS para CORS), define origens explicitamente e usa rate limiter Cloudflare no ambiente de produção. O endpoint não habilita subscription. A mutation `echo` é uma operação de demonstração limitada a 256 bytes, não um recurso de produto.
 
-Queries e mutations protegidas devem autenticar e autorizar cada operação no servidor quando os fluxos correspondentes forem implementados. Tipos gerados não substituem validação semântica. Operações de listas futuras devem usar paginação cursor-based com tamanho máximo definido por operação. Operações caras precisam de limites de recursos e tratamento de duração apropriado ao limite de CPU do Worker; o Cloudflare D1 também limita a execução de cada `batch` a 30 segundos. O payload e a complexidade são limites da fundação, não substitutos desses controles por resolver.
+Queries e mutations protegidas devem autenticar e autorizar cada operação no servidor quando os fluxos correspondentes forem implementados. Tipos gerados não substituem validação semântica. A query técnica `backendModules` demonstra paginação cursor-based opaca e estável, com limite máximo de 25 itens. Operações caras precisam de limites de recursos e tratamento de duração apropriado ao limite de CPU do Worker; o Cloudflare D1 também limita a execução de cada `batch` a 30 segundos. O Worker HTTP não impõe timeout geral de parede; futuros resolvers que chamem serviços externos devem definir timeout e cancelamento explícitos. O payload e a complexidade são limites da fundação, não substitutos desses controles por resolver.
 
 As respostas GraphQL públicas não devem expor SQL, stack traces, tokens ou dados internos. Logs devem redigir cookies, credenciais, conteúdo privado, e-mail e dados financeiros. Sessões em cookie exigirão proteção CSRF compatível com o transporte escolhido.
 
@@ -28,9 +28,9 @@ O endpoint local `/__local/operations` prova rollback atômico de batch, repeti�
 
 ## Storage R2
 
-A interface `ObjectStore` é independente do fornecedor e possui validação de dono, tamanho máximo de 25 MiB, allowlist de tipos, checksum SHA-256 e visibilidade privada/pública após revisão. Chaves são opacas e geradas no servidor. A integração local do Worker demonstra escrita, leitura, checksum da resposta e exclusão de objeto de teste.
+A interface `ObjectStore` é independente do fornecedor e possui validação de dono, assinatura real do arquivo, tamanho máximo de 25 MiB, allowlist de tipos, checksum SHA-256 e visibilidade privada/pública após revisão. Chaves são opacas e geradas no servidor. Leituras privadas e exclusões exigem identidade do dono; `public_after_review` só pode ser definida pelo backend após revisão. O fake em memória testa ownership, visibilidade, duplicação e remoção. A integração local do Worker demonstra escrita, leitura, checksum da resposta e exclusão de objeto de teste.
 
-Antes de downloads ou uploads diretos pelo navegador, uma issue deve definir autorização curta vinculada ao objeto e à operação, validação do conteúdo real e tratamento de objetos órfãos. Não há publicação automática de arquivos nem URLs públicas no escopo atual.
+Não há publicação automática de arquivos nem URLs públicas no escopo atual. O fluxo futuro de upload grava primeiro em chave privada de quarentena, persiste metadados no D1 e remove o objeto R2 caso a gravação D1 falhe. Um sweeper agendado deve remover objetos sem referência que excedam uma janela de segurança; publicar só depois da revisão. Upload direto pelo navegador exigirá autorização curta vinculada ao objeto/operação e validação de conteúdo no servidor.
 
 ## Limites e custos operacionais
 
