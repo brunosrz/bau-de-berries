@@ -42,6 +42,16 @@ export type ForumPostsPage = {
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
 };
 
+export type ForumMedia = {
+  id: string;
+  originalName: string;
+  contentType: string;
+  byteSize: number;
+  sha256: string;
+  url: string;
+  createdAt?: string;
+};
+
 export type ForumSession = {
   account: { id: string; displayName: string; avatarUrl: string | null } | null;
   csrfToken: string | null;
@@ -158,6 +168,75 @@ export async function createForumPost(
   const value = await forumWrite('/forum/posts', input, csrfToken);
   if (!isCreatedId(value)) throw new Error('Invalid publication response');
   return value.id;
+}
+
+export async function getForumMedia(): Promise<ForumMedia[]> {
+  const response = await fetch(`${forumApiBase()}/forum/media`, {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) throw new Error(`Media library failed: ${response.status}`);
+  const value: unknown = await response.json();
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        'id' in item &&
+        typeof item.id === 'string' &&
+        'originalName' in item &&
+        typeof item.originalName === 'string' &&
+        'contentType' in item &&
+        typeof item.contentType === 'string' &&
+        'byteSize' in item &&
+        typeof item.byteSize === 'number' &&
+        'sha256' in item &&
+        typeof item.sha256 === 'string' &&
+        'url' in item &&
+        typeof item.url === 'string' &&
+        'createdAt' in item &&
+        typeof item.createdAt === 'string',
+    )
+  ) {
+    throw new Error('Invalid media library response');
+  }
+  return value as ForumMedia[];
+}
+
+export async function uploadForumMedia(
+  file: File,
+  csrfToken: string,
+): Promise<ForumMedia> {
+  const formData = new FormData();
+  formData.set('file', file, file.name);
+  const response = await fetch(`${forumApiBase()}/forum/media`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
+    body: formData,
+  });
+  if (!response.ok) throw new Error(`Image upload failed: ${response.status}`);
+  const value: unknown = await response.json();
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('id' in value) ||
+    typeof value.id !== 'string' ||
+    !('originalName' in value) ||
+    typeof value.originalName !== 'string' ||
+    !('contentType' in value) ||
+    typeof value.contentType !== 'string' ||
+    !('byteSize' in value) ||
+    typeof value.byteSize !== 'number' ||
+    !('sha256' in value) ||
+    typeof value.sha256 !== 'string' ||
+    !('url' in value) ||
+    typeof value.url !== 'string'
+  ) {
+    throw new Error('Invalid media upload response');
+  }
+  return value as ForumMedia;
 }
 
 export async function getForumComments(

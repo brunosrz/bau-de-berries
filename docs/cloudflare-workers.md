@@ -59,7 +59,7 @@ Depois do deploy, execute o smoke test remoto sem gravar dados de produto:
 CLOUDFLARE_WORKER_URL=https://bau-de-berries-api.bruno-soarxz.workers.dev pnpm cf:test:remote
 ```
 
-O teste remoto verifica resposta GraphQL, paginação e cursor inválido, mutation e limite de entrada, CORS/preflight, método e content type, JSON inválido, payload acima de 64 KiB, complexidade, headers de segurança e round trip remoto no bucket R2 usando um objeto temporário que é apagado ao final. Ele não tenta simular upload de produto: esse fluxo ainda não existe nesta fundação. O teste local cobre a política do contrato `ObjectStore` com fake e valida o binding R2 por round trip no Worker.
+O teste remoto verifica resposta GraphQL, paginação e cursor inválido, mutation e limite de entrada, CORS/preflight, método e content type, JSON inválido, payload acima de 64 KiB, complexidade, headers de segurança e round trip remoto no bucket R2 usando um objeto temporário que é apagado ao final. O fórum também envia imagens via Worker para R2: PNG, JPEG, WebP e AVIF até 5 MiB; nomes de arquivo não são usados como chaves, a assinatura binária é validada e a biblioteca é privada por conta até a imagem ser anexada a uma publicação pública. O smoke local verifica upload válido, MIME falsificado, limite de tamanho, acesso entre contas e leitura pública após publicar. O upload de jogos/arquivos de produto ainda não existe nesta fundação.
 
 Para conferir as migrations no D1 remoto e publicar o Worker:
 
@@ -82,7 +82,7 @@ Wrangler usa `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` para autenticar op
 
 - Workers em Rust/WebAssembly, com publicação em `workers.dev`.
 - D1 com migrations versionadas em `backend/migrations/`.
-- R2 para objetos privados, acessado pelo binding `OBJECTS`.
+- R2 para objetos privados, acessado pelo binding `OBJECTS`; imagens do fórum ficam privadas até serem anexadas a uma publicação pública.
 - Rate limiting do Worker: até 60 chamadas por chave a cada 60 segundos em cada localização Cloudflare. Esse limite é aproximado e distribuído por localização.
 - Logs e traces de observabilidade com amostragem de 10%, além da detecção de falhas do Worker.
 

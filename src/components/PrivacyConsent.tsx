@@ -61,7 +61,6 @@ export function PrivacyConsent() {
   const [initialized, setInitialized] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [footerOffset, setFooterOffset] = useState(0);
-  const [analyticsDraft, setAnalyticsDraft] = useState(false);
   const analyticsInitialized = useRef(false);
   const pageViewPath = useRef<string | null>(null);
   const gpcActive = hasGpcSignal();
@@ -88,10 +87,7 @@ export function PrivacyConsent() {
   }, []);
 
   useEffect(() => {
-    const handleOpen = () => {
-      setAnalyticsDraft(preferences?.analytics === true && !hasGpcSignal());
-      setSettingsOpen(true);
-    };
+    const handleOpen = () => setSettingsOpen(true);
     window.addEventListener(OPEN_SETTINGS_EVENT, handleOpen);
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, handleOpen);
   }, [preferences]);
@@ -183,7 +179,6 @@ export function PrivacyConsent() {
       });
     }
     setPreferences(value);
-    setAnalyticsDraft(value.analytics);
     setSettingsOpen(false);
   }
 
@@ -236,48 +231,6 @@ export function PrivacyConsent() {
           >
             {m.privacy_read_policy()}
           </a>
-          {settingsOpen ? (
-            <div className="mt-5 space-y-3">
-              <div className="flex items-start justify-between gap-4 rounded-xl border border-white/10 bg-white/[.03] p-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-white">
-                    {m.privacy_necessary_title()}
-                  </h3>
-                  <p className="mt-1 text-xs leading-5 text-white/55">
-                    {m.privacy_necessary_copy()}
-                  </p>
-                </div>
-                <span className="shrink-0 rounded-full border border-white/10 px-2 py-1 font-mono text-[9px] tracking-wide text-white/50 uppercase">
-                  {m.privacy_always_on()}
-                </span>
-              </div>
-              <label className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-white/10 bg-white/[.03] p-4">
-                <span>
-                  <span className="block text-sm font-semibold text-white">
-                    {m.privacy_analytics_title()}
-                  </span>
-                  <span className="mt-1 block text-xs leading-5 text-white/55">
-                    {measurementId
-                      ? m.privacy_analytics_copy()
-                      : m.privacy_analytics_unconfigured()}
-                    {gpcActive ? ` ${m.privacy_gpc_notice()}` : ''}
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={analyticsDraft && !gpcActive}
-                  disabled={gpcActive}
-                  onChange={(event) =>
-                    setAnalyticsDraft(event.currentTarget.checked)
-                  }
-                  className="mt-1 size-4 accent-sky-400"
-                />
-              </label>
-              <p className="text-xs leading-5 text-white/45">
-                {m.privacy_other_categories()}
-              </p>
-            </div>
-          ) : null}
           <div className="mt-5 flex flex-wrap gap-2">
             <button
               type="button"
@@ -286,26 +239,6 @@ export function PrivacyConsent() {
             >
               {m.privacy_reject()}
             </button>
-            {settingsOpen ? (
-              <button
-                type="button"
-                onClick={() => savePreferences(analyticsDraft)}
-                className="min-h-10 rounded-full border border-white/20 px-4 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white"
-              >
-                {m.privacy_save()}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setAnalyticsDraft(false);
-                  setSettingsOpen(true);
-                }}
-                className="min-h-10 rounded-full border border-white/20 px-4 text-sm font-medium text-white/80 transition hover:border-white/40 hover:text-white"
-              >
-                {m.privacy_customize()}
-              </button>
-            )}
             <button
               type="button"
               onClick={() => savePreferences(true)}
@@ -319,10 +252,7 @@ export function PrivacyConsent() {
       ) : (
         <button
           type="button"
-          onClick={() => {
-            setAnalyticsDraft(preferences?.analytics === true && !gpcActive);
-            setSettingsOpen(true);
-          }}
+          onClick={() => setSettingsOpen(true)}
           style={{ bottom: `${12 + footerOffset}px` }}
           className="fixed right-3 z-40 rounded-full border border-white/10 bg-zinc-950/80 px-3 py-2 font-mono text-[10px] tracking-wide text-white/45 backdrop-blur transition-[bottom] duration-300 ease-out hover:border-white/25 hover:text-white/80 motion-reduce:transition-none"
         >

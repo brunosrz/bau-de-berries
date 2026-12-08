@@ -5,11 +5,12 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { SiteHeader } from '../components/SiteHeader.js';
+import { ForumMediaPicker } from '../components/ForumMediaPicker.js';
 import { createSeoHead } from '../lib/seo.js';
 import {
   createForumComment,
@@ -22,6 +23,7 @@ import {
   registerEmailForumAccount,
   reportForumPost,
   startLocalForumSession,
+  type ForumMedia,
   type ForumSession,
 } from '../lib/graphql/operations.js';
 import { m } from '../paraglide/messages.js';
@@ -59,6 +61,8 @@ function ForumPage() {
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [emailResult, setEmailResult] = useState<string | null>(null);
   const [emailMode, setEmailMode] = useState<'login' | 'register'>('login');
+  const [postBodyMarkdown, setPostBodyMarkdown] = useState('');
+  const postBodyRef = useRef<HTMLTextAreaElement>(null);
   const posts = useInfiniteQuery({
     queryKey: ['forum-posts'],
     queryFn: ({ pageParam }) => getForumPosts({ first: 5, after: pageParam }),
@@ -113,7 +117,6 @@ function ForumPage() {
   ).origin;
   const googleAuthUrl = `${apiOrigin}/auth/google/start?ageConfirmed=1`;
   const githubAuthUrl = `${apiOrigin}/auth/github/start?ageConfirmed=1`;
-  const contactSubject = encodeURIComponent(m.forum_contact_email_subject());
 
   return (
     <main className="min-h-screen bg-[#09090b] text-white">
@@ -130,18 +133,9 @@ function ForumPage() {
         </p>
 
         <div className="mt-8 flex flex-wrap items-center gap-3">
-          <a
-            href={`mailto:bruno.soarxz@gmail.com?subject=${contactSubject}`}
-            className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-sky-100"
-          >
-            {m.forum_submit_project()}
-          </a>
-          <a
-            href={isEnglish ? '/en/privacy' : '/privacy'}
-            className="rounded-full border border-white/15 px-5 py-3 text-sm text-white/75 transition hover:border-white/30 hover:text-white"
-          >
-            {m.privacy_page_title()}
-          </a>
+          <p className="text-sm text-white/50">
+            {m.forum_hero_supporting_copy()}
+          </p>
         </div>
 
         <section className="mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-6">
@@ -354,7 +348,12 @@ function ForumPage() {
                   ...(projectUrl ? { projectUrl } : {}),
                   csrfToken,
                 },
-                { onSuccess: () => form.reset() },
+                {
+                  onSuccess: () => {
+                    form.reset();
+                    setPostBodyMarkdown('');
+                  },
+                },
               );
             }}
           >
@@ -377,9 +376,31 @@ function ForumPage() {
                 required
                 maxLength={10000}
                 rows={7}
+                ref={postBodyRef}
+                value={postBodyMarkdown}
+                onChange={(event) =>
+                  setPostBodyMarkdown(event.currentTarget.value)
+                }
                 className="mt-2 w-full rounded-xl border border-white/15 bg-black/25 p-3 text-white outline-none focus:border-sky-200/60"
               />
+              <span className="mt-2 block text-xs leading-5 text-white/45">
+                {m.forum_post_markdown_hint()}
+              </span>
             </label>
+            {currentAccount && csrfToken ? (
+              <ForumMediaPicker
+                accountId={currentAccount.id}
+                csrfToken={csrfToken}
+                onInsert={(media) =>
+                  insertForumMediaMarkdown(
+                    media,
+                    postBodyMarkdown,
+                    postBodyRef.current,
+                    setPostBodyMarkdown,
+                  )
+                }
+              />
+            ) : null}
             <label className="mt-4 block text-sm text-white/70">
               {m.forum_post_project_url_label()}
               <input
@@ -480,7 +501,7 @@ function ForumPage() {
                             <a
                               href={post.projectUrl}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="text-sm text-sky-200 underline underline-offset-4"
                             >
                               {m.forum_view_project()}
@@ -522,12 +543,28 @@ function ForumPage() {
                               <a
                                 href={href}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="text-sky-200 underline underline-offset-4"
                               >
                                 {children}
                               </a>
                             ),
+                            img: ({ src, alt }) => {
+                              const imageUrl = safeForumImageUrl(
+                                src,
+                                apiOrigin,
+                              );
+                              if (!imageUrl) return null;
+                              return (
+                                <img
+                                  src={imageUrl}
+                                  alt={alt ?? ''}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="my-5 max-h-[32rem] w-auto max-w-full rounded-xl border border-white/10 object-contain"
+                                />
+                              );
+                            },
                             code: ({ children }) => (
                               <code className="rounded bg-black/30 px-1.5 py-0.5 text-sky-100">
                                 {children}
@@ -633,6 +670,18 @@ function ForumConversation({
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   rehypePlugins={[rehypeSanitize]}
+                  components={{
+                    a: ({ href, children }) => (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sky-200 underline underline-offset-4"
+                      >
+                        {children}
+                      </a>
+                    ),
+                  }}
                 >
                   {comment.bodyMarkdown}
                 </ReactMarkdown>
@@ -749,4 +798,68 @@ function safeForumAvatarUrl(value: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+function safeForumImageUrl(
+  value: string | undefined,
+  apiOrigin: string,
+): string | null {
+  if (!value) return null;
+  if (value.startsWith('/') && !value.startsWith('//')) {
+    if (value.includes('\\') || value.includes('?') || value.includes('#')) {
+      return null;
+    }
+    if (
+      value.split('/').some((segment) => segment === '.' || segment === '..')
+    ) {
+      return null;
+    }
+    return /^\/(?:images\/platform|brand\/banners\/assets)\/[a-z0-9._/-]+\.(?:png|webp|jpe?g|avif)$/i.test(
+      value,
+    )
+      ? value
+      : null;
+  }
+  if (value.includes('\\')) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    const trustedOrigins = new Set([
+      apiOrigin,
+      'https://api.baudeberries.com',
+      'http://localhost:8787',
+    ]);
+    return trustedOrigins.has(url.origin) &&
+      /^\/forum\/media\/[0-9a-f-]{36}$/i.test(url.pathname) &&
+      !url.search &&
+      !url.hash
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function insertForumMediaMarkdown(
+  media: ForumMedia,
+  currentValue: string,
+  textarea: HTMLTextAreaElement | null,
+  setValue: (value: string) => void,
+) {
+  const altText = media.originalName.replaceAll(']', '').replaceAll('\\', '');
+  const markdown = `![${altText}](${media.url})`;
+  const start = textarea?.selectionStart ?? currentValue.length;
+  const end = textarea?.selectionEnd ?? currentValue.length;
+  const prefix = currentValue.slice(0, start);
+  const suffix = currentValue.slice(end);
+  const before = prefix && !prefix.endsWith('\n') ? '\n\n' : '';
+  const after = suffix && !suffix.startsWith('\n') ? '\n\n' : '';
+  const nextValue = `${prefix}${before}${markdown}${after}${suffix}`;
+  const caret = prefix.length + before.length + markdown.length;
+  setValue(nextValue);
+  requestAnimationFrame(() => {
+    textarea?.focus();
+    textarea?.setSelectionRange(caret, caret);
+  });
 }

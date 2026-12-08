@@ -7,6 +7,7 @@ use serde::Serialize;
 pub mod d1_operations;
 pub mod forum_auth;
 pub mod forum_domain;
+pub mod forum_media;
 pub mod forum_pagination;
 
 pub type ApiSchema = Schema<QueryRoot, MutationRoot, EmptySubscription>;

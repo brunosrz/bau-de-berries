@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -410,6 +410,128 @@ async function main() {
     throw new Error('Local Alice account session creation failed');
   }
 
+  const mediaPreflight = await fetch(`${baseUrl}/forum/media`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'http://localhost:5173',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'x-csrf-token',
+    },
+  });
+  if (
+    mediaPreflight.status !== 204 ||
+    !mediaPreflight.headers
+      .get('Access-Control-Allow-Headers')
+      ?.includes('X-CSRF-Token')
+  ) {
+    throw new Error('Forum media upload CORS preflight failed');
+  }
+  const unauthenticatedMediaForm = new FormData();
+  unauthenticatedMediaForm.set(
+    'file',
+    new Blob(['x'], { type: 'image/png' }),
+    'x.png',
+  );
+  const unauthenticatedMedia = await fetch(`${baseUrl}/forum/media`, {
+    method: 'POST',
+    headers: { Origin: 'http://localhost:5173' },
+    body: unauthenticatedMediaForm,
+  });
+  if (unauthenticatedMedia.status !== 401) {
+    throw new Error('Forum accepted an image upload without an account');
+  }
+  const invalidImageForm = new FormData();
+  invalidImageForm.set(
+    'file',
+    new Blob(['not an image'], { type: 'image/png' }),
+    'spoof.png',
+  );
+  const invalidImage = await fetch(`${baseUrl}/forum/media`, {
+    method: 'POST',
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: aliceCookie,
+      'X-CSRF-Token': aliceSession.csrfToken,
+    },
+    body: invalidImageForm,
+  });
+  if (invalidImage.status !== 415) {
+    throw new Error('Forum accepted an image with a spoofed MIME signature');
+  }
+  const oversizedImageForm = new FormData();
+  const oversizedImageBytes = new Uint8Array(5 * 1024 * 1024 + 1);
+  oversizedImageBytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  oversizedImageForm.set(
+    'file',
+    new Blob([oversizedImageBytes], { type: 'image/png' }),
+    'too-large.png',
+  );
+  const oversizedImage = await fetch(`${baseUrl}/forum/media`, {
+    method: 'POST',
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: aliceCookie,
+      'X-CSRF-Token': aliceSession.csrfToken,
+    },
+    body: oversizedImageForm,
+  });
+  if (oversizedImage.status !== 413) {
+    throw new Error('Forum accepted an image above the 5 MiB limit');
+  }
+  const imageBytes = await readFile(
+    new URL('../../public/images/platform/forum-feedback.png', import.meta.url),
+  );
+  const validImageForm = new FormData();
+  validImageForm.set(
+    'file',
+    new Blob([imageBytes], { type: 'image/png' }),
+    '../../forum-feedback.png',
+  );
+  const validImageResponse = await fetch(`${baseUrl}/forum/media`, {
+    method: 'POST',
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: aliceCookie,
+      'X-CSRF-Token': aliceSession.csrfToken,
+    },
+    body: validImageForm,
+  });
+  const uploadedImage = await validImageResponse.json();
+  if (
+    validImageResponse.status !== 200 ||
+    uploadedImage.contentType !== 'image/png' ||
+    uploadedImage.byteSize !== imageBytes.byteLength ||
+    uploadedImage.originalName !== 'forum-feedback.png' ||
+    !uploadedImage.sha256 ||
+    !uploadedImage.url.includes('/forum/media/')
+  ) {
+    throw new Error(
+      `Forum did not store a validated image: ${JSON.stringify(uploadedImage)}`,
+    );
+  }
+  const privateImage = await fetch(
+    uploadedImage.url.replace('localhost', '127.0.0.1'),
+  );
+  if (privateImage.status !== 404) {
+    throw new Error(
+      `Unpublished forum media was available to anonymous visitors: ${privateImage.status} ${await privateImage.text()}\n${workerOutput}`,
+    );
+  }
+  const aliceMediaLibrary = await fetch(`${baseUrl}/forum/media`, {
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: aliceCookie,
+    },
+  });
+  const aliceMedia = await aliceMediaLibrary.json();
+  if (
+    aliceMediaLibrary.status !== 200 ||
+    aliceMedia.length !== 1 ||
+    aliceMedia[0].id !== uploadedImage.id
+  ) {
+    throw new Error('Uploaded media did not appear in the owner’s library');
+  }
+
   const invalidCsrf = await jsonRequest(
     '/forum/posts',
     { title: 'Post CSRF', bodyMarkdown: 'Não deve publicar' },
@@ -426,13 +548,25 @@ async function main() {
     '/forum/posts',
     {
       title: 'Jogo da Alice',
-      bodyMarkdown: '## Protótipo\n\nProjeto **feito por Alice**.',
+      bodyMarkdown: `## Protótipo\n\nProjeto **feito por Alice**.\n\n![Imagem enviada](${uploadedImage.url})`,
       projectUrl: 'https://example.com/alice-game',
     },
     { cookie: aliceCookie, csrfToken: aliceSession.csrfToken },
   );
   if (alicePost.response.status !== 200 || !alicePost.body.id) {
     throw new Error('Alice could not publish a valid project');
+  }
+  const publicImage = await fetch(
+    uploadedImage.url.replace('localhost', '127.0.0.1'),
+  );
+  const publicImageBytes = Buffer.from(await publicImage.arrayBuffer());
+  if (
+    publicImage.status !== 200 ||
+    publicImage.headers.get('Content-Type') !== 'image/png' ||
+    !publicImage.headers.get('Cache-Control')?.includes('public') ||
+    !publicImageBytes.equals(imageBytes)
+  ) {
+    throw new Error('Published forum image did not stream from the R2 binding');
   }
 
   const invalidProjectUrl = await jsonRequest(

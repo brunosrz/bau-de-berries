@@ -8,11 +8,13 @@ use worker::{Context, Env, Method, Request, Response, Result};
 
 const GRAPHQL_PATH: &str = "/graphql";
 const FORUM_POSTS_PATH: &str = "/forum/posts";
+const FORUM_MEDIA_PATH: &str = "/forum/media";
 const AUTH_SESSION_PATH: &str = "/auth/session";
 const LOCAL_TEST_SESSION_PATH: &str = "/__local/test-session";
 const AUTH_COOKIE: &str = "forum_session";
 const SESSION_SECONDS: usize = 2_592_000;
 const MAX_FORUM_WRITE_BYTES: usize = 16 * 1024;
+const MAX_FORUM_MEDIA_BYTES: usize = 5 * 1024 * 1024;
 const LOCAL_BINDINGS_PATH: &str = "/__local/bindings";
 const LOCAL_OPERATIONS_PATH: &str = "/__local/operations";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
@@ -158,6 +160,48 @@ struct ForumCommentRecord {
     created_at: String,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumMediaRecord {
+    id: String,
+    original_name: String,
+    content_type: String,
+    byte_size: i64,
+    sha256: String,
+    url: String,
+    created_at: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumMediaUploadResponse {
+    id: String,
+    original_name: String,
+    content_type: String,
+    byte_size: usize,
+    sha256: String,
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct ForumMediaObjectRecord {
+    owner_account_id: String,
+    object_key: String,
+    content_type: String,
+    sha256: String,
+    published_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ForumMediaListRecord {
+    id: String,
+    original_name: String,
+    content_type: String,
+    byte_size: i64,
+    sha256: String,
+    created_at: String,
+}
+
 #[derive(Serialize)]
 struct ForumApiError {
     error: &'static str,
@@ -284,6 +328,18 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/auth/logout" {
         return handle_logout(request, &env).await;
+    }
+    if path == FORUM_MEDIA_PATH {
+        return match request.method() {
+            Method::Get => handle_list_forum_media(request, &env).await,
+            Method::Post | Method::Options => handle_upload_forum_media(request, &env).await,
+            _ => Response::error("method not allowed", 405),
+        };
+    }
+    if let Some(media_id) = path.strip_prefix("/forum/media/") {
+        if !media_id.is_empty() && !media_id.contains('/') {
+            return handle_get_forum_media(request, &env, media_id).await;
+        }
     }
     if path == FORUM_POSTS_PATH && request.method() == Method::Post {
         return handle_create_post(request, &env).await;
@@ -1501,7 +1557,6 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
             "o link do projeto precisa usar HTTPS",
         );
     }
-    let post_id = uuid::Uuid::new_v4().to_string();
     let database = match env.d1("DB") {
         Ok(database) => database,
         Err(_) => {
@@ -1513,6 +1568,35 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
             );
         }
     };
+    let media_ids = match crate::forum_media::media_ids_in_markdown(&input.body_markdown) {
+        Ok(ids) => ids,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_MEDIA_URL",
+                "o link de uma imagem do fórum é inválido",
+            );
+        }
+    };
+    for media_id in &media_ids {
+        let media = worker::D1Type::Text(media_id);
+        let owner = worker::D1Type::Text(&user.account.id);
+        let owned_media = database
+            .prepare("SELECT id FROM forum_media WHERE id = ?1 AND owner_account_id = ?2")
+            .bind_refs([&media, &owner])?
+            .first::<serde_json::Value>(None)
+            .await?;
+        if owned_media.is_none() {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "MEDIA_NOT_OWNED",
+                "selecione somente imagens da sua biblioteca",
+            );
+        }
+    }
+    let post_id = uuid::Uuid::new_v4().to_string();
     let id = worker::D1Type::Text(&post_id);
     let title = worker::D1Type::Text(input.title.trim());
     let markdown = worker::D1Type::Text(&input.body_markdown);
@@ -1520,11 +1604,16 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
     let display_name = worker::D1Type::Text(&user.account.display_name);
     let avatar_url = worker::D1Type::Text(user.account.avatar_url.as_deref().unwrap_or(""));
     let project_url = worker::D1Type::Text(input.project_url.as_deref().unwrap_or(""));
-    let stored = database
+    let mut statements = vec![database
         .prepare("INSERT INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, project_url, author_account_id, status, published_at) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), NULLIF(?6, ''), ?7, 'published', CURRENT_TIMESTAMP)")
-        .bind_refs([&id, &title, &markdown, &display_name, &avatar_url, &project_url, &account_id])?
-        .run()
-        .await;
+        .bind_refs([&id, &title, &markdown, &display_name, &avatar_url, &project_url, &account_id])?];
+    for media_id in &media_ids {
+        let media = worker::D1Type::Text(media_id);
+        statements.push(database
+            .prepare("UPDATE forum_media SET published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?1 AND owner_account_id = ?2")
+            .bind_refs([&media, &account_id])?);
+    }
+    let stored = database.batch(statements).await;
     if stored.is_err() {
         return api_error(
             origin.as_deref(),
@@ -1536,6 +1625,360 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
     let mut response = Response::from_json(&CreatedId { id: post_id })?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_list_forum_media(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin.is_some() && !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para ver sua biblioteca",
+            );
+        }
+    };
+    let database = env.d1("DB")?;
+    let owner = worker::D1Type::Text(&user.account.id);
+    let rows = database
+        .prepare("SELECT id, original_name, content_type, byte_size, sha256, created_at FROM forum_media WHERE owner_account_id = ?1 ORDER BY created_at DESC, id DESC LIMIT 100")
+        .bind_refs([&owner])?
+        .all()
+        .await?
+        .results::<ForumMediaListRecord>()?;
+    let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
+    let media: Vec<ForumMediaRecord> = rows
+        .into_iter()
+        .map(|record| ForumMediaRecord {
+            url: format!("{api_base}{FORUM_MEDIA_PATH}/{}", record.id),
+            id: record.id,
+            original_name: record.original_name,
+            content_type: record.content_type,
+            byte_size: record.byte_size,
+            sha256: record.sha256,
+            created_at: record.created_at,
+        })
+        .collect();
+    let mut response = Response::from_json(&media)?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_upload_forum_media(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let content_length = request
+        .headers()
+        .get("Content-Length")?
+        .and_then(|value| value.parse::<usize>().ok());
+    let Some(content_length) = content_length else {
+        return api_error(
+            origin.as_deref(),
+            411,
+            "CONTENT_LENGTH_REQUIRED",
+            "o envio precisa informar o tamanho do arquivo",
+        );
+    };
+    if content_length > MAX_FORUM_MEDIA_BYTES + 64 * 1024 {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "MEDIA_TOO_LARGE",
+            "a imagem deve ter no máximo 5 MiB",
+        );
+    }
+    if !request.headers().get("Content-Type")?.is_some_and(|value| {
+        value
+            .to_ascii_lowercase()
+            .starts_with("multipart/form-data;")
+    }) {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "envie uma imagem pelo formulário",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para enviar uma imagem",
+            );
+        }
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let form = match request.form_data().await {
+        Ok(form) => form,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_MULTIPART",
+                "não foi possível ler o arquivo enviado",
+            );
+        }
+    };
+    let file = match form.get("file") {
+        Some(worker::FormEntry::File(file)) => file,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "MISSING_FILE",
+                "selecione uma imagem",
+            );
+        }
+    };
+    if file.size() == 0 || file.size() > MAX_FORUM_MEDIA_BYTES {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "MEDIA_TOO_LARGE",
+            "a imagem deve ter entre 1 byte e 5 MiB",
+        );
+    }
+    let declared_content_type = file.type_().to_ascii_lowercase();
+    let bytes = file.bytes().await?;
+    if bytes.is_empty() || bytes.len() > MAX_FORUM_MEDIA_BYTES {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "MEDIA_TOO_LARGE",
+            "a imagem deve ter entre 1 byte e 5 MiB",
+        );
+    }
+    let Some(format) = crate::forum_media::detect_image_format(&bytes) else {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "INVALID_IMAGE",
+            "use uma imagem PNG, JPEG, WebP ou AVIF válida",
+        );
+    };
+    if declared_content_type != format.content_type {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "IMAGE_TYPE_MISMATCH",
+            "o formato real da imagem não corresponde ao tipo declarado",
+        );
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let object_key = format!(
+        "forum-media/{}/{}.{}",
+        user.account.id, id, format.extension
+    );
+    let original_name = crate::forum_media::safe_original_name(&file.name());
+    let digest = Sha256::digest(&bytes);
+    let checksum = digest.to_vec();
+    let sha256 = crate::forum_media::sha256_hex(&bytes);
+    let byte_size_value = bytes.len();
+    let database = env.d1("DB")?;
+    let bucket = env.bucket("OBJECTS")?;
+    let stored_object = bucket
+        .put(&object_key, bytes)
+        .http_metadata(worker::HttpMetadata {
+            content_type: Some(format.content_type.to_owned()),
+            content_disposition: Some("inline".to_owned()),
+            cache_control: Some("private, no-store".to_owned()),
+            ..Default::default()
+        })
+        .sha256(checksum)
+        .execute()
+        .await;
+    if stored_object.is_err() {
+        return api_error(
+            origin.as_deref(),
+            503,
+            "MEDIA_STORAGE_UNAVAILABLE",
+            "não foi possível armazenar a imagem agora",
+        );
+    }
+    let media_id = worker::D1Type::Text(&id);
+    let owner = worker::D1Type::Text(&user.account.id);
+    let key = worker::D1Type::Text(&object_key);
+    let name = worker::D1Type::Text(&original_name);
+    let content_type = worker::D1Type::Text(format.content_type);
+    let byte_size = worker::D1Type::Integer(byte_size_value as i32);
+    let checksum = worker::D1Type::Text(&sha256);
+    let stored_record = async {
+        database
+            .prepare("INSERT INTO forum_media (id, owner_account_id, object_key, original_name, content_type, byte_size, sha256) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+            .bind_refs([&media_id, &owner, &key, &name, &content_type, &byte_size, &checksum])?
+            .run()
+            .await?;
+        Ok::<(), worker::Error>(())
+    }
+    .await;
+    if stored_record.is_err() {
+        let _ = bucket.delete(&object_key).await;
+        return api_error(
+            origin.as_deref(),
+            500,
+            "MEDIA_METADATA_UNAVAILABLE",
+            "não foi possível registrar a imagem agora",
+        );
+    }
+    let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
+    let mut response = Response::from_json(&ForumMediaUploadResponse {
+        id: id.clone(),
+        original_name,
+        content_type: format.content_type.to_owned(),
+        byte_size: byte_size_value,
+        sha256,
+        url: format!("{api_base}{FORUM_MEDIA_PATH}/{id}"),
+    })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_get_forum_media(request: Request, env: &Env, media_id: &str) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if request.method() == Method::Options {
+        if origin.is_some() && !request_origin_allowed(origin.as_deref(), env) {
+            return api_error(
+                origin.as_deref(),
+                403,
+                "ORIGIN_NOT_ALLOWED",
+                "origem não permitida",
+            );
+        }
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get || uuid::Uuid::parse_str(media_id).is_err() {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "MEDIA_NOT_FOUND",
+            "imagem não encontrada",
+        );
+    }
+    if origin.is_some() && !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    let database = env.d1("DB")?;
+    let id = worker::D1Type::Text(media_id);
+    let record = database.prepare("SELECT owner_account_id, object_key, content_type, sha256, published_at FROM forum_media WHERE id = ?1")
+        .bind_refs([&id])?.first::<ForumMediaObjectRecord>(None).await?;
+    let Some(record) = record else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "MEDIA_NOT_FOUND",
+            "imagem não encontrada",
+        );
+    };
+    let is_public = record.published_at.is_some();
+    if !is_public {
+        let owner = authenticated_user(&request, env).await.ok().flatten();
+        if !owner.is_some_and(|user| user.account.id == record.owner_account_id) {
+            return api_error(
+                origin.as_deref(),
+                404,
+                "MEDIA_NOT_FOUND",
+                "imagem não encontrada",
+            );
+        }
+    }
+    let bucket = env.bucket("OBJECTS")?;
+    let object = bucket.get(&record.object_key).execute().await?;
+    let Some(object) = object else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "MEDIA_NOT_FOUND",
+            "imagem não encontrada",
+        );
+    };
+    let Some(body) = object.body() else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "MEDIA_NOT_FOUND",
+            "imagem não encontrada",
+        );
+    };
+    let mut response = Response::from_body(body.response_body()?)?;
+    let headers = response.headers_mut();
+    headers.set("Content-Type", &record.content_type)?;
+    headers.set(
+        "Cache-Control",
+        if is_public {
+            "public, max-age=86400, immutable"
+        } else {
+            "private, no-store"
+        },
+    )?;
+    headers.set("Content-Disposition", "inline")?;
+    headers.set("X-Content-Type-Options", "nosniff")?;
+    headers.set("Cross-Origin-Resource-Policy", "cross-origin")?;
+    headers.set("ETag", &format!("\"{}\"", record.sha256))?;
+    if origin.is_some() {
+        api_cors_headers(&mut response, origin.as_deref())?;
+    }
     Ok(response)
 }
 
