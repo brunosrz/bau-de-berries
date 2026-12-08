@@ -18,16 +18,62 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: cloudflare-preview-pr-${{ github.event.pull_request.number || inputs.pull_request_number }}
+  group: cloudflare-preview-${{ github.event_name }}-pr-${{ github.event.pull_request.number || inputs.pull_request_number }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build PR Worker without credentials
+  detect:
+    name: Detect API workspace
     if: >-
       (github.event_name == 'pull_request_target' &&
        github.event.pull_request.head.repo.full_name == github.repository) ||
       github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      has_backend: ${{ steps.workspace.outputs.exists }}
+    steps:
+      - name: Resolve PR source
+        id: pr
+        env:
+          PR_NUMBER_EVENT: ${{ github.event.pull_request.number }}
+          PR_NUMBER_INPUT: ${{ inputs.pull_request_number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number="$PR_NUMBER_EVENT"
+          if [ -z "$number" ]; then number="$PR_NUMBER_INPUT"; fi
+          if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid pull request number" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            head_sha="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .head.sha)"
+          else
+            head_sha="${{ github.event.pull_request.head.sha }}"
+          fi
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
+      - name: Checkout PR source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          persist-credentials: false
+      - name: Check for Rust API workspace
+        id: workspace
+        run: |
+          if [[ -f backend/Cargo.toml ]]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping API preview because this PR does not contain the Rust backend workspace."
+          fi
+
+  build:
+    name: Build PR Worker without credentials
+    needs: detect
+    if: >-
+      needs.detect.outputs.has_backend == 'true' &&
+      ((github.event_name == 'pull_request_target' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - name: Resolve PR metadata
@@ -63,6 +109,8 @@ jobs:
         uses: pnpm/action-setup@v6.1.0
         with:
           version: 11.5.0
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.2
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Setup Rust
@@ -98,7 +146,11 @@ jobs:
 
   deploy:
     name: Update isolated API preview
-    needs: build
+    needs: [detect, build]
+    if: >-
+      always() &&
+      needs.detect.outputs.has_backend == 'true' &&
+      needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -131,7 +183,7 @@ jobs:
         with:
           node-version: 26.13.1
       - name: Install pinned Wrangler CLI
-        run: npm install --global wrangler@4.171.1
+        run: npm install --global --allow-scripts=esbuild,workerd wrangler@4.171.1
       - name: Deploy or update PR API preview
         run: node backend/scripts/deploy-preview.mjs
         env:
