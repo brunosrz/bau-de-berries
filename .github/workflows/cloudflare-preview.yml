@@ -1,4 +1,4 @@
-# This trusted workflow must exist on the PR base branch. Build executes PR
+# This trusted workflow must exist on the default branch. Build executes PR
 # code without credentials; deployment runs on a fresh runner with a trusted
 # script from the base commit and receives only the isolated preview target.
 name: Cloudflare API preview
