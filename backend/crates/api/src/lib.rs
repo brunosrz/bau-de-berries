@@ -118,16 +118,20 @@ fn origin_matches(origin: &str, allowed: &str) -> bool {
     let Some((prefix, suffix)) = host_pattern.split_once('*') else {
         return false;
     };
-    if suffix.contains('*') || prefix.is_empty() || suffix.is_empty() {
+    if suffix.contains('*') || suffix.is_empty() {
         return false;
     }
 
     let Some(host) = origin.strip_prefix("https://") else {
         return false;
     };
-    host.len() > prefix.len() + suffix.len()
-        && host.starts_with(prefix)
-        && host.ends_with(suffix)
+    if !host.starts_with(prefix) || !host.ends_with(suffix) {
+        return false;
+    }
+
+    let wildcard_label = &host[prefix.len()..host.len() - suffix.len()];
+    !wildcard_label.is_empty()
+        && !wildcard_label.contains('.')
         && host
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
@@ -283,6 +287,14 @@ mod tests {
         assert!(!origin_is_allowed(
             Some("https://bau-de-berries-git-feat-forum.vercel.app"),
             allowlist
+        ));
+        assert!(origin_is_allowed(
+            Some("https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app"),
+            "https://*.vercel.app"
+        ));
+        assert!(!origin_is_allowed(
+            Some("https://nested.bau-de-berries.vercel.app"),
+            "https://*.vercel.app"
         ));
         assert!(!origin_is_allowed(
             Some(
