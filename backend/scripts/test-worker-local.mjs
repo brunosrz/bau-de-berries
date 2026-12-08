@@ -134,6 +134,88 @@ async function main() {
     throw new Error('GraphQL echo mutation failed');
   }
 
+  const paginatedResponse = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query:
+        '{ backendModules(first: 2) { nodes { name } pageInfo { hasNextPage endCursor } } }',
+    }),
+  });
+  const firstPage = await paginatedResponse.json();
+  const firstPageInfo = firstPage.data?.backendModules?.pageInfo;
+  if (
+    firstPage.data?.backendModules?.nodes?.length !== 2 ||
+    firstPage.data.backendModules.nodes[0].name !== 'identity' ||
+    !firstPageInfo?.hasNextPage ||
+    !firstPageInfo.endCursor
+  ) {
+    throw new Error('GraphQL cursor pagination first page failed');
+  }
+  const nextPageResponse = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query:
+        'query($after: String) { backendModules(first: 2, after: $after) { nodes { name } pageInfo { hasNextPage } } }',
+      variables: { after: firstPageInfo.endCursor },
+    }),
+  });
+  const nextPage = await nextPageResponse.json();
+  if (
+    nextPage.data?.backendModules?.nodes?.[0]?.name !== 'catalog' ||
+    nextPage.errors?.length
+  ) {
+    throw new Error('GraphQL cursor pagination continuation failed');
+  }
+
+  const invalidPagination = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: '{ backendModules(first: 0) { nodes { name } } }',
+    }),
+  });
+  const invalidPaginationBody = await invalidPagination.json();
+  if (
+    invalidPaginationBody.errors?.[0]?.extensions?.code !== 'INVALID_PAGINATION'
+  ) {
+    throw new Error(
+      'GraphQL accepted an invalid page size or returned an unstable error',
+    );
+  }
+
+  const invalidCursor = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: '{ backendModules(after: "invalid") { nodes { name } } }',
+    }),
+  });
+  const invalidCursorBody = await invalidCursor.json();
+  if (
+    invalidCursorBody.errors?.[0]?.extensions?.code !== 'INVALID_PAGINATION'
+  ) {
+    throw new Error(
+      'GraphQL accepted an invalid cursor or returned an unstable error',
+    );
+  }
+
+  const oversizedMutation = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: `mutation { echo(value: "${'x'.repeat(257)}") }`,
+    }),
+  });
+  const oversizedMutationBody = await oversizedMutation.json();
+  if (
+    oversizedMutationBody.errors?.[0]?.message !==
+    'valor acima do limite permitido'
+  ) {
+    throw new Error('GraphQL accepted a mutation above its input limit');
+  }
+
   const allowedOrigin = await fetch(`${baseUrl}/graphql`, {
     method: 'POST',
     headers: {
@@ -150,6 +232,20 @@ async function main() {
     throw new Error('Configured GraphQL CORS origin was rejected');
   }
 
+  const preflight = await fetch(`${baseUrl}/graphql`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'http://localhost:5173',
+      'Access-Control-Request-Method': 'POST',
+    },
+  });
+  if (
+    preflight.status !== 204 ||
+    preflight.headers.get('Access-Control-Allow-Methods') !== 'POST, OPTIONS'
+  ) {
+    throw new Error('GraphQL CORS preflight failed');
+  }
+
   const blockedOrigin = await fetch(`${baseUrl}/graphql`, {
     method: 'POST',
     headers: {
@@ -160,6 +256,15 @@ async function main() {
   });
   if (blockedOrigin.status !== 403) {
     throw new Error('Unconfigured GraphQL CORS origin was accepted');
+  }
+
+  const invalidJson = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{invalid json',
+  });
+  if (invalidJson.status !== 400) {
+    throw new Error('GraphQL accepted malformed JSON');
   }
 
   const wrongMethod = await fetch(`${baseUrl}/graphql`);

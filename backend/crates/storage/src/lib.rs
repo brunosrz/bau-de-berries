@@ -285,6 +285,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
+            store.put(&key, bytes.clone(), metadata(&bytes)).await,
+            Err(StorageError::AlreadyExists)
+        );
+        assert_eq!(
             store.get(&key, "account-2").await,
             Err(StorageError::Forbidden)
         );
@@ -294,6 +298,21 @@ mod tests {
         );
         assert_eq!(store.get(&key, "account-1").await, Ok(bytes.clone()));
         store.delete(&key, "account-1").await.unwrap();
+        assert_eq!(
+            store.get(&key, "account-1").await,
+            Err(StorageError::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn memory_store_rejects_invalid_content_before_storing() {
+        let store = MemoryObjectStore::default();
+        let key = ObjectKey::generate();
+        let bytes = b"<html>not a png</html>".to_vec();
+        assert_eq!(
+            store.put(&key, bytes.clone(), metadata(&bytes)).await,
+            Err(StorageError::InvalidContentSignature)
+        );
         assert_eq!(
             store.get(&key, "account-1").await,
             Err(StorageError::NotFound)

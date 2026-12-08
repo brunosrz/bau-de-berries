@@ -17,8 +17,8 @@ required = []
 
 [[d1_databases]]
 binding = "DB"
-database_name = "bau-de-berries-local"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_name = "bau-de-berries-api"
+database_id = "6785ec42-e13d-41e8-b86c-ae385373ee80"
 migrations_dir = "backend/migrations"
 
 [[r2_buckets]]

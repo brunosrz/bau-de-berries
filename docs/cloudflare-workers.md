@@ -37,6 +37,14 @@ pnpm cf:dev
 
 O endpoint GraphQL local fica em `http://localhost:8787/graphql`. `pnpm cf:test:local` inicia o Worker local e verifica bindings D1/R2, rollback de batch, idempotência, transições e operações GraphQL automaticamente.
 
+Depois do deploy, execute o smoke test remoto sem gravar dados de produto:
+
+```bash
+CLOUDFLARE_WORKER_URL=https://bau-de-berries-api.bruno-soarxz.workers.dev pnpm cf:test:remote
+```
+
+O teste remoto verifica resposta GraphQL, paginação e cursor inválido, mutation e limite de entrada, CORS/preflight, método e content type, JSON inválido, payload acima de 64 KiB, complexidade, headers de segurança e round trip remoto no bucket R2 usando um objeto temporário que é apagado ao final. Ele não tenta simular upload de produto: esse fluxo ainda não existe nesta fundação. O teste local cobre a política do contrato `ObjectStore` com fake e valida o binding R2 por round trip no Worker.
+
 Para conferir as migrations no D1 remoto e publicar o Worker:
 
 ```bash
@@ -48,7 +56,7 @@ O deploy usa o ambiente base de produção. `pnpm cf:dev` seleciona o ambiente l
 
 ## CI
 
-O workflow `Quality and deploy` publica a API depois dos checks quando a variável de repositório `CLOUDFLARE_WORKER_DEPLOY` estiver definida como `true`. Configure também os secrets de repositório `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`. O job aplica as migrations remotas antes do deploy. Crie os buckets e o banco uma vez, e mantenha o `database_id` válido no `wrangler.toml`.
+O workflow `Quality and deploy` publica a API depois dos checks quando a variável de repositório `CLOUDFLARE_WORKER_DEPLOY` estiver definida como `true`. Configure também os secrets de repositório `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`. O job aplica as migrations remotas antes do deploy e executa o smoke remoto do Worker e R2 depois da publicação. Crie os buckets e o banco uma vez, e mantenha o `database_id` válido no `wrangler.toml`.
 
 `R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY` são credenciais opcionais para clientes externos que usam a API S3 do R2. A API Rust usa o binding `OBJECTS`; não coloque essas chaves nos secrets do Worker ou do GitHub Actions.
 
