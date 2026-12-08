@@ -2,7 +2,6 @@ name: Quality and deploy
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main, master]
   workflow_dispatch:
@@ -86,30 +85,22 @@ jobs:
           version: 11.5.0
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Install Vercel CLI
-        run: pnpm add --global vercel@latest
-      - name: Pull Vercel project settings
-        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+      - name: Install Vercel CLI and SCons
+        run: |
+          pnpm add --global vercel@latest
+          python -m pip install scons
+      - name: Sync Vercel envs and deploy production
+        run: scons vercel-prod
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-      - name: Build for production
-        run: vercel build --prod --token="$VERCEL_TOKEN"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-      - name: Deploy to production
-        run: vercel deploy --prebuilt --prod --yes --token="$VERCEL_TOKEN"
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VITE_GA_MEASUREMENT_ID: ${{ secrets.VITE_GA_MEASUREMENT_ID }}
+          VITE_GOOGLE_SITE_VERIFICATION: ${{ secrets.VITE_GOOGLE_SITE_VERIFICATION }}
 
   deploy-cloudflare-worker:
     name: Deploy API to Cloudflare Workers
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_WORKER_DEPLOY == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: quality
     runs-on: ubuntu-latest
     concurrency:
@@ -126,6 +117,8 @@ jobs:
         uses: pnpm/action-setup@v6.1.0
         with:
           version: 11.5.0
+      - name: Install SCons
+        run: python -m pip install scons
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -134,22 +127,15 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install worker-build
         run: cargo install worker-build --version 0.9.0 --locked
-      - name: Apply D1 migrations
-        run: pnpm cf:d1:migrate:remote
+      - name: Sync Worker secrets, migrate D1 and deploy
+        run: scons cloudflare-prod
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      - name: Deploy Worker
-        run: pnpm cf:deploy
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      - name: Smoke test deployed Worker and R2
-        run: pnpm cf:test:remote
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_WORKER_URL: https://bau-de-berries-api.bruno-soarxz.workers.dev
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          GITHUB_OAUTH_CLIENT_ID: ${{ secrets.GITHUB_OAUTH_CLIENT_ID }}
+          GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.GITHUB_OAUTH_CLIENT_SECRET }}
 
   deploy-cloudflare-preview:
     name: Deploy isolated Cloudflare preview API
@@ -170,6 +156,8 @@ jobs:
         uses: pnpm/action-setup@v6.1.0
         with:
           version: 11.5.0
+      - name: Install SCons
+        run: python -m pip install scons
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -178,10 +166,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install worker-build
         run: cargo install worker-build --version 0.9.0 --locked
-      - name: Build Rust Worker
-        run: pnpm cf:build
-      - name: Deploy preview Worker with isolated D1 and R2
-        run: node backend/scripts/deploy-preview.mjs
+      - name: Build and deploy isolated preview API
+        run: scons cloudflare-preview
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -194,3 +180,38 @@ jobs:
         run: node --input-type=module -e 'const id = process.env.GITHUB_PR_NUMBER; const response = await fetch(`https://api-preview.baudeberries.com/pr-${id}/forum/posts?first=1`); if (!response.ok) throw new Error(`Preview API returned ${response.status}`); const body = await response.json(); if (!Array.isArray(body.nodes) || !body.pageInfo) throw new Error("Preview API response shape is invalid"); console.log(`API preview pr-${id} is responding`);'
         env:
           GITHUB_PR_NUMBER: ${{ github.event.pull_request.number }}
+
+  deploy-vercel-preview:
+    name: Sync Vercel Preview envs and deploy site
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: quality
+    runs-on: ubuntu-latest
+    concurrency:
+      group: vercel-preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.13.1
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.1.0
+        with:
+          version: 11.5.0
+      - name: Install project and deployment tools
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm add --global vercel@latest
+          python -m pip install scons
+      - name: Sync Preview envs, build and deploy
+        run: scons vercel-preview
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_ENV: preview
+          VERCEL_GIT_PULL_REQUEST_ID: ${{ github.event.pull_request.number }}
+          VITE_GA_MEASUREMENT_ID: ${{ secrets.VITE_GA_MEASUREMENT_ID }}
+          VITE_GOOGLE_SITE_VERIFICATION: ${{ secrets.VITE_GOOGLE_SITE_VERIFICATION }}

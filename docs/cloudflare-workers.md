@@ -72,7 +72,7 @@ O deploy usa o ambiente base de produção. `pnpm cf:dev` seleciona o ambiente l
 
 ## CI
 
-O workflow `Quality and deploy` publica a API depois dos checks quando a variável de repositório `CLOUDFLARE_WORKER_DEPLOY` estiver definida como `true`. Configure também os secrets de repositório `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`. O job aplica as migrations remotas antes do deploy e executa o smoke remoto do Worker e R2 depois da publicação. Crie os buckets e o banco uma vez, e mantenha o `database_id` válido no `wrangler.toml`.
+O workflow `Quality and deploy` publica a API em `main` depois dos checks e cria um Worker, D1 e bucket R2 isolados para cada PR interno. Configure os secrets de Actions `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`; para login OAuth, configure também `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_CLIENT_ID` e `GITHUB_OAUTH_CLIENT_SECRET`. Os secrets OAuth preenchidos são sincronizados ao Worker por `wrangler secret bulk`; campos vazios não apagam valores já configurados. O alvo local `scons cloudflare-prod` aplica migrations e publica o Worker de produção; `scons cloudflare-preview` publica a API associada ao ID do PR.
 
 `R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY` são credenciais opcionais para clientes externos que usam a API S3 do R2. A API Rust usa o binding `OBJECTS`; não coloque essas chaves nos secrets do Worker ou do GitHub Actions.
 
