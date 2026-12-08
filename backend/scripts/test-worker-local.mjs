@@ -1,0 +1,197 @@
+import { spawn, spawnSync } from 'node:child_process';
+import process from 'node:process';
+
+const baseUrl = 'http://127.0.0.1:8787';
+const migration = spawnSync(
+  process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+  [
+    'exec',
+    'wrangler',
+    'd1',
+    'migrations',
+    'apply',
+    'DB',
+    '--local',
+    '--env',
+    'local',
+  ],
+  { stdio: 'inherit' },
+);
+if (migration.status !== 0) {
+  throw new Error('Local D1 migrations failed');
+}
+const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
+const worker = spawn(
+  command,
+  [
+    'exec',
+    'wrangler',
+    'dev',
+    '--env',
+    'local',
+    '--ip',
+    '127.0.0.1',
+    '--port',
+    '8787',
+    '--local',
+  ],
+  { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' },
+);
+
+let workerOutput = '';
+for (const stream of [worker.stdout, worker.stderr]) {
+  stream?.on('data', (chunk) => {
+    workerOutput = `${workerOutput}${chunk}`.slice(-8_000);
+  });
+}
+
+function stopWorker() {
+  if (worker.pid && worker.exitCode === null && worker.signalCode === null) {
+    if (process.platform === 'win32') worker.kill('SIGTERM');
+    else process.kill(-worker.pid, 'SIGTERM');
+  }
+}
+
+async function getJson(path) {
+  const response = await fetch(`${baseUrl}${path}`);
+  const body = await response.json();
+  if (!response.ok) {
+    throw new Error(
+      `${path} returned ${response.status}: ${JSON.stringify(body)}\n${workerOutput}`,
+    );
+  }
+  return body;
+}
+
+async function main() {
+  const deadline = Date.now() + 90_000;
+  let ready = false;
+  while (
+    Date.now() < deadline &&
+    worker.exitCode === null &&
+    worker.signalCode === null
+  ) {
+    try {
+      const response = await fetch(`${baseUrl}/graphql`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: '{ foundationStatus }' }),
+      });
+      if (response.ok) {
+        ready = true;
+        break;
+      }
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  if (!ready) {
+    throw new Error(
+      `Local Wrangler Worker did not become ready.\n${workerOutput}`,
+    );
+  }
+  const forbiddenBindings = [
+    'CLOUDFLARE_ACCOUNT_ID',
+    'CLOUDFLARE_API_TOKEN',
+    'R2_ACCESS_KEY_ID',
+    'R2_SECRET_ACCESS_KEY',
+    'VITE_GA_MEASUREMENT_ID',
+  ];
+  if (forbiddenBindings.some((name) => workerOutput.includes(`env.${name}`))) {
+    throw new Error('A local .env value was exposed as a Worker binding');
+  }
+
+  const bindings = await getJson('/__local/bindings');
+  if (!bindings.d1_migration || !bindings.r2_round_trip) {
+    throw new Error('D1 migration or R2 round trip failed');
+  }
+  const operations = await getJson('/__local/operations');
+  if (!operations.passed)
+    throw new Error('D1 operation contract checks failed');
+
+  const queryResponse = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: '{ backendCapabilities { api persistence objectStorage } }',
+    }),
+  });
+  const query = await queryResponse.json();
+  if (query.data?.backendCapabilities?.api !== 'graphql') {
+    throw new Error('GraphQL capability query failed');
+  }
+
+  const mutationResponse = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: 'mutation Echo($value: String!) { echo(value: $value) }',
+      variables: { value: 'local smoke test' },
+    }),
+  });
+  const mutation = await mutationResponse.json();
+  if (mutation.data?.echo !== 'local smoke test') {
+    throw new Error('GraphQL echo mutation failed');
+  }
+
+  const allowedOrigin = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: 'http://localhost:5173',
+    },
+    body: JSON.stringify({ query: '{ foundationStatus }' }),
+  });
+  if (
+    allowedOrigin.status !== 200 ||
+    allowedOrigin.headers.get('Access-Control-Allow-Origin') !==
+      'http://localhost:5173'
+  ) {
+    throw new Error('Configured GraphQL CORS origin was rejected');
+  }
+
+  const blockedOrigin = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: 'https://untrusted.example',
+    },
+    body: JSON.stringify({ query: '{ foundationStatus }' }),
+  });
+  if (blockedOrigin.status !== 403) {
+    throw new Error('Unconfigured GraphQL CORS origin was accepted');
+  }
+
+  const wrongMethod = await fetch(`${baseUrl}/graphql`);
+  if (wrongMethod.status !== 405) {
+    throw new Error('GraphQL accepted a method other than POST');
+  }
+
+  const wrongContentType = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: '{ foundationStatus }',
+  });
+  if (wrongContentType.status !== 415) {
+    throw new Error('GraphQL accepted a non-JSON payload');
+  }
+
+  const oversizedBody = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: ' '.repeat(65_537) }),
+  });
+  if (oversizedBody.status !== 413) {
+    throw new Error('GraphQL accepted a body above its configured limit');
+  }
+
+  process.stdout.write(
+    'Local Worker, GraphQL guards, D1 migration/batch/idempotency, and R2 checks passed.\n',
+  );
+}
+
+try {
+  await main();
+} finally {
+  stopWorker();
+}

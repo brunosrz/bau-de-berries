@@ -4,7 +4,13 @@ use worker::{Context, Env, Method, Request, Response, Result};
 
 const GRAPHQL_PATH: &str = "/graphql";
 const LOCAL_BINDINGS_PATH: &str = "/__local/bindings";
+const LOCAL_OPERATIONS_PATH: &str = "/__local/operations";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
+
+#[derive(Serialize)]
+struct LocalOperationsProbe {
+    passed: bool,
+}
 
 #[derive(Serialize)]
 struct PublicError {
@@ -14,6 +20,21 @@ struct PublicError {
 #[worker::event(fetch)]
 pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<Response> {
     let path = request.url()?.path().to_owned();
+    if path == LOCAL_OPERATIONS_PATH {
+        if !is_local(&env) {
+            return Response::error("not found", 404);
+        }
+        if request.method() != Method::Get {
+            return Response::error("method not allowed", 405);
+        }
+        return match crate::d1_operations::verify_local_storage(&env).await {
+            Ok(()) => Response::from_json(&LocalOperationsProbe { passed: true }),
+            Err(_) => Response::from_json(&PublicError {
+                error: "verificação local de D1 falhou",
+            })
+            .map(|response| response.with_status(500)),
+        };
+    }
     if path == LOCAL_BINDINGS_PATH {
         if !is_local(&env) {
             return Response::error("not found", 404);

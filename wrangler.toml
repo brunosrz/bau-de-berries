@@ -1,16 +1,19 @@
 name = "bau-de-berries-api"
-main = "build/index.js"
+main = "backend/crates/api/build/index.js"
 compatibility_date = "2026-12-07"
 workers_dev = true
 upload_source_maps = true
 
 [build]
-command = "worker-build --release backend/crates/api"
+command = "worker-build --release --no-opt backend/crates/api"
 watch_dir = ["backend/crates", "backend/migrations"]
 
 [vars]
 APP_ENV = "production"
 ALLOWED_ORIGINS = "https://www.baudeberries.com"
+
+[secrets]
+required = []
 
 [[d1_databases]]
 binding = "DB"
@@ -44,6 +47,9 @@ enabled = true
 
 [env.local]
 name = "bau-de-berries-api-local"
+
+[env.local.secrets]
+required = []
 
 [env.local.vars]
 APP_ENV = "local"

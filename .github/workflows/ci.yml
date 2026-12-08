@@ -33,6 +33,27 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - name: Rust formatting
+        run: cargo fmt --manifest-path backend/Cargo.toml --check
+      - name: Rust lint
+        run: cargo clippy --manifest-path backend/Cargo.toml --workspace --all-targets -- -D warnings
+      - name: Rust tests
+        run: cargo test --manifest-path backend/Cargo.toml --workspace
+      - name: Verify generated GraphQL schema
+        run: pnpm graphql:schema:check
+      - name: Install worker-build
+        run: cargo install worker-build --version 0.9.0 --locked
+      - name: Build Rust Worker
+        run: pnpm cf:build
+      - name: Local Worker integration checks
+        run: pnpm cf:test:local
+      - name: Generate and check GraphQL client types
+        run: pnpm graphql:check
       - name: Check translation order
         run: pnpm i18n:check
       - name: Format check

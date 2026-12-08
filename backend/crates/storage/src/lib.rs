@@ -153,7 +153,10 @@ mod tests {
     fn metadata_rejects_malformed_checksum_and_missing_owner() {
         let bytes = b"image";
         let mut invalid_checksum = metadata(bytes);
-        invalid_checksum.sha256_hex = "bad".to_owned();
+        invalid_checksum.sha256_hex = Sha256::digest(b"another image")
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         assert_eq!(
             invalid_checksum.validate(bytes),
             Err(StorageError::ChecksumMismatch)

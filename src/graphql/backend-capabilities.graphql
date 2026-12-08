@@ -1,0 +1,7 @@
+query BackendCapabilities {
+  backendCapabilities {
+    api
+    persistence
+    objectStorage
+  }
+}

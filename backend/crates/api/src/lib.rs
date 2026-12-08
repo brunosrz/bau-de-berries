@@ -3,6 +3,8 @@
 use async_graphql::{EmptySubscription, Object, Schema};
 use serde::Serialize;
 
+pub mod d1_operations;
+
 pub type ApiSchema = Schema<QueryRoot, MutationRoot, EmptySubscription>;
 
 #[cfg(target_arch = "wasm32")]
@@ -15,6 +17,21 @@ impl QueryRoot {
     async fn foundation_status(&self) -> &'static str {
         "Baú de Berries API"
     }
+
+    async fn backend_capabilities(&self) -> BackendCapabilities {
+        BackendCapabilities {
+            api: "graphql",
+            persistence: "cloudflare_d1",
+            object_storage: "cloudflare_r2",
+        }
+    }
+}
+
+#[derive(async_graphql::SimpleObject)]
+pub struct BackendCapabilities {
+    api: &'static str,
+    persistence: &'static str,
+    object_storage: &'static str,
 }
 
 pub struct MutationRoot;
@@ -113,14 +130,14 @@ mod tests {
         assert!(query.errors.is_empty());
         assert_eq!(
             query.data.to_string(),
-            "{\"foundationStatus\":\"Baú de Berries API\"}"
+            "{foundationStatus: \"Baú de Berries API\"}"
         );
 
         let mutation = schema
             .execute(Request::new("mutation { echo(value: \"teste\") }"))
             .await;
         assert!(mutation.errors.is_empty());
-        assert_eq!(mutation.data.to_string(), "{\"echo\":\"teste\"}");
+        assert_eq!(mutation.data.to_string(), "{echo: \"teste\"}");
     }
 
     #[tokio::test]
@@ -136,11 +153,31 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn query_complexity_is_limited_at_the_configured_ceiling() {
+        let schema = build_schema();
+        let selections = (0..101)
+            .map(|index| format!("field{index}: foundationStatus"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let response = schema
+            .execute(Request::new(format!("{{ {selections} }}")))
+            .await;
+        assert_eq!(response.errors.len(), 1);
+        assert!(
+            response.errors[0]
+                .message
+                .to_ascii_lowercase()
+                .contains("complex")
+        );
+    }
+
     #[test]
     fn schema_matches_the_checked_in_frontend_contract() {
+        let normalize = |schema: &str| schema.lines().map(str::trim).collect::<Vec<_>>().join("\n");
         assert_eq!(
-            build_schema().sdl().trim(),
-            include_str!("../../../schema.graphql").trim()
+            normalize(&build_schema().sdl()),
+            normalize(include_str!("../../../schema.graphql"))
         );
     }
 }

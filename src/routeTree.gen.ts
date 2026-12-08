@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
+import { Route as ApiDemoRouteImport } from './routes/api-demo'
 import { Route as CompiladoRouteImport } from './routes/compilado'
 import { Route as ContributionsRouteImport } from './routes/contributions'
 import { Route as ForumRouteImport } from './routes/forum'
@@ -28,6 +29,11 @@ const IndexRoute = IndexRouteImport.update({
 const AboutRoute = AboutRouteImport.update({
   id: '/about',
   path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDemoRoute = ApiDemoRouteImport.update({
+  id: '/api-demo',
+  path: '/api-demo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CompiladoRoute = CompiladoRouteImport.update({
@@ -74,6 +80,7 @@ const StoreRoute = StoreRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/api-demo': typeof ApiDemoRoute
   '/compilado': typeof CompiladoRoute
   '/contributions': typeof ContributionsRoute
   '/forum': typeof ForumRoute
@@ -86,6 +93,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/api-demo': typeof ApiDemoRoute
   '/compilado': typeof CompiladoRoute
   '/contributions': typeof ContributionsRoute
   '/forum': typeof ForumRoute
@@ -99,6 +107,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/api-demo': typeof ApiDemoRoute
   '/compilado': typeof CompiladoRoute
   '/contributions': typeof ContributionsRoute
   '/forum': typeof ForumRoute
@@ -113,6 +122,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/about'
+    | '/api-demo'
     | '/compilado'
     | '/contributions'
     | '/forum'
@@ -125,6 +135,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/about'
+    | '/api-demo'
     | '/compilado'
     | '/contributions'
     | '/forum'
@@ -137,6 +148,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/about'
+    | '/api-demo'
     | '/compilado'
     | '/contributions'
     | '/forum'
@@ -150,6 +162,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
+  ApiDemoRoute: typeof ApiDemoRoute
   CompiladoRoute: typeof CompiladoRoute
   ContributionsRoute: typeof ContributionsRoute
   ForumRoute: typeof ForumRoute
@@ -174,6 +187,13 @@ declare module '@tanstack/react-router' {
       path: '/about'
       fullPath: '/about'
       preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api-demo': {
+      id: '/api-demo'
+      path: '/api-demo'
+      fullPath: '/api-demo'
+      preLoaderRoute: typeof ApiDemoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/compilado': {
@@ -238,6 +258,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
+  ApiDemoRoute: ApiDemoRoute,
   CompiladoRoute: CompiladoRoute,
   ContributionsRoute: ContributionsRoute,
   ForumRoute: ForumRoute,

@@ -1,9 +1,16 @@
+type BackendCapabilities {
+  api: String!
+  persistence: String!
+  objectStorage: String!
+}
+
 type MutationRoot {
-	echo(value: String!): String!
+  echo(value: String!): String!
 }
 
 type QueryRoot {
-	foundationStatus: String!
+  foundationStatus: String!
+  backendCapabilities: BackendCapabilities!
 }
 
 """
@@ -15,6 +22,6 @@ Directs the executor to skip this field or fragment when the `if` argument is tr
 """
 directive @skip(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
 schema {
-	query: QueryRoot
-	mutation: MutationRoot
+  query: QueryRoot
+  mutation: MutationRoot
 }

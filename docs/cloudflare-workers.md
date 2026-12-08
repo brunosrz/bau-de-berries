@@ -35,14 +35,16 @@ pnpm cf:d1:migrate:local
 pnpm cf:dev
 ```
 
-O endpoint GraphQL local fica em `http://localhost:8787/graphql`. Para conferir as migrations no D1 remoto e publicar o Worker:
+O endpoint GraphQL local fica em `http://localhost:8787/graphql`. `pnpm cf:test:local` inicia o Worker local e verifica bindings D1/R2, rollback de batch, idempotência, transições e operações GraphQL automaticamente.
+
+Para conferir as migrations no D1 remoto e publicar o Worker:
 
 ```bash
 pnpm cf:d1:migrate:remote
 pnpm cf:deploy
 ```
 
-O deploy usa o ambiente base de produção. `pnpm cf:dev` seleciona o ambiente local explicitamente. O ID `1001` do rate limiter em `wrangler.toml` precisa ser único na conta Cloudflare; escolha outro inteiro se ele já estiver em uso.
+O deploy usa o ambiente base de produção. `pnpm cf:dev` seleciona o ambiente local explicitamente. O Worker local carrega a migration automaticamente; `pnpm cf:d1:migrate:local` também pode ser usado para aplicar ou conferir migrations antes do teste. O ID `1001` do rate limiter em `wrangler.toml` precisa ser único na conta Cloudflare; escolha outro inteiro se ele já estiver em uso.
 
 ## CI
 
@@ -50,7 +52,7 @@ O workflow `Quality and deploy` publica a API depois dos checks quando a variáv
 
 `R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY` são credenciais opcionais para clientes externos que usam a API S3 do R2. A API Rust usa o binding `OBJECTS`; não coloque essas chaves nos secrets do Worker ou do GitHub Actions.
 
-Wrangler usa `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` para autenticar operações locais. Como esses nomes não estão declarados como bindings ou secrets do Worker, eles não são enviados à aplicação em execução.
+Wrangler usa `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` para autenticar operações locais. A configuração declara uma allowlist vazia de secrets requeridos no Worker; assim, os valores locais do `.env` não viram bindings da aplicação. Só declare um secret se uma funcionalidade Rust realmente precisar dele em runtime.
 
 ## Recursos Cloudflare habilitados
 

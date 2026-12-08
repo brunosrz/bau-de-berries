@@ -1,0 +1,3 @@
+mutation Echo($value: String!) {
+  echo(value: $value)
+}

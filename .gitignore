@@ -16,3 +16,4 @@ __pycache__/
 !/backend/.dev.vars.example
 backend/schema.graphql.tmp
 build/
+.wrangler/
