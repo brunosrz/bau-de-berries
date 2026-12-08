@@ -10,6 +10,41 @@ pub mod forum_domain;
 pub mod forum_media;
 pub mod forum_pagination;
 
+pub fn normalize_preview_path<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    let id = prefix.strip_prefix("/pr-")?;
+    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let suffix = path.strip_prefix(prefix)?;
+    if !suffix.is_empty() && !suffix.starts_with('/') {
+        return None;
+    }
+    Some(if suffix.is_empty() { "/" } else { suffix })
+}
+
+#[cfg(test)]
+mod preview_path_tests {
+    use super::normalize_preview_path;
+
+    #[test]
+    fn strips_only_the_matching_preview_prefix() {
+        assert_eq!(
+            normalize_preview_path("/pr-42/forum/posts", "/pr-42"),
+            Some("/forum/posts")
+        );
+        assert_eq!(normalize_preview_path("/pr-42", "/pr-42"), Some("/"));
+        assert_eq!(
+            normalize_preview_path("/pr-420/forum/posts", "/pr-42"),
+            None
+        );
+        assert_eq!(normalize_preview_path("/pr-42/forum/posts", "/pr-43"), None);
+        assert_eq!(
+            normalize_preview_path("/preview/forum/posts", "/preview"),
+            None
+        );
+    }
+}
+
 pub type ApiSchema = Schema<QueryRoot, MutationRoot, EmptySubscription>;
 
 #[cfg(target_arch = "wasm32")]

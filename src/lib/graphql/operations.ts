@@ -72,11 +72,13 @@ const apiEndpoint =
 export async function getForumPosts(variables: {
   first: number;
   after?: string | null;
+  search?: string;
 }): Promise<ForumPostsPage> {
   const url = new URL(apiEndpoint);
-  url.pathname = '/forum/posts';
+  url.pathname = `${forumApiPathPrefix()}/forum/posts`;
   url.searchParams.set('first', String(variables.first));
   if (variables.after) url.searchParams.set('after', variables.after);
+  if (variables.search) url.searchParams.set('q', variables.search);
 
   const response = await fetch(url, {
     headers: { Accept: 'application/json' },
@@ -89,10 +91,13 @@ export async function getForumPosts(variables: {
 }
 
 export async function getForumSession(): Promise<ForumSession> {
-  const response = await fetch(`${forumApiBase()}/auth/session`, {
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
-  });
+  const response = await fetch(
+    `${forumApiBase()}${forumApiPathPrefix()}/auth/session`,
+    {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+    },
+  );
   if (!response.ok)
     throw new Error(`Session request failed: ${response.status}`);
   const value: unknown = await response.json();
@@ -103,12 +108,18 @@ export async function getForumSession(): Promise<ForumSession> {
 export async function startLocalForumSession(
   account: 'alice' | 'bob',
 ): Promise<ForumSession> {
-  const response = await fetch(`${forumApiBase()}/__local/test-session`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ account }),
-  });
+  const response = await fetch(
+    `${forumApiBase()}${forumApiPathPrefix()}/__local/test-session`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ account }),
+    },
+  );
   if (!response.ok) throw new Error(`Local session failed: ${response.status}`);
   const value: unknown = await response.json();
   if (!isForumSession(value)) throw new Error('Invalid session response');
@@ -123,12 +134,18 @@ export async function registerEmailForumAccount(input: {
   confirmationSubject: string;
   confirmationBody: string;
 }): Promise<{ localVerifyUrl: string | null }> {
-  const response = await fetch(`${forumApiBase()}/auth/email/register`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(input),
-  });
+  const response = await fetch(
+    `${forumApiBase()}${forumApiPathPrefix()}/auth/email/register`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(input),
+    },
+  );
   if (!response.ok) throw new Error(`Email login failed: ${response.status}`);
   const value: unknown = await response.json();
   if (
@@ -147,12 +164,18 @@ export async function loginEmailForumAccount(input: {
   email: string;
   password: string;
 }): Promise<ForumSession> {
-  const response = await fetch(`${forumApiBase()}/auth/email/login`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(input),
-  });
+  const response = await fetch(
+    `${forumApiBase()}${forumApiPathPrefix()}/auth/email/login`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(input),
+    },
+  );
   if (!response.ok) throw new Error(`Email login failed: ${response.status}`);
   const value: unknown = await response.json();
   if (!isForumSession(value) || !value.account || !value.csrfToken) {
@@ -171,10 +194,13 @@ export async function createForumPost(
 }
 
 export async function getForumMedia(): Promise<ForumMedia[]> {
-  const response = await fetch(`${forumApiBase()}/forum/media`, {
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
-  });
+  const response = await fetch(
+    `${forumApiBase()}${forumApiPathPrefix()}/forum/media`,
+    {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+    },
+  );
   if (!response.ok) throw new Error(`Media library failed: ${response.status}`);
   const value: unknown = await response.json();
   if (
@@ -210,12 +236,15 @@ export async function uploadForumMedia(
 ): Promise<ForumMedia> {
   const formData = new FormData();
   formData.set('file', file, file.name);
-  const response = await fetch(`${forumApiBase()}/forum/media`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
-    body: formData,
-  });
+  const response = await fetch(
+    `${forumApiBase()}${forumApiPathPrefix()}/forum/media`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
+      body: formData,
+    },
+  );
   if (!response.ok) throw new Error(`Image upload failed: ${response.status}`);
   const value: unknown = await response.json();
   if (
@@ -243,7 +272,7 @@ export async function getForumComments(
   postId: string,
 ): Promise<ForumComment[]> {
   const response = await fetch(
-    `${forumApiBase()}/forum/posts/${encodeURIComponent(postId)}/comments`,
+    `${forumApiBase()}${forumApiPathPrefix()}/forum/posts/${encodeURIComponent(postId)}/comments`,
     { credentials: 'include', headers: { Accept: 'application/json' } },
   );
   if (!response.ok)
@@ -282,11 +311,14 @@ export async function reportForumPost(
 }
 
 export async function logoutForumSession(csrfToken: string): Promise<void> {
-  const response = await fetch(`${forumApiBase()}/auth/logout`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'X-CSRF-Token': csrfToken },
-  });
+  const response = await fetch(
+    `${forumApiBase()}${forumApiPathPrefix()}/auth/logout`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-CSRF-Token': csrfToken },
+    },
+  );
   if (!response.ok) throw new Error(`Logout failed: ${response.status}`);
 }
 
@@ -295,15 +327,18 @@ async function forumWrite(
   body: object,
   csrfToken: string,
 ): Promise<unknown> {
-  const response = await fetch(`${forumApiBase()}${path}`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRF-Token': csrfToken,
+  const response = await fetch(
+    `${forumApiBase()}${forumApiPathPrefix()}${path}`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
-  });
+  );
   const value: unknown = await response.json();
   if (!response.ok) {
     const code = isApiError(value) ? value.code : 'REQUEST_FAILED';
@@ -314,6 +349,11 @@ async function forumWrite(
 
 function forumApiBase(): string {
   return new URL(apiEndpoint).origin;
+}
+
+function forumApiPathPrefix(): string {
+  const pathname = new URL(apiEndpoint).pathname.replace(/\/$/, '');
+  return pathname.endsWith('/graphql') ? pathname.slice(0, -8) : pathname;
 }
 
 function isForumPostsPage(value: unknown): value is ForumPostsPage {

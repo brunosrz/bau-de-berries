@@ -33,6 +33,7 @@ struct PublicError {
 struct ForumQuery {
     first: Option<i32>,
     after: Option<String>,
+    q: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -270,12 +271,20 @@ struct GithubProfile {
 #[worker::event(fetch)]
 pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<Response> {
     let request_path = request.url()?.path().to_owned();
-    let preview_prefix = env
-        .var("PREVIEW_PATH_PREFIX")
-        .map(|value| value.to_string())
-        .unwrap_or_default();
-    let Some(path) = crate::strip_preview_path_prefix(&request_path, &preview_prefix) else {
-        return Response::error("not found", 404);
+    let path = if env
+        .var("APP_ENV")
+        .is_ok_and(|value| value.to_string() == "preview")
+    {
+        let prefix = env
+            .var("PREVIEW_PATH_PREFIX")
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        match crate::normalize_preview_path(&request_path, &prefix) {
+            Some(path) => path.to_owned(),
+            None => return Response::error("not found", 404),
+        }
+    } else {
+        request_path
     };
     if path == LOCAL_OPERATIONS_PATH {
         if !is_local(&env) {
@@ -639,7 +648,10 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     let cookie_name = oauth_state_cookie(provider);
     response.headers_mut().append(
         "Set-Cookie",
-        &format!("{cookie_name}={state}; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=600"),
+        &format!(
+            "{cookie_name}={state}; HttpOnly; Secure; SameSite={}; Path=/auth; Max-Age=600",
+            session_cookie_same_site(env)
+        ),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
@@ -723,11 +735,14 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     let mut response = redirect_response(&redirect)?;
     response.headers_mut().append(
         "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age={SESSION_SECONDS}"),
+        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)),
     )?;
     response.headers_mut().append(
         "Set-Cookie",
-        &format!("{cookie_name}=; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=0"),
+        &format!(
+            "{cookie_name}=; HttpOnly; Secure; SameSite={}; Path=/auth; Max-Age=0",
+            session_cookie_same_site(env)
+        ),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
@@ -874,19 +889,46 @@ fn configured_base_url(env: &Env, variable: &str) -> Result<String> {
     let raw = env.var(variable)?.to_string();
     let url = worker::Url::parse(raw.trim())
         .map_err(|_| worker::Error::RustError("OAuth URL inválida".to_owned()))?;
+    let preview_prefix = env
+        .var("PREVIEW_PATH_PREFIX")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let is_preview = env
+        .var("APP_ENV")
+        .is_ok_and(|value| value.to_string() == "preview");
     let local = is_local(env)
         && (url.host_str() == Some("localhost") || url.host_str() == Some("127.0.0.1"));
+    let preview_path = is_preview
+        && variable == "PUBLIC_API_URL"
+        && crate::normalize_preview_path(&preview_prefix, &preview_prefix) == Some("/")
+        && url.path() == preview_prefix;
     if (url.scheme() != "https" && !(local && url.scheme() == "http"))
         || url.host_str().is_none()
         || url.username() != ""
         || url.password().is_some()
-        || url.path() != "/"
+        || (url.path() != "/" && !preview_path)
         || url.query().is_some()
         || url.fragment().is_some()
     {
         return Err(worker::Error::RustError("OAuth URL inválida".to_owned()));
     }
-    Ok(url.origin().ascii_serialization())
+    let origin = url.origin().ascii_serialization();
+    Ok(if preview_path {
+        format!("{origin}{preview_prefix}")
+    } else {
+        origin
+    })
+}
+
+fn session_cookie_same_site(env: &Env) -> &'static str {
+    if env
+        .var("APP_ENV")
+        .is_ok_and(|value| value.to_string() == "preview")
+    {
+        "None"
+    } else {
+        "Lax"
+    }
 }
 
 fn oauth_state_cookie(provider: OAuthProvider) -> &'static str {
@@ -1153,7 +1195,7 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
         csrf_token: Some(csrf_token),
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut().append("Set-Cookie", &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age={SESSION_SECONDS}"))?;
+    response.headers_mut().append("Set-Cookie", &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)))?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -1325,7 +1367,7 @@ async fn handle_local_test_session(mut request: Request, env: &Env) -> Result<Re
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().append(
         "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age={SESSION_SECONDS}"),
+        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
@@ -1462,7 +1504,10 @@ async fn handle_logout(request: Request, env: &Env) -> Result<Response> {
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().append(
         "Set-Cookie",
-        &format!("{AUTH_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"),
+        &format!(
+            "{AUTH_COOKIE}=; HttpOnly; Secure; SameSite={}; Path=/; Max-Age=0",
+            session_cookie_same_site(env)
+        ),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
@@ -2447,10 +2492,49 @@ async fn load_forum_posts(
         Some(value) => Some(decode_cursor(value).ok_or(ForumLoadError::InvalidPagination)?),
         None => None,
     };
+    let search = match query.q {
+        Some(value) => {
+            let value = value.trim();
+            if value.chars().count() < 2
+                || value.chars().count() > 100
+                || value.chars().any(char::is_control)
+            {
+                return Err(ForumLoadError::InvalidPagination);
+            }
+            Some(format!(
+                "%{}%",
+                value
+                    .replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            ))
+        }
+        None => None,
+    };
     let database = env.d1("DB").map_err(|_| ForumLoadError::Storage)?;
     let limit = D1Type::Integer((first + 1) as i32);
     let status = D1Type::Text("published");
-    let result = if let Some(cursor) = cursor.as_ref() {
+    let result = if let (Some(cursor), Some(search)) = (cursor.as_ref(), search.as_ref()) {
+        let published_at = D1Type::Text(&cursor.published_at);
+        let post_id = D1Type::Text(&cursor.post_id);
+        let search = D1Type::Text(search);
+        database
+            .prepare("SELECT id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (LOWER(title) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(body_markdown) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(author_display_name) LIKE LOWER(?2) ESCAPE '\\') AND (published_at < ?3 OR (published_at = ?3 AND id < ?4)) ORDER BY published_at DESC, id DESC LIMIT ?5")
+            .bind_refs([&status, &search, &published_at, &post_id, &limit])
+            .map_err(|_| ForumLoadError::Storage)?
+            .all()
+            .await
+            .map_err(|_| ForumLoadError::Storage)?
+    } else if let Some(search) = search.as_ref() {
+        let search = D1Type::Text(search);
+        database
+            .prepare("SELECT id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (LOWER(title) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(body_markdown) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(author_display_name) LIKE LOWER(?2) ESCAPE '\\') ORDER BY published_at DESC, id DESC LIMIT ?3")
+            .bind_refs([&status, &search, &limit])
+            .map_err(|_| ForumLoadError::Storage)?
+            .all()
+            .await
+            .map_err(|_| ForumLoadError::Storage)?
+    } else if let Some(cursor) = cursor.as_ref() {
         let published_at = D1Type::Text(&cursor.published_at);
         let post_id = D1Type::Text(&cursor.post_id);
         database

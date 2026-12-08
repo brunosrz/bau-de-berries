@@ -5,7 +5,8 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Eye, EyeOff, Search } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
@@ -61,11 +62,21 @@ function ForumPage() {
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [emailResult, setEmailResult] = useState<string | null>(null);
   const [emailMode, setEmailMode] = useState<'login' | 'register'>('login');
+  const [showPassword, setShowPassword] = useState(false);
+  const [emailFormError, setEmailFormError] = useState<string | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [activeSearch, setActiveSearch] = useState('');
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('signup') === '1') {
+      setEmailMode('register');
+    }
+  }, []);
   const [postBodyMarkdown, setPostBodyMarkdown] = useState('');
   const postBodyRef = useRef<HTMLTextAreaElement>(null);
   const posts = useInfiniteQuery({
-    queryKey: ['forum-posts'],
-    queryFn: ({ pageParam }) => getForumPosts({ first: 5, after: pageParam }),
+    queryKey: ['forum-posts', activeSearch],
+    queryFn: ({ pageParam }) =>
+      getForumPosts({ first: 10, after: pageParam, search: activeSearch }),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) =>
       lastPage.pageInfo.hasNextPage ? lastPage.pageInfo.endCursor : undefined,
@@ -115,12 +126,21 @@ function ForumPage() {
   const apiOrigin = new URL(
     import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql',
   ).origin;
-  const googleAuthUrl = `${apiOrigin}/auth/google/start?ageConfirmed=1`;
-  const githubAuthUrl = `${apiOrigin}/auth/github/start?ageConfirmed=1`;
+  const apiPath = new URL(
+    import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql',
+  ).pathname
+    .replace(/\/$/, '')
+    .replace(/\/graphql$/, '');
+  const googleAuthUrl = `${apiOrigin}${apiPath}/auth/google/start?ageConfirmed=1`;
+  const githubAuthUrl = `${apiOrigin}${apiPath}/auth/github/start?ageConfirmed=1`;
 
   return (
     <main className="min-h-screen bg-[#09090b] text-white">
-      <SiteHeader activePath="/forum" />
+      <SiteHeader
+        activePath="/forum"
+        onForumLoginClick={() => setEmailMode('login')}
+        onForumRegisterClick={() => setEmailMode('register')}
+      />
       <section className="mx-auto max-w-5xl px-5 py-12 sm:px-8 sm:py-16">
         <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
           {m.page_forum_kicker()}
@@ -138,7 +158,10 @@ function ForumPage() {
           </p>
         </div>
 
-        <section className="mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-6">
+        <section
+          id="forum-auth"
+          className="mt-8 scroll-mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-6"
+        >
           {session.isLoading ? (
             <p className="text-sm text-white/55" role="status">
               {m.forum_loading()}
@@ -234,8 +257,17 @@ function ForumPage() {
                   const email = String(data.get('email') ?? '');
                   const password = String(data.get('password') ?? '');
                   if (emailMode === 'login') {
+                    setEmailFormError(null);
                     emailPasswordLogin.mutate({ email, password });
                   } else {
+                    const confirmation = String(
+                      data.get('passwordConfirmation') ?? '',
+                    );
+                    if (password !== confirmation) {
+                      setEmailFormError(m.forum_password_confirmation_error());
+                      return;
+                    }
+                    setEmailFormError(null);
                     emailRegister.mutate({
                       email,
                       password,
@@ -274,20 +306,53 @@ function ForumPage() {
                 </label>
                 <label className="text-sm text-white/70">
                   {m.forum_password_label()}
-                  <input
-                    name="password"
-                    type="password"
-                    autoComplete={
-                      emailMode === 'login'
-                        ? 'current-password'
-                        : 'new-password'
-                    }
-                    required
-                    minLength={12}
-                    maxLength={1024}
-                    className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white"
-                  />
+                  <span className="mt-2 flex min-h-11 overflow-hidden rounded-xl border border-white/15 bg-black/25 focus-within:border-sky-200/60">
+                    <input
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={
+                        emailMode === 'login'
+                          ? 'current-password'
+                          : 'new-password'
+                      }
+                      required
+                      minLength={12}
+                      maxLength={1024}
+                      className="min-w-0 flex-1 bg-transparent px-3 text-white outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      aria-label={
+                        showPassword
+                          ? m.forum_password_hide()
+                          : m.forum_password_show()
+                      }
+                      aria-pressed={showPassword}
+                      className="grid w-11 shrink-0 place-items-center text-white/60 hover:text-white"
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} aria-hidden="true" />
+                      ) : (
+                        <Eye size={18} aria-hidden="true" />
+                      )}
+                    </button>
+                  </span>
                 </label>
+                {emailMode === 'register' ? (
+                  <label className="text-sm text-white/70">
+                    {m.forum_password_confirmation_label()}
+                    <input
+                      name="passwordConfirmation"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={12}
+                      maxLength={1024}
+                      className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white"
+                    />
+                  </label>
+                ) : null}
                 <button
                   type="submit"
                   disabled={
@@ -314,9 +379,11 @@ function ForumPage() {
                   ? m.forum_email_create_account()
                   : m.forum_email_existing_account()}
               </button>
-              {emailRegister.isError || emailPasswordLogin.isError ? (
+              {emailFormError ||
+              emailRegister.isError ||
+              emailPasswordLogin.isError ? (
                 <p role="alert" className="mt-3 text-sm text-rose-200">
-                  {m.forum_action_error()}
+                  {emailFormError ?? m.forum_action_error()}
                 </p>
               ) : null}
               {emailResult ? (
@@ -426,6 +493,56 @@ function ForumPage() {
           </form>
         ) : null}
 
+        <form
+          role="search"
+          className="mt-10 flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[.025] p-4 sm:flex-row"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const query = searchText.trim();
+            setActiveSearch(query.length >= 2 ? query : '');
+          }}
+        >
+          <label className="sr-only" htmlFor="forum-search">
+            {m.forum_search_label()}
+          </label>
+          <span className="flex min-h-12 flex-1 items-center gap-3 rounded-xl border border-white/15 bg-black/25 px-4 text-white/45">
+            <Search size={18} aria-hidden="true" />
+            <input
+              id="forum-search"
+              type="search"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              placeholder={m.forum_search_placeholder()}
+              minLength={2}
+              maxLength={100}
+              className="w-full bg-transparent text-sm text-white outline-none placeholder:text-white/40"
+            />
+          </span>
+          <button
+            type="submit"
+            className="min-h-12 rounded-xl bg-white px-5 text-sm font-semibold text-zinc-950"
+          >
+            {m.forum_search_button()}
+          </button>
+          {activeSearch ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchText('');
+                setActiveSearch('');
+              }}
+              className="min-h-12 rounded-xl border border-white/15 px-4 text-sm text-white/75"
+            >
+              {m.forum_search_clear()}
+            </button>
+          ) : null}
+        </form>
+        {activeSearch ? (
+          <p className="mt-3 text-sm text-white/55">
+            {m.forum_search_results({ query: activeSearch })}
+          </p>
+        ) : null}
+
         {posts.isPending ? (
           <p className="mt-12 text-sm text-white/55" role="status">
             {m.forum_loading()}
@@ -446,7 +563,7 @@ function ForumPage() {
             <div className="mt-12 space-y-5">
               {posts.data.pages.flatMap((page) => page.nodes).length === 0 ? (
                 <p className="rounded-2xl border border-white/10 bg-white/[.025] p-6 text-sm text-white/60">
-                  {m.forum_empty()}
+                  {activeSearch ? m.forum_search_empty() : m.forum_empty()}
                 </p>
               ) : (
                 posts.data.pages

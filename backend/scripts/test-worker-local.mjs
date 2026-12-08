@@ -212,6 +212,30 @@ async function main() {
       `Public forum first page or profile fields failed: ${JSON.stringify(forumPage)}`,
     );
   }
+  const searchResponse = await fetch(
+    `${baseUrl}/forum/posts?q=${encodeURIComponent('recente')}`,
+  );
+  const searchPage = await searchResponse.json();
+  if (
+    searchResponse.status !== 200 ||
+    searchPage.nodes.length !== 1 ||
+    searchPage.nodes[0].id !== '00000000-0000-4000-8000-000000000001'
+  ) {
+    throw new Error(
+      `Forum search did not find a public title/body match: ${JSON.stringify(searchPage)}`,
+    );
+  }
+  const hiddenSearchResponse = await fetch(
+    `${baseUrl}/forum/posts?q=${encodeURIComponent('oculta')}`,
+  );
+  const hiddenSearchPage = await hiddenSearchResponse.json();
+  if (hiddenSearchPage.nodes.length !== 0) {
+    throw new Error('Forum search exposed a hidden post');
+  }
+  const tooShortSearch = await fetch(`${baseUrl}/forum/posts?q=x`);
+  if (tooShortSearch.status !== 400) {
+    throw new Error('Forum search accepted a one-character query');
+  }
   const forumNextResponse = await fetch(
     `${baseUrl}/forum/posts?first=1&after=${encodeURIComponent(forumFirst.pageInfo.endCursor)}`,
   );
