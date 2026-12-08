@@ -70,9 +70,9 @@ pnpm cf:deploy
 
 O deploy usa o ambiente base de produção. `pnpm cf:dev` seleciona o ambiente local explicitamente. O Worker local carrega a migration automaticamente; `pnpm cf:d1:migrate:local` também pode ser usado para aplicar ou conferir migrations antes do teste. O ID `1001` do rate limiter em `wrangler.toml` precisa ser único na conta Cloudflare; escolha outro inteiro se ele já estiver em uso.
 
-## CI
+## CI e deploy manual
 
-O workflow `Quality and deploy` publica a API em `main` depois dos checks e cria um Worker, D1 e bucket R2 isolados para cada PR interno. Configure os secrets de Actions `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`; para login OAuth, configure também `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_CLIENT_ID` e `GITHUB_OAUTH_CLIENT_SECRET`. Os secrets OAuth preenchidos são sincronizados ao Worker por `wrangler secret bulk`; campos vazios não apagam valores já configurados. O alvo local `scons cloudflare-prod` aplica migrations e publica o Worker de produção; `scons cloudflare-preview` publica a API associada ao ID do PR.
+O workflow `Quality checks` executa checks em pull requests para qualquer branch e em pushes para `main`/`master`. Ele não recebe secrets e não publica deployments. Faça deploy manualmente pela máquina configurada: `scons cloudflare-prod` aplica migrations e publica produção; `scons cloudflare-preview PREVIEW_ID=<n>` publica o Worker isolado no ID informado. O alvo combinado `scons preview PREVIEW_ID=<n>` publica também o site Vercel com o mesmo ID.
 
 `R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY` são credenciais opcionais para clientes externos que usam a API S3 do R2. A API Rust usa o binding `OBJECTS`; não coloque essas chaves nos secrets do Worker ou do GitHub Actions.
 

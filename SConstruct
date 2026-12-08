@@ -3,19 +3,21 @@
 Local commands (from the repository root):
     scons                         show targets
     scons quality                 run the repository quality checks
-    scons cloudflare-preview      build and deploy an isolated PR API
+    scons cloudflare-preview PREVIEW_ID=123  deploy and smoke-test an isolated API
     scons cloudflare-prod         sync OAuth secrets, migrate D1 and deploy API
     scons vercel-env-sync         sync public build envs into Vercel
     scons vercel-preview          sync Preview envs, build and deploy a preview
     scons vercel-prod             sync Preview/Production envs and deploy production
 
-SCons reads the shell environment first and fills missing values from the
-ignored .env file. Secret values are passed through stdin; they are never added
-to a command line, generated config, log file or repository file.
+SCons reads the ignored .env file, then applies shell values and explicit
+NAME=value arguments (highest priority). Deploys are initiated manually.
+Secret values are passed through stdin; they are never added to a command line,
+generated config, log file or repository file.
 """
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -54,7 +56,7 @@ def _dotenv_values(path):
 
 
 DOTENV_VALUES = _dotenv_values(DOTENV)
-CONFIG = {**DOTENV_VALUES, **os.environ}
+CONFIG = {**DOTENV_VALUES, **os.environ, **ARGUMENTS}
 PNPM = shutil.which("pnpm") or "pnpm"
 VERCEL = shutil.which("vercel") or "vercel"
 
@@ -99,7 +101,8 @@ Baú de Berries — SCons
     scons quality                 i18n, format, lint, typecheck, build e testes Rust/Worker
 
   Cloudflare Workers
-    scons cloudflare-preview      provisiona Worker/D1/R2 isolados para GITHUB_PR_NUMBER
+    scons cloudflare-preview PREVIEW_ID=123  publica e testa a API isolada
+    scons preview PREVIEW_ID=123  publica API e site usando o mesmo ID
     scons cloudflare-prod         sincroniza secrets OAuth, aplica migrations e publica api.baudeberries.com
 
   Vercel
@@ -183,12 +186,41 @@ def _action_cloudflare_prod(target, source, env):
 
 
 def _action_cloudflare_preview(target, source, env):
-    _require(
-        ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "GITHUB_PR_NUMBER"),
-        "Cloudflare preview",
+    _deploy_cloudflare_preview(_preview_id())
+
+
+def _preview_id():
+    preview_id = (
+        CONFIG.get("PREVIEW_ID", "").strip()
+        or CONFIG.get("GITHUB_PR_NUMBER", "").strip()
+        or CONFIG.get("VERCEL_GIT_PULL_REQUEST_ID", "").strip()
     )
+    if not re.fullmatch(r"[1-9][0-9]*", preview_id):
+        raise SystemExit("Informe PREVIEW_ID=<número> para publicar o preview associado.")
+    return preview_id
+
+
+def _deploy_cloudflare_preview(preview_id):
+    _require(("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"), "Cloudflare preview")
     _run([PNPM, "cf:build"])
-    _run(["node", "backend/scripts/deploy-preview.mjs"])
+    _run(
+        ["node", "backend/scripts/deploy-preview.mjs"],
+        env={"GITHUB_PR_NUMBER": preview_id},
+    )
+    _run(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            'const id = process.env.GITHUB_PR_NUMBER; '
+            'const response = await fetch(`https://api-preview.baudeberries.com/pr-${id}/forum/posts?first=1`); '
+            'if (!response.ok) throw new Error(`API preview returned ${response.status}`); '
+            'const body = await response.json(); '
+            'if (!Array.isArray(body.nodes) || !body.pageInfo) throw new Error("API preview response shape is invalid"); '
+            'console.log(`API preview pr-${id} is responding`);',
+        ],
+        env={"GITHUB_PR_NUMBER": preview_id},
+    )
 
 
 def _check_vercel():
@@ -255,11 +287,11 @@ def _action_vercel_env_sync(target, source, env):
 
 
 def _action_vercel_preview(target, source, env):
+    _deploy_vercel_preview(_preview_id())
+
+
+def _deploy_vercel_preview(preview_id):
     _check_vercel()
-    if not CONFIG.get("VERCEL_GIT_PULL_REQUEST_ID", "").isdigit():
-        raise SystemExit(
-            "VERCEL_GIT_PULL_REQUEST_ID numérico é necessário para Preview."
-        )
     _sync_vercel_environment("preview")
     _run(
         [
@@ -267,10 +299,33 @@ def _action_vercel_preview(target, source, env):
             "pull",
             "--yes",
             "--environment=preview",
-        ]
+        ],
+        env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
     )
-    _run([VERCEL, "build"])
-    _run([VERCEL, "deploy", "--prebuilt", "--yes"])
+    _run([VERCEL, "build"], env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id})
+    _run(
+        [VERCEL, "deploy", "--prebuilt", "--yes"],
+        env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
+    )
+
+
+def _action_preview(target, source, env):
+    preview_id = _preview_id()
+    _require(
+        (
+            "CLOUDFLARE_ACCOUNT_ID",
+            "CLOUDFLARE_API_TOKEN",
+            "VERCEL_TOKEN",
+            "VERCEL_ORG_ID",
+            "VERCEL_PROJECT_ID",
+        ),
+        "Preview associado",
+    )
+    _check_cloudflare()
+    _check_vercel()
+    _run([VERCEL, "whoami"])
+    _deploy_cloudflare_preview(preview_id)
+    _deploy_vercel_preview(preview_id)
 
 
 def _action_vercel_prod(target, source, env):
@@ -306,6 +361,7 @@ targets = [
     Alias("cloudflare-secrets", [], _action_cloudflare_secrets),
     Alias("cloudflare-preview", [], _action_cloudflare_preview),
     Alias("cloudflare-prod", [], _action_cloudflare_prod),
+    Alias("preview", [], _action_preview),
     Alias("vercel-env-sync", [], _action_vercel_env_sync),
     Alias("vercel-preview", [], _action_vercel_preview),
     Alias("vercel-prod", [], _action_vercel_prod),
