@@ -8,7 +8,6 @@ const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 const pullRequestId = process.env.GITHUB_PR_NUMBER;
 const wranglerCommand = process.env.WRANGLER_COMMAND;
-const wranglerCommand = process.env.WRANGLER_COMMAND;
 if (!accountId || !apiToken || !/^\d+$/.test(pullRequestId ?? '')) {
   throw new Error(
     'Cloudflare credentials and a numeric GITHUB_PR_NUMBER are required.',
