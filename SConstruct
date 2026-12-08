@@ -8,7 +8,8 @@ Local commands (from the repository root):
     scons tests                   run Rust, GraphQL and local Worker tests
 
 SCons reads the ignored .env file, then applies shell values and explicit
-NAME=value arguments (highest priority). Deploys are initiated manually.
+NAME=value arguments (highest priority). Production and local deploys are
+manual; PR API previews are updated automatically by GitHub Actions.
 Secret values are passed through stdin; they are never added to a command line,
 generated config, log file or repository file.
 """
