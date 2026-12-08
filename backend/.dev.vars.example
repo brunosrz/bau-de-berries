@@ -1,0 +1,10 @@
+# Copie este arquivo para .dev.vars na raiz do repositório para testes locais.
+# Use credenciais de desenvolvimento diferentes das credenciais de produção.
+GOOGLE_OAUTH_CLIENT_ID=
+GOOGLE_OAUTH_CLIENT_SECRET=
+GITHUB_OAUTH_CLIENT_ID=
+GITHUB_OAUTH_CLIENT_SECRET=
+# O envio de confirmação usa o binding Cloudflare Email Service (EMAIL).
+EMAIL_FROM=contato@baudeberries.com
+PUBLIC_API_URL=http://localhost:8787
+PUBLIC_SITE_URL=http://localhost:5173

@@ -37,6 +37,22 @@ pnpm cf:dev
 
 O endpoint GraphQL local fica em `http://localhost:8787/graphql`. `pnpm cf:test:local` inicia o Worker local e verifica bindings D1/R2, rollback de batch, idempotência, transições e operações GraphQL automaticamente.
 
+### OAuth do fórum
+
+O `.env.example` lista `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_CLIENT_ID` e `GITHUB_OAUTH_CLIENT_SECRET`. Copie `backend/.dev.vars.example` para `.dev.vars` na raiz para que Wrangler passe as credenciais locais ao Worker; não as coloque em `VITE_*` nem faça commit desse arquivo. Use client IDs OAuth distintos entre desenvolvimento e produção.
+
+No [Google Cloud Console](https://console.cloud.google.com/auth/clients), crie um OAuth client do tipo **Web application** e cadastre os callbacks `http://localhost:8787/auth/google/callback` e `https://api.baudeberries.com/auth/google/callback`. A documentação oficial explica a criação do client, os redirect URIs exatos e o segredo, que deve ficar no servidor: [OAuth para aplicações web server](https://developers.google.com/identity/protocols/oauth2/web-server).
+
+No GitHub, abra **Settings → Developer settings → OAuth Apps → New OAuth App**, preencha o site e cadastre `http://localhost:8787/auth/github/callback` como **Authorization callback URL**. O GitHub permite um callback por OAuth App; crie outro app de produção com `https://api.baudeberries.com/auth/github/callback`, conforme [Creating an OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app).
+
+### Login por e-mail
+
+O login usa e-mail e senha; o cadastro exige confirmação do endereço por e-mail antes de liberar o acesso. As senhas são armazenadas com PBKDF2-HMAC-SHA256 (210 mil iterações e salt aleatório), e os tokens de confirmação são de uso único, armazenados como hash e expiram em 15 minutos. O Worker envia pelo binding nativo `EMAIL` do Cloudflare Email Service, com remetente `EMAIL_FROM` (`contato@baudeberries.com`); não é necessária chave de provedor externo.
+
+O domínio `baudeberries.com` já foi habilitado no Cloudflare Email Sending e seus registros de envio foram criados. A documentação confirma que o binding envia e-mails transacionais diretamente de Workers. A API da conta indicou que o plano atual restringe o envio a destinatários verificados; o endereço `contato@baudeberries.com` foi solicitado como destinatário de teste e precisa ser confirmado no e-mail recebido. Até essa confirmação (ou uma mudança de plano que permita destinatários arbitrários), a entrega de cadastro para endereços não verificados ficará bloqueada pela conta Cloudflare. Consulte [a API de envio do Worker](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/), [a configuração de domínio remetente](https://developers.cloudflare.com/email-service/get-started/send-emails/) e [os limites de destinatários](https://developers.cloudflare.com/email-service/platform/limits/). Localmente, o Worker retorna um link de confirmação de teste e não envia e-mail.
+
+Para produção, grave cada valor em Cloudflare Workers Secrets (`wrangler secret put GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`). Configure os callbacks com o domínio real do Worker, sem curingas, e `PUBLIC_API_URL`/`PUBLIC_SITE_URL` como variables públicas do Worker. O arquivo `.env` local não configura secrets do runtime Wrangler.
+
 Depois do deploy, execute o smoke test remoto sem gravar dados de produto:
 
 ```bash

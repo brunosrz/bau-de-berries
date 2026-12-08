@@ -42,6 +42,20 @@ export type ForumPostsPage = {
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
 };
 
+export type ForumSession = {
+  account: { id: string; displayName: string; avatarUrl: string | null } | null;
+  csrfToken: string | null;
+};
+
+export type ForumComment = {
+  id: string;
+  postId: string;
+  bodyMarkdown: string;
+  authorDisplayName: string;
+  authorAvatarUrl: string | null;
+  createdAt: string;
+};
+
 const apiEndpoint =
   import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql';
 
@@ -64,6 +78,165 @@ export async function getForumPosts(variables: {
   return value;
 }
 
+export async function getForumSession(): Promise<ForumSession> {
+  const response = await fetch(`${forumApiBase()}/auth/session`, {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok)
+    throw new Error(`Session request failed: ${response.status}`);
+  const value: unknown = await response.json();
+  if (!isForumSession(value)) throw new Error('Invalid session response');
+  return value;
+}
+
+export async function startLocalForumSession(
+  account: 'alice' | 'bob',
+): Promise<ForumSession> {
+  const response = await fetch(`${forumApiBase()}/__local/test-session`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ account }),
+  });
+  if (!response.ok) throw new Error(`Local session failed: ${response.status}`);
+  const value: unknown = await response.json();
+  if (!isForumSession(value)) throw new Error('Invalid session response');
+  return value;
+}
+
+export async function registerEmailForumAccount(input: {
+  email: string;
+  password: string;
+  displayName: string;
+  ageConfirmed: boolean;
+  confirmationSubject: string;
+  confirmationBody: string;
+}): Promise<{ localVerifyUrl: string | null }> {
+  const response = await fetch(`${forumApiBase()}/auth/email/register`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw new Error(`Email login failed: ${response.status}`);
+  const value: unknown = await response.json();
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('ok' in value) ||
+    value.ok !== true ||
+    !('localVerifyUrl' in value) ||
+    (typeof value.localVerifyUrl !== 'string' && value.localVerifyUrl !== null)
+  )
+    throw new Error('Invalid email login response');
+  return { localVerifyUrl: value.localVerifyUrl };
+}
+
+export async function loginEmailForumAccount(input: {
+  email: string;
+  password: string;
+}): Promise<ForumSession> {
+  const response = await fetch(`${forumApiBase()}/auth/email/login`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw new Error(`Email login failed: ${response.status}`);
+  const value: unknown = await response.json();
+  if (!isForumSession(value) || !value.account || !value.csrfToken) {
+    throw new Error('Invalid email login response');
+  }
+  return value;
+}
+
+export async function createForumPost(
+  input: { title: string; bodyMarkdown: string; projectUrl?: string },
+  csrfToken: string,
+): Promise<string> {
+  const value = await forumWrite('/forum/posts', input, csrfToken);
+  if (!isCreatedId(value)) throw new Error('Invalid publication response');
+  return value.id;
+}
+
+export async function getForumComments(
+  postId: string,
+): Promise<ForumComment[]> {
+  const response = await fetch(
+    `${forumApiBase()}/forum/posts/${encodeURIComponent(postId)}/comments`,
+    { credentials: 'include', headers: { Accept: 'application/json' } },
+  );
+  if (!response.ok)
+    throw new Error(`Comments request failed: ${response.status}`);
+  const value: unknown = await response.json();
+  if (!isForumComments(value)) throw new Error('Invalid comments response');
+  return value;
+}
+
+export async function createForumComment(
+  postId: string,
+  bodyMarkdown: string,
+  csrfToken: string,
+): Promise<string> {
+  const value = await forumWrite(
+    `/forum/posts/${encodeURIComponent(postId)}/comments`,
+    { bodyMarkdown },
+    csrfToken,
+  );
+  if (!isCreatedId(value)) throw new Error('Invalid comment response');
+  return value.id;
+}
+
+export async function reportForumPost(
+  postId: string,
+  reason: string,
+  csrfToken: string,
+): Promise<string> {
+  const value = await forumWrite(
+    `/forum/posts/${encodeURIComponent(postId)}/report`,
+    { reason },
+    csrfToken,
+  );
+  if (!isCreatedId(value)) throw new Error('Invalid report response');
+  return value.id;
+}
+
+export async function logoutForumSession(csrfToken: string): Promise<void> {
+  const response = await fetch(`${forumApiBase()}/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'X-CSRF-Token': csrfToken },
+  });
+  if (!response.ok) throw new Error(`Logout failed: ${response.status}`);
+}
+
+async function forumWrite(
+  path: string,
+  body: object,
+  csrfToken: string,
+): Promise<unknown> {
+  const response = await fetch(`${forumApiBase()}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+    },
+    body: JSON.stringify(body),
+  });
+  const value: unknown = await response.json();
+  if (!response.ok) {
+    const code = isApiError(value) ? value.code : 'REQUEST_FAILED';
+    throw new Error(code);
+  }
+  return value;
+}
+
+function forumApiBase(): string {
+  return new URL(apiEndpoint).origin;
+}
+
 function isForumPostsPage(value: unknown): value is ForumPostsPage {
   if (!value || typeof value !== 'object') return false;
   const page = value as Partial<ForumPostsPage>;
@@ -83,5 +256,54 @@ function isForumPostsPage(value: unknown): value is ForumPostsPage {
     typeof page.pageInfo?.hasNextPage === 'boolean' &&
     (typeof page.pageInfo.endCursor === 'string' ||
       page.pageInfo.endCursor === null)
+  );
+}
+
+function isForumSession(value: unknown): value is ForumSession {
+  if (!value || typeof value !== 'object') return false;
+  const session = value as Partial<ForumSession>;
+  const account = session.account;
+  return (
+    (account === null ||
+      (typeof account === 'object' &&
+        typeof account.id === 'string' &&
+        typeof account.displayName === 'string' &&
+        (typeof account.avatarUrl === 'string' ||
+          account.avatarUrl === null))) &&
+    (typeof session.csrfToken === 'string' || session.csrfToken === null)
+  );
+}
+
+function isForumComments(value: unknown): value is ForumComment[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (comment) =>
+        typeof comment.id === 'string' &&
+        typeof comment.postId === 'string' &&
+        typeof comment.bodyMarkdown === 'string' &&
+        typeof comment.authorDisplayName === 'string' &&
+        (typeof comment.authorAvatarUrl === 'string' ||
+          comment.authorAvatarUrl === null) &&
+        typeof comment.createdAt === 'string',
+    )
+  );
+}
+
+function isCreatedId(value: unknown): value is { id: string } {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'id' in value &&
+    typeof value.id === 'string'
+  );
+}
+
+function isApiError(value: unknown): value is { code: string } {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'code' in value &&
+    typeof value.code === 'string'
   );
 }

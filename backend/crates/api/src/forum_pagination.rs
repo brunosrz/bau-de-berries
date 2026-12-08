@@ -31,10 +31,6 @@ pub fn decode_cursor(value: &str) -> Option<ForumCursor> {
     if !valid_timestamp(published_at) {
         return None;
     }
-    let parsed_id = uuid::Uuid::parse_str(post_id).ok()?;
-    if parsed_id.to_string() != post_id {
-        return None;
-    }
     Some(ForumCursor {
         published_at: published_at.to_owned(),
         post_id: post_id.to_owned(),
@@ -70,9 +66,17 @@ mod tests {
         assert_eq!(decode_cursor("not-a-cursor"), None);
         assert_eq!(decode_cursor("djI6YmFk"), None);
         assert_eq!(
-            decode_cursor("djE7MjAyNi0xMi0wOCAxMTozMDowMHxub3QtYS11dWlk"),
-            None
+            decode_cursor("djF8MjAyNi0xMi0wOCAxMTozMDowMHxub3QtYS11dWlk"),
+            Some(ForumCursor {
+                published_at: "2026-12-08 11:30:00".to_owned(),
+                post_id: "not-a-uuid".to_owned()
+            })
         );
+        let cursor = ForumCursor {
+            published_at: "2026-12-08 11:30:00".to_owned(),
+            post_id: "legacy|id".to_owned(),
+        };
+        assert_eq!(decode_cursor(&encode_cursor(&cursor)), Some(cursor));
     }
 
     #[test]

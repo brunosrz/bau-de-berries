@@ -1,11 +1,29 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { SiteHeader } from '../components/SiteHeader.js';
 import { createSeoHead } from '../lib/seo.js';
-import { getForumPosts } from '../lib/graphql/operations.js';
+import {
+  createForumComment,
+  createForumPost,
+  getForumComments,
+  getForumPosts,
+  getForumSession,
+  logoutForumSession,
+  loginEmailForumAccount,
+  registerEmailForumAccount,
+  reportForumPost,
+  startLocalForumSession,
+  type ForumSession,
+} from '../lib/graphql/operations.js';
 import { m } from '../paraglide/messages.js';
 import { getLocale } from '../paraglide/runtime.js';
 
@@ -37,6 +55,10 @@ export const Route = createFileRoute('/forum')({
 
 function ForumPage() {
   const isEnglish = getLocale() === 'en';
+  const queryClient = useQueryClient();
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [emailResult, setEmailResult] = useState<string | null>(null);
+  const [emailMode, setEmailMode] = useState<'login' | 'register'>('login');
   const posts = useInfiniteQuery({
     queryKey: ['forum-posts'],
     queryFn: ({ pageParam }) => getForumPosts({ first: 5, after: pageParam }),
@@ -44,6 +66,54 @@ function ForumPage() {
     getNextPageParam: (lastPage) =>
       lastPage.pageInfo.hasNextPage ? lastPage.pageInfo.endCursor : undefined,
   });
+  const session = useQuery({
+    queryKey: ['forum-session'],
+    queryFn: getForumSession,
+  });
+  const login = useMutation({
+    mutationFn: (account: 'alice' | 'bob') => startLocalForumSession(account),
+    onSuccess: (value) => queryClient.setQueryData(['forum-session'], value),
+  });
+  const emailRegister = useMutation({
+    mutationFn: registerEmailForumAccount,
+    onSuccess: ({ localVerifyUrl }) => setEmailResult(localVerifyUrl),
+  });
+  const emailPasswordLogin = useMutation({
+    mutationFn: loginEmailForumAccount,
+    onSuccess: (value) => queryClient.setQueryData(['forum-session'], value),
+  });
+  const logout = useMutation({
+    mutationFn: (csrfToken: string) => logoutForumSession(csrfToken),
+    onSuccess: () =>
+      queryClient.setQueryData<ForumSession>(['forum-session'], {
+        account: null,
+        csrfToken: null,
+      }),
+  });
+  const publish = useMutation({
+    mutationFn: ({
+      title,
+      bodyMarkdown,
+      projectUrl,
+      csrfToken,
+    }: {
+      title: string;
+      bodyMarkdown: string;
+      projectUrl?: string;
+      csrfToken: string;
+    }) => createForumPost({ title, bodyMarkdown, projectUrl }, csrfToken),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['forum-posts'] });
+    },
+  });
+  const currentAccount = session.data?.account ?? null;
+  const csrfToken = session.data?.csrfToken ?? null;
+  const apiOrigin = new URL(
+    import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql',
+  ).origin;
+  const googleAuthUrl = `${apiOrigin}/auth/google/start?ageConfirmed=1`;
+  const githubAuthUrl = `${apiOrigin}/auth/github/start?ageConfirmed=1`;
+  const contactSubject = encodeURIComponent(m.forum_contact_email_subject());
 
   return (
     <main className="min-h-screen bg-[#09090b] text-white">
@@ -61,7 +131,7 @@ function ForumPage() {
 
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <a
-            href="mailto:bruno.soarxz@gmail.com?subject=Projeto%20para%20o%20f%C3%B3rum"
+            href={`mailto:bruno.soarxz@gmail.com?subject=${contactSubject}`}
             className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-sky-100"
           >
             {m.forum_submit_project()}
@@ -73,6 +143,267 @@ function ForumPage() {
             {m.privacy_page_title()}
           </a>
         </div>
+
+        <section className="mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-6">
+          {session.isLoading ? (
+            <p className="text-sm text-white/55" role="status">
+              {m.forum_loading()}
+            </p>
+          ) : currentAccount && csrfToken ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {safeForumAvatarUrl(currentAccount.avatarUrl) ? (
+                  <img
+                    src={
+                      safeForumAvatarUrl(currentAccount.avatarUrl) ?? undefined
+                    }
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="size-10 rounded-full object-cover"
+                  />
+                ) : null}
+                <p className="text-sm text-white">
+                  {currentAccount.displayName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => logout.mutate(csrfToken)}
+                disabled={logout.isPending}
+                className="text-sm text-white/60 underline underline-offset-4"
+              >
+                {m.forum_logout()}
+              </button>
+            </div>
+          ) : (
+            <div>
+              <h2 className="text-lg font-semibold text-white">
+                {m.forum_signin_title()}
+              </h2>
+              <p className="mt-2 text-sm text-white/55">
+                {m.forum_login_required()}
+              </p>
+              <label className="mt-4 flex items-start gap-3 text-sm text-white/75">
+                <input
+                  type="checkbox"
+                  checked={ageConfirmed}
+                  onChange={(event) => setAgeConfirmed(event.target.checked)}
+                  className="mt-1 accent-sky-300"
+                />
+                {m.forum_age_confirmation()}
+              </label>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <a
+                  href={ageConfirmed ? googleAuthUrl : undefined}
+                  aria-disabled={!ageConfirmed}
+                  onClick={(event) => {
+                    if (!ageConfirmed) event.preventDefault();
+                  }}
+                  className={`rounded-full px-4 py-2.5 text-sm font-semibold ${ageConfirmed ? 'bg-white text-zinc-950' : 'cursor-not-allowed bg-white/10 text-white/35'}`}
+                >
+                  {m.forum_login_with_google()}
+                </a>
+                <a
+                  href={ageConfirmed ? githubAuthUrl : undefined}
+                  aria-disabled={!ageConfirmed}
+                  onClick={(event) => {
+                    if (!ageConfirmed) event.preventDefault();
+                  }}
+                  className={`rounded-full border px-4 py-2.5 text-sm ${ageConfirmed ? 'border-white/20 text-white' : 'cursor-not-allowed border-white/10 text-white/35'}`}
+                >
+                  {m.forum_login_with_github()}
+                </a>
+                {import.meta.env.DEV ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => login.mutate('alice')}
+                      className="rounded-full border border-amber-200/20 px-4 py-2.5 text-sm text-amber-100"
+                    >
+                      {m.forum_local_login_alice()}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => login.mutate('bob')}
+                      className="rounded-full border border-amber-200/20 px-4 py-2.5 text-sm text-amber-100"
+                    >
+                      {m.forum_local_login_bob()}
+                    </button>
+                  </>
+                ) : null}
+              </div>
+              <form
+                className="mt-5 grid gap-3 border-t border-white/10 pt-5 sm:grid-cols-[1fr_1fr_auto]"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const data = new FormData(event.currentTarget);
+                  const email = String(data.get('email') ?? '');
+                  const password = String(data.get('password') ?? '');
+                  if (emailMode === 'login') {
+                    emailPasswordLogin.mutate({ email, password });
+                  } else {
+                    emailRegister.mutate({
+                      email,
+                      password,
+                      displayName: String(data.get('displayName') ?? ''),
+                      ageConfirmed,
+                      confirmationSubject: m.forum_email_confirmation_subject(),
+                      confirmationBody: m.forum_email_confirmation_body({
+                        verificationUrl: '{verificationUrl}',
+                      }),
+                    });
+                  }
+                }}
+              >
+                {emailMode === 'register' ? (
+                  <label className="text-sm text-white/70">
+                    {m.forum_display_name_label()}
+                    <input
+                      name="displayName"
+                      autoComplete="name"
+                      required
+                      maxLength={80}
+                      className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white"
+                    />
+                  </label>
+                ) : null}
+                <label className="text-sm text-white/70">
+                  {m.forum_email_label()}
+                  <input
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    maxLength={254}
+                    className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white"
+                  />
+                </label>
+                <label className="text-sm text-white/70">
+                  {m.forum_password_label()}
+                  <input
+                    name="password"
+                    type="password"
+                    autoComplete={
+                      emailMode === 'login'
+                        ? 'current-password'
+                        : 'new-password'
+                    }
+                    required
+                    minLength={12}
+                    maxLength={1024}
+                    className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={
+                    (emailMode === 'register' && !ageConfirmed) ||
+                    emailRegister.isPending ||
+                    emailPasswordLogin.isPending
+                  }
+                  className="self-end rounded-full border border-white/20 px-4 py-3 text-sm text-white disabled:opacity-40"
+                >
+                  {emailMode === 'login'
+                    ? m.forum_email_login()
+                    : m.forum_email_register()}
+                </button>
+              </form>
+              <button
+                type="button"
+                onClick={() => {
+                  setEmailMode(emailMode === 'login' ? 'register' : 'login');
+                  setEmailResult(null);
+                }}
+                className="mt-3 text-sm text-sky-200 underline underline-offset-4"
+              >
+                {emailMode === 'login'
+                  ? m.forum_email_create_account()
+                  : m.forum_email_existing_account()}
+              </button>
+              {emailRegister.isError || emailPasswordLogin.isError ? (
+                <p role="alert" className="mt-3 text-sm text-rose-200">
+                  {m.forum_action_error()}
+                </p>
+              ) : null}
+              {emailResult ? (
+                <p role="status" className="mt-3 text-sm text-emerald-200">
+                  {m.forum_email_sent()}{' '}
+                  {import.meta.env.DEV ? (
+                    <a className="underline" href={emailResult}>
+                      {m.forum_email_test_link()}
+                    </a>
+                  ) : null}
+                </p>
+              ) : null}
+            </div>
+          )}
+        </section>
+
+        {currentAccount && csrfToken ? (
+          <form
+            className="mt-5 rounded-2xl border border-sky-200/15 bg-sky-200/[.035] p-5 sm:p-6"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const data = new FormData(form);
+              const projectUrl = String(data.get('projectUrl') ?? '').trim();
+              publish.mutate(
+                {
+                  title: String(data.get('title') ?? ''),
+                  bodyMarkdown: String(data.get('bodyMarkdown') ?? ''),
+                  ...(projectUrl ? { projectUrl } : {}),
+                  csrfToken,
+                },
+                { onSuccess: () => form.reset() },
+              );
+            }}
+          >
+            <h2 className="text-lg font-semibold text-white">
+              {m.forum_publish()}
+            </h2>
+            <label className="mt-4 block text-sm text-white/70">
+              {m.forum_post_title_label()}
+              <input
+                name="title"
+                required
+                maxLength={120}
+                className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white outline-none focus:border-sky-200/60"
+              />
+            </label>
+            <label className="mt-4 block text-sm text-white/70">
+              {m.forum_post_body_label()}
+              <textarea
+                name="bodyMarkdown"
+                required
+                maxLength={10000}
+                rows={7}
+                className="mt-2 w-full rounded-xl border border-white/15 bg-black/25 p-3 text-white outline-none focus:border-sky-200/60"
+              />
+            </label>
+            <label className="mt-4 block text-sm text-white/70">
+              {m.forum_post_project_url_label()}
+              <input
+                name="projectUrl"
+                type="url"
+                pattern="https://.*"
+                maxLength={2048}
+                className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white outline-none focus:border-sky-200/60"
+              />
+            </label>
+            {publish.isError ? (
+              <p className="mt-3 text-sm text-rose-200" role="alert">
+                {m.forum_load_error()}
+              </p>
+            ) : null}
+            <button
+              type="submit"
+              disabled={publish.isPending}
+              className="mt-5 rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950 disabled:opacity-50"
+            >
+              {m.forum_publish()}
+            </button>
+          </form>
+        ) : null}
 
         {posts.isPending ? (
           <p className="mt-12 text-sm text-white/55" role="status">
@@ -106,9 +437,12 @@ function ForumPage() {
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="flex items-start gap-3">
-                          {post.authorAvatarUrl ? (
+                          {safeForumAvatarUrl(post.authorAvatarUrl) ? (
                             <img
-                              src={post.authorAvatarUrl}
+                              src={
+                                safeForumAvatarUrl(post.authorAvatarUrl) ??
+                                undefined
+                              }
                               alt=""
                               loading="lazy"
                               referrerPolicy="no-referrer"
@@ -152,12 +486,6 @@ function ForumPage() {
                               {m.forum_view_project()}
                             </a>
                           ) : null}
-                          <a
-                            href={`mailto:bruno.soarxz@gmail.com?subject=${encodeURIComponent(`Denúncia de publicação: ${post.title}`)}&body=${encodeURIComponent(`Publicação: ${post.id}\nMotivo da denúncia: `)}`}
-                            className="text-sm text-white/50 underline underline-offset-4 hover:text-white"
-                          >
-                            {m.forum_report_post()}
-                          </a>
                         </div>
                       </div>
                       <div className="forum-prose mt-6">
@@ -215,6 +543,11 @@ function ForumPage() {
                           {post.bodyMarkdown}
                         </ReactMarkdown>
                       </div>
+                      <ForumConversation
+                        postId={post.id}
+                        account={currentAccount}
+                        csrfToken={csrfToken}
+                      />
                     </article>
                   ))
               )}
@@ -236,4 +569,184 @@ function ForumPage() {
       </section>
     </main>
   );
+}
+
+function ForumConversation({
+  postId,
+  account,
+  csrfToken,
+}: {
+  postId: string;
+  account: ForumSession['account'];
+  csrfToken: string | null;
+}) {
+  const queryClient = useQueryClient();
+  const comments = useQuery({
+    queryKey: ['forum-comments', postId],
+    queryFn: () => getForumComments(postId),
+  });
+  const commentMutation = useMutation({
+    mutationFn: (bodyMarkdown: string) =>
+      createForumComment(postId, bodyMarkdown, csrfToken ?? ''),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ['forum-comments', postId],
+      });
+    },
+  });
+  const reportMutation = useMutation({
+    mutationFn: (reason: string) =>
+      reportForumPost(postId, reason, csrfToken ?? ''),
+  });
+  const reportSubject = encodeURIComponent(m.forum_report_email_subject());
+  const reportBody = encodeURIComponent(m.forum_report_email_body());
+
+  return (
+    <section className="mt-8 border-t border-white/10 pt-5">
+      <h3 className="text-sm font-semibold text-white">
+        {m.forum_comments_title()}
+      </h3>
+      {comments.isPending ? (
+        <p className="mt-3 text-xs text-white/45" role="status">
+          {m.forum_loading()}
+        </p>
+      ) : comments.isError ? (
+        <p className="mt-3 text-xs text-rose-200" role="alert">
+          {m.forum_load_error()}
+        </p>
+      ) : comments.data.length === 0 ? (
+        <p className="mt-3 text-xs text-white/45">{m.forum_no_comments()}</p>
+      ) : (
+        <ul className="mt-4 space-y-4">
+          {comments.data.map((comment) => (
+            <li key={comment.id} className="border-l border-white/10 pl-4">
+              <p className="text-xs text-white/45">
+                {comment.authorDisplayName} ·{' '}
+                {new Intl.DateTimeFormat(
+                  getLocale() === 'en' ? 'en' : 'pt-BR',
+                  {
+                    dateStyle: 'medium',
+                  },
+                ).format(new Date(`${comment.createdAt.replace(' ', 'T')}Z`))}
+              </p>
+              <div className="forum-prose mt-1">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  rehypePlugins={[rehypeSanitize]}
+                >
+                  {comment.bodyMarkdown}
+                </ReactMarkdown>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {account && csrfToken ? (
+        <div className="mt-5 grid gap-4 lg:grid-cols-2">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const data = new FormData(form);
+              commentMutation.mutate(String(data.get('comment') ?? ''), {
+                onSuccess: () => form.reset(),
+              });
+            }}
+          >
+            <label className="block text-xs text-white/60">
+              {m.forum_comment_label()}
+              <textarea
+                name="comment"
+                required
+                maxLength={5000}
+                rows={3}
+                className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 p-3 text-sm text-white outline-none focus:border-sky-200/50"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={commentMutation.isPending}
+              className="mt-2 rounded-full border border-white/15 px-4 py-2 text-xs text-white disabled:opacity-50"
+            >
+              {m.forum_comment_submit()}
+            </button>
+            {commentMutation.isSuccess ? (
+              <p className="mt-2 text-xs text-emerald-200" role="status">
+                {m.forum_comment_success()}
+              </p>
+            ) : null}
+            {commentMutation.isError ? (
+              <p className="mt-2 text-xs text-rose-200" role="alert">
+                {m.forum_action_error()}
+              </p>
+            ) : null}
+          </form>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const data = new FormData(form);
+              reportMutation.mutate(String(data.get('reason') ?? ''), {
+                onSuccess: () => form.reset(),
+              });
+            }}
+          >
+            <label className="block text-xs text-white/60">
+              {m.forum_report_reason_label()}
+              <textarea
+                name="reason"
+                required
+                minLength={5}
+                maxLength={1000}
+                rows={3}
+                className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 p-3 text-sm text-white outline-none focus:border-sky-200/50"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={reportMutation.isPending}
+              className="mt-2 rounded-full border border-rose-200/20 px-4 py-2 text-xs text-rose-100 disabled:opacity-50"
+            >
+              {m.forum_report_submit()}
+            </button>
+            {reportMutation.isSuccess ? (
+              <p className="mt-2 text-xs text-emerald-200" role="status">
+                {m.forum_report_success()}
+              </p>
+            ) : null}
+            {reportMutation.isError ? (
+              <p className="mt-2 text-xs text-rose-200" role="alert">
+                {m.forum_action_error()}
+              </p>
+            ) : null}
+          </form>
+        </div>
+      ) : (
+        <a
+          href={`mailto:bruno.soarxz@gmail.com?subject=${reportSubject}&body=${reportBody}`}
+          className="mt-4 inline-block text-xs text-white/45 underline underline-offset-4"
+        >
+          {m.forum_report_post()}
+        </a>
+      )}
+    </section>
+  );
+}
+
+function safeForumAvatarUrl(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    const approvedHosts = new Set([
+      'lh3.googleusercontent.com',
+      'avatars.githubusercontent.com',
+      'github.com',
+    ]);
+    return url.protocol === 'https:' && approvedHosts.has(url.hostname)
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
 }
