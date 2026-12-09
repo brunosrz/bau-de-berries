@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   Compass,
   ExternalLink,
@@ -5,7 +6,10 @@ import {
   Globe2,
   House,
   Search,
+  Bell,
   UserRound,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
@@ -14,15 +18,28 @@ type ForumSidebarProps = {
   signedIn: boolean;
   onLoginClick: () => void;
   onRegisterClick: () => void;
+  profileHref: string | null;
 };
 
 export function ForumSidebar({
   signedIn,
   onLoginClick,
   onRegisterClick,
+  profileHref,
 }: ForumSidebarProps) {
   const locale = getLocale();
   const nextLocale = locale === 'pt' ? 'en' : 'pt';
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem('baudeberries-forum-theme');
+    if (saved === 'light' || saved === 'dark') setTheme(saved);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem('baudeberries-forum-theme', theme);
+  }, [theme]);
 
   return (
     <aside className="border-b border-white/10 bg-[#0d0d10] px-4 py-4 lg:sticky lg:top-0 lg:h-screen lg:border-r lg:border-b-0 lg:px-5 lg:py-7">
@@ -80,27 +97,44 @@ export function ForumSidebar({
           {m.forum_nav_search()}
         </a>
         <a
+          href="#forum-notifications"
+          className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
+        >
+          <Bell size={17} aria-hidden="true" />
+          {m.forum_nav_notifications()}
+        </a>
+        <a
           href={signedIn ? '#forum-composer' : '#forum-auth'}
           className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
         >
           <FilePlus2 size={17} aria-hidden="true" />
           {m.forum_nav_publish()}
         </a>
-        <button
-          type="button"
-          onClick={
-            signedIn
-              ? () =>
-                  document
-                    .getElementById('forum-auth')
-                    ?.scrollIntoView({ behavior: 'smooth' })
-              : onLoginClick
-          }
-          className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
-        >
-          <UserRound size={17} aria-hidden="true" />
-          {signedIn ? m.forum_nav_account() : m.forum_nav_sign_in()}
-        </button>
+        {signedIn && profileHref ? (
+          <a
+            href={profileHref}
+            className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
+          >
+            <UserRound size={17} aria-hidden="true" />
+            {m.forum_nav_profile()}
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={
+              signedIn
+                ? () =>
+                    document
+                      .getElementById('forum-auth')
+                      ?.scrollIntoView({ behavior: 'smooth' })
+                : onLoginClick
+            }
+            className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
+          >
+            <UserRound size={17} aria-hidden="true" />
+            {signedIn ? m.forum_nav_account() : m.forum_nav_sign_in()}
+          </button>
+        )}
         {!signedIn ? (
           <button
             type="button"
@@ -112,6 +146,24 @@ export function ForumSidebar({
           </button>
         ) : null}
       </nav>
+
+      <button
+        type="button"
+        onClick={() =>
+          setTheme((value) => (value === 'dark' ? 'light' : 'dark'))
+        }
+        aria-label={
+          theme === 'dark' ? m.forum_theme_light() : m.forum_theme_dark()
+        }
+        className="mt-5 inline-flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
+      >
+        {theme === 'dark' ? (
+          <Sun size={17} aria-hidden="true" />
+        ) : (
+          <Moon size={17} aria-hidden="true" />
+        )}
+        {theme === 'dark' ? m.forum_theme_light() : m.forum_theme_dark()}
+      </button>
 
       <a
         href="https://www.baudeberries.com/"

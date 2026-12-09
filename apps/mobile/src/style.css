@@ -1,0 +1,353 @@
+@import 'tailwindcss';
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color: #fafafa;
+  background: #09090b;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-width: 320px;
+  background: #09090b;
+}
+.mobile-shell {
+  max-width: 760px;
+  min-height: 100vh;
+  margin: auto;
+  padding: calc(env(safe-area-inset-top) + 14px) 16px
+    calc(env(safe-area-inset-bottom) + 32px);
+}
+button,
+input,
+textarea {
+  font: inherit;
+}
+button {
+  color: inherit;
+}
+.mobile-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0 14px;
+  background: #09090bf2;
+  backdrop-filter: blur(12px);
+}
+.brand,
+.top-actions,
+.composer-actions,
+.post-actions,
+.provider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand img {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+.top-actions button,
+.top-actions a {
+  display: grid;
+  place-items: center;
+  position: relative;
+  min-width: 40px;
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  color: #d4d4d8;
+}
+.top-actions i {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #7dd3fc;
+}
+.searchbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 16px;
+  padding: 7px 8px 7px 14px;
+  border: 1px solid #303036;
+  border-radius: 14px;
+  background: #111114;
+  color: #a1a1aa;
+}
+.searchbar input {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: white;
+}
+.searchbar button,
+.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #fafafa;
+  color: #09090b;
+  font-weight: 650;
+}
+.mobile-card {
+  margin: 12px 0;
+  padding: 18px;
+  border: 1px solid #29292f;
+  border-radius: 18px;
+  background: #111114;
+}
+.mobile-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+.mobile-row button,
+.mobile-card details > button,
+.mobile-card > button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #35353c;
+  border-radius: 999px;
+  background: transparent;
+  color: #d4d4d8;
+}
+.mobile-card details {
+  margin-top: 16px;
+  border-top: 1px solid #29292f;
+  padding-top: 12px;
+}
+.mobile-card details summary {
+  cursor: pointer;
+  color: #d4d4d8;
+}
+.mobile-card details label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 9px 0;
+  color: #d4d4d8;
+}
+.mobile-card details input[type='checkbox'] {
+  width: 18px;
+  min-height: 18px;
+}
+.mobile-card h1,
+.mobile-card h2 {
+  margin: 0 0 14px;
+  font-size: 18px;
+}
+.stack {
+  display: grid;
+  gap: 12px;
+}
+.stack label {
+  display: grid;
+  gap: 7px;
+  color: #b4b4bc;
+  font-size: 13px;
+}
+.stack input,
+.mobile-card input,
+.mobile-card textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #34343a;
+  border-radius: 11px;
+  background: #09090b;
+  color: #fafafa;
+}
+.mobile-card textarea {
+  resize: vertical;
+}
+.provider-row {
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.provider-row button,
+.composer-actions button,
+.post-actions button,
+.post button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid #35353c;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12px;
+}
+.composer-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.feed-list {
+  display: grid;
+  gap: 12px;
+}
+.post h2 {
+  margin: 10px 0 0;
+  font-size: 19px;
+}
+.post-author,
+.external {
+  color: #7dd3fc;
+  text-decoration: none;
+}
+.post-body {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: #c4c4cc;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.post-actions {
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #29292f;
+}
+.person-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  color: #eee;
+  text-decoration: none;
+}
+.person-row small {
+  display: block;
+  margin-top: 3px;
+  color: #9a9aa4;
+}
+.error {
+  padding: 12px;
+  border: 1px solid #6d2835;
+  border-radius: 12px;
+  color: #fecdd3;
+}
+a {
+  touch-action: manipulation;
+}
+button:disabled {
+  opacity: 0.55;
+}
+@media (min-width: 720px) {
+  .mobile-shell {
+    padding-top: 26px;
+  }
+  .mobile-card {
+    padding: 24px;
+  }
+}
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0;
+  color: #c4c4cc;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.check-row input {
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 1px 0 0;
+  accent-color: #7dd3fc;
+}
+.check-row a,
+.text-button {
+  color: #7dd3fc;
+}
+.text-button {
+  margin-top: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+}
+.person-row {
+  justify-content: space-between;
+}
+.person-row > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #eee;
+  text-decoration: none;
+  text-align: left;
+}
+.person-row > button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #35353c;
+  border-radius: 999px;
+  background: transparent;
+}
+.post-image {
+  display: block;
+  max-width: 100%;
+  max-height: 560px;
+  margin: 12px 0;
+  border-radius: 14px;
+  object-fit: contain;
+}
+.profile-avatar {
+  width: 72px;
+  height: 72px;
+  border: 1px solid #35353c;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.connections-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+.connections-list button {
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: #c4c4cc;
+  text-align: left;
+}
+.connections-list small {
+  display: block;
+  margin-top: 3px;
+  color: #9a9aa4;
+}
+.video-embed {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  margin: 12px 0;
+  border: 0;
+  border-radius: 14px;
+  background: #000;
+}

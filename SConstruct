@@ -225,8 +225,8 @@ def _deploy_cloudflare_preview(preview_id):
 
 def _check_vercel():
     _require(
-        ("VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "VERCEL_FORUM_PROJECT_ID"),
-        "Vercel (site e fórum)",
+        ("VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "VERCEL_FORUM_PROJECT_ID", "VERCEL_LOJA_PROJECT_ID"),
+        "Vercel (site, fórum e loja)",
     )
     if not shutil.which(VERCEL):
         raise SystemExit(
@@ -332,6 +332,7 @@ def _action_preview(target, source, env):
             "VERCEL_ORG_ID",
             "VERCEL_PROJECT_ID",
             "VERCEL_FORUM_PROJECT_ID",
+            "VERCEL_LOJA_PROJECT_ID",
         ),
         "Preview associado",
     )
@@ -344,6 +345,11 @@ def _action_preview(target, source, env):
         preview_id,
         CONFIG["VERCEL_FORUM_PROJECT_ID"],
         ROOT / "apps" / "forum",
+    )
+    _deploy_vercel_preview(
+        preview_id,
+        CONFIG["VERCEL_LOJA_PROJECT_ID"],
+        ROOT / "apps" / "loja",
     )
 
 
@@ -380,6 +386,7 @@ def _action_prod(target, source, env):
             "VERCEL_ORG_ID",
             "VERCEL_PROJECT_ID",
             "VERCEL_FORUM_PROJECT_ID",
+            "VERCEL_LOJA_PROJECT_ID",
         ),
         "Deploy de produção",
     )
@@ -390,6 +397,9 @@ def _action_prod(target, source, env):
     _deploy_vercel_prod(CONFIG["VERCEL_PROJECT_ID"], ROOT)
     _deploy_vercel_prod(
         CONFIG["VERCEL_FORUM_PROJECT_ID"], ROOT / "apps" / "forum"
+    )
+    _deploy_vercel_prod(
+        CONFIG["VERCEL_LOJA_PROJECT_ID"], ROOT / "apps" / "loja"
     )
 
 
@@ -404,6 +414,11 @@ def _action_env(target, source, env):
             environment,
             CONFIG["VERCEL_FORUM_PROJECT_ID"],
             ROOT / "apps" / "forum",
+        )
+        _sync_vercel_environment(
+            environment,
+            CONFIG["VERCEL_LOJA_PROJECT_ID"],
+            ROOT / "apps" / "loja",
         )
     _sync_cloudflare_secrets()
     _sync_cloudflare_secrets("bau-de-berries-api-pr-1212")

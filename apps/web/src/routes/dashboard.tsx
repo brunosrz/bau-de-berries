@@ -79,7 +79,7 @@ function DashboardPage() {
   });
   const updateProfile = useMutation({
     mutationFn: ({ name, token }: { name: string; token: string }) =>
-      updateForumProfile(name, token),
+      updateForumProfile({ displayName: name }, token),
     onSuccess: (value) => {
       queryClient.setQueryData(['forum-session'], value);
     },

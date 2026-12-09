@@ -26,11 +26,22 @@ import {
   ForumApiError,
   reportForumPost,
   startLocalForumSession,
+  searchForum,
+  getForumNotifications,
+  getForumNotificationPreferences,
+  setForumRelationship,
+  markForumNotification,
+  markAllForumNotificationsRead,
+  updateForumNotificationPreferences,
+  setForumPostInteraction,
   type ForumMedia,
+  type ForumNotificationPreferences,
   type ForumSession,
 } from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
 import { getLocale } from '../paraglide/runtime.js';
+
+type ForumPostType = 'project' | 'insight' | 'question' | 'discussion';
 
 export const Route = createFileRoute('/')({
   head: () => {
@@ -99,6 +110,15 @@ function ForumPage() {
   const [emailFormError, setEmailFormError] = useState<string | null>(null);
   const [searchText, setSearchText] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
+  const [activeFeed, setActiveFeed] = useState<'recent' | 'following' | 'hot'>(
+    'recent',
+  );
+  const [notificationFilter, setNotificationFilter] = useState<
+    'all' | 'unread' | 'history'
+  >('all');
+  const [postInteractions, setPostInteractions] = useState<
+    Record<string, boolean>
+  >({});
   const [siteOrigin, setSiteOrigin] = useState('');
   useEffect(() => {
     setSiteOrigin(window.location.origin);
@@ -111,9 +131,14 @@ function ForumPage() {
   const postBodyRef = useRef<HTMLTextAreaElement>(null);
   const postBodyValueRef = useRef('');
   const posts = useInfiniteQuery({
-    queryKey: ['forum-posts', activeSearch],
+    queryKey: ['forum-posts', activeSearch, activeFeed],
     queryFn: ({ pageParam }) =>
-      getForumPosts({ first: 10, after: pageParam, search: activeSearch }),
+      getForumPosts({
+        first: 10,
+        after: pageParam,
+        search: activeSearch,
+        feed: activeFeed,
+      }),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) =>
       lastPage.pageInfo.hasNextPage ? lastPage.pageInfo.endCursor : undefined,
@@ -148,13 +173,21 @@ function ForumPage() {
       title,
       bodyMarkdown,
       projectUrl,
+      postType,
+      topic,
       csrfToken,
     }: {
       title: string;
       bodyMarkdown: string;
       projectUrl?: string;
+      postType: ForumPostType;
+      topic: string;
       csrfToken: string;
-    }) => createForumPost({ title, bodyMarkdown, projectUrl }, csrfToken),
+    }) =>
+      createForumPost(
+        { title, bodyMarkdown, projectUrl, postType, topic },
+        csrfToken,
+      ),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['forum-posts'] });
     },
@@ -168,6 +201,72 @@ function ForumPage() {
   });
   const currentAccount = session.data?.account ?? null;
   const csrfToken = session.data?.csrfToken ?? null;
+  const currentHandle = currentAccount
+    ? `member-${currentAccount.id.replaceAll('-', '').slice(-12)}`
+    : null;
+  const peopleSearch = useQuery({
+    queryKey: ['forum-people-search', activeSearch],
+    queryFn: () => searchForum(activeSearch),
+    enabled: activeSearch.length >= 2,
+  });
+  const notifications = useInfiniteQuery({
+    queryKey: ['forum-notifications', notificationFilter],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      getForumNotifications(20, pageParam, notificationFilter),
+    getNextPageParam: (lastPage) =>
+      lastPage.pageInfo.hasNextPage
+        ? (lastPage.pageInfo.endCursor ?? undefined)
+        : undefined,
+    enabled: Boolean(currentAccount && csrfToken),
+  });
+  const notificationPreferences = useQuery({
+    queryKey: ['forum-notification-preferences'],
+    queryFn: getForumNotificationPreferences,
+    enabled: Boolean(currentAccount && csrfToken),
+  });
+  const followAccount = useMutation({
+    mutationFn: ({ id, following }: { id: string; following: boolean }) =>
+      setForumRelationship(id, 'follow', !following, csrfToken ?? ''),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ['forum-people-search'],
+      });
+    },
+  });
+  const notificationAction = useMutation({
+    mutationFn: (notificationId: string) =>
+      markForumNotification(notificationId, true, csrfToken ?? ''),
+    onSuccess: async () =>
+      queryClient.invalidateQueries({ queryKey: ['forum-notifications'] }),
+  });
+  const postInteraction = useMutation({
+    mutationFn: ({
+      postId,
+      kind,
+      enabled,
+    }: {
+      postId: string;
+      kind: 'reaction' | 'bookmark' | 'repost';
+      enabled: boolean;
+    }) => setForumPostInteraction(postId, kind, enabled, csrfToken ?? ''),
+    onSuccess: (_result, variables) =>
+      setPostInteractions((current) => ({
+        ...current,
+        [`${variables.postId}:${variables.kind}`]: variables.enabled,
+      })),
+  });
+  const allNotificationsAction = useMutation({
+    mutationFn: () => markAllForumNotificationsRead(csrfToken ?? ''),
+    onSuccess: async () =>
+      queryClient.invalidateQueries({ queryKey: ['forum-notifications'] }),
+  });
+  const notificationPreferencesAction = useMutation({
+    mutationFn: (preferences: ForumNotificationPreferences) =>
+      updateForumNotificationPreferences(preferences, csrfToken ?? ''),
+    onSuccess: (preferences) =>
+      queryClient.setQueryData(['forum-notification-preferences'], preferences),
+  });
   const apiOrigin = new URL(
     import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql',
   ).origin;
@@ -189,6 +288,7 @@ function ForumPage() {
     <main className="min-h-screen bg-[#09090b] text-white lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <ForumSidebar
         signedIn={Boolean(currentAccount && csrfToken)}
+        profileHref={currentHandle ? `/profile/${currentHandle}` : null}
         onLoginClick={() => {
           setEmailMode('login');
           document
@@ -550,6 +650,142 @@ function ForumPage() {
         </section>
 
         {currentAccount && csrfToken ? (
+          <section
+            id="forum-notifications"
+            className="mt-5 scroll-mt-6 rounded-2xl border border-white/10 bg-white/[.025] p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold text-white">
+                {m.forum_nav_notifications()}{' '}
+                {notifications.data?.pages[0]?.unreadCount
+                  ? `(${notifications.data.pages[0].unreadCount})`
+                  : ''}
+              </h2>
+              {notifications.data?.pages[0]?.unreadCount ? (
+                <button
+                  type="button"
+                  onClick={() => allNotificationsAction.mutate()}
+                  className="text-sm text-sky-200 underline underline-offset-4"
+                >
+                  {m.forum_notifications_mark_all()}
+                </button>
+              ) : null}
+            </div>
+            <div
+              className="mt-4 flex flex-wrap gap-2"
+              role="group"
+              aria-label={m.forum_notifications_filters()}
+            >
+              {(['all', 'unread', 'history'] as const).map((filter) => (
+                <button
+                  key={filter}
+                  type="button"
+                  aria-pressed={notificationFilter === filter}
+                  onClick={() => setNotificationFilter(filter)}
+                  className={`rounded-full border px-3 py-1.5 text-xs ${notificationFilter === filter ? 'border-sky-200/60 bg-sky-200/10 text-sky-100' : 'border-white/15 text-white/65'}`}
+                >
+                  {filter === 'all'
+                    ? m.forum_notifications_all()
+                    : filter === 'unread'
+                      ? m.forum_notifications_new()
+                      : m.forum_notifications_history()}
+                </button>
+              ))}
+            </div>
+            {notifications.isError ? (
+              <p role="alert" className="mt-3 text-sm text-rose-200">
+                {m.forum_load_error()}
+              </p>
+            ) : null}
+            {!notifications.data?.pages.some((page) => page.nodes.length) ? (
+              <p className="mt-3 text-sm text-white/55">
+                {m.forum_notifications_empty()}
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-3">
+                {notifications.data?.pages
+                  .flatMap((page) => page.nodes)
+                  .map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 border-t border-white/10 pt-3 text-sm text-white/70"
+                    >
+                      <span>
+                        {item.actor?.displayName ?? m.page_forum_title()}{' '}
+                        {item.kind === 'follow'
+                          ? m.forum_notification_follow()
+                          : item.kind === 'comment'
+                            ? m.forum_notification_comment()
+                            : item.kind === 'mention'
+                              ? m.forum_notification_mention()
+                              : item.kind === 'reaction'
+                                ? m.forum_notification_reaction()
+                                : item.kind === 'repost'
+                                  ? m.forum_notification_repost()
+                                  : ''}
+                      </span>
+                      {!item.readAt ? (
+                        <button
+                          type="button"
+                          onClick={() => notificationAction.mutate(item.id)}
+                          className="shrink-0 text-xs text-sky-200 underline underline-offset-4"
+                        >
+                          {m.forum_notifications_mark_read()}
+                        </button>
+                      ) : null}
+                    </li>
+                  ))}
+              </ul>
+            )}
+            {notifications.hasNextPage ? (
+              <button
+                type="button"
+                onClick={() => void notifications.fetchNextPage()}
+                disabled={notifications.isFetchingNextPage}
+                className="mt-4 rounded-full border border-white/15 px-4 py-2 text-sm text-sky-100 disabled:opacity-50"
+              >
+                {notifications.isFetchingNextPage
+                  ? m.forum_loading()
+                  : m.forum_notifications_load_more()}
+              </button>
+            ) : null}
+            <details className="mt-5 border-t border-white/10 pt-4">
+              <summary className="cursor-pointer text-sm text-white/75">
+                {m.forum_notifications_preferences()}
+              </summary>
+              <div className="mt-3 grid gap-2 text-sm text-white/70 sm:grid-cols-2">
+                {(
+                  [
+                    ['followsEnabled', m.forum_notification_pref_follows()],
+                    ['commentsEnabled', m.forum_notification_pref_comments()],
+                    ['reactionsEnabled', m.forum_notification_pref_reactions()],
+                    ['repostsEnabled', m.forum_notification_pref_reposts()],
+                    ['mentionsEnabled', m.forum_notification_pref_mentions()],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={notificationPreferences.data?.[key] ?? true}
+                      disabled={notificationPreferencesAction.isPending}
+                      onChange={(event) => {
+                        const current = notificationPreferences.data;
+                        if (current)
+                          notificationPreferencesAction.mutate({
+                            ...current,
+                            [key]: event.currentTarget.checked,
+                          });
+                      }}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </details>
+          </section>
+        ) : null}
+
+        {currentAccount && csrfToken ? (
           <form
             id="forum-composer"
             className="mt-5 rounded-2xl border border-sky-200/15 bg-sky-200/[.035] p-5 sm:p-6"
@@ -563,6 +799,10 @@ function ForumPage() {
                   title: String(data.get('title') ?? ''),
                   bodyMarkdown: String(data.get('bodyMarkdown') ?? ''),
                   ...(projectUrl ? { projectUrl } : {}),
+                  postType: String(
+                    data.get('postType') ?? 'project',
+                  ) as ForumPostType,
+                  topic: String(data.get('topic') ?? 'games'),
                   csrfToken,
                 },
                 {
@@ -588,6 +828,38 @@ function ForumPage() {
                 className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white outline-none focus:border-sky-200/60"
               />
             </label>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <label className="block text-sm text-white/70">
+                {m.forum_post_type_label()}
+                <select
+                  name="postType"
+                  defaultValue="project"
+                  className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-white outline-none focus:border-sky-200/60"
+                >
+                  <option value="project">{m.forum_post_type_project()}</option>
+                  <option value="insight">{m.forum_post_type_insight()}</option>
+                  <option value="question">
+                    {m.forum_post_type_question()}
+                  </option>
+                  <option value="discussion">
+                    {m.forum_post_type_discussion()}
+                  </option>
+                </select>
+              </label>
+              <label className="block text-sm text-white/70">
+                {m.forum_topic_label()}
+                <select
+                  name="topic"
+                  defaultValue="games"
+                  className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-white outline-none focus:border-sky-200/60"
+                >
+                  <option value="games">{m.forum_topic_games()}</option>
+                  <option value="technology">
+                    {m.forum_topic_technology()}
+                  </option>
+                </select>
+              </label>
+            </div>
             <label className="mt-4 block text-sm text-white/70">
               {m.forum_post_body_label()}
               <textarea
@@ -695,9 +967,75 @@ function ForumPage() {
             </button>
           ) : null}
         </form>
+        <div
+          className="mt-4 flex flex-wrap gap-2"
+          role="group"
+          aria-label={m.forum_nav_feed()}
+        >
+          {(['recent', 'following', 'hot'] as const).map((feed) => (
+            <button
+              key={feed}
+              type="button"
+              onClick={() => setActiveFeed(feed)}
+              disabled={feed === 'following' && !currentAccount}
+              aria-pressed={activeFeed === feed}
+              className={`rounded-full border px-4 py-2 text-sm disabled:opacity-40 ${activeFeed === feed ? 'border-sky-200/60 bg-sky-200/10 text-sky-100' : 'border-white/15 text-white/65'}`}
+            >
+              {feed === 'recent'
+                ? m.forum_feed_recent()
+                : feed === 'following'
+                  ? m.forum_feed_following()
+                  : m.forum_feed_hot()}
+            </button>
+          ))}
+        </div>
         {activeSearch ? (
           <p className="mt-3 text-sm text-white/55">
             {m.forum_search_results({ query: activeSearch })}
+          </p>
+        ) : null}
+        {activeSearch && peopleSearch.data?.people.length ? (
+          <section className="mt-5 rounded-2xl border border-white/10 bg-white/[.025] p-5">
+            <h2 className="text-sm font-semibold text-white">
+              {m.forum_search_people()}
+            </h2>
+            <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+              {peopleSearch.data.people.map((person) => (
+                <li
+                  key={person.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-white/10 p-3"
+                >
+                  <a
+                    href={`/profile/${encodeURIComponent(person.handle)}`}
+                    className="min-w-0 text-sm text-sky-100 hover:underline"
+                  >
+                    {person.displayName}{' '}
+                    <span className="text-white/45">@{person.handle}</span>
+                  </a>
+                  {currentAccount && currentAccount.id !== person.id ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        followAccount.mutate({
+                          id: person.id,
+                          following: person.followedByViewer,
+                        })
+                      }
+                      disabled={followAccount.isPending}
+                      className="shrink-0 rounded-full border border-white/15 px-3 py-1.5 text-xs text-white/75"
+                    >
+                      {person.followedByViewer
+                        ? m.forum_unfollow()
+                        : m.forum_follow()}
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : activeSearch && peopleSearch.isSuccess ? (
+          <p className="mt-4 text-sm text-white/50">
+            {m.forum_search_no_people()}
           </p>
         ) : null}
 
@@ -869,6 +1207,44 @@ function ForumPage() {
                           {post.bodyMarkdown}
                         </ReactMarkdown>
                       </div>
+                      {currentAccount && csrfToken ? (
+                        <div className="mt-5 flex flex-wrap gap-2 border-t border-white/10 pt-4">
+                          {(['reaction', 'repost', 'bookmark'] as const).map(
+                            (kind) => {
+                              const key = `${post.id}:${kind}`;
+                              const active = postInteractions[key] ?? false;
+                              return (
+                                <button
+                                  key={kind}
+                                  type="button"
+                                  onClick={() =>
+                                    postInteraction.mutate({
+                                      postId: post.id,
+                                      kind,
+                                      enabled: !active,
+                                    })
+                                  }
+                                  disabled={postInteraction.isPending}
+                                  aria-pressed={active}
+                                  className={`rounded-full border px-3 py-2 text-xs ${active ? 'border-sky-200/50 bg-sky-200/10 text-sky-100' : 'border-white/15 text-white/65'}`}
+                                >
+                                  {kind === 'reaction'
+                                    ? active
+                                      ? m.forum_remove_reaction()
+                                      : m.forum_react()
+                                    : kind === 'repost'
+                                      ? active
+                                        ? m.forum_unrepost()
+                                        : m.forum_repost()
+                                      : active
+                                        ? m.forum_unsave_post()
+                                        : m.forum_save_post()}
+                                </button>
+                              );
+                            },
+                          )}
+                        </div>
+                      ) : null}
                       {deletePost.isError ? (
                         <p className="mt-3 text-sm text-rose-200" role="alert">
                           {m.forum_action_error()}

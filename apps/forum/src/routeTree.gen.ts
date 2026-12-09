@@ -10,33 +10,74 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ProfileHandleRouteImport } from './routes/profile.$handle'
+import { Route as ProfileHandleFollowersRouteImport } from './routes/profile.$handle.followers'
+import { Route as ProfileHandleFollowingRouteImport } from './routes/profile.$handle.following'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProfileHandleRoute = ProfileHandleRouteImport.update({
+  id: '/profile/$handle',
+  path: '/profile/$handle',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfileHandleFollowersRoute = ProfileHandleFollowersRouteImport.update({
+  id: '/followers',
+  path: '/followers',
+  getParentRoute: () => ProfileHandleRoute,
+} as any)
+const ProfileHandleFollowingRoute = ProfileHandleFollowingRouteImport.update({
+  id: '/following',
+  path: '/following',
+  getParentRoute: () => ProfileHandleRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/profile/$handle': typeof ProfileHandleRouteWithChildren
+  '/profile/$handle/followers': typeof ProfileHandleFollowersRoute
+  '/profile/$handle/following': typeof ProfileHandleFollowingRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/profile/$handle': typeof ProfileHandleRouteWithChildren
+  '/profile/$handle/followers': typeof ProfileHandleFollowersRoute
+  '/profile/$handle/following': typeof ProfileHandleFollowingRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/profile/$handle': typeof ProfileHandleRouteWithChildren
+  '/profile/$handle/followers': typeof ProfileHandleFollowersRoute
+  '/profile/$handle/following': typeof ProfileHandleFollowingRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/profile/$handle'
+    | '/profile/$handle/followers'
+    | '/profile/$handle/following'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/profile/$handle'
+    | '/profile/$handle/followers'
+    | '/profile/$handle/following'
+  id:
+    | '__root__'
+    | '/'
+    | '/profile/$handle'
+    | '/profile/$handle/followers'
+    | '/profile/$handle/following'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ProfileHandleRoute: typeof ProfileHandleRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +89,47 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/profile/$handle': {
+      id: '/profile/$handle'
+      path: '/profile/$handle'
+      fullPath: '/profile/$handle'
+      preLoaderRoute: typeof ProfileHandleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profile/$handle/followers': {
+      id: '/profile/$handle/followers'
+      path: '/followers'
+      fullPath: '/profile/$handle/followers'
+      preLoaderRoute: typeof ProfileHandleFollowersRouteImport
+      parentRoute: typeof ProfileHandleRoute
+    }
+    '/profile/$handle/following': {
+      id: '/profile/$handle/following'
+      path: '/following'
+      fullPath: '/profile/$handle/following'
+      preLoaderRoute: typeof ProfileHandleFollowingRouteImport
+      parentRoute: typeof ProfileHandleRoute
+    }
   }
 }
 
+interface ProfileHandleRouteChildren {
+  ProfileHandleFollowersRoute: typeof ProfileHandleFollowersRoute
+  ProfileHandleFollowingRoute: typeof ProfileHandleFollowingRoute
+}
+
+const ProfileHandleRouteChildren: ProfileHandleRouteChildren = {
+  ProfileHandleFollowersRoute: ProfileHandleFollowersRoute,
+  ProfileHandleFollowingRoute: ProfileHandleFollowingRoute,
+}
+
+const ProfileHandleRouteWithChildren = ProfileHandleRoute._addFileChildren(
+  ProfileHandleRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ProfileHandleRoute: ProfileHandleRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

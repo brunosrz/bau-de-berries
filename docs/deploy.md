@@ -2,8 +2,8 @@
 
 Os comandos públicos de deploy ficam consolidados no `SConstruct`:
 
-- `scons preview` publica/atualiza a API Cloudflare e o site Vercel com o ID local fixo `1212`. Cada execução reutiliza `pr-1212` e substitui a publicação anterior desse mesmo preview.
-- `scons prod` sincroniza as configurações necessárias, aplica migrations e publica API e site de produção.
+- `scons preview` publica/atualiza a API Cloudflare e os apps Vercel com o ID local fixo `1212`. Cada execução reutiliza `pr-1212` e substitui a publicação anterior desse mesmo preview.
+- `scons prod` sincroniza as configurações necessárias, aplica migrations e publica API e apps web de produção.
 - `scons env` sincroniza variáveis de build da Vercel e secrets configurados do Worker Cloudflare; não compila nem publica o código do site ou da API. A Cloudflare aplica secrets como configuração/versionamento do Worker.
 - `scons lint` roda lint, formatação, typecheck e validação de traduções.
 - `scons tests` roda testes Rust, geração/verificação GraphQL e testes locais do Worker.
@@ -16,11 +16,11 @@ O GitHub Actions publica um Worker Cloudflare isolado por PR interno, depois da 
 
 Em `push` para `main`, o job `Deploy API to Cloudflare production` só inicia depois que `Quality checks` termina com sucesso. Ele compila a API Rust, aplica migrations no D1 de produção, sincroniza a chave Resend, publica `bau-de-berries-api` e verifica GraphQL e o endpoint do fórum em `https://api.baudeberries.com`. O workflow também pode ser executado manualmente na branch `main`. A rota requer o CNAME proxied `api.baudeberries.com` apontando para a zona `baudeberries.com`.
 
-A Vercel usa dois projetos ligados ao mesmo repositório: o site aponta para Root Directory `/`, enquanto o fórum aponta para `apps/forum` e publica em `forum.baudeberries.com`. Os dois builds leem `VERCEL_GIT_PULL_REQUEST_ID` e usam a rota `api-preview.baudeberries.com/pr-<id>` correspondente. Configure `VERCEL_FORUM_PROJECT_ID` no `.env` local para os comandos SCons poderem publicar/sincronizar também o projeto do fórum. Vercel fornece o ID da PR nos builds de preview; não é necessário sincronizar credenciais Vercel pela Actions.
+A Vercel usa três projetos ligados ao mesmo repositório: site (`/`), fórum (`apps/forum`, domínio `forum.baudeberries.com`) e loja (`apps/loja`, domínio `loja.baudeberries.com`). Configure `VERCEL_PROJECT_ID`, `VERCEL_FORUM_PROJECT_ID` e `VERCEL_LOJA_PROJECT_ID` no `.env` local para o SCons publicar e sincronizar as variáveis nos três. Vercel fornece o ID da PR nos builds de preview; não é necessário sincronizar credenciais Vercel pela Actions.
 
 ## Sessão compartilhada entre aplicativos
 
-O Worker emite o cookie `forum_session` com `Domain=baudeberries.com`, `HttpOnly`, `Secure` e `SameSite=Lax` em produção. Assim, aplicativos próprios em `www.baudeberries.com`, `forum.baudeberries.com` e `loja.baudeberries.com` enviam o mesmo cookie à API; a autorização continua sendo validada pela sessão persistida no D1. O logout revoga a sessão e expira o mesmo cookie no domínio pai. A API permite essas origens explicitamente e exige credenciais nas requisições CORS.
+O Worker emite o cookie `forum_session` com `Domain=baudeberries.com`, `HttpOnly` e `Secure`; para apps nativos usa `SameSite=None`, e `Lax` nos fluxos web tradicionais. Apps próprios e o WebView Capacitor enviam o cookie à API com `credentials: include`; a autorização continua validada pela sessão persistida no D1. O logout revoga a sessão. As origens `capacitor://localhost` e `https://localhost` são permitidas explicitamente na API.
 
 Nos previews, a API usa o mesmo domínio de cookie com `Path=/pr-<id>` e `SameSite=None`; cada ID de PR fica isolado pelo caminho da rota. Os previews da Vercel em `vercel.app` não podem compartilhar cookies entre si nem com o domínio próprio; o navegador envia o cookie somente às requisições feitas ao host `api-preview.baudeberries.com`. O Worker local não define domínio de cookie.
 

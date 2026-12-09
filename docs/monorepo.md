@@ -6,7 +6,8 @@ O repositório usa pnpm workspaces para aplicações e pacotes compartilhados, c
 
 - `apps/web`: site institucional e painel da conta.
 - `apps/forum`: rede social pública, publicada em `forum.baudeberries.com`.
-- `apps/loja`: app reservado para a próxima etapa de extração da loja.
+- `apps/loja`: app independente publicado em `loja.baudeberries.com`.
+- `apps/mobile`: app Android/iOS local com CapacitorJS, integrado à API compartilhada.
 - `packages/api-client`: cliente GraphQL/REST comum aos apps web e fórum.
 - `packages/types`: contratos TypeScript gerados a partir do schema GraphQL da API Rust.
 - `packages/ui`: componentes React com Radix e Tailwind.
@@ -15,10 +16,14 @@ O repositório usa pnpm workspaces para aplicações e pacotes compartilhados, c
 
 ## Comandos
 
-Na raiz, `pnpm dev` inicia o site e `pnpm dev:forum` inicia o fórum. `pnpm build`, `pnpm check`, `pnpm lint`, `pnpm typecheck` e `pnpm test:frontend` operam em todos os workspaces. Cada app gera localmente seus artefatos Paraglide a partir de `packages/i18n`; os arquivos gerados não são versionados.
+Na raiz, `pnpm dev` inicia o site, `pnpm dev:forum` o fórum, `pnpm dev:store` a loja e `pnpm dev:mobile` o app móvel. `pnpm build`, `pnpm check`, `pnpm lint`, `pnpm typecheck` e `pnpm test:frontend` operam em todos os workspaces. Cada app gera localmente seus artefatos Paraglide a partir de `packages/i18n`; os arquivos gerados não são versionados.
 
 ## Vercel e preview
 
-Configure dois projetos Vercel ligados ao mesmo repositório: o site usa Root Directory `/`, e o fórum usa `apps/forum` com o nome `bau-de-berries-forum`. O root `vercel.json` prepara o Build Output do site; `apps/forum/vercel.json` configura o Build Output independente do fórum. Configure no `.env` local o ID do projeto do site (`VERCEL_PROJECT_ID`) e do fórum (`VERCEL_FORUM_PROJECT_ID`).
+Configure três projetos Vercel ligados ao mesmo repositório: site (`/`), fórum (`apps/forum`) e loja (`apps/loja`). Configure no `.env` local os IDs `VERCEL_PROJECT_ID`, `VERCEL_FORUM_PROJECT_ID` e `VERCEL_LOJA_PROJECT_ID`.
 
-`SCons` publica os dois apps e a API no mesmo comando. Em previews, ambos recebem o mesmo ID numérico e chamam `api-preview.baudeberries.com/pr-<id>`; commits seguintes reutilizam o Worker, o D1 e o R2 existentes. Em produção, o fórum usa `forum.baudeberries.com` e ambos os apps chamam `api.baudeberries.com`.
+`SCons` publica os apps web e a API no mesmo comando. Em previews, site, fórum e loja usam o mesmo ID numérico; os builds do fórum usam `api-preview.baudeberries.com/pr-<id>`. Em produção, fórum e loja usam seus subdomínios e a API Rust compartilhada.
+
+## CapacitorJS
+
+`apps/mobile` contém os projetos nativos Android e iOS, gerados e sincronizados com Capacitor 9. Execute `pnpm mobile:sync` para compilar os assets locais e sincronizá-los com os dois projetos; `pnpm --filter @baudeberries/mobile cap:android` e `cap:ios` abrem os projetos nas ferramentas nativas. Node 24+ é necessário; Android requer Android Studio/SDK e iOS requer macOS com Xcode. O app carrega o bundle compilado localmente, não o site remoto de produção.
