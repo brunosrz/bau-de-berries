@@ -19,6 +19,7 @@ packages/i18n/project.inlang/.meta.json
 __pycache__/
 *.py[cod]
 .venv/
+apps/mobile/icons/
 /.vercel/
 apps/web/.vercel/
 /backend/target/

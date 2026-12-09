@@ -10,6 +10,7 @@
     "check": "prettier --check src vite.config.ts tsconfig.json package.json index.html capacitor.config.ts --ignore-path ../../.prettierignore",
     "i18n:compile": "paraglide-js compile --project ../../packages/i18n/project.inlang --outdir src/paraglide --emit-ts-declarations",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "assets:generate": "capacitor-assets generate --ios --android --iosProject ios/App --androidProject android --iconBackgroundColor '#09090b' --iconBackgroundColorDark '#09090b' --splashBackgroundColor '#09090b' --splashBackgroundColorDark '#09090b' --logoSplashScale 0.5",
     "cap:sync": "cap sync",
     "cap:android": "cap open android",
     "cap:ios": "cap open ios"
@@ -36,7 +37,9 @@
     "vite": "^8.4.1"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
     "@capacitor/cli": "^9.1.1",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

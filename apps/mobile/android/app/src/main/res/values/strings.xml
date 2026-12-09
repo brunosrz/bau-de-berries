@@ -3,5 +3,5 @@
     <string name="app_name">Baú de Berries</string>
     <string name="title_activity_main">Baú de Berries</string>
     <string name="package_name">com.baudeberries.mobile</string>
-    <string name="custom_url_scheme">com.baudeberries.mobile</string>
+    <string name="custom_url_scheme">baudeberries</string>
 </resources>

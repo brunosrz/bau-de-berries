@@ -35,6 +35,7 @@
     "graphql:check": "pnpm --filter @baudeberries/types graphql:check",
     "cf:test:local": "pnpm test:preview-resources && node backend/scripts/test-worker-local.mjs",
     "test:frontend": "turbo run test",
+    "mobile:assets": "pnpm --filter @baudeberries/mobile assets:generate",
     "mobile:sync": "pnpm --filter @baudeberries/mobile build && pnpm --filter @baudeberries/mobile cap:sync",
     "cf:test:remote": "node --env-file-if-exists=.env backend/scripts/test-worker-remote.mjs",
     "graphql:schema:check": "pnpm --filter @baudeberries/web graphql:schema:check",
