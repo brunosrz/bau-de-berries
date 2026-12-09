@@ -55,6 +55,8 @@ jobs:
         run: pnpm cf:build
       - name: Local Worker integration checks
         run: pnpm cf:test:local
+      - name: Frontend regression tests
+        run: pnpm test:frontend
       - name: Generate and check GraphQL client types
         run: pnpm graphql:check
       - name: Check translation order
@@ -114,12 +116,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          SITE_ADMIN_EMAIL: ${{ secrets.SITE_ADMIN_EMAIL }}
         run: |
           node --input-type=module <<'NODE'
           import { spawnSync } from 'node:child_process';
           import process from 'node:process';
 
-          const names = ['RESEND_API_KEY'];
+          const names = ['RESEND_API_KEY', 'SITE_ADMIN_EMAIL'];
           const secrets = Object.fromEntries(
             names
               .map((name) => [name, process.env[name] ?? ''])
@@ -127,6 +130,9 @@ jobs:
           );
           if (!secrets.RESEND_API_KEY) {
             throw new Error('Repository secret RESEND_API_KEY is required for production.');
+          }
+          if (!secrets.SITE_ADMIN_EMAIL) {
+            throw new Error('Repository secret SITE_ADMIN_EMAIL is required for site administration.');
           }
 
           const result = spawnSync(
@@ -138,6 +144,13 @@ jobs:
           if (result.status !== 0) process.exit(result.status ?? 1);
           console.log(`Synced production Worker secrets: ${Object.keys(secrets).join(', ')}`);
           NODE
+      - name: Bootstrap site administrator in D1
+        run: node backend/scripts/bootstrap-site-admin.mjs
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_D1_DATABASE_NAME: bau-de-berries-api
+          SITE_ADMIN_EMAIL: ${{ secrets.SITE_ADMIN_EMAIL }}
       - name: Deploy production API
         run: pnpm cf:deploy
         env:

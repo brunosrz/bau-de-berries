@@ -29,6 +29,7 @@ export function echoValue(value: string): Promise<EchoMutation> {
 
 export type ForumPost = {
   id: string;
+  authorAccountId: string | null;
   title: string;
   bodyMarkdown: string;
   authorDisplayName: string;
@@ -53,8 +54,23 @@ export type ForumMedia = {
 };
 
 export type ForumSession = {
-  account: { id: string; displayName: string; avatarUrl: string | null } | null;
+  account: {
+    id: string;
+    displayName: string;
+    avatarUrl: string | null;
+    active: boolean;
+    roles: SiteRole[];
+  } | null;
   csrfToken: string | null;
+};
+
+export type SiteRole = 'member' | 'moderator' | 'site_admin';
+
+export type SiteAccount = {
+  id: string;
+  email: string | null;
+  displayName: string;
+  roles: SiteRole[];
 };
 
 export type ForumComment = {
@@ -223,6 +239,58 @@ export async function createForumPost(
   return value.id;
 }
 
+export async function deleteForumPost(
+  postId: string,
+  csrfToken: string,
+): Promise<void> {
+  await forumRequest(
+    `/forum/posts/${encodeURIComponent(postId)}`,
+    'DELETE',
+    csrfToken,
+  );
+}
+
+export async function getSiteAccounts(): Promise<SiteAccount[]> {
+  const response = await fetch(
+    `${forumApiBase()}${forumApiPathPrefix()}/site/admin/accounts`,
+    {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+    },
+  );
+  if (!response.ok) throw await forumApiError(response);
+  const value: unknown = await response.json();
+  if (!Array.isArray(value) || !value.every(isSiteAccount))
+    throw new Error('Invalid site account list');
+  return value;
+}
+
+export async function deleteSiteAccount(
+  accountId: string,
+  csrfToken: string,
+): Promise<void> {
+  await forumRequest(
+    `/site/admin/accounts/${encodeURIComponent(accountId)}`,
+    'DELETE',
+    csrfToken,
+  );
+}
+
+export async function updateSiteAccountRoles(
+  accountId: string,
+  roles: SiteRole[],
+  csrfToken: string,
+): Promise<SiteRole[]> {
+  const value = await forumRequest(
+    `/site/admin/accounts/${encodeURIComponent(accountId)}/roles`,
+    'PATCH',
+    csrfToken,
+    { roles },
+  );
+  if (!isSiteRoleArray(value)) throw new Error('Invalid site role response');
+  return value;
+}
+
 export async function getForumMedia(): Promise<ForumMedia[]> {
   const response = await fetch(
     `${forumApiBase()}${forumApiPathPrefix()}/forum/media`,
@@ -357,19 +425,29 @@ async function forumWrite(
   body: object,
   csrfToken: string,
 ): Promise<unknown> {
+  return forumRequest(path, 'POST', csrfToken, body);
+}
+
+async function forumRequest(
+  path: string,
+  method: 'POST' | 'DELETE' | 'PATCH',
+  csrfToken: string,
+  body?: object,
+): Promise<unknown> {
   const response = await fetch(
     `${forumApiBase()}${forumApiPathPrefix()}${path}`,
     {
-      method: 'POST',
+      method,
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         'X-CSRF-Token': csrfToken,
       },
-      body: JSON.stringify(body),
+      ...(body ? { body: JSON.stringify(body) } : {}),
     },
   );
-  const value: unknown = await response.json();
+  const responseText = await response.text();
+  const value: unknown = responseText ? JSON.parse(responseText) : null;
   if (!response.ok) {
     const code = isApiError(value) ? value.code : 'REQUEST_FAILED';
     throw new Error(code);
@@ -394,6 +472,8 @@ function isForumPostsPage(value: unknown): value is ForumPostsPage {
     page.nodes.every(
       (post) =>
         typeof post.id === 'string' &&
+        (typeof post.authorAccountId === 'string' ||
+          post.authorAccountId === null) &&
         typeof post.title === 'string' &&
         typeof post.bodyMarkdown === 'string' &&
         typeof post.authorDisplayName === 'string' &&
@@ -417,9 +497,32 @@ function isForumSession(value: unknown): value is ForumSession {
       (typeof account === 'object' &&
         typeof account.id === 'string' &&
         typeof account.displayName === 'string' &&
+        typeof account.active === 'boolean' &&
+        isSiteRoleArray(account.roles) &&
         (typeof account.avatarUrl === 'string' ||
           account.avatarUrl === null))) &&
     (typeof session.csrfToken === 'string' || session.csrfToken === null)
+  );
+}
+
+function isSiteAccount(value: unknown): value is SiteAccount {
+  if (!value || typeof value !== 'object') return false;
+  const account = value as Partial<SiteAccount>;
+  return (
+    typeof account.id === 'string' &&
+    (typeof account.email === 'string' || account.email === null) &&
+    typeof account.displayName === 'string' &&
+    isSiteRoleArray(account.roles)
+  );
+}
+
+function isSiteRoleArray(value: unknown): value is SiteRole[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (role) =>
+        role === 'member' || role === 'moderator' || role === 'site_admin',
+    )
   );
 }
 

@@ -12,10 +12,12 @@ import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { SiteHeader } from '../components/SiteHeader.js';
 import { ForumMediaPicker } from '../components/ForumMediaPicker.js';
+import { ForumMarkdownLink } from '../components/ForumMarkdownLink.js';
 import { createSeoHead } from '../lib/seo.js';
 import {
   createForumComment,
   createForumPost,
+  deleteForumPost,
   getForumComments,
   getForumPosts,
   getForumSession,
@@ -78,7 +80,9 @@ function ForumPage() {
     }
   }, []);
   const [postBodyMarkdown, setPostBodyMarkdown] = useState('');
+  const [mediaPickerKey, setMediaPickerKey] = useState(0);
   const postBodyRef = useRef<HTMLTextAreaElement>(null);
+  const postBodyValueRef = useRef('');
   const posts = useInfiniteQuery({
     queryKey: ['forum-posts', activeSearch],
     queryFn: ({ pageParam }) =>
@@ -124,6 +128,13 @@ function ForumPage() {
       projectUrl?: string;
       csrfToken: string;
     }) => createForumPost({ title, bodyMarkdown, projectUrl }, csrfToken),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['forum-posts'] });
+    },
+  });
+  const deletePost = useMutation({
+    mutationFn: ({ postId, token }: { postId: string; token: string }) =>
+      deleteForumPost(postId, token),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['forum-posts'] });
     },
@@ -509,6 +520,8 @@ function ForumPage() {
                   onSuccess: () => {
                     form.reset();
                     setPostBodyMarkdown('');
+                    postBodyValueRef.current = '';
+                    setMediaPickerKey((current) => current + 1);
                   },
                 },
               );
@@ -535,9 +548,10 @@ function ForumPage() {
                 rows={7}
                 ref={postBodyRef}
                 value={postBodyMarkdown}
-                onChange={(event) =>
-                  setPostBodyMarkdown(event.currentTarget.value)
-                }
+                onChange={(event) => {
+                  postBodyValueRef.current = event.currentTarget.value;
+                  setPostBodyMarkdown(event.currentTarget.value);
+                }}
                 className="mt-2 w-full rounded-xl border border-white/15 bg-black/25 p-3 text-white outline-none focus:border-sky-200/60"
               />
               <span className="mt-2 block text-xs leading-5 text-white/45">
@@ -546,14 +560,18 @@ function ForumPage() {
             </label>
             {currentAccount && csrfToken ? (
               <ForumMediaPicker
+                key={mediaPickerKey}
                 accountId={currentAccount.id}
                 csrfToken={csrfToken}
                 onInsert={(media) =>
                   insertForumMediaMarkdown(
                     media,
-                    postBodyMarkdown,
+                    postBodyValueRef.current,
                     postBodyRef.current,
-                    setPostBodyMarkdown,
+                    (value) => {
+                      postBodyValueRef.current = value;
+                      setPostBodyMarkdown(value);
+                    },
                   )
                 }
               />
@@ -704,6 +722,25 @@ function ForumPage() {
                           </div>
                         </div>
                         <div className="flex gap-4">
+                          {(currentAccount?.roles.includes('site_admin') ||
+                            currentAccount?.roles.includes('moderator') ||
+                            currentAccount?.id === post.authorAccountId) &&
+                          csrfToken ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                window.confirm(m.forum_delete_post_confirm()) &&
+                                deletePost.mutate({
+                                  postId: post.id,
+                                  token: csrfToken,
+                                })
+                              }
+                              disabled={deletePost.isPending}
+                              className="text-sm text-rose-200 underline underline-offset-4 disabled:opacity-50"
+                            >
+                              {m.forum_delete_post()}
+                            </button>
+                          ) : null}
                           {post.projectUrl ? (
                             <a
                               href={post.projectUrl}
@@ -747,14 +784,9 @@ function ForumPage() {
                               </ol>
                             ),
                             a: ({ href, children }) => (
-                              <a
-                                href={href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-sky-200 underline underline-offset-4"
-                              >
+                              <ForumMarkdownLink href={href}>
                                 {children}
-                              </a>
+                              </ForumMarkdownLink>
                             ),
                             img: ({ src, alt }) => {
                               const imageUrl = safeForumImageUrl(
@@ -787,6 +819,11 @@ function ForumPage() {
                           {post.bodyMarkdown}
                         </ReactMarkdown>
                       </div>
+                      {deletePost.isError ? (
+                        <p className="mt-3 text-sm text-rose-200" role="alert">
+                          {m.forum_action_error()}
+                        </p>
+                      ) : null}
                       <ForumConversation
                         postId={post.id}
                         account={currentAccount}
@@ -879,14 +916,9 @@ function ForumConversation({
                   rehypePlugins={[rehypeSanitize]}
                   components={{
                     a: ({ href, children }) => (
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sky-200 underline underline-offset-4"
-                      >
+                      <ForumMarkdownLink href={href}>
                         {children}
-                      </a>
+                      </ForumMarkdownLink>
                     ),
                   }}
                 >

@@ -42,7 +42,8 @@ export function ForumMediaPicker({
     setUploadFailed(false);
     try {
       for (const file of Array.from(files)) {
-        await upload.mutateAsync(file);
+        const uploadedMedia = await upload.mutateAsync(file);
+        onInsert(uploadedMedia);
       }
     } catch {
       setUploadFailed(true);

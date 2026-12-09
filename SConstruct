@@ -29,6 +29,7 @@ CLOUDFLARE_RUNTIME_SECRETS = (
     "GITHUB_OAUTH_CLIENT_ID",
     "GITHUB_OAUTH_CLIENT_SECRET",
     "RESEND_API_KEY",
+    "SITE_ADMIN_EMAIL",
 )
 VERCEL_BUILD_ENV = (
     "VITE_GA_MEASUREMENT_ID",
@@ -176,10 +177,15 @@ def _sync_cloudflare_secrets(worker_name=None):
 
 def _deploy_cloudflare_prod():
     _require_resend_key()
+    _require(("SITE_ADMIN_EMAIL",), "Administrador global do site")
     _check_cloudflare()
     _run([PNPM, "cf:build"])
     _run([PNPM, "cf:d1:migrate:remote"])
     _sync_cloudflare_secrets()
+    _run(
+        ["node", "backend/scripts/bootstrap-site-admin.mjs"],
+        env={"CLOUDFLARE_D1_DATABASE_NAME": "bau-de-berries-api"},
+    )
     _run([PNPM, "cf:deploy"])
     _run(
         [PNPM, "cf:test:remote"],
@@ -190,6 +196,7 @@ def _deploy_cloudflare_prod():
 def _deploy_cloudflare_preview(preview_id):
     _require(("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"), "Cloudflare preview")
     _require_resend_key()
+    _require(("SITE_ADMIN_EMAIL",), "Administrador global do site")
     _run([PNPM, "cf:build"])
     _run(
         ["node", "backend/scripts/deploy-preview.mjs"],
@@ -197,6 +204,7 @@ def _deploy_cloudflare_preview(preview_id):
             "GITHUB_PR_NUMBER": preview_id,
             "RESEND_API_KEY": CONFIG.get("RESEND_SENDING_API_KEY", "")
             or CONFIG.get("RESEND_API_KEY", ""),
+            "SITE_ADMIN_EMAIL": CONFIG.get("SITE_ADMIN_EMAIL", ""),
         },
     )
     _run(

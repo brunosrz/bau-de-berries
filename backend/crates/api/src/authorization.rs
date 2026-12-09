@@ -1,0 +1,377 @@
+//! Autorização global do site: permissões RBAC e condições ABAC por recurso.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SiteRole {
+    Member,
+    Moderator,
+    SiteAdmin,
+}
+
+impl SiteRole {
+    pub fn from_database(value: &str) -> Option<Self> {
+        match value {
+            "member" => Some(Self::Member),
+            "moderator" => Some(Self::Moderator),
+            "site_admin" => Some(Self::SiteAdmin),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Member => "member",
+            Self::Moderator => "moderator",
+            Self::SiteAdmin => "site_admin",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Permission {
+    ForumPostCreate,
+    ForumPostDeleteOwn,
+    ForumPostDeleteAny,
+    ForumCommentCreate,
+    ForumReportCreate,
+    ForumReportManage,
+    ForumMediaUpload,
+    ForumMediaReadOwn,
+    SiteAccountsRead,
+    SiteAccountsDelete,
+    SiteRolesManage,
+    SiteSettingsManage,
+}
+
+impl Permission {
+    pub fn from_database(value: &str) -> Option<Self> {
+        match value {
+            "forum.posts.create" => Some(Self::ForumPostCreate),
+            "forum.posts.delete.own" => Some(Self::ForumPostDeleteOwn),
+            "forum.posts.delete.any" => Some(Self::ForumPostDeleteAny),
+            "forum.comments.create" => Some(Self::ForumCommentCreate),
+            "forum.reports.create" => Some(Self::ForumReportCreate),
+            "forum.reports.manage" => Some(Self::ForumReportManage),
+            "forum.media.upload" => Some(Self::ForumMediaUpload),
+            "forum.media.read.own" => Some(Self::ForumMediaReadOwn),
+            "site.accounts.read" => Some(Self::SiteAccountsRead),
+            "site.accounts.delete" => Some(Self::SiteAccountsDelete),
+            "site.roles.manage" => Some(Self::SiteRolesManage),
+            "site.settings.manage" => Some(Self::SiteSettingsManage),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SubjectAttributes {
+    pub account_id: String,
+    pub active: bool,
+    pub roles: HashSet<SiteRole>,
+    pub permissions: HashSet<Permission>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PostAttributes<'a> {
+    pub owner_account_id: Option<&'a str>,
+    pub status: &'a str,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct AccountAttributes<'a> {
+    pub account_id: &'a str,
+    pub is_last_site_admin: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MediaAttributes<'a> {
+    pub owner_account_id: &'a str,
+    pub is_published: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Action {
+    CreatePost,
+    DeletePost,
+    CreateComment,
+    CreateReport,
+    UploadMedia,
+    ReadAccounts,
+    DeleteAccount,
+    ManageRoles,
+    ReadMedia,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DecisionReason {
+    AllowedByPermission,
+    AllowedByOwnership,
+    AccountInactive,
+    MissingPermission,
+    ResourceUnavailable,
+    LastSiteAdministrator,
+    UnsupportedContext,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Decision {
+    pub allowed: bool,
+    pub reason: DecisionReason,
+}
+
+impl Decision {
+    fn allow(reason: DecisionReason) -> Self {
+        Self {
+            allowed: true,
+            reason,
+        }
+    }
+
+    fn deny(reason: DecisionReason) -> Self {
+        Self {
+            allowed: false,
+            reason,
+        }
+    }
+}
+
+/// Ponto único de decisão: verifica o estado do sujeito, a permissão RBAC e os
+/// atributos do recurso. Chamadores verificam origem, sessão e CSRF como parte
+/// do contexto ambiental antes de avaliar a política.
+pub fn authorize(
+    subject: &SubjectAttributes,
+    action: Action,
+    post: Option<PostAttributes<'_>>,
+    account: Option<AccountAttributes<'_>>,
+) -> Decision {
+    if !subject.active {
+        return Decision::deny(DecisionReason::AccountInactive);
+    }
+
+    let has = |permission| subject.permissions.contains(&permission);
+    match action {
+        Action::CreatePost if has(Permission::ForumPostCreate) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::CreateComment if has(Permission::ForumCommentCreate) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::CreateReport if has(Permission::ForumReportCreate) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::UploadMedia if has(Permission::ForumMediaUpload) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ReadAccounts if has(Permission::SiteAccountsRead) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ManageRoles if has(Permission::SiteRolesManage) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::DeletePost => {
+            let Some(post) = post else {
+                return Decision::deny(DecisionReason::UnsupportedContext);
+            };
+            if post.status != "published" {
+                return Decision::deny(DecisionReason::ResourceUnavailable);
+            }
+            if has(Permission::ForumPostDeleteAny) {
+                return Decision::allow(DecisionReason::AllowedByPermission);
+            }
+            if has(Permission::ForumPostDeleteOwn)
+                && post.owner_account_id == Some(subject.account_id.as_str())
+            {
+                return Decision::allow(DecisionReason::AllowedByOwnership);
+            }
+            Decision::deny(DecisionReason::MissingPermission)
+        }
+        Action::DeleteAccount => {
+            let Some(account) = account else {
+                return Decision::deny(DecisionReason::UnsupportedContext);
+            };
+            if account.is_last_site_admin && account.account_id == subject.account_id {
+                return Decision::deny(DecisionReason::LastSiteAdministrator);
+            }
+            if has(Permission::SiteAccountsDelete) {
+                Decision::allow(DecisionReason::AllowedByPermission)
+            } else {
+                Decision::deny(DecisionReason::MissingPermission)
+            }
+        }
+        _ => Decision::deny(DecisionReason::MissingPermission),
+    }
+}
+
+/// Public media can be read anonymously; unpublished uploads are private and
+/// require an active owner with the explicit own-media permission.
+pub fn authorize_media_read(
+    subject: Option<&SubjectAttributes>,
+    media: MediaAttributes<'_>,
+) -> Decision {
+    if media.is_published {
+        return Decision::allow(DecisionReason::AllowedByPermission);
+    }
+    let Some(subject) = subject else {
+        return Decision::deny(DecisionReason::MissingPermission);
+    };
+    if !subject.active {
+        return Decision::deny(DecisionReason::AccountInactive);
+    }
+    if subject.permissions.contains(&Permission::ForumMediaReadOwn)
+        && subject.account_id == media.owner_account_id
+    {
+        Decision::allow(DecisionReason::AllowedByOwnership)
+    } else {
+        Decision::deny(DecisionReason::MissingPermission)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        AccountAttributes, Action, DecisionReason, Permission, PostAttributes, SiteRole,
+        SubjectAttributes, authorize,
+    };
+    use std::collections::HashSet;
+
+    fn subject(id: &str, permissions: &[Permission]) -> SubjectAttributes {
+        SubjectAttributes {
+            account_id: id.to_owned(),
+            active: true,
+            roles: HashSet::from([SiteRole::Member]),
+            permissions: permissions.iter().copied().collect(),
+        }
+    }
+
+    #[test]
+    fn permits_own_published_post_and_denies_other_owner() {
+        let owner = subject("account-a", &[Permission::ForumPostDeleteOwn]);
+        let own = authorize(
+            &owner,
+            Action::DeletePost,
+            Some(PostAttributes {
+                owner_account_id: Some("account-a"),
+                status: "published",
+            }),
+            None,
+        );
+        let other = authorize(
+            &owner,
+            Action::DeletePost,
+            Some(PostAttributes {
+                owner_account_id: Some("account-b"),
+                status: "published",
+            }),
+            None,
+        );
+        assert!(own.allowed);
+        assert_eq!(own.reason, DecisionReason::AllowedByOwnership);
+        assert!(!other.allowed);
+        assert_eq!(other.reason, DecisionReason::MissingPermission);
+    }
+
+    #[test]
+    fn denies_inactive_subjects_and_nonpublished_resources() {
+        let mut inactive = subject("account-a", &[Permission::ForumPostDeleteAny]);
+        inactive.active = false;
+        let decision = authorize(
+            &inactive,
+            Action::DeletePost,
+            Some(PostAttributes {
+                owner_account_id: Some("account-b"),
+                status: "published",
+            }),
+            None,
+        );
+        assert_eq!(decision.reason, DecisionReason::AccountInactive);
+
+        let moderator = subject("account-m", &[Permission::ForumPostDeleteAny]);
+        let pending = authorize(
+            &moderator,
+            Action::DeletePost,
+            Some(PostAttributes {
+                owner_account_id: Some("account-b"),
+                status: "pending",
+            }),
+            None,
+        );
+        assert_eq!(pending.reason, DecisionReason::ResourceUnavailable);
+    }
+
+    #[test]
+    fn site_account_actions_require_site_permissions() {
+        let member = subject("account-a", &[Permission::ForumPostCreate]);
+        let decision = authorize(&member, Action::ManageRoles, None, None);
+        assert!(!decision.allowed);
+        assert_eq!(decision.reason, DecisionReason::MissingPermission);
+    }
+
+    #[test]
+    fn prevents_deleting_the_last_site_administrator() {
+        let admin = subject("admin-a", &[Permission::SiteAccountsDelete]);
+        let decision = authorize(
+            &admin,
+            Action::DeleteAccount,
+            None,
+            Some(AccountAttributes {
+                account_id: "admin-a",
+                is_last_site_admin: true,
+            }),
+        );
+        assert!(!decision.allowed);
+        assert_eq!(decision.reason, DecisionReason::LastSiteAdministrator);
+    }
+
+    #[test]
+    fn media_policy_allows_public_media_and_only_the_active_owner_for_private_media() {
+        use super::{MediaAttributes, authorize_media_read};
+
+        assert!(
+            authorize_media_read(
+                None,
+                MediaAttributes {
+                    owner_account_id: "account-a",
+                    is_published: true,
+                },
+            )
+            .allowed
+        );
+        let owner = subject("account-a", &[Permission::ForumMediaReadOwn]);
+        assert!(
+            authorize_media_read(
+                Some(&owner),
+                MediaAttributes {
+                    owner_account_id: "account-a",
+                    is_published: false,
+                },
+            )
+            .allowed
+        );
+        assert!(
+            !authorize_media_read(
+                Some(&owner),
+                MediaAttributes {
+                    owner_account_id: "account-b",
+                    is_published: false,
+                },
+            )
+            .allowed
+        );
+        let mut suspended = owner;
+        suspended.active = false;
+        assert_eq!(
+            authorize_media_read(
+                Some(&suspended),
+                MediaAttributes {
+                    owner_account_id: "account-a",
+                    is_published: false,
+                },
+            )
+            .reason,
+            DecisionReason::AccountInactive
+        );
+    }
+}

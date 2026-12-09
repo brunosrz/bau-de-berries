@@ -4,6 +4,7 @@ use async_graphql::{EmptySubscription, ErrorExtensions, Object, Schema};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 
+pub mod authorization;
 pub mod d1_operations;
 pub mod forum_auth;
 pub mod forum_domain;

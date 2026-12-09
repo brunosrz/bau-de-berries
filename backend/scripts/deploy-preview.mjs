@@ -18,6 +18,11 @@ if (!process.env.RESEND_API_KEY) {
     'RESEND_API_KEY is required to deploy the email-enabled API preview.',
   );
 }
+if (!process.env.SITE_ADMIN_EMAIL) {
+  throw new Error(
+    'SITE_ADMIN_EMAIL is required for the global site administrator role.',
+  );
+}
 
 const previewPrefix = `/pr-${pullRequestId}`;
 const databaseName = `bau-de-berries-pr-${pullRequestId}`;
@@ -151,6 +156,23 @@ function runWrangler(args, { input, config = configPath } = {}) {
 
 try {
   runWrangler(['d1', 'migrations', 'apply', 'DB', '--remote']);
+  const adminBootstrap = spawnSync(
+    process.execPath,
+    ['backend/scripts/bootstrap-site-admin.mjs'],
+    {
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        CLOUDFLARE_D1_DATABASE_NAME: database.name,
+      },
+    },
+  );
+  if (adminBootstrap.error) throw adminBootstrap.error;
+  if (adminBootstrap.status !== 0) {
+    throw new Error(
+      `Site administrator bootstrap failed with status ${adminBootstrap.status}.`,
+    );
+  }
   runWrangler(['deploy']);
   const fallbackEntryPath = join(tempDirectory, 'preview-not-found.mjs');
   await writeFile(
@@ -176,6 +198,7 @@ try {
       'GITHUB_OAUTH_CLIENT_ID',
       'GITHUB_OAUTH_CLIENT_SECRET',
       'RESEND_API_KEY',
+      'SITE_ADMIN_EMAIL',
     ]
       .map((name) => [name, process.env[name]])
       .filter((entry) => Boolean(entry[1])),
