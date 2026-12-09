@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogOut, Shield, UserRound } from 'lucide-react';
+import { LogOut, Settings, Shield, UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SiteHeader } from '../components/SiteHeader.js';
 import {
@@ -31,7 +31,7 @@ export const Route = createFileRoute('/dashboard')({
 
 function DashboardPage() {
   const queryClient = useQueryClient();
-  const [section, setSection] = useState<'account' | 'admin'>('account');
+  const [section, setSection] = useState<'user' | 'settings' | 'admin'>('user');
   const [roleDrafts, setRoleDrafts] = useState<Record<string, SiteRole[]>>({});
   const [displayName, setDisplayName] = useState('');
   const session = useQuery({
@@ -128,12 +128,21 @@ function DashboardPage() {
               >
                 <button
                   type="button"
-                  aria-current={section === 'account' ? 'page' : undefined}
-                  onClick={() => setSection('account')}
-                  className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${section === 'account' ? 'bg-sky-300/15 text-sky-100' : 'text-white/60 hover:bg-white/[.06] hover:text-white'}`}
+                  aria-current={section === 'user' ? 'page' : undefined}
+                  onClick={() => setSection('user')}
+                  className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${section === 'user' ? 'bg-sky-300/15 text-sky-100' : 'text-white/60 hover:bg-white/[.06] hover:text-white'}`}
                 >
                   <UserRound size={17} aria-hidden="true" />
                   {m.dashboard_account_section()}
+                </button>
+                <button
+                  type="button"
+                  aria-current={section === 'settings' ? 'page' : undefined}
+                  onClick={() => setSection('settings')}
+                  className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${section === 'settings' ? 'bg-sky-300/15 text-sky-100' : 'text-white/60 hover:bg-white/[.06] hover:text-white'}`}
+                >
+                  <Settings size={17} aria-hidden="true" />
+                  {m.dashboard_settings_section()}
                 </button>
                 {isSiteAdmin ? (
                   <button
@@ -174,12 +183,16 @@ function DashboardPage() {
           <h1 className="font-display mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">
             {section === 'admin' && isSiteAdmin
               ? m.site_admin_title()
-              : m.dashboard_account_section()}
+              : section === 'settings'
+                ? m.dashboard_settings_section()
+                : m.dashboard_account_section()}
           </h1>
           <p className="mt-3 max-w-3xl text-base leading-7 text-white/65">
             {section === 'admin' && isSiteAdmin
               ? m.site_admin_description()
-              : m.dashboard_description()}
+              : section === 'settings'
+                ? m.dashboard_settings_description()
+                : m.dashboard_account_description()}
           </p>
 
           {session.isPending || session.isFetching ? (
@@ -196,13 +209,22 @@ function DashboardPage() {
                 {m.forum_header_login()}
               </Link>
             </div>
-          ) : section === 'account' ? (
+          ) : section === 'user' ? (
             <section className="mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-7">
-              <p className="mb-5 text-sm text-white/55">
+              <UserRound
+                className="mb-5 text-sky-200"
+                size={24}
+                aria-hidden="true"
+              />
+              <h2 className="text-xl font-semibold">{account.displayName}</h2>
+              <p className="mt-2 text-sm text-white/55">
                 {m.dashboard_account_description()}
               </p>
+            </section>
+          ) : section === 'settings' ? (
+            <section className="mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-7">
               <form
-                className="mt-6 grid max-w-xl gap-3 border-t border-white/10 pt-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+                className="grid max-w-xl gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
                 onSubmit={(event) => {
                   event.preventDefault();
                   const name = displayName.trim();
