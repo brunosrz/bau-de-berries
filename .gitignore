@@ -10,3 +10,10 @@ __pycache__/
 *.py[cod]
 .venv/
 /.vercel/
+/backend/target/
+.dev.vars
+.dev.vars.*
+!/backend/.dev.vars.example
+backend/schema.graphql.tmp
+build/
+.wrangler/

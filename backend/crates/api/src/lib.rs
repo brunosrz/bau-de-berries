@@ -1,0 +1,413 @@
+//! Schema GraphQL e contratos públicos da API Rust.
+
+use async_graphql::{EmptySubscription, ErrorExtensions, Object, Schema};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde::Serialize;
+
+pub mod d1_operations;
+
+pub type ApiSchema = Schema<QueryRoot, MutationRoot, EmptySubscription>;
+
+#[cfg(target_arch = "wasm32")]
+mod worker_entry;
+
+pub struct QueryRoot;
+
+#[Object]
+impl QueryRoot {
+    async fn foundation_status(&self) -> &'static str {
+        "Baú de Berries API"
+    }
+
+    async fn backend_capabilities(&self) -> BackendCapabilities {
+        BackendCapabilities {
+            api: "graphql",
+            persistence: "cloudflare_d1",
+            object_storage: "cloudflare_r2",
+        }
+    }
+
+    async fn backend_modules(
+        &self,
+        first: Option<i32>,
+        after: Option<String>,
+    ) -> async_graphql::Result<BackendModulesPage> {
+        let first = first.unwrap_or(3);
+        if !(1..=25).contains(&first) {
+            return Err(async_graphql::Error::new("limite de paginação inválido")
+                .extend_with(|_, extensions| extensions.set("code", "INVALID_PAGINATION")));
+        }
+        let start = match after {
+            Some(cursor) => decode_cursor(&cursor).ok_or_else(|| {
+                async_graphql::Error::new("cursor de paginação inválido")
+                    .extend_with(|_, extensions| extensions.set("code", "INVALID_PAGINATION"))
+            })?,
+            None => 0,
+        };
+        let modules = [
+            "identity",
+            "community",
+            "catalog",
+            "commerce",
+            "editorial",
+            "storage",
+            "api",
+        ];
+        if start > modules.len() {
+            return Err(async_graphql::Error::new("cursor de paginação inválido")
+                .extend_with(|_, extensions| extensions.set("code", "INVALID_PAGINATION")));
+        }
+        let end = (start + first as usize).min(modules.len());
+        let nodes = modules[start..end]
+            .iter()
+            .map(|name| BackendModule {
+                name,
+                state: "foundation_only",
+            })
+            .collect::<Vec<_>>();
+        Ok(BackendModulesPage {
+            nodes,
+            page_info: PageInfo {
+                has_next_page: end < modules.len(),
+                end_cursor: (end > start).then(|| encode_cursor(end)),
+            },
+        })
+    }
+}
+
+fn encode_cursor(index: usize) -> String {
+    URL_SAFE_NO_PAD.encode(format!("v1:{index}"))
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn strip_preview_path_prefix<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    if prefix.is_empty() {
+        return Some(path);
+    }
+
+    if !prefix.starts_with('/') || prefix.ends_with('/') {
+        return None;
+    }
+
+    let remainder = path.strip_prefix(prefix)?;
+    if remainder.is_empty() {
+        return Some("/");
+    }
+    remainder.starts_with('/').then_some(remainder)
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn origin_is_allowed(origin: Option<&str>, allowed_origins: &str) -> bool {
+    origin.is_none_or(|origin| {
+        allowed_origins
+            .split(',')
+            .map(str::trim)
+            .any(|allowed| origin_matches(origin, allowed))
+    })
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn origin_matches(origin: &str, allowed: &str) -> bool {
+    if origin == allowed {
+        return true;
+    }
+
+    let Some(host_pattern) = allowed.strip_prefix("https://") else {
+        return false;
+    };
+    let Some((prefix, suffix)) = host_pattern.split_once('*') else {
+        return false;
+    };
+    if suffix.contains('*') || suffix.is_empty() {
+        return false;
+    }
+
+    let Some(host) = origin.strip_prefix("https://") else {
+        return false;
+    };
+    if !host.starts_with(prefix) || !host.ends_with(suffix) {
+        return false;
+    }
+
+    let wildcard_label = &host[prefix.len()..host.len() - suffix.len()];
+    !wildcard_label.is_empty()
+        && !wildcard_label.contains('.')
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+}
+
+fn decode_cursor(cursor: &str) -> Option<usize> {
+    let decoded = URL_SAFE_NO_PAD.decode(cursor).ok()?;
+    let decoded = std::str::from_utf8(&decoded).ok()?;
+    let index = decoded.strip_prefix("v1:")?.parse::<usize>().ok()?;
+    (index > 0).then_some(index)
+}
+
+#[derive(async_graphql::SimpleObject)]
+pub struct BackendModule {
+    name: &'static str,
+    state: &'static str,
+}
+
+#[derive(async_graphql::SimpleObject)]
+pub struct BackendModulesPage {
+    nodes: Vec<BackendModule>,
+    page_info: PageInfo,
+}
+
+#[derive(async_graphql::SimpleObject)]
+pub struct PageInfo {
+    has_next_page: bool,
+    end_cursor: Option<String>,
+}
+
+#[derive(async_graphql::SimpleObject)]
+pub struct BackendCapabilities {
+    api: &'static str,
+    persistence: &'static str,
+    object_storage: &'static str,
+}
+
+pub struct MutationRoot;
+
+#[Object]
+impl MutationRoot {
+    async fn echo(&self, value: String) -> async_graphql::Result<String> {
+        if value.len() > 256 {
+            return Err(async_graphql::Error::new("valor acima do limite permitido"));
+        }
+        Ok(value)
+    }
+}
+
+#[derive(Serialize)]
+pub struct LocalBindingProbe {
+    d1_migration: bool,
+    r2_round_trip: bool,
+}
+
+pub fn build_schema() -> ApiSchema {
+    Schema::build(QueryRoot, MutationRoot, EmptySubscription)
+        .limit_depth(8)
+        .limit_complexity(100)
+        .finish()
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn verify_local_bindings(env: &worker::Env) -> Result<LocalBindingProbe, &'static str> {
+    use worker::D1Type;
+
+    let mode = env
+        .var("APP_ENV")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    if mode != "local" {
+        return Err("operação disponível somente no ambiente local");
+    }
+
+    let database = env.d1("DB").map_err(|_| "D1 indisponível")?;
+    let migration_name = D1Type::Text("operation_records");
+    let query = database
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?1")
+        .bind_refs([&migration_name])
+        .map_err(|_| "verificação D1 falhou")?;
+    let d1_migration = query
+        .first::<String>(Some("name"))
+        .await
+        .map_err(|_| "verificação D1 falhou")?
+        .is_some();
+    if !d1_migration {
+        return Err("migração D1 não aplicada");
+    }
+
+    let bucket = env.bucket("OBJECTS").map_err(|_| "R2 indisponível")?;
+    let key = format!("local-probes/{}", uuid::Uuid::new_v4());
+    let payload = b"local binding probe".to_vec();
+    bucket
+        .put(&key, worker::Data::Bytes(payload.clone()))
+        .execute()
+        .await
+        .map_err(|_| "gravação R2 falhou")?;
+
+    let object = bucket
+        .get(&key)
+        .execute()
+        .await
+        .map_err(|_| "leitura R2 falhou")?
+        .ok_or("objeto R2 não encontrado")?;
+    let stored = object
+        .body()
+        .ok_or("objeto R2 sem conteúdo")?
+        .bytes()
+        .await
+        .map_err(|_| "leitura R2 falhou")?;
+    bucket.delete(&key).await.map_err(|_| "limpeza R2 falhou")?;
+    if stored != payload {
+        return Err("verificação R2 falhou");
+    }
+
+    Ok(LocalBindingProbe {
+        d1_migration,
+        r2_round_trip: true,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_schema, origin_is_allowed, strip_preview_path_prefix};
+    use async_graphql::Request;
+
+    #[test]
+    fn preview_path_prefix_is_removed_only_at_a_path_boundary() {
+        assert_eq!(
+            strip_preview_path_prefix("/pr-26/graphql", "/pr-26"),
+            Some("/graphql")
+        );
+        assert_eq!(strip_preview_path_prefix("/pr-26", "/pr-26"), Some("/"));
+        assert_eq!(strip_preview_path_prefix("/pr-260/graphql", "/pr-26"), None);
+        assert_eq!(strip_preview_path_prefix("/graphql", ""), Some("/graphql"));
+    }
+
+    #[test]
+    fn cors_allows_only_the_configured_vercel_project_subdomains() {
+        let allowlist = "https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app";
+        assert!(origin_is_allowed(
+            Some("https://www.baudeberries.com"),
+            allowlist
+        ));
+        assert!(origin_is_allowed(
+            Some("https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app"),
+            allowlist
+        ));
+        assert!(!origin_is_allowed(
+            Some("https://bau-de-berries-git-feat-forum.vercel.app"),
+            allowlist
+        ));
+        assert!(!origin_is_allowed(
+            Some("https://bau-de-berries-git-feat-forum.vercel.app"),
+            allowlist
+        ));
+        assert!(origin_is_allowed(
+            Some("https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app"),
+            "https://*.vercel.app"
+        ));
+        assert!(!origin_is_allowed(
+            Some("https://nested.bau-de-berries.vercel.app"),
+            "https://*.vercel.app"
+        ));
+        assert!(!origin_is_allowed(
+            Some(
+                "https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app.evil.test"
+            ),
+            allowlist
+        ));
+        assert!(origin_is_allowed(None, allowlist));
+    }
+
+    #[tokio::test]
+    async fn graph_ql_sample_query_and_mutation_are_executable() {
+        let schema = build_schema();
+        let query = schema.execute(Request::new("{ foundationStatus }")).await;
+        assert!(query.errors.is_empty());
+        assert_eq!(
+            query.data.to_string(),
+            "{foundationStatus: \"Baú de Berries API\"}"
+        );
+
+        let mutation = schema
+            .execute(Request::new("mutation { echo(value: \"teste\") }"))
+            .await;
+        assert!(mutation.errors.is_empty());
+        assert_eq!(mutation.data.to_string(), "{echo: \"teste\"}");
+    }
+
+    #[tokio::test]
+    async fn backend_modules_use_stable_cursors_and_enforce_bounds() {
+        let schema = build_schema();
+        let first = schema.execute(Request::new("{ backendModules(first: 2) { nodes { name state } pageInfo { hasNextPage endCursor } } }")).await;
+        assert!(first.errors.is_empty());
+        let json = first.data.into_json().unwrap();
+        let cursor = json["backendModules"]["pageInfo"]["endCursor"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(json["backendModules"]["nodes"][0]["name"], "identity");
+        assert_eq!(json["backendModules"]["pageInfo"]["hasNextPage"], true);
+        let next = schema.execute(Request::new(format!("{{ backendModules(first: 2, after: \"{cursor}\") {{ nodes {{ name }} pageInfo {{ hasNextPage }} }} }}"))).await;
+        assert!(next.errors.is_empty());
+        assert!(next.data.to_string().contains("catalog"));
+
+        let invalid = schema
+            .execute(Request::new(
+                "{ backendModules(first: 0) { nodes { name } } }",
+            ))
+            .await;
+        assert_eq!(
+            invalid.errors[0]
+                .extensions
+                .as_ref()
+                .unwrap()
+                .get("code")
+                .map(ToString::to_string)
+                .as_deref(),
+            Some("\"INVALID_PAGINATION\"")
+        );
+        let invalid_cursor = schema
+            .execute(Request::new(
+                "{ backendModules(after: \"invalid\") { nodes { name } } }",
+            ))
+            .await;
+        assert_eq!(
+            invalid_cursor.errors[0]
+                .extensions
+                .as_ref()
+                .unwrap()
+                .get("code")
+                .map(ToString::to_string)
+                .as_deref(),
+            Some("\"INVALID_PAGINATION\"")
+        );
+    }
+
+    #[tokio::test]
+    async fn mutation_rejects_values_over_the_contract_limit() {
+        let schema = build_schema();
+        let value = "x".repeat(257);
+        let query = format!("mutation {{ echo(value: {value:?}) }}");
+        let response = schema.execute(Request::new(query)).await;
+        assert_eq!(response.errors.len(), 1);
+        assert_eq!(
+            response.errors[0].message,
+            "valor acima do limite permitido"
+        );
+    }
+
+    #[tokio::test]
+    async fn query_complexity_is_limited_at_the_configured_ceiling() {
+        let schema = build_schema();
+        let selections = (0..101)
+            .map(|index| format!("field{index}: foundationStatus"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let response = schema
+            .execute(Request::new(format!("{{ {selections} }}")))
+            .await;
+        assert_eq!(response.errors.len(), 1);
+        assert!(
+            response.errors[0]
+                .message
+                .to_ascii_lowercase()
+                .contains("complex")
+        );
+    }
+
+    #[test]
+    fn schema_matches_the_checked_in_frontend_contract() {
+        let normalize = |schema: &str| schema.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+        assert_eq!(
+            normalize(&build_schema().sdl()),
+            normalize(include_str!("../../../schema.graphql"))
+        );
+    }
+}

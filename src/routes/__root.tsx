@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
 import {
   createRootRoute,
   HeadContent,
@@ -71,6 +73,15 @@ export const Route = createRootRoute({
 
 function RootDocument() {
   const locale = getLocale();
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: { staleTime: 30_000, refetchOnWindowFocus: false },
+          mutations: { retry: false },
+        },
+      }),
+  );
 
   return (
     <html lang={locale === 'pt' ? 'pt-BR' : locale}>
@@ -78,8 +89,10 @@ function RootDocument() {
         <HeadContent />
       </head>
       <body>
-        <Outlet />
-        <PrivacyConsent />
+        <QueryClientProvider client={queryClient}>
+          <Outlet />
+          <PrivacyConsent />
+        </QueryClientProvider>
         <Scripts />
       </body>
     </html>

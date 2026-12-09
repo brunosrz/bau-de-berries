@@ -1,59 +1,51 @@
-# Proposta de arquitetura da plataforma
+# Arquitetura da plataforma
 
-Este documento separa decisões já informadas pelo produto de sugestões técnicas ainda sujeitas a avaliação. O backend Rust e o frontend TypeScript são direções definidas pelo projeto; crates e fornecedores abaixo são propostas, não dependências instaladas ou compromissos de infraestrutura.
+Este documento registra decisões confirmadas e limites da fundação. As funcionalidades de produto continuam em issues próprias; esta base não habilita login, publicação, moderação, catálogo ou pagamentos.
 
-## Direções confirmadas
+## Decisões confirmadas
 
-- O backend inteiro será Rust: autenticação Google/GitHub, contas, fórum, moderação, dashboard, loja, pagamentos, armazenamento e integrações.
-- TypeScript será usado no frontend React existente.
-- O frontend usará TanStack para rotas e comunicação com a API Rust.
-- Cloudflare R2 é o armazenamento de objetos inicialmente planejado; uma possível migração futura para Amazon S3 deve ser considerada.
-- TDD e tipagem forte são requisitos de trabalho, especialmente em autenticação, permissões e fluxo financeiro.
+- Todo o backend de produto será Rust; TypeScript permanece no frontend React/TanStack.
+- GraphQL é a API de produto. Não haverá API REST de recursos em paralelo. Redirecionamentos OAuth e transferência binária para storage são fronteiras de protocolo, não APIs de produto.
+- A API é um serviço modular em Cloudflare Workers com `workers-rs` e WebAssembly. A prova local verifica execução GraphQL e bindings D1/R2 por meio do Wrangler.
+- Cloudflare D1 é o banco relacional inicial, acessado pelo binding do Worker e por migrations versionadas. Não usar a API administrativa de D1 em consultas de produto.
+- Cloudflare R2 é o storage inicial, acessado por um adaptador Rust. Chaves, autorização e validação ficam no backend; considerar diferenças de fornecedor caso haja uma migração futura para S3.
+- TanStack Query gerencia estado remoto no frontend; operações `.graphql` e tipos TypeScript são gerados do schema Rust versionado.
+- O serviço começa sem microserviços e sem subscriptions. Ambos só serão adicionados com necessidade concreta.
 
-## O que é TanStack aqui
+## API e controles
 
-TanStack não é o backend Rust. É uma família de bibliotecas TypeScript para interface web. O projeto já usa TanStack Start e TanStack Router para aplicação, SSR e rotas.
+A implementação atual é `async-graphql` no Worker. O schema configura profundidade máxima 8 e complexidade máxima 100; o transporte limita corpo a 64 KiB, aceita somente POST JSON (e OPTIONS para CORS), define origens explicitamente e usa rate limiter Cloudflare no ambiente de produção. O endpoint não habilita subscription. A mutation `echo` é uma operação de demonstração limitada a 256 bytes, não um recurso de produto.
 
-Para conversar com a API Rust, a sugestão é usar **TanStack Query**: uma biblioteca de estado remoto que faz chamadas HTTP, cacheia respostas, evita requisições duplicadas, invalida dados após mutações e oferece estados de carregamento/erro. Ela não substitui validação de segurança no servidor. Se os contratos HTTP forem descritos em OpenAPI, o frontend pode gerar tipos/clientes a partir desse contrato; isso reduz divergência, mas validação runtime e autorização continuam no backend.
+Queries e mutations protegidas devem autenticar e autorizar cada operação no servidor quando os fluxos correspondentes forem implementados. Tipos gerados não substituem validação semântica. A query técnica `backendModules` demonstra paginação cursor-based opaca e estável, com limite máximo de 25 itens. Operações caras precisam de limites de recursos e tratamento de duração apropriado ao limite de CPU do Worker; o Cloudflare D1 também limita a execução de cada `batch` a 30 segundos. O Worker HTTP não impõe timeout geral de parede; futuros resolvers que chamem serviços externos devem definir timeout e cancelamento explícitos. O payload e a complexidade são limites da fundação, não substitutos desses controles por resolver.
 
-**TanStack Table** só faria sentido se dashboard/catalogo precisarem de tabelas ricas com ordenação, paginação e filtros. **TanStack Form** pode ser avaliado para formulários complexos. Não há razão para adicionar ambos antecipadamente; começar com bibliotecas que resolvem necessidades concretas evita dependência sem uso.
+As respostas GraphQL públicas não devem expor SQL, stack traces, tokens ou dados internos. Logs devem redigir cookies, credenciais, conteúdo privado, e-mail e dados financeiros. Sessões em cookie exigirão proteção CSRF compatível com o transporte escolhido.
 
-## Proposta para o backend Rust
+## Persistência D1 e operações idempotentes
 
-| Área              | Sugestão                                                                    | O que é e por que considerar                                                                                                                                         | Cuidado                                                                                                    |
-| ----------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| HTTP/API          | Axum + Tokio                                                                | Axum é um framework HTTP assíncrono integrado ao ecossistema Tokio e Tower; fornece roteamento e middleware componível para uma API JSON.                            | Confirmar compatibilidade, manutenção e necessidades SSR/API antes de fixar.                               |
-| Persistência SQL  | PostgreSQL + SQLx                                                           | PostgreSQL é banco relacional transacional; SQLx oferece acesso async com queries verificáveis e sem ORM obrigatório. Adequado a contas, catálogo, pedidos e ledger. | Migrations, transações, constraints e índices precisam ser revisados como código.                          |
-| Serialização      | Serde                                                                       | Ecossistema comum para serializar/deserializar JSON e outros formatos em Rust.                                                                                       | Desserializar não substitui validação semântica nem autorização.                                           |
-| Erros             | `thiserror` na biblioteca de domínio; `anyhow` limitado à inicialização/CLI | `thiserror` ajuda a modelar erros tipados; `anyhow` agrega contexto em fronteiras sem expor detalhes ao cliente.                                                     | Resposta HTTP deve mapear erros para códigos seguros e estáveis.                                           |
-| OAuth/OIDC        | Avaliar `openidconnect` e crates mantidas compatíveis                       | Implementam partes dos protocolos de identidade, reduzindo lógica criptográfica escrita à mão.                                                                       | Verificar suporte atual aos provedores, manutenção, advisories e validar issuer/audience/nonce/state/PKCE. |
-| Contrato API      | OpenAPI, potencialmente gerado/testado a partir de Rust                     | Descreve endpoints, payloads e erros para docs e geração de tipos/clientes no frontend.                                                                              | Deve refletir o runtime; não confiar em tipos gerados para input não validado.                             |
-| Observabilidade   | `tracing` + exportadores compatíveis quando escolhidos                      | Logs estruturados e spans para rastrear requests e jobs.                                                                                                             | Redigir tokens, conteúdo privado, e-mail e dados financeiros; definir retenção e acesso.                   |
-| Limites/segurança | Middleware explícito de timeout, body limit, rate limit e CORS              | Reduz abuso e recursos ilimitados na borda.                                                                                                                          | Configurar por rota e deployment; CORS não é autenticação.                                                 |
+Migrations vivem em `backend/migrations/`. Statements do adaptador usam parâmetros; constraints persistentes validam estados e hash de request. D1 executa cada banco em uma linha de execução, portanto throughput depende do tempo das queries; agrupar statements relacionados em `D1Database::batch` reduz chamadas e fornece execução atômica. O adaptador de operações demonstra claim idempotente, conflito quando uma chave reaparece com outro payload, replay do resultado concluído e transições condicionais somente a partir de `pending`.
 
-Estas opções devem ser verificadas contra versões e documentação oficiais no momento de criar o workspace Rust. Não instalar ou fixar crates apenas por aparecerem nesta proposta.
+O endpoint local `/__local/operations` prova rollback atômico de batch, repetição idempotente e transições condicionais no simulador D1 do Wrangler. Isso prepara padrões para operações futuras; não há checkout nem ledger financeiro implementado ou aprovado nesta issue.
 
-## Fronteiras de domínio sugeridas
+## Storage R2
 
-- **Identity:** OAuth, contas, sessões e vinculação de provedor.
-- **Community:** perfis públicos, fórum, posts, denúncias e moderação.
-- **Catalog:** jogos/assets, páginas, versões e arquivos.
-- **Commerce:** carrinho/checkout, pedidos, pagamentos, contribuições, refunds e ledger.
-- **Editorial:** compilado semanal com autoria exclusiva do Bruno; podcast e episódios.
-- **Storage adapter:** operações de objetos independentes de R2/S3, com diferenças de provedor documentadas.
+A interface `ObjectStore` é independente do fornecedor e possui validação de dono, assinatura real do arquivo, tamanho máximo de 25 MiB, allowlist de tipos, checksum SHA-256 e visibilidade privada/pública após revisão. Chaves são opacas e geradas no servidor. Leituras privadas e exclusões exigem identidade do dono; `public_after_review` só pode ser definida pelo backend após revisão. O fake em memória testa ownership, visibilidade, duplicação e remoção. A integração local do Worker demonstra escrita, leitura, checksum da resposta e exclusão de objeto de teste.
 
-Essas são fronteiras conceituais, não exigência de microserviços. Começar com um serviço Rust modular pode reduzir custos operacionais até haver necessidade comprovada de separação.
+Não há publicação automática de arquivos nem URLs públicas no escopo atual. O fluxo futuro de upload grava primeiro em chave privada de quarentena, persiste metadados no D1 e remove o objeto R2 caso a gravação D1 falhe. Um sweeper agendado deve remover objetos sem referência que excedam uma janela de segurança; publicar só depois da revisão. Upload direto pelo navegador exigirá autorização curta vinculada ao objeto/operação e validação de conteúdo no servidor.
 
-## Requisitos de robustez para a loja
+## Limites e custos operacionais
 
-- Dinheiro em unidades inteiras e moeda explícita; nunca ponto flutuante.
-- Estado de pedido/pagamento com transições explícitas e persistidas por transação.
-- Ledger append-only e lançamentos compensatórios para ajustes.
-- Webhooks autenticados e idempotentes; retries e reconciliação de estados incertos.
-- Preço recalculado no servidor e autorização de vendedor por recurso.
-- Segredos de gateway e storage somente no backend.
-- Testes de concorrência, replay, refund, falha parcial e indisponibilidade antes de abrir pagamentos reais.
+D1 mantém cada banco em uma única linha de execução. Os limites consultados em 7 de dezembro de 2026 indicam 500 MB por banco no Workers Free e 10 GB no Workers Paid; o Free inclui 5 milhões de linhas lidas por dia e 100 mil escritas, e o Paid inclui 25 bilhões de leituras e 50 milhões de escritas por mês antes da cobrança excedente. Consultas lentas reduzem o throughput e batch tem limite total de execução de 30 segundos. R2 cobra armazenamento e operações de classes A/B, com cobrança de recuperação para Infrequent Access; a transferência de saída é gratuita. Verifique os limites e preços vigentes antes de produção, pois planos e preços mudam.
 
-## Situação atual
+Fontes oficiais: [limites de D1](https://developers.cloudflare.com/d1/platform/limits/), [preços do D1](https://developers.cloudflare.com/d1/platform/pricing/), [batch e transações D1](https://developers.cloudflare.com/d1/worker-api/d1-database/), [preços do R2](https://developers.cloudflare.com/r2/pricing/).
 
-O repositório ainda é apenas o site React/TanStack Start e não tem workspace Rust, API, banco, OAuth, gateway de pagamento, TanStack Query ou integração R2. A criação dessas peças exige decisões específicas e não deve ser inferida como trabalho já concluído.
+## Alternativas avaliadas
+
+- **REST de recursos:** rejeitado porque o cliente principal precisa compor seleções e mutations sobre os mesmos domínios e a issue exige um contrato tipado único. REST fica restrito a fluxos de protocolo e transferência binária.
+- **gRPC:** não escolhido para o navegador; gRPC-Web exigiria proxy e não há necessidade de RPC entre serviços ou streaming bidirecional.
+- **Axum/Tokio:** não escolhido após validar Worker Rust com bindings D1/R2 e GraphQL localmente; manter outro runtime adicionaria infraestrutura.
+- **PostgreSQL/SQLx:** não escolhido para a fundação porque D1 está decidido como banco Cloudflare inicial; adotar portabilidade somente quando uma necessidade concreta compensar sua operação.
+- **Microserviços:** adiados; as fronteiras de domínio são crates de um serviço modular.
+
+## Desenvolvimento e verificação
+
+Consulte [docs/cloudflare-workers.md](cloudflare-workers.md) para setup sem credenciais de produção, ambientes, migrações e testes locais. O CI verifica Rust (`fmt`, Clippy, testes), build WebAssembly, integração local com Wrangler, schema gerado, client GraphQL, frontend, traduções e build do site.

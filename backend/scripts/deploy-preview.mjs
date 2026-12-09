@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 const pullRequestId = process.env.GITHUB_PR_NUMBER;
+const wranglerCommand = process.env.WRANGLER_COMMAND;
 if (!accountId || !apiToken || !/^\d+$/.test(pullRequestId ?? '')) {
   throw new Error(
     'Cloudflare credentials and a numeric GITHUB_PR_NUMBER are required.',
@@ -97,7 +98,8 @@ const config = {
   vars: {
     APP_ENV: 'preview',
     PREVIEW_PATH_PREFIX: previewPrefix,
-    ALLOWED_ORIGINS: 'https://*.vercel.app',
+    ALLOWED_ORIGINS:
+      'https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app',
     PUBLIC_API_URL: apiBaseUrl,
     PUBLIC_SITE_URL: 'https://www.baudeberries.com',
     EMAIL_FROM: 'contato@baudeberries.com',
@@ -124,22 +126,21 @@ const config = {
 await writeFile(configPath, JSON.stringify(config, null, 2));
 
 function runWrangler(args, { input, config = configPath } = {}) {
-  const wranglerCommand = process.env.WRANGLER_COMMAND;
-  const command = wranglerCommand || 'pnpm';
-  const commandArgs = wranglerCommand
-    ? [...args]
-    : ['exec', 'wrangler', ...args];
-  commandArgs.push('--config', config);
-  const result = spawnSync(command, commandArgs, {
-    stdio: input === undefined ? 'inherit' : ['pipe', 'inherit', 'inherit'],
-    input,
-    env: process.env,
-  });
-  if (result.error) {
+  const executable = wranglerCommand ?? 'pnpm';
+  const commandArgs = wranglerCommand ? [] : ['exec', 'wrangler'];
+  const result = spawnSync(
+    executable,
+    [...commandArgs, ...args, '--config', config],
+    {
+      stdio: input === undefined ? 'inherit' : ['pipe', 'inherit', 'inherit'],
+      input,
+      env: process.env,
+    },
+  );
+  if (result.error)
     throw new Error(
       `Could not start Wrangler command: ${result.error.message}`,
     );
-  }
   if (result.status !== 0)
     throw new Error(`wrangler ${args[0]} failed with status ${result.status}`);
 }

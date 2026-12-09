@@ -1,0 +1,12 @@
+query BackendModules($first: Int, $after: String) {
+  backendModules(first: $first, after: $after) {
+    nodes {
+      name
+      state
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
