@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LogOut, Settings, Shield, UserRound } from 'lucide-react';
+import { LogOut, MapPin, Settings, Shield, UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SiteHeader } from '../components/SiteHeader.js';
 import {
@@ -14,6 +14,9 @@ import {
   type SiteRole,
 } from '../lib/graphql/operations.js';
 import { m } from '../paraglide/messages.js';
+import { getLocale, setLocale } from '../paraglide/runtime.js';
+
+const LOCATION_STORAGE_KEY = 'bau-de-berries-dashboard-location';
 
 export const Route = createFileRoute('/dashboard')({
   beforeLoad: async () => {
@@ -34,6 +37,8 @@ function DashboardPage() {
   const [section, setSection] = useState<'user' | 'settings' | 'admin'>('user');
   const [roleDrafts, setRoleDrafts] = useState<Record<string, SiteRole[]>>({});
   const [displayName, setDisplayName] = useState('');
+  const [location, setLocation] = useState('');
+  const [locationSaved, setLocationSaved] = useState(false);
   const session = useQuery({
     queryKey: ['forum-session'],
     queryFn: getForumSession,
@@ -48,6 +53,13 @@ function DashboardPage() {
   useEffect(() => {
     setDisplayName(account?.displayName ?? '');
   }, [account?.id, account?.displayName]);
+  useEffect(() => {
+    try {
+      setLocation(window.localStorage.getItem(LOCATION_STORAGE_KEY) ?? '');
+    } catch {
+      setLocation('');
+    }
+  }, []);
   const accounts = useQuery({
     queryKey: ['site-accounts'],
     queryFn: getSiteAccounts,
@@ -220,11 +232,8 @@ function DashboardPage() {
               <p className="mt-2 text-sm text-white/55">
                 {m.dashboard_account_description()}
               </p>
-            </section>
-          ) : section === 'settings' ? (
-            <section className="mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-7">
               <form
-                className="grid max-w-xl gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+                className="mt-7 grid max-w-xl gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
                 onSubmit={(event) => {
                   event.preventDefault();
                   const name = displayName.trim();
@@ -270,6 +279,78 @@ function DashboardPage() {
                   </p>
                 ) : null}
               </form>
+            </section>
+          ) : section === 'settings' ? (
+            <section className="mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-7">
+              <div
+                className="grid max-w-xl gap-6"
+                onChange={() => setLocationSaved(false)}
+              >
+                <label className="grid gap-2 text-sm text-white/70">
+                  {m.dashboard_language_label()}
+                  <select
+                    value={getLocale()}
+                    onChange={(event) => {
+                      const locale = event.currentTarget.value;
+                      if (locale === 'pt' || locale === 'en') setLocale(locale);
+                    }}
+                    className="rounded-xl border border-white/15 bg-zinc-950 px-4 py-3 text-white outline-none focus:border-sky-300"
+                  >
+                    <option value="pt">{m.gallery_language_pt()}</option>
+                    <option value="en">{m.gallery_language_en()}</option>
+                  </select>
+                </label>
+                <form
+                  className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    try {
+                      const value = location.trim();
+                      if (value)
+                        window.localStorage.setItem(
+                          LOCATION_STORAGE_KEY,
+                          value,
+                        );
+                      else window.localStorage.removeItem(LOCATION_STORAGE_KEY);
+                      setLocation(value);
+                      setLocationSaved(true);
+                    } catch {
+                      setLocationSaved(false);
+                    }
+                  }}
+                >
+                  <label className="grid gap-2 text-sm text-white/70">
+                    <span className="flex items-center gap-2">
+                      <MapPin size={15} aria-hidden="true" />
+                      {m.dashboard_location_label()}
+                    </span>
+                    <input
+                      autoComplete="address-level2"
+                      maxLength={100}
+                      value={location}
+                      onChange={(event) =>
+                        setLocation(event.currentTarget.value)
+                      }
+                      placeholder={m.dashboard_location_placeholder()}
+                      className="rounded-xl border border-white/15 bg-zinc-950 px-4 py-3 text-white outline-none focus:border-sky-300"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="rounded-full border border-white/20 px-4 py-3 text-sm text-white/85"
+                  >
+                    {m.dashboard_save_changes()}
+                  </button>
+                </form>
+                <p
+                  className="text-sm text-white/50"
+                  role={locationSaved ? 'status' : undefined}
+                >
+                  {locationSaved
+                    ? m.dashboard_location_saved()
+                    : m.dashboard_location_description()}
+                </p>
+              </div>
             </section>
           ) : isSiteAdmin ? (
             <section className="mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-7">
