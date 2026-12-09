@@ -17,4 +17,4 @@ O fórum pede declaração de idade de 16 anos ou mais. A interface não verific
 
 ## Estado da implementação
 
-Visitantes leem publicações sem conta. Cadastro por e-mail e senha exige confirmação do endereço pelo Cloudflare Email Service; Google e GitHub usam OAuth. Publicações em Markdown, imagens enviadas ao R2 e comentários são imediatos; denúncias são registradas para revisão. A interface administrativa de moderação não está implementada: ocultação/exclusão e pedidos de conta são tratados pela administração através do canal de contato publicado.
+Visitantes leem publicações sem conta. Cadastro por e-mail e senha exige confirmação do endereço por e-mail via Resend; Google e GitHub usam OAuth. Publicações em Markdown, imagens enviadas ao R2 e comentários são imediatos; denúncias são registradas para revisão. A interface administrativa de moderação não está implementada: ocultação/exclusão e pedidos de conta são tratados pela administração através do canal de contato publicado.

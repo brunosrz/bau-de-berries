@@ -28,6 +28,7 @@ CLOUDFLARE_RUNTIME_SECRETS = (
     "GOOGLE_OAUTH_CLIENT_SECRET",
     "GITHUB_OAUTH_CLIENT_ID",
     "GITHUB_OAUTH_CLIENT_SECRET",
+    "RESEND_API_KEY",
 )
 VERCEL_BUILD_ENV = (
     "VITE_GA_MEASUREMENT_ID",
@@ -143,12 +144,24 @@ def _check_cloudflare():
     _run([PNPM, "exec", "wrangler", "whoami"])
 
 
+def _require_resend_key():
+    if not (
+        CONFIG.get("RESEND_SENDING_API_KEY", "").strip()
+        or CONFIG.get("RESEND_API_KEY", "").strip()
+    ):
+        raise SystemExit(
+            "Resend: configure RESEND_SENDING_API_KEY in .env or the shell."
+        )
+
+
 def _sync_cloudflare_secrets(worker_name=None):
-    secrets = {
-        name: CONFIG[name]
-        for name in CLOUDFLARE_RUNTIME_SECRETS
-        if CONFIG.get(name, "").strip()
-    }
+    secrets = {}
+    for name in CLOUDFLARE_RUNTIME_SECRETS:
+        value = CONFIG.get(name, "")
+        if name == "RESEND_API_KEY":
+            value = CONFIG.get("RESEND_SENDING_API_KEY", "") or value
+        if value.strip():
+            secrets[name] = value
     if not secrets:
         print(">> nenhum secret OAuth foi definido; os existentes serão preservados")
         return
@@ -158,10 +171,11 @@ def _sync_cloudflare_secrets(worker_name=None):
     else:
         command.extend(["--config", "wrangler.toml"])
     _run(command, input_text=json.dumps(secrets))
-    print(f">> secrets OAuth enviados ao Worker: {', '.join(sorted(secrets))}")
+    print(f">> secrets de runtime enviados ao Worker: {', '.join(sorted(secrets))}")
 
 
 def _deploy_cloudflare_prod():
+    _require_resend_key()
     _check_cloudflare()
     _run([PNPM, "cf:build"])
     _run([PNPM, "cf:d1:migrate:remote"])
@@ -175,10 +189,15 @@ def _deploy_cloudflare_prod():
 
 def _deploy_cloudflare_preview(preview_id):
     _require(("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"), "Cloudflare preview")
+    _require_resend_key()
     _run([PNPM, "cf:build"])
     _run(
         ["node", "backend/scripts/deploy-preview.mjs"],
-        env={"GITHUB_PR_NUMBER": preview_id},
+        env={
+            "GITHUB_PR_NUMBER": preview_id,
+            "RESEND_API_KEY": CONFIG.get("RESEND_SENDING_API_KEY", "")
+            or CONFIG.get("RESEND_API_KEY", ""),
+        },
     )
     _run(
         [

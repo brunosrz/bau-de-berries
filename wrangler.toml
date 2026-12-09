@@ -14,10 +14,7 @@ APP_ENV = "production"
 ALLOWED_ORIGINS = "https://www.baudeberries.com"
 PUBLIC_API_URL = "https://api.baudeberries.com"
 PUBLIC_SITE_URL = "https://www.baudeberries.com"
-EMAIL_FROM = "contato@baudeberries.com"
-
-[[send_email]]
-name = "EMAIL"
+EMAIL_FROM = "Baú de Berries <contato@baudeberries.com>"
 
 [secrets]
 required = []
@@ -63,10 +60,7 @@ APP_ENV = "local"
 ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 PUBLIC_API_URL = "http://localhost:8787"
 PUBLIC_SITE_URL = "http://localhost:5173"
-EMAIL_FROM = "contato@baudeberries.com"
-
-[[env.local.send_email]]
-name = "EMAIL"
+EMAIL_FROM = "Baú de Berries <contato@baudeberries.com>"
 
 [[env.local.d1_databases]]
 binding = "DB"

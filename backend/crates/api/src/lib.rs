@@ -10,6 +10,60 @@ pub mod forum_domain;
 pub mod forum_media;
 pub mod forum_pagination;
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn resend_confirmation_payload(
+    from: &str,
+    recipient: &str,
+    subject: &str,
+    text: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "from": from,
+        "to": [recipient],
+        "subject": subject,
+        "text": text,
+    })
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn resend_request_succeeded(status: u16) -> bool {
+    (200..300).contains(&status)
+}
+
+#[cfg(test)]
+mod resend_tests {
+    use super::{resend_confirmation_payload, resend_request_succeeded};
+
+    #[test]
+    fn confirmation_payload_targets_only_the_recipient_as_plain_text() {
+        let payload = resend_confirmation_payload(
+            "Baú de Berries <contato@baudeberries.com>",
+            "person@example.com",
+            "Confirme seu e-mail",
+            "Acesse https://example.com/verify?token=opaque",
+        );
+
+        assert_eq!(payload["from"], "Baú de Berries <contato@baudeberries.com>");
+        assert_eq!(payload["to"][0], "person@example.com");
+        assert_eq!(payload["subject"], "Confirme seu e-mail");
+        assert_eq!(
+            payload["text"],
+            "Acesse https://example.com/verify?token=opaque"
+        );
+        assert!(payload.get("html").is_none());
+    }
+
+    #[test]
+    fn accepts_only_success_status_codes() {
+        assert!(resend_request_succeeded(200));
+        assert!(resend_request_succeeded(202));
+        assert!(!resend_request_succeeded(199));
+        assert!(!resend_request_succeeded(400));
+        assert!(!resend_request_succeeded(429));
+        assert!(!resend_request_succeeded(500));
+    }
+}
+
 pub fn normalize_preview_path<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
     let id = prefix.strip_prefix("/pr-")?;
     if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) {

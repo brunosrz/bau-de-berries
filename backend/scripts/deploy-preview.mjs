@@ -13,6 +13,11 @@ if (!accountId || !apiToken || !/^\d+$/.test(pullRequestId ?? '')) {
     'Cloudflare credentials and a numeric GITHUB_PR_NUMBER are required.',
   );
 }
+if (!process.env.RESEND_API_KEY) {
+  throw new Error(
+    'RESEND_API_KEY is required to deploy the email-enabled API preview.',
+  );
+}
 
 const previewPrefix = `/pr-${pullRequestId}`;
 const databaseName = `bau-de-berries-pr-${pullRequestId}`;
@@ -102,9 +107,8 @@ const config = {
       'https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app',
     PUBLIC_API_URL: apiBaseUrl,
     PUBLIC_SITE_URL: 'https://www.baudeberries.com',
-    EMAIL_FROM: 'contato@baudeberries.com',
+    EMAIL_FROM: 'Baú de Berries <contato@baudeberries.com>',
   },
-  send_email: [{ name: 'EMAIL' }],
   d1_databases: [
     {
       binding: 'DB',
@@ -171,6 +175,7 @@ try {
       'GOOGLE_OAUTH_CLIENT_SECRET',
       'GITHUB_OAUTH_CLIENT_ID',
       'GITHUB_OAUTH_CLIENT_SECRET',
+      'RESEND_API_KEY',
     ]
       .map((name) => [name, process.env[name]])
       .filter((entry) => Boolean(entry[1])),

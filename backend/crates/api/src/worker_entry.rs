@@ -1,5 +1,6 @@
 use crate::forum_auth::{hash_password, normalize_email, verify_password};
 use crate::origin_is_allowed;
+use crate::{resend_confirmation_payload, resend_request_succeeded};
 use async_graphql::Request as GraphqlRequest;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
@@ -1140,18 +1141,30 @@ async fn send_email_confirmation(
     body_template: &str,
 ) -> Result<()> {
     let from = env.var("EMAIL_FROM")?.to_string();
+    let api_key = env.secret("RESEND_API_KEY")?.to_string();
     let text = body_template.replace("{verificationUrl}", verify_url);
-    let sender = env.send_email("EMAIL")?;
-    let mail = worker::SendEmailBuilder::builder(&from, recipient, subject)
-        .text(&text)
-        .build();
-    sender
-        .send_with_builder(&mail)
-        .await
-        .map(|_| ())
-        .map_err(|_| {
-            worker::Error::RustError("Cloudflare Email Service rejected confirmation".to_owned())
-        })
+    let headers = worker::Headers::new();
+    headers.set("Accept", "application/json")?;
+    headers.set("Authorization", &format!("Bearer {api_key}"))?;
+    headers.set("Content-Type", "application/json")?;
+    headers.set("Idempotency-Key", &hash_token(verify_url))?;
+
+    let body = resend_confirmation_payload(&from, recipient, subject, &text);
+    let mut init = worker::RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(worker::wasm_bindgen::JsValue::from_str(
+            &body.to_string(),
+        )));
+    let request = Request::new_with_init("https://api.resend.com/emails", &init)?;
+    let response = worker::Fetch::Request(request).send().await?;
+    if !resend_request_succeeded(response.status_code()) {
+        return Err(worker::Error::RustError(format!(
+            "Resend rejected confirmation with status {}",
+            response.status_code()
+        )));
+    }
+    Ok(())
 }
 
 async fn login_email_account(mut request: Request, env: &Env) -> Result<Response> {
