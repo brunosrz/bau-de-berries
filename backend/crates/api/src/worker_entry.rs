@@ -4,7 +4,10 @@ use crate::authorization::{
 };
 use crate::forum_auth::{hash_password, normalize_email, verify_password};
 use crate::origin_is_allowed;
-use crate::{confirmation_email_html, resend_confirmation_payload, resend_request_succeeded};
+use crate::{
+    confirmation_email_html, resend_confirmation_payload, resend_request_succeeded,
+    validate_site_return_origin,
+};
 use async_graphql::Request as GraphqlRequest;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
@@ -107,6 +110,14 @@ struct EmailRegisterInput {
 #[derive(Deserialize)]
 struct EmailVerifyQuery {
     token: Option<String>,
+    #[serde(rename = "returnTo")]
+    return_to: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct EmailVerificationRecord {
+    email: String,
+    return_origin: String,
 }
 
 #[derive(Deserialize)]
@@ -366,6 +377,7 @@ struct OAuthStateRecord {
     provider: String,
     code_verifier: String,
     terms_version: String,
+    return_origin: String,
 }
 
 #[derive(Deserialize)]
@@ -704,6 +716,8 @@ struct OAuthStartQuery {
     age_confirmed: Option<String>,
     #[serde(rename = "termsVersion")]
     terms_version: Option<String>,
+    #[serde(rename = "returnTo")]
+    return_to: Option<String>,
 }
 
 async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Result<Response> {
@@ -713,14 +727,17 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     if !is_local(env) && !rate_limit_allowed(&request, env).await {
         return Response::error("limite de requisições excedido", 429);
     }
-    let _query = match request.query::<OAuthStartQuery>() {
+    let query = match request.query::<OAuthStartQuery>() {
         Ok(query)
             if query.age_confirmed.as_deref() == Some("1")
                 && query.terms_version.as_deref() == Some(CURRENT_TERMS_VERSION) =>
         {
             query
         }
-        _ => return oauth_failure_redirect(env),
+        _ => return oauth_failure_redirect(env, None),
+    };
+    let Some(return_origin) = site_return_origin(env, query.return_to.as_deref()) else {
+        return oauth_failure_redirect(env, None);
     };
     let client_id_name = match provider {
         OAuthProvider::Google => "GOOGLE_OAUTH_CLIENT_ID",
@@ -747,9 +764,10 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     let provider_name = worker::D1Type::Text(provider.name());
     let code_verifier = worker::D1Type::Text(&verifier);
     let terms_version = worker::D1Type::Text(CURRENT_TERMS_VERSION);
+    let return_origin_value = worker::D1Type::Text(&return_origin);
     if database
-        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, expires_at) VALUES (?1, ?2, ?3, ?4, datetime('now', '+10 minutes'))")
-        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version])?
+        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, return_origin, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now', '+10 minutes'))")
+        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version, &return_origin_value])?
         .run()
         .await
         .is_err()
@@ -787,11 +805,12 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     }
     let mut response = redirect_response(&authorization_url)?;
     let cookie_name = oauth_state_cookie(provider);
+    let cookie_path = oauth_cookie_path(env);
     response.headers_mut().append(
         "Set-Cookie",
         &format!(
-            "{cookie_name}={state}; HttpOnly; Secure; SameSite={}; Path=/auth; Max-Age=600",
-            session_cookie_same_site(env)
+            "{cookie_name}={state}; HttpOnly; Secure; SameSite={}; Path={cookie_path}; Max-Age=600",
+            session_cookie_same_site(env),
         ),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
@@ -804,41 +823,44 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     }
     let callback = match request.query::<OAuthCallback>() {
         Ok(callback) => callback,
-        Err(_) => return oauth_failure_redirect(env),
+        Err(_) => return oauth_failure_redirect(env, None),
     };
-    if callback.error.is_some() {
-        return oauth_failure_redirect(env);
-    }
-    let (Some(state), Some(code)) = (callback.state.as_deref(), callback.code.as_deref()) else {
-        return oauth_failure_redirect(env);
+    let Some(state) = callback.state.as_deref() else {
+        return oauth_failure_redirect(env, None);
     };
-    let cookie_name = oauth_state_cookie(provider);
-    let Some(cookie_state) = cookie_value(&request, cookie_name)? else {
-        return oauth_failure_redirect(env);
-    };
-    if !constant_time_eq(state.as_bytes(), cookie_state.as_bytes()) {
-        return oauth_failure_redirect(env);
-    }
     let database = match env.d1("DB") {
         Ok(database) => database,
-        Err(_) => return oauth_failure_redirect(env),
+        Err(_) => return oauth_failure_redirect(env, None),
     };
     let state_hash = hash_token(state);
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
     let state_record = database
-        .prepare("SELECT provider, code_verifier, terms_version FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
+        .prepare("SELECT provider, code_verifier, terms_version, return_origin FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash, &provider_name])?
         .first::<OAuthStateRecord>(None)
         .await?;
     let Some(state_record) = state_record else {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, None);
     };
+    if callback.error.is_some() {
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+    }
+    let Some(code) = callback.code.as_deref() else {
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+    };
+    let cookie_name = oauth_state_cookie(provider);
+    let Some(cookie_state) = cookie_value(&request, cookie_name)? else {
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+    };
+    if !constant_time_eq(state.as_bytes(), cookie_state.as_bytes()) {
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+    }
     if state_record.provider != provider.name() {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
     }
     if state_record.terms_version != CURRENT_TERMS_VERSION {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
     }
     if database
         .prepare("DELETE FROM forum_oauth_states WHERE state_hash = ?1")
@@ -847,20 +869,20 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         .await
         .is_err()
     {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
     }
 
     let profile = match exchange_oauth_code(env, provider, code, &state_record.code_verifier).await
     {
         Ok(profile) => profile,
-        Err(_) => return oauth_failure_redirect(env),
+        Err(_) => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
     };
     let account_id =
         match persist_provider_account(&database, provider, profile, &state_record.terms_version)
             .await
         {
             Ok(id) => id,
-            Err(_) => return oauth_failure_redirect(env),
+            Err(_) => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
         };
     let session_token = new_token();
     let csrf_token = new_token();
@@ -868,13 +890,12 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         .await
         .is_err()
     {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
     }
-    let site_base = match configured_base_url(env, "PUBLIC_SITE_URL") {
-        Ok(url) => url,
-        Err(_) => return Response::error("autenticação não configurada", 503),
-    };
-    let mut redirect = match worker::Url::parse(&format!("{site_base}/forum?auth=success")) {
+    let mut redirect = match worker::Url::parse(&format!(
+        "{}/forum?auth=success",
+        state_record.return_origin
+    )) {
         Ok(url) => url,
         Err(_) => return Response::error("autenticação não configurada", 503),
     };
@@ -882,13 +903,14 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     let mut response = redirect_response(&redirect)?;
     response.headers_mut().append(
         "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)),
+        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)),
     )?;
+    let oauth_cookie_path = oauth_cookie_path(env);
     response.headers_mut().append(
         "Set-Cookie",
         &format!(
-            "{cookie_name}=; HttpOnly; Secure; SameSite={}; Path=/auth; Max-Age=0",
-            session_cookie_same_site(env)
+            "{cookie_name}=; HttpOnly; Secure; SameSite={}; Path={oauth_cookie_path}; Max-Age=0",
+            session_cookie_same_site(env),
         ),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
@@ -1070,6 +1092,18 @@ fn configured_base_url(env: &Env, variable: &str) -> Result<String> {
     })
 }
 
+fn site_return_origin(env: &Env, raw_origin: Option<&str>) -> Option<String> {
+    let allowed_origins = env.var("ALLOWED_ORIGINS").ok()?.to_string();
+    let app_environment = env.var("APP_ENV").ok()?.to_string();
+    let production_site_url = env.var("PUBLIC_SITE_URL").ok()?.to_string();
+    validate_site_return_origin(
+        raw_origin?,
+        &allowed_origins,
+        &app_environment,
+        &production_site_url,
+    )
+}
+
 fn session_cookie_same_site(env: &Env) -> &'static str {
     if env
         .var("APP_ENV")
@@ -1081,6 +1115,30 @@ fn session_cookie_same_site(env: &Env) -> &'static str {
     }
 }
 
+fn session_cookie_path(env: &Env) -> String {
+    let app_environment = env
+        .var("APP_ENV")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let preview_prefix = env
+        .var("PREVIEW_PATH_PREFIX")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    crate::scoped_cookie_path(&app_environment, &preview_prefix, "/")
+}
+
+fn oauth_cookie_path(env: &Env) -> String {
+    let app_environment = env
+        .var("APP_ENV")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let preview_prefix = env
+        .var("PREVIEW_PATH_PREFIX")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    crate::scoped_cookie_path(&app_environment, &preview_prefix, "/auth/")
+}
+
 fn oauth_state_cookie(provider: OAuthProvider) -> &'static str {
     match provider {
         OAuthProvider::Google => "oauth_google_state",
@@ -1088,10 +1146,13 @@ fn oauth_state_cookie(provider: OAuthProvider) -> &'static str {
     }
 }
 
-fn oauth_failure_redirect(env: &Env) -> Result<Response> {
-    let site_base = match configured_base_url(env, "PUBLIC_SITE_URL") {
-        Ok(url) => url,
-        Err(_) => return Response::error("autenticação indisponível", 503),
+fn oauth_failure_redirect(env: &Env, return_origin: Option<&str>) -> Result<Response> {
+    let site_base = match return_origin
+        .and_then(|origin| site_return_origin(env, Some(origin)))
+        .or_else(|| configured_base_url(env, "PUBLIC_SITE_URL").ok())
+    {
+        Some(url) => url,
+        None => return Response::error("autenticação indisponível", 503),
     };
     let target = worker::Url::parse(&format!("{site_base}/forum?auth=failed"))
         .map_err(|_| worker::Error::RustError("OAuth redirect inválido".to_owned()))?;
@@ -1109,6 +1170,12 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
             origin.as_deref(),
         );
     }
+    let Some(return_origin) = site_return_origin(env, origin.as_deref()) else {
+        return api_cors_response(
+            Response::error("site origin inválida", 400)?,
+            origin.as_deref(),
+        );
+    };
     if request.method() == Method::Options {
         return api_preflight(origin.as_deref(), "POST, OPTIONS");
     }
@@ -1227,10 +1294,17 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
         .bind_refs([&address])?
         .run()
         .await?;
-    database.prepare("INSERT INTO forum_email_tokens (token_hash, email, display_name, expires_at) VALUES (?1, ?2, ?3, datetime('now', '+15 minutes'))")
-        .bind_refs([&hash, &address, &name])?.run().await?;
+    let return_origin_value = worker::D1Type::Text(&return_origin);
+    database.prepare("INSERT INTO forum_email_tokens (token_hash, email, display_name, return_origin, expires_at) VALUES (?1, ?2, ?3, ?4, datetime('now', '+15 minutes'))")
+        .bind_refs([&hash, &address, &name, &return_origin_value])?.run().await?;
     let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
-    let verify_url = format!("{api_base}/auth/email/verify?token={token}");
+    let mut verify_url = worker::Url::parse(&format!("{api_base}/auth/email/verify"))
+        .map_err(|_| worker::Error::RustError("URL de confirmação inválida".to_owned()))?;
+    verify_url
+        .query_pairs_mut()
+        .append_pair("token", &token)
+        .append_pair("returnTo", &return_origin);
+    let verify_url = verify_url.to_string();
     if is_local(env) {
         let mut response =
             Response::from_json(&serde_json::json!({"ok": true, "localVerifyUrl": verify_url}))?;
@@ -1398,7 +1472,7 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
         csrf_token: Some(csrf_token),
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut().append("Set-Cookie", &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)))?;
+    response.headers_mut().append("Set-Cookie", &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)))?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -1409,20 +1483,24 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
     }
     let query = request
         .query::<EmailVerifyQuery>()
-        .unwrap_or(EmailVerifyQuery { token: None });
+        .unwrap_or(EmailVerifyQuery {
+            token: None,
+            return_to: None,
+        });
+    let requested_return_origin = site_return_origin(env, query.return_to.as_deref());
     let Some(token) = query
         .token
         .filter(|value| value.len() >= 32 && value.len() <= 128)
     else {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, None);
     };
     let database = env.d1("DB")?;
     let token_hash = hash_token(&token);
     let hash = worker::D1Type::Text(&token_hash);
-    let email = database.prepare("SELECT email FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
-        .bind_refs([&hash])?.first::<String>(Some("email")).await?;
-    let Some(email) = email else {
-        return oauth_failure_redirect(env);
+    let verification = database.prepare("SELECT email, return_origin FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
+        .bind_refs([&hash])?.first::<EmailVerificationRecord>(None).await?;
+    let Some(verification) = verification else {
+        return oauth_failure_redirect(env, requested_return_origin.as_deref());
     };
     let delete_result = database
         .prepare("DELETE FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
@@ -1434,8 +1512,9 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
         .and_then(|meta| meta.changes)
         .is_some_and(|changes| changes == 1)
     {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, Some(&verification.return_origin));
     }
+    let email = verification.email;
     let email_value = worker::D1Type::Text(&email);
     database.prepare("UPDATE forum_accounts SET email_verified_at = CURRENT_TIMESTAMP WHERE provider = 'email' AND provider_subject = ?1 AND email_verified_at IS NULL")
         .bind_refs([&email_value])?.run().await?;
@@ -1457,7 +1536,9 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
             }
         }
     }
-    let site_base = configured_base_url(env, "PUBLIC_SITE_URL")?;
+    let site_base = site_return_origin(env, Some(&verification.return_origin))
+        .or_else(|| configured_base_url(env, "PUBLIC_SITE_URL").ok())
+        .ok_or_else(|| worker::Error::RustError("URL de site inválida".to_owned()))?;
     let target = worker::Url::parse(&format!("{site_base}/forum?email=verified"))
         .map_err(|_| worker::Error::RustError("URL inválida".to_owned()))?;
     let mut response = redirect_response(&target)?;
@@ -1637,7 +1718,7 @@ async fn handle_local_test_session(mut request: Request, env: &Env) -> Result<Re
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().append(
         "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)),
+        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
@@ -1775,8 +1856,9 @@ async fn handle_logout(request: Request, env: &Env) -> Result<Response> {
     response.headers_mut().append(
         "Set-Cookie",
         &format!(
-            "{AUTH_COOKIE}=; HttpOnly; Secure; SameSite={}; Path=/; Max-Age=0",
-            session_cookie_same_site(env)
+            "{AUTH_COOKIE}=; HttpOnly; Secure; SameSite={}; Path={}; Max-Age=0",
+            session_cookie_same_site(env),
+            session_cookie_path(env),
         ),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;

@@ -483,7 +483,10 @@ async function main() {
   await new Promise((resolve) => setTimeout(resolve, 100));
   if (
     emailVerification.status !== 302 ||
-    !emailVerification.headers.get('location')?.includes('email=verified')
+    !emailVerification.headers.get('location')?.includes('email=verified') ||
+    !emailVerification.headers
+      .get('location')
+      ?.startsWith('http://localhost:5173/forum?email=verified')
   ) {
     throw new Error(
       `Email confirmation did not verify the registered address: ${emailVerification.status} ${emailVerification.headers.get('location')} ${emailVerificationBody}\n${workerOutput.slice(-3_000)}`,
@@ -564,7 +567,8 @@ async function main() {
     emailLogin.response.status !== 200 ||
     emailLogin.body.account?.displayName !== 'Pessoa E-mail' ||
     !emailLogin.body.csrfToken ||
-    !emailCookie?.startsWith('forum_session=')
+    !emailCookie?.startsWith('forum_session=') ||
+    !emailLogin.response.headers.get('set-cookie')?.includes('Path=/;')
   ) {
     throw new Error('Verified email/password login failed');
   }

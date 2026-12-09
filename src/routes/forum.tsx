@@ -74,7 +74,9 @@ function ForumPage() {
   const [emailFormError, setEmailFormError] = useState<string | null>(null);
   const [searchText, setSearchText] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
+  const [siteOrigin, setSiteOrigin] = useState('');
   useEffect(() => {
+    setSiteOrigin(window.location.origin);
     if (new URLSearchParams(window.location.search).get('signup') === '1') {
       setEmailMode('register');
     }
@@ -150,8 +152,13 @@ function ForumPage() {
     .replace(/\/$/, '')
     .replace(/\/graphql$/, '');
   const termsVersion = '2026-12-08';
-  const googleAuthUrl = `${apiOrigin}${apiPath}/auth/google/start?ageConfirmed=1&termsVersion=${termsVersion}`;
-  const githubAuthUrl = `${apiOrigin}${apiPath}/auth/github/start?ageConfirmed=1&termsVersion=${termsVersion}`;
+  const oauthParameters = new URLSearchParams({
+    ageConfirmed: '1',
+    termsVersion,
+    returnTo: siteOrigin,
+  });
+  const googleAuthUrl = `${apiOrigin}${apiPath}/auth/google/start?${oauthParameters}`;
+  const githubAuthUrl = `${apiOrigin}${apiPath}/auth/github/start?${oauthParameters}`;
 
   return (
     <main className="min-h-screen bg-[#09090b] text-white">
@@ -262,25 +269,31 @@ function ForumPage() {
               <div className="mt-4 flex flex-wrap gap-3">
                 <a
                   href={
-                    ageConfirmed && termsAccepted ? googleAuthUrl : undefined
+                    ageConfirmed && termsAccepted && siteOrigin
+                      ? googleAuthUrl
+                      : undefined
                   }
-                  aria-disabled={!ageConfirmed || !termsAccepted}
+                  aria-disabled={!ageConfirmed || !termsAccepted || !siteOrigin}
                   onClick={(event) => {
-                    if (!ageConfirmed || !termsAccepted) event.preventDefault();
+                    if (!ageConfirmed || !termsAccepted || !siteOrigin)
+                      event.preventDefault();
                   }}
-                  className={`rounded-full px-4 py-2.5 text-sm font-semibold ${ageConfirmed && termsAccepted ? 'bg-white text-zinc-950' : 'cursor-not-allowed bg-white/10 text-white/35'}`}
+                  className={`rounded-full px-4 py-2.5 text-sm font-semibold ${ageConfirmed && termsAccepted && siteOrigin ? 'bg-white text-zinc-950' : 'cursor-not-allowed bg-white/10 text-white/35'}`}
                 >
                   {m.forum_login_with_google()}
                 </a>
                 <a
                   href={
-                    ageConfirmed && termsAccepted ? githubAuthUrl : undefined
+                    ageConfirmed && termsAccepted && siteOrigin
+                      ? githubAuthUrl
+                      : undefined
                   }
-                  aria-disabled={!ageConfirmed || !termsAccepted}
+                  aria-disabled={!ageConfirmed || !termsAccepted || !siteOrigin}
                   onClick={(event) => {
-                    if (!ageConfirmed || !termsAccepted) event.preventDefault();
+                    if (!ageConfirmed || !termsAccepted || !siteOrigin)
+                      event.preventDefault();
                   }}
-                  className={`rounded-full border px-4 py-2.5 text-sm ${ageConfirmed && termsAccepted ? 'border-white/20 text-white' : 'cursor-not-allowed border-white/10 text-white/35'}`}
+                  className={`rounded-full border px-4 py-2.5 text-sm ${ageConfirmed && termsAccepted && siteOrigin ? 'border-white/20 text-white' : 'cursor-not-allowed border-white/10 text-white/35'}`}
                 >
                   {m.forum_login_with_github()}
                 </a>

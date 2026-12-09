@@ -241,6 +241,68 @@ pub(crate) fn origin_is_allowed(origin: Option<&str>, allowed_origins: &str) -> 
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn validate_site_return_origin(
+    raw_origin: &str,
+    allowed_origins: &str,
+    app_environment: &str,
+    production_site_url: &str,
+) -> Option<String> {
+    let url = worker::Url::parse(raw_origin).ok()?;
+    let host = url.host_str()?;
+    let local_http = app_environment == "local"
+        && url.scheme() == "http"
+        && matches!(host, "localhost" | "127.0.0.1");
+    if (url.scheme() != "https" && !local_http)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+
+    let origin = url.origin().ascii_serialization();
+    if !origin_is_allowed(Some(&origin), allowed_origins) {
+        return None;
+    }
+    match app_environment {
+        "preview" if host.ends_with(".vercel.app") => {
+            let production_origin = worker::Url::parse(production_site_url)
+                .ok()?
+                .origin()
+                .ascii_serialization();
+            (origin != production_origin).then_some(origin)
+        }
+        "production" => {
+            let production_origin = worker::Url::parse(production_site_url)
+                .ok()?
+                .origin()
+                .ascii_serialization();
+            (origin == production_origin).then_some(origin)
+        }
+        "local" if local_http => Some(origin),
+        _ => None,
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn scoped_cookie_path(
+    app_environment: &str,
+    preview_prefix: &str,
+    cookie_suffix: &str,
+) -> String {
+    if app_environment == "preview"
+        && normalize_preview_path(preview_prefix, preview_prefix) == Some("/")
+        && cookie_suffix.starts_with('/')
+    {
+        format!("{preview_prefix}{cookie_suffix}")
+    } else {
+        cookie_suffix.to_owned()
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
 fn origin_matches(origin: &str, allowed: &str) -> bool {
     if origin == allowed {
         return true;
@@ -389,7 +451,10 @@ async fn verify_local_bindings(env: &worker::Env) -> Result<LocalBindingProbe, &
 
 #[cfg(test)]
 mod tests {
-    use super::{build_schema, origin_is_allowed, strip_preview_path_prefix};
+    use super::{
+        build_schema, origin_is_allowed, scoped_cookie_path, strip_preview_path_prefix,
+        validate_site_return_origin,
+    };
     use async_graphql::Request;
 
     #[test]
@@ -401,6 +466,72 @@ mod tests {
         assert_eq!(strip_preview_path_prefix("/pr-26", "/pr-26"), Some("/"));
         assert_eq!(strip_preview_path_prefix("/pr-260/graphql", "/pr-26"), None);
         assert_eq!(strip_preview_path_prefix("/graphql", ""), Some("/graphql"));
+    }
+
+    #[test]
+    fn preview_return_origin_accepts_allowed_vercel_preview_only() {
+        let allowlist = "https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app";
+        assert_eq!(
+            validate_site_return_origin(
+                "https://bau-de-berries-git-feat-forum-i-c1f5ff-brunos-projects-3974b54d.vercel.app",
+                allowlist,
+                "preview",
+                "https://www.baudeberries.com",
+            ),
+            Some("https://bau-de-berries-git-feat-forum-i-c1f5ff-brunos-projects-3974b54d.vercel.app".to_owned())
+        );
+        assert_eq!(
+            validate_site_return_origin(
+                "https://www.baudeberries.com",
+                allowlist,
+                "preview",
+                "https://www.baudeberries.com",
+            ),
+            None
+        );
+        assert_eq!(
+            validate_site_return_origin(
+                "https://evil.example",
+                allowlist,
+                "preview",
+                "https://www.baudeberries.com",
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn site_return_origin_rejects_paths_credentials_and_query_strings() {
+        let allowlist = "https://www.baudeberries.com,https://*.vercel.app";
+        for unsafe_origin in [
+            "https://www.baudeberries.com.evil.example",
+            "https://www.baudeberries.com/path",
+            "https://user@www.baudeberries.com",
+            "https://www.baudeberries.com?next=https://evil.example",
+            "http://www.baudeberries.com",
+        ] {
+            assert_eq!(
+                validate_site_return_origin(
+                    unsafe_origin,
+                    allowlist,
+                    "production",
+                    "https://www.baudeberries.com",
+                ),
+                None,
+                "unsafe return origin accepted: {unsafe_origin}"
+            );
+        }
+    }
+
+    #[test]
+    fn preview_auth_cookies_are_scoped_to_their_pr_path() {
+        assert_eq!(scoped_cookie_path("preview", "/pr-35", "/"), "/pr-35/");
+        assert_eq!(
+            scoped_cookie_path("preview", "/pr-35", "/auth/"),
+            "/pr-35/auth/"
+        );
+        assert_eq!(scoped_cookie_path("production", "", "/"), "/");
+        assert_eq!(scoped_cookie_path("preview", "invalid", "/"), "/");
     }
 
     #[test]
