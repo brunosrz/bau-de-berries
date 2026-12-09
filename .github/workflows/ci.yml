@@ -36,6 +36,13 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Cache Turborepo outputs
+        uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-${{ github.ref }}-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-${{ github.ref }}-
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:

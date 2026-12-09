@@ -1,8 +1,8 @@
 import type { CodegenConfig } from '@graphql-codegen/cli';
 
 const config: CodegenConfig = {
-  schema: 'backend/schema.graphql',
-  documents: 'src/graphql/**/*.graphql',
+  schema: '../../backend/schema.graphql',
+  documents: '../../apps/web/src/graphql/**/*.graphql',
   generates: {
     'src/graphql/generated.ts': {
       plugins: ['typescript', 'typescript-operations'],

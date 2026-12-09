@@ -5,5 +5,7 @@
   "modules": [
     "https://cdn.jsdelivr.net/npm/@inlang/plugin-message-format@4/dist/index.js"
   ],
-  "plugin.inlang.messageFormat": { "pathPattern": "./messages/{locale}.json" }
+  "plugin.inlang.messageFormat": {
+    "pathPattern": "../../packages/i18n/messages/{locale}.json"
+  }
 }

@@ -3,7 +3,7 @@ import type {
   BackendModulesQuery,
   EchoMutation,
   EchoMutationVariables,
-} from '../../graphql/generated.js';
+} from '@baudeberries/types/graphql';
 import backendCapabilitiesDocument from '../../graphql/backend-capabilities.graphql?raw';
 import backendModulesDocument from '../../graphql/backend-modules.graphql?raw';
 import echoDocument from '../../graphql/echo.graphql?raw';

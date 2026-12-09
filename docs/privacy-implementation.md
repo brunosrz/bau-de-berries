@@ -1,6 +1,6 @@
 # Implementação de privacidade
 
-O aviso público está em `/privacy` e `/en/privacy`. O centro persistente é `src/components/PrivacyConsent.tsx`; mantenha a preferência `analytics` isolada, carregue GA4 só depois da autorização e envie apenas um page view por rota. A escolha é salva como `desenvolvedores-privacy-preferences-v1` no `localStorage`.
+O aviso público está em `/privacy` e `/en/privacy`. O centro persistente é `apps/web/src/components/PrivacyConsent.tsx`; mantenha a preferência `analytics` isolada, carregue GA4 só depois da autorização e envie apenas um page view por rota. A escolha é salva como `desenvolvedores-privacy-preferences-v1` no `localStorage`.
 
 O controle atual contempla somente armazenamento necessário para lembrar a escolha e analytics opcional. Não há categorias de publicidade, personalização ou venda/compartilhamento no produto atual. Uma nova categoria exige inventário, texto por idioma, escolha própria quando necessária, controle técnico que realmente a bloqueie e atualização do aviso.
 

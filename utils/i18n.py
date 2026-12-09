@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 METADATA_KEYS = ("$schema", "$comment")
-DEFAULT_FILES = tuple(sorted(Path("messages").glob("*.json")))
+DEFAULT_FILES = tuple(sorted(Path("packages/i18n/messages").glob("*.json")))
 
 
 def sorted_messages(data: dict[str, object]) -> dict[str, object]:

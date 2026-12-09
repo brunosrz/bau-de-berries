@@ -26,20 +26,20 @@ repos:
         name: Ordenação das chaves de tradução
         entry: uv run --no-project python utils/i18n.py --check
         language: system
-        files: ^messages/.*\.json$
+        files: ^packages/i18n/messages/.*\.json$
         pass_filenames: true
       - id: prettier
         name: Prettier
         entry: pnpm exec prettier --write
         language: system
         files: \.(ts|tsx|js|jsx|mjs|json|md|yaml|yml|css)$
-        exclude: ^(src/paraglide/|pnpm-lock\.yaml$|project\.inlang/cache/)
+        exclude: ^(apps/web/src/paraglide/|pnpm-lock\.yaml$|packages/i18n/project\.inlang/cache/)
       - id: oxlint
         name: Oxlint
         entry: pnpm exec oxlint --deny-warnings
         language: system
         files: \.(ts|tsx|js|jsx)$
-        exclude: ^(src/paraglide/|src/routeTree\.gen\.ts$)
+        exclude: ^(apps/web/src/paraglide/|apps/web/src/routeTree\.gen\.ts$)
       - id: typecheck
         name: TypeScript typecheck
         entry: pnpm run typecheck

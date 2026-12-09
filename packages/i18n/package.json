@@ -1,0 +1,19 @@
+{
+  "name": "@baudeberries/i18n",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "oxlint --deny-warnings src",
+    "check": "prettier --check src package.json tsconfig.json"
+  },
+  "devDependencies": {
+    "oxlint": "^1.96.0",
+    "prettier": "^3.10.1",
+    "typescript": "^7.0.2"
+  }
+}

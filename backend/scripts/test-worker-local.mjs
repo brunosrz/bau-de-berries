@@ -665,7 +665,10 @@ async function main() {
     throw new Error('Forum accepted an image above the 5 MiB limit');
   }
   const imageBytes = await readFile(
-    new URL('../../public/images/platform/forum-feedback.png', import.meta.url),
+    new URL(
+      '../../apps/web/public/images/platform/forum-feedback.png',
+      import.meta.url,
+    ),
   );
   const validImageForm = new FormData();
   validImageForm.set(

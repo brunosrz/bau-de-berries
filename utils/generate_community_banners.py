@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
-PUBLIC = ROOT / "public"
+PUBLIC = ROOT / "apps" / "web" / "public"
 BANNERS = PUBLIC / "brand" / "banners"
 ASSETS = BANNERS / "assets"
 NAME = "Baú de Berries"
@@ -188,7 +188,7 @@ def main() -> None:
         PUBLIC / "brand" / "favicon-options" / "favicon-option-3-128.png"
     ).is_file():
         raise FileNotFoundError(
-            "O ícone selecionado deve existir em public/brand/favicon-options"
+            "O ícone selecionado deve existir em apps/web/public/brand/favicon-options"
         )
 
     for index, style in enumerate(BANNER_STYLES, start=1):

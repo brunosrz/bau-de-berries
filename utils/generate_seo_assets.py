@@ -7,7 +7,7 @@ from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PUBLIC = ROOT / "public"
+PUBLIC = ROOT / "apps" / "web" / "public"
 
 # Each public page gets its own message and illustration in both languages.
 CARDS = {
