@@ -492,6 +492,28 @@ async function main() {
       `Email confirmation did not verify the registered address: ${emailVerification.status} ${emailVerification.headers.get('location')} ${emailVerificationBody}\n${workerOutput.slice(-3_000)}`,
     );
   }
+  const confirmedEmailCookie = emailVerification.headers
+    .get('set-cookie')
+    ?.split(';', 1)[0];
+  if (!confirmedEmailCookie?.startsWith('forum_session=')) {
+    throw new Error(
+      'Email confirmation did not create an authenticated session',
+    );
+  }
+  const confirmedEmailSession = await fetch(`${baseUrl}/auth/session`, {
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: confirmedEmailCookie,
+    },
+  });
+  const confirmedEmailSessionBody = await confirmedEmailSession.json();
+  if (
+    confirmedEmailSession.status !== 200 ||
+    confirmedEmailSessionBody.account?.displayName !== 'Pessoa E-mail' ||
+    !confirmedEmailSessionBody.csrfToken
+  ) {
+    throw new Error('Email confirmation did not sign in the new account');
+  }
   const replayedVerification = await fetch(
     emailRegistration.body.localVerifyUrl,
     {

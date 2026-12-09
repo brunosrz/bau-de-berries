@@ -121,6 +121,12 @@ struct EmailVerificationRecord {
 }
 
 #[derive(Deserialize)]
+struct VerifiedEmailAccountRecord {
+    id: String,
+    status: String,
+}
+
+#[derive(Deserialize)]
 struct EmailCredentialRecord {
     id: String,
     display_name: String,
@@ -1536,12 +1542,38 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
             }
         }
     }
+    let account = database
+        .prepare("SELECT id, status FROM forum_accounts WHERE provider = 'email' AND provider_subject = ?1 AND email_verified_at IS NOT NULL")
+        .bind_refs([&email_value])?
+        .first::<VerifiedEmailAccountRecord>(None)
+        .await?;
+    let Some(account) = account.filter(|account| account.status == "active") else {
+        return oauth_failure_redirect(env, Some(&verification.return_origin));
+    };
+    if account_roles_and_permissions(&database, &account.id)
+        .await
+        .is_err()
+    {
+        return oauth_failure_redirect(env, Some(&verification.return_origin));
+    }
+    let session_token = new_token();
+    let csrf_token = new_token();
+    if create_session(&database, &account.id, &session_token, &csrf_token)
+        .await
+        .is_err()
+    {
+        return oauth_failure_redirect(env, Some(&verification.return_origin));
+    }
     let site_base = site_return_origin(env, Some(&verification.return_origin))
         .or_else(|| configured_base_url(env, "PUBLIC_SITE_URL").ok())
         .ok_or_else(|| worker::Error::RustError("URL de site inválida".to_owned()))?;
     let target = worker::Url::parse(&format!("{site_base}/forum?email=verified"))
         .map_err(|_| worker::Error::RustError("URL inválida".to_owned()))?;
     let mut response = redirect_response(&target)?;
+    response.headers_mut().append(
+        "Set-Cookie",
+        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)),
+    )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
