@@ -100,7 +100,7 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools platforms;android-37 build-tools;37.0.0
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
       - name: Install dependencies and build local app bundle
         run: pnpm install --frozen-lockfile && pnpm --filter @baudeberries/mobile build && pnpm --filter @baudeberries/mobile cap:sync
       - name: Assemble Android debug app
