@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "tanstack-start",
+  "ignoreCommand": "if [ \"$VERCEL_ENV\" = \"preview\" ] && [ -z \"$VERCEL_GIT_PULL_REQUEST_ID\" ]; then exit 0; fi; exit 1",
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm build"
 }
