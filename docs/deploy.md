@@ -12,11 +12,13 @@ Instale SCons e as ferramentas (`pnpm`, Rust/`worker-build`, Wrangler e Vercel C
 
 ## Preview automático por PR
 
-O GitHub Actions publica somente a API Cloudflare em PRs internos, depois da qualidade. O número da PR é o ID estável: todo commit atualiza o mesmo Worker, D1, bucket e rota `https://api-preview.baudeberries.com/pr-<n>`. A concorrência é serializada por PR, evitando duas atualizações simultâneas do mesmo preview. PRs de forks não recebem credenciais.
+O GitHub Actions publica a API Cloudflare em PRs internos, depois da qualidade. O número da PR é o ID estável: todo commit atualiza o mesmo Worker, D1, bucket e rota `https://api-preview.baudeberries.com/pr-<n>`. A concorrência é serializada por PR, evitando duas atualizações simultâneas do mesmo preview. PRs de forks não recebem credenciais.
+
+Em `push` para `main`, o job `Deploy API to Cloudflare production` só inicia depois que `Quality checks` termina com sucesso. Ele compila a API Rust, aplica migrations no D1 de produção, sincroniza a chave Resend, publica `bau-de-berries-api` e verifica GraphQL e o endpoint do fórum em `https://api.baudeberries.com`. O workflow também pode ser executado manualmente na branch `main`. A rota requer o CNAME proxied `api.baudeberries.com` apontando para a zona `baudeberries.com`.
 
 A integração Git nativa da Vercel cria o preview do site. O `vite.config.ts` lê `VERCEL_GIT_PULL_REQUEST_ID` e aponta o frontend para a rota Cloudflare com o mesmo número. Vercel fornece essa variável de sistema em builds de preview; não é necessário sincronizar envs pela Actions.
 
-Cadastre `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` e a chave de envio restrita do Resend como GitHub Actions Secrets (`RESEND_API_KEY`) para habilitar o deploy de API preview e o envio de confirmações. O token Cloudflare deve ter escopo mínimo para provisionar/atualizar Worker, D1, R2, DNS e rota. A chave Resend fica isolada no job confiável de deploy; o job que compila o código da PR não recebe secrets. Para deploys manuais, configure `RESEND_SENDING_API_KEY` no `.env` e use `scons env` ou `scons preview`/`scons prod`.
+Cadastre `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` e a chave de envio restrita do Resend como GitHub Actions Secrets (`RESEND_API_KEY`) para habilitar os deploys e confirmações. O token Cloudflare deve ter escopo mínimo para publicar Workers, aplicar migrations D1 e provisionar recursos de preview. A chave Resend fica isolada nos jobs confiáveis de deploy; jobs de PR que compilam código não recebem secrets. Para deploys manuais e sincronização de OAuth, configure `RESEND_SENDING_API_KEY` e as credenciais correspondentes no `.env`, então use `scons env` ou `scons preview`/`scons prod`.
 
 ## Destino das variáveis
 

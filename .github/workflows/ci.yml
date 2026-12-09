@@ -67,3 +67,107 @@ jobs:
         run: pnpm typecheck
       - name: Build
         run: pnpm build
+
+  deploy_api_production:
+    name: Deploy API to Cloudflare production
+    needs: quality
+    if: >-
+      needs.quality.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: cloudflare-api-production
+      cancel-in-progress: false
+    steps:
+      - name: Checkout trusted main commit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.13.1
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.1.0
+        with:
+          version: 11.5.0
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install worker-build
+        run: cargo install worker-build --version 0.9.0 --locked
+      - name: Build production Worker
+        run: pnpm cf:build
+      - name: Apply production D1 migrations
+        run: pnpm exec wrangler d1 migrations apply DB --remote --config wrangler.toml
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Sync production Worker secrets
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import process from 'node:process';
+
+          const names = ['RESEND_API_KEY'];
+          const secrets = Object.fromEntries(
+            names
+              .map((name) => [name, process.env[name] ?? ''])
+              .filter(([, value]) => value !== ''),
+          );
+          if (!secrets.RESEND_API_KEY) {
+            throw new Error('Repository secret RESEND_API_KEY is required for production.');
+          }
+
+          const result = spawnSync(
+            'pnpm',
+            ['exec', 'wrangler', 'secret', 'bulk', '--config', 'wrangler.toml'],
+            { input: JSON.stringify(secrets), stdio: ['pipe', 'inherit', 'inherit'] },
+          );
+          if (result.error) throw result.error;
+          if (result.status !== 0) process.exit(result.status ?? 1);
+          console.log(`Synced production Worker secrets: ${Object.keys(secrets).join(', ')}`);
+          NODE
+      - name: Deploy production API
+        run: pnpm cf:deploy
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Smoke test production API
+        run: |
+          node --input-type=module <<'NODE'
+          const graphql = await fetch('https://api.baudeberries.com/graphql', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: 'https://www.baudeberries.com',
+            },
+            body: JSON.stringify({ query: '{ foundationStatus backendCapabilities { api } }' }),
+          });
+          if (!graphql.ok) throw new Error(`Production GraphQL returned ${graphql.status}`);
+          const payload = await graphql.json();
+          if (
+            payload.data?.foundationStatus !== 'Baú de Berries API' ||
+            payload.data?.backendCapabilities?.api !== 'graphql'
+          ) {
+            throw new Error('Production GraphQL response is invalid.');
+          }
+
+          const forum = await fetch('https://api.baudeberries.com/forum/posts?first=1');
+          if (!forum.ok) throw new Error(`Production forum API returned ${forum.status}`);
+          const posts = await forum.json();
+          if (!Array.isArray(posts.nodes) || !posts.pageInfo) {
+            throw new Error('Production forum response is invalid.');
+          }
+          console.log('Production GraphQL and forum endpoints are responding.');
+          NODE
