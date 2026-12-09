@@ -1,0 +1,347 @@
+import { createFileRoute, Link, redirect } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { SiteHeader } from '../components/SiteHeader.js';
+import {
+  deleteSiteAccount,
+  getForumSession,
+  getSiteAccounts,
+  logoutForumSession,
+  updateForumProfile,
+  updateSiteAccountRoles,
+  type ForumSession,
+  type SiteRole,
+} from '../lib/graphql/operations.js';
+import { m } from '../paraglide/messages.js';
+
+export const Route = createFileRoute('/dashboard')({
+  beforeLoad: async () => {
+    // A browser route guard avoids showing even the account shell to guests.
+    // The API still authorizes every protected operation independently.
+    if (typeof window === 'undefined') return;
+    const session = await getForumSession().catch(() => null);
+    if (!session?.account?.active) throw redirect({ to: '/forum' });
+  },
+  head: () => ({
+    meta: [{ name: 'robots', content: 'noindex, nofollow' }],
+  }),
+  component: DashboardPage,
+});
+
+function DashboardPage() {
+  const queryClient = useQueryClient();
+  const [section, setSection] = useState<'account' | 'admin'>('account');
+  const [roleDrafts, setRoleDrafts] = useState<Record<string, SiteRole[]>>({});
+  const [displayName, setDisplayName] = useState('');
+  const session = useQuery({
+    queryKey: ['forum-session'],
+    queryFn: getForumSession,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+  const account = session.data?.account?.active ? session.data.account : null;
+  const isSiteAdmin = account?.roles.includes('site_admin') === true;
+  const csrfToken = session.data?.csrfToken ?? null;
+  useEffect(() => {
+    setDisplayName(account?.displayName ?? '');
+  }, [account?.id, account?.displayName]);
+  const accounts = useQuery({
+    queryKey: ['site-accounts'],
+    queryFn: getSiteAccounts,
+    enabled: Boolean(account && isSiteAdmin && section === 'admin'),
+    staleTime: 0,
+    retry: false,
+  });
+  const logout = useMutation({
+    mutationFn: (token: string) => logoutForumSession(token),
+    onSuccess: () => {
+      queryClient.setQueryData<ForumSession>(['forum-session'], {
+        account: null,
+        csrfToken: null,
+      });
+      queryClient.removeQueries({ queryKey: ['site-accounts'] });
+    },
+  });
+  const updateProfile = useMutation({
+    mutationFn: ({ name, token }: { name: string; token: string }) =>
+      updateForumProfile(name, token),
+    onSuccess: (value) => {
+      queryClient.setQueryData(['forum-session'], value);
+    },
+  });
+  const updateRoles = useMutation({
+    mutationFn: ({
+      accountId,
+      roles,
+      token,
+    }: {
+      accountId: string;
+      roles: SiteRole[];
+      token: string;
+    }) => updateSiteAccountRoles(accountId, roles, token),
+    onSuccess: async (roles, variables) => {
+      setRoleDrafts((current) => ({
+        ...current,
+        [variables.accountId]: roles,
+      }));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['site-accounts'] }),
+        queryClient.invalidateQueries({ queryKey: ['forum-session'] }),
+      ]);
+    },
+  });
+  const deleteAccount = useMutation({
+    mutationFn: ({ accountId, token }: { accountId: string; token: string }) =>
+      deleteSiteAccount(accountId, token),
+    onSuccess: async (_result, variables) => {
+      queryClient.removeQueries({ queryKey: ['site-accounts'] });
+      if (account?.id === variables.accountId) {
+        queryClient.setQueryData<ForumSession>(['forum-session'], {
+          account: null,
+          csrfToken: null,
+        });
+      } else {
+        await queryClient.invalidateQueries({ queryKey: ['site-accounts'] });
+      }
+    },
+  });
+
+  return (
+    <main className="min-h-screen bg-[#09090b] text-white">
+      <SiteHeader activePath="/dashboard" />
+      <section className="mx-auto max-w-5xl px-5 py-12 sm:px-8 sm:py-16">
+        <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
+          {m.dashboard_nav()}
+        </p>
+        <h1 className="font-display mt-4 text-4xl font-semibold tracking-tight sm:text-5xl">
+          {m.dashboard_title()}
+        </h1>
+        <p className="mt-4 max-w-3xl text-base leading-7 text-white/65">
+          {m.dashboard_description()}
+        </p>
+
+        {session.isPending || session.isFetching ? (
+          <p className="mt-10 text-sm text-white/60" role="status">
+            {m.dashboard_loading()}
+          </p>
+        ) : session.isError || !account ? (
+          <div className="mt-10 rounded-2xl border border-white/10 p-5 text-sm text-white/70">
+            <p>{m.dashboard_login_required()}</p>
+            <Link
+              to="/forum"
+              className="mt-4 inline-flex rounded-full bg-white px-4 py-2 font-semibold text-zinc-950"
+            >
+              {m.forum_header_login()}
+            </Link>
+          </div>
+        ) : (
+          <>
+            <section className="mt-10 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-7">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-semibold">
+                    {account.displayName}
+                  </h2>
+                  <p className="mt-1 text-sm text-white/55">
+                    {m.dashboard_account_description()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!csrfToken || logout.isPending}
+                  onClick={() => csrfToken && logout.mutate(csrfToken)}
+                  className="rounded-full border border-white/20 px-4 py-2 text-sm text-white/80 disabled:opacity-50"
+                >
+                  {m.dashboard_sign_out()}
+                </button>
+              </div>
+              {logout.isError ? (
+                <p className="mt-4 text-sm text-rose-200" role="alert">
+                  {m.forum_action_error()}
+                </p>
+              ) : null}
+              <form
+                className="mt-6 grid max-w-xl gap-3 border-t border-white/10 pt-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const name = displayName.trim();
+                  if (csrfToken && name) {
+                    updateProfile.mutate({ name, token: csrfToken });
+                  }
+                }}
+              >
+                <label className="grid gap-2 text-sm text-white/70">
+                  {m.dashboard_public_name()}
+                  <input
+                    autoComplete="nickname"
+                    maxLength={80}
+                    minLength={1}
+                    required
+                    value={displayName}
+                    onChange={(event) => {
+                      updateProfile.reset();
+                      setDisplayName(event.currentTarget.value);
+                    }}
+                    className="rounded-xl border border-white/15 bg-zinc-950 px-4 py-3 text-white outline-none focus:border-sky-300"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={
+                    !csrfToken ||
+                    updateProfile.isPending ||
+                    !displayName.trim() ||
+                    displayName.trim() === account.displayName
+                  }
+                  className="rounded-full border border-white/20 px-4 py-3 text-sm text-white/85 disabled:opacity-45"
+                >
+                  {m.dashboard_save_changes()}
+                </button>
+                {updateProfile.isError ? (
+                  <p className="text-sm text-rose-200" role="alert">
+                    {m.forum_action_error()}
+                  </p>
+                ) : updateProfile.isSuccess ? (
+                  <p className="text-sm text-emerald-200" role="status">
+                    {m.dashboard_profile_saved()}
+                  </p>
+                ) : null}
+              </form>
+            </section>
+
+            {isSiteAdmin ? (
+              <nav
+                aria-label={m.dashboard_sections()}
+                className="mt-6 flex flex-wrap gap-2 border-b border-white/10 pb-4"
+              >
+                <button
+                  type="button"
+                  aria-current={section === 'account' ? 'page' : undefined}
+                  onClick={() => setSection('account')}
+                  className={`rounded-full px-4 py-2 text-sm ${section === 'account' ? 'bg-sky-300/15 text-sky-100' : 'text-white/60 hover:bg-white/[.06]'}`}
+                >
+                  {m.dashboard_account_section()}
+                </button>
+                <button
+                  type="button"
+                  aria-current={section === 'admin' ? 'page' : undefined}
+                  onClick={() => setSection('admin')}
+                  className={`rounded-full px-4 py-2 text-sm ${section === 'admin' ? 'bg-sky-300/15 text-sky-100' : 'text-white/60 hover:bg-white/[.06]'}`}
+                >
+                  {m.dashboard_admin_section()}
+                </button>
+              </nav>
+            ) : null}
+
+            {section === 'admin' && isSiteAdmin ? (
+              <section className="mt-6 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-7">
+                <h2 className="text-xl font-semibold">
+                  {m.site_admin_title()}
+                </h2>
+                <p className="mt-2 text-sm text-white/60">
+                  {m.site_admin_description()}
+                </p>
+                {accounts.isPending ? (
+                  <p className="mt-6 text-sm text-white/60" role="status">
+                    {m.site_admin_loading()}
+                  </p>
+                ) : accounts.isError ||
+                  deleteAccount.isError ||
+                  updateRoles.isError ? (
+                  <p className="mt-6 text-sm text-rose-200" role="alert">
+                    {m.forum_action_error()}
+                  </p>
+                ) : null}
+                <ul className="mt-4 divide-y divide-white/10">
+                  {accounts.data?.map((siteAccount) => (
+                    <li
+                      key={siteAccount.id}
+                      className="grid gap-4 py-5 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center"
+                    >
+                      <span className="min-w-0 text-sm text-white/85">
+                        <span className="block truncate font-medium">
+                          {siteAccount.displayName}
+                        </span>
+                        <span className="mt-1 block truncate text-xs text-white/50">
+                          {siteAccount.email ?? m.site_account_no_email()}
+                        </span>
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label
+                          className="sr-only"
+                          htmlFor={`roles-${siteAccount.id}`}
+                        >
+                          {m.site_account_roles_label({
+                            name: siteAccount.displayName,
+                          })}
+                        </label>
+                        <select
+                          id={`roles-${siteAccount.id}`}
+                          multiple
+                          value={
+                            roleDrafts[siteAccount.id] ?? siteAccount.roles
+                          }
+                          onChange={(event) =>
+                            setRoleDrafts((current) => ({
+                              ...current,
+                              [siteAccount.id]: Array.from(
+                                event.currentTarget.selectedOptions,
+                                (option) => option.value as SiteRole,
+                              ),
+                            }))
+                          }
+                          className="min-h-20 rounded-xl border border-white/15 bg-zinc-950 px-3 py-2 text-xs text-white"
+                        >
+                          <option value="member">{m.site_role_member()}</option>
+                          <option value="moderator">
+                            {m.site_role_moderator()}
+                          </option>
+                          <option value="site_admin">
+                            {m.site_role_admin()}
+                          </option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!csrfToken || updateRoles.isPending}
+                          onClick={() =>
+                            csrfToken &&
+                            updateRoles.mutate({
+                              accountId: siteAccount.id,
+                              roles:
+                                roleDrafts[siteAccount.id] ?? siteAccount.roles,
+                              token: csrfToken,
+                            })
+                          }
+                          className="rounded-full border border-white/15 px-4 py-2 text-xs text-white/80 disabled:opacity-50"
+                        >
+                          {m.site_account_save_roles()}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!csrfToken || deleteAccount.isPending}
+                        onClick={() =>
+                          csrfToken &&
+                          window.confirm(m.site_account_confirm_delete()) &&
+                          deleteAccount.mutate({
+                            accountId: siteAccount.id,
+                            token: csrfToken,
+                          })
+                        }
+                        className="justify-self-start rounded-full border border-rose-200/30 px-4 py-2 text-xs text-rose-100 disabled:opacity-50 sm:justify-self-end"
+                      >
+                        {m.site_account_delete()}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+          </>
+        )}
+      </section>
+    </main>
+  );
+}

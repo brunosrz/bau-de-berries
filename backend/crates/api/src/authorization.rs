@@ -99,6 +99,7 @@ pub enum Action {
     CreateComment,
     CreateReport,
     UploadMedia,
+    UpdateOwnAccount,
     ReadAccounts,
     DeleteAccount,
     ManageRoles,
@@ -153,6 +154,16 @@ pub fn authorize(
 
     let has = |permission| subject.permissions.contains(&permission);
     match action {
+        Action::UpdateOwnAccount => {
+            let Some(account) = account else {
+                return Decision::deny(DecisionReason::UnsupportedContext);
+            };
+            if account.account_id == subject.account_id {
+                Decision::allow(DecisionReason::AllowedByOwnership)
+            } else {
+                Decision::deny(DecisionReason::MissingPermission)
+            }
+        }
         Action::CreatePost if has(Permission::ForumPostCreate) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }

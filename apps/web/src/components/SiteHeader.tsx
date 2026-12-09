@@ -17,7 +17,7 @@ type SitePath =
   | '/contributions'
   | '/privacy'
   | '/terms'
-  | '/admin';
+  | '/dashboard';
 
 type SiteHeaderProps = {
   activePath: SitePath;
@@ -36,9 +36,20 @@ export function SiteHeader({
   const session = useQuery({
     queryKey: ['forum-session'],
     queryFn: getForumSession,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    retry: false,
   });
-  const isSiteAdmin =
-    session.data?.account?.roles.includes('site_admin') === true;
+  const isSignedIn =
+    session.isSuccess &&
+    !session.isFetching &&
+    !session.isPending &&
+    session.data.account?.active === true;
+  const sessionResolved =
+    !session.isPending &&
+    !session.isFetching &&
+    (!session.isSuccess || session.data.account?.active !== true);
   const links = [
     { path: '/', label: m.nav_home() },
     { path: '/about', label: m.nav_about() },
@@ -83,32 +94,33 @@ export function SiteHeader({
             {link.label}
           </a>
         ))}
-        {isSiteAdmin ? (
-          <a
-            href={localizeHref('/admin')}
-            aria-current={activePath === '/admin' ? 'page' : undefined}
-            className={`text-sm whitespace-nowrap transition ${activePath === '/admin' ? 'text-sky-300' : 'text-white/60 hover:text-white'}`}
-          >
-            {m.site_admin_nav()}
-          </a>
-        ) : null}
         <LanguageLink
           activePath={activePath}
           locale={locale}
           nextLocale={nextLocale}
         />
-        {activePath === '/forum' ? (
+        {isSignedIn ? (
+          <a
+            href={localizeHref('/dashboard')}
+            aria-current={activePath === '/dashboard' ? 'page' : undefined}
+            className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-zinc-950"
+          >
+            {m.dashboard_nav()}
+          </a>
+        ) : sessionResolved ? (
           <div className="flex items-center gap-2">
             <a
               href={`${localizeHref('/forum')}#forum-auth`}
-              onClick={onForumLoginClick}
+              onClick={activePath === '/forum' ? onForumLoginClick : undefined}
               className="rounded-full border border-white/20 px-3 py-2 text-sm text-white/80 hover:border-sky-300 hover:text-white"
             >
               {m.forum_header_login()}
             </a>
             <a
               href={`${localizeHref('/forum')}?signup=1#forum-auth`}
-              onClick={onForumRegisterClick}
+              onClick={
+                activePath === '/forum' ? onForumRegisterClick : undefined
+              }
               className="rounded-full bg-white px-3 py-2 text-sm font-semibold text-zinc-950"
             >
               {m.forum_header_register()}
@@ -156,22 +168,21 @@ export function SiteHeader({
             {link.label}
           </a>
         ))}
-        {isSiteAdmin ? (
+        {isSignedIn ? (
           <a
-            href={localizeHref('/admin')}
-            aria-current={activePath === '/admin' ? 'page' : undefined}
+            href={localizeHref('/dashboard')}
+            aria-current={activePath === '/dashboard' ? 'page' : undefined}
             onClick={() => setMenuOpen(false)}
-            className={`rounded-xl px-4 py-3 text-sm transition ${activePath === '/admin' ? 'bg-sky-300/10 text-sky-200' : 'text-white/70 hover:bg-white/[.06] hover:text-white'}`}
+            className="rounded-xl bg-white px-4 py-3 text-center text-sm font-semibold text-zinc-950"
           >
-            {m.site_admin_nav()}
+            {m.dashboard_nav()}
           </a>
-        ) : null}
-        {activePath === '/forum' ? (
+        ) : sessionResolved ? (
           <div className="grid grid-cols-2 gap-2 border-t border-white/10 pt-2">
             <a
               href={`${localizeHref('/forum')}#forum-auth`}
               onClick={() => {
-                onForumLoginClick?.();
+                if (activePath === '/forum') onForumLoginClick?.();
                 setMenuOpen(false);
               }}
               className="rounded-xl border border-white/15 px-4 py-3 text-center text-sm text-white"
@@ -181,7 +192,7 @@ export function SiteHeader({
             <a
               href={`${localizeHref('/forum')}?signup=1#forum-auth`}
               onClick={() => {
-                onForumRegisterClick?.();
+                if (activePath === '/forum') onForumRegisterClick?.();
                 setMenuOpen(false);
               }}
               className="rounded-xl bg-white px-4 py-3 text-center text-sm font-semibold text-zinc-950"
