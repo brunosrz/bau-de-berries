@@ -1070,11 +1070,15 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     let state_hash = hash_token(state);
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
-    let state_record = database
+    let state_record = match database
         .prepare("SELECT provider, code_verifier, terms_version, return_origin, return_path, client_type FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash, &provider_name])?
         .first::<OAuthStateRecord>(None)
-        .await?;
+        .await
+    {
+        Ok(record) => record,
+        Err(_) => return oauth_failure_redirect(env, None),
+    };
     let Some(state_record) = state_record else {
         return oauth_failure_redirect(env, None);
     };

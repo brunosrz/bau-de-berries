@@ -488,7 +488,7 @@ async function main() {
     !emailVerification.headers.get('location')?.includes('email=verified') ||
     !emailVerification.headers
       .get('location')
-      ?.startsWith('http://localhost:5173/forum?email=verified')
+      ?.startsWith('http://localhost:5173/login?email=verified')
   ) {
     throw new Error(
       `Email confirmation did not verify the registered address: ${emailVerification.status} ${emailVerification.headers.get('location')} ${emailVerificationBody}\n${workerOutput.slice(-3_000)}`,
