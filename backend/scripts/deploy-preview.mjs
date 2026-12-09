@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
+import { previewResourcesFor } from './preview-resources.mjs';
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
@@ -24,10 +25,13 @@ if (!process.env.SITE_ADMIN_EMAIL) {
   );
 }
 
-const previewPrefix = `/pr-${pullRequestId}`;
-const databaseName = `bau-de-berries-pr-${pullRequestId}`;
-const bucketName = `bau-de-berries-objects-pr-${pullRequestId}`;
-const workerName = `bau-de-berries-api-pr-${pullRequestId}`;
+const {
+  previewPrefix,
+  databaseName,
+  bucketName,
+  workerName,
+  rateLimitNamespaceId,
+} = previewResourcesFor(pullRequestId);
 const zoneName = 'baudeberries.com';
 const routePattern = `api-preview.${zoneName}${previewPrefix}/*`;
 const apiBaseUrl = `https://api-preview.${zoneName}${previewPrefix}`;
@@ -126,7 +130,7 @@ const config = {
   ratelimits: [
     {
       name: 'GRAPHQL_RATE_LIMITER',
-      namespace_id: String(Number(pullRequestId) + 20000),
+      namespace_id: rateLimitNamespaceId,
       simple: { limit: 60, period: 60 },
     },
   ],

@@ -12,7 +12,7 @@ Instale SCons e as ferramentas (`pnpm`, Rust/`worker-build`, Wrangler e Vercel C
 
 ## Preview automático por PR
 
-O GitHub Actions publica a API Cloudflare em PRs internos, depois da qualidade. O número da PR é o ID estável: todo commit atualiza o mesmo Worker, D1, bucket e rota `https://api-preview.baudeberries.com/pr-<n>`. A concorrência é serializada por PR, evitando duas atualizações simultâneas do mesmo preview. PRs de forks não recebem credenciais.
+O GitHub Actions publica um Worker Cloudflare isolado por PR interno, depois da qualidade. O número da PR é o ID estável: todo commit atualiza o mesmo Worker e a mesma rota `https://api-preview.baudeberries.com/pr-<n>`. Todos os Workers de preview compartilham o D1 `bau-de-berries-preview`, o bucket R2 `bau-de-berries-preview` e o namespace de rate limit `2001`; não são criados D1s ou buckets por PR. Como migrations de preview atualizam esse D1 compartilhado, a etapa de deploy é serializada entre PRs; mantenha as migrations aditivas e compatíveis com as versões em revisão. As permissões e os dados de contas também são compartilhados entre previews. PRs de forks não recebem credenciais.
 
 Em `push` para `main`, o job `Deploy API to Cloudflare production` só inicia depois que `Quality checks` termina com sucesso. Ele compila a API Rust, aplica migrations no D1 de produção, sincroniza a chave Resend, publica `bau-de-berries-api` e verifica GraphQL e o endpoint do fórum em `https://api.baudeberries.com`. O workflow também pode ser executado manualmente na branch `main`. A rota requer o CNAME proxied `api.baudeberries.com` apontando para a zona `baudeberries.com`.
 
