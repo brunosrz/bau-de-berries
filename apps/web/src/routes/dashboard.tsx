@@ -24,7 +24,8 @@ export const Route = createFileRoute('/dashboard')({
     // The API still authorizes every protected operation independently.
     if (typeof window === 'undefined') return;
     const session = await getForumSession().catch(() => null);
-    if (!session?.account?.active) throw redirect({ to: '/forum' });
+    if (!session?.account?.active)
+      throw redirect({ to: '/login', search: { returnTo: '/dashboard' } });
   },
   head: () => ({
     meta: [{ name: 'robots', content: 'noindex, nofollow' }],
@@ -215,7 +216,7 @@ function DashboardPage() {
             <div className="mt-8 rounded-2xl border border-white/10 p-5 text-sm text-white/70">
               <p>{m.dashboard_login_required()}</p>
               <Link
-                to="/forum"
+                to="/login"
                 className="mt-4 inline-flex rounded-full bg-white px-4 py-2 font-semibold text-zinc-950"
               >
                 {m.forum_header_login()}

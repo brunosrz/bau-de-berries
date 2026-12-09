@@ -5,8 +5,8 @@ use crate::authorization::{
 use crate::forum_auth::{hash_password, normalize_email, verify_password};
 use crate::origin_is_allowed;
 use crate::{
-    confirmation_email_html, resend_confirmation_payload, resend_request_succeeded,
-    validate_site_return_origin,
+    confirmation_email_html, is_valid_oauth_return_path, resend_confirmation_payload,
+    resend_request_succeeded, validate_site_return_origin,
 };
 use async_graphql::Request as GraphqlRequest;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -433,6 +433,16 @@ struct ForumMediaRecord {
     created_at: String,
 }
 
+#[derive(Deserialize)]
+struct ForumMediaListRecord {
+    id: String,
+    original_name: String,
+    content_type: String,
+    byte_size: i64,
+    sha256: String,
+    created_at: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ForumMediaUploadResponse {
@@ -454,13 +464,9 @@ struct ForumMediaObjectRecord {
 }
 
 #[derive(Deserialize)]
-struct ForumMediaListRecord {
+struct ForumExpiredMediaRecord {
     id: String,
-    original_name: String,
-    content_type: String,
-    byte_size: i64,
-    sha256: String,
-    created_at: String,
+    object_key: String,
 }
 
 #[derive(Serialize)]
@@ -508,6 +514,7 @@ struct OAuthStateRecord {
     code_verifier: String,
     terms_version: String,
     return_origin: String,
+    return_path: String,
     client_type: String,
 }
 
@@ -930,6 +937,8 @@ struct OAuthStartQuery {
     terms_version: Option<String>,
     #[serde(rename = "returnTo")]
     return_to: Option<String>,
+    #[serde(rename = "returnPath")]
+    return_path: Option<String>,
     mobile: Option<String>,
 }
 
@@ -941,14 +950,21 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
         return Response::error("limite de requisições excedido", 429);
     }
     let query = match request.query::<OAuthStartQuery>() {
-        Ok(query)
-            if query.age_confirmed.as_deref() == Some("1")
-                && query.terms_version.as_deref() == Some(CURRENT_TERMS_VERSION) =>
-        {
-            query
-        }
+        Ok(query) => query,
+        Err(_) => return oauth_failure_redirect(env, None),
+    };
+    let consent_version = match (
+        query.age_confirmed.as_deref(),
+        query.terms_version.as_deref(),
+    ) {
+        (None, None) => "",
+        (Some("1"), Some(version)) if version == CURRENT_TERMS_VERSION => version,
         _ => return oauth_failure_redirect(env, None),
     };
+    let return_path = query.return_path.as_deref().unwrap_or("/");
+    if !is_valid_oauth_return_path(return_path) {
+        return oauth_failure_redirect(env, None);
+    }
     let Some(return_origin) = site_return_origin(env, query.return_to.as_deref()) else {
         return oauth_failure_redirect(env, None);
     };
@@ -976,16 +992,17 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
     let code_verifier = worker::D1Type::Text(&verifier);
-    let terms_version = worker::D1Type::Text(CURRENT_TERMS_VERSION);
+    let terms_version = worker::D1Type::Text(consent_version);
     let return_origin_value = worker::D1Type::Text(&return_origin);
+    let return_path_value = worker::D1Type::Text(return_path);
     let client_type = worker::D1Type::Text(if query.mobile.as_deref() == Some("1") {
         "mobile"
     } else {
         "web"
     });
     if database
-        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, return_origin, expires_at, client_type) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now', '+10 minutes'), ?6)")
-        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version, &return_origin_value, &client_type])?
+        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, return_origin, return_path, expires_at, client_type) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now', '+10 minutes'), ?7)")
+        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version, &return_origin_value, &return_path_value, &client_type])?
         .run()
         .await
         .is_err()
@@ -1054,7 +1071,7 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
     let state_record = database
-        .prepare("SELECT provider, code_verifier, terms_version, return_origin, client_type FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
+        .prepare("SELECT provider, code_verifier, terms_version, return_origin, return_path, client_type FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash, &provider_name])?
         .first::<OAuthStateRecord>(None)
         .await?;
@@ -1132,11 +1149,12 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         {
             return oauth_failure_redirect(env, Some(&state_record.return_origin));
         }
-        let mut redirect = match worker::Url::parse(&format!(
-            "{}/forum?auth=success",
-            state_record.return_origin
-        )) {
-            Ok(url) => url,
+        let mut redirect = match worker::Url::parse(&state_record.return_origin) {
+            Ok(mut url) => {
+                url.set_path(&state_record.return_path);
+                url.query_pairs_mut().append_pair("auth", "success");
+                url
+            }
             Err(_) => return Response::error("autenticação não configurada", 503),
         };
         redirect.set_fragment(None);
@@ -1543,7 +1561,7 @@ fn oauth_failure_redirect(env: &Env, return_origin: Option<&str>) -> Result<Resp
         Some(url) => url,
         None => return Response::error("autenticação indisponível", 503),
     };
-    let target = worker::Url::parse(&format!("{site_base}/forum?auth=failed"))
+    let target = worker::Url::parse(&format!("{site_base}/login?auth=failed"))
         .map_err(|_| worker::Error::RustError("OAuth redirect inválido".to_owned()))?;
     let mut response = redirect_response(&target)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
@@ -1974,7 +1992,7 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
     let site_base = site_return_origin(env, Some(&verification.return_origin))
         .or_else(|| configured_base_url(env, "PUBLIC_SITE_URL").ok())
         .ok_or_else(|| worker::Error::RustError("URL de site inválida".to_owned()))?;
-    let target = worker::Url::parse(&format!("{site_base}/forum?email=verified"))
+    let target = worker::Url::parse(&format!("{site_base}/login?email=verified"))
         .map_err(|_| worker::Error::RustError("URL inválida".to_owned()))?;
     let mut response = redirect_response(&target)?;
     set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;

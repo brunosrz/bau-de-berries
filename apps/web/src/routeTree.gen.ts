@@ -17,8 +17,10 @@ import { Route as ContributionsRouteImport } from './routes/contributions'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as ForumRouteImport } from './routes/forum'
 import { Route as GalleryRouteImport } from './routes/gallery'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as PodcastRouteImport } from './routes/podcast'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as RegisterRouteImport } from './routes/register'
 import { Route as RoadmapRouteImport } from './routes/roadmap'
 import { Route as StoreRouteImport } from './routes/store'
 import { Route as TermsRouteImport } from './routes/terms'
@@ -63,6 +65,11 @@ const GalleryRoute = GalleryRouteImport.update({
   path: '/gallery',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PodcastRoute = PodcastRouteImport.update({
   id: '/podcast',
   path: '/podcast',
@@ -71,6 +78,11 @@ const PodcastRoute = PodcastRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RegisterRoute = RegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RoadmapRoute = RoadmapRouteImport.update({
@@ -98,8 +110,10 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/forum': typeof ForumRoute
   '/gallery': typeof GalleryRoute
+  '/login': typeof LoginRoute
   '/podcast': typeof PodcastRoute
   '/privacy': typeof PrivacyRoute
+  '/register': typeof RegisterRoute
   '/roadmap': typeof RoadmapRoute
   '/store': typeof StoreRoute
   '/terms': typeof TermsRoute
@@ -113,8 +127,10 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/forum': typeof ForumRoute
   '/gallery': typeof GalleryRoute
+  '/login': typeof LoginRoute
   '/podcast': typeof PodcastRoute
   '/privacy': typeof PrivacyRoute
+  '/register': typeof RegisterRoute
   '/roadmap': typeof RoadmapRoute
   '/store': typeof StoreRoute
   '/terms': typeof TermsRoute
@@ -129,8 +145,10 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/forum': typeof ForumRoute
   '/gallery': typeof GalleryRoute
+  '/login': typeof LoginRoute
   '/podcast': typeof PodcastRoute
   '/privacy': typeof PrivacyRoute
+  '/register': typeof RegisterRoute
   '/roadmap': typeof RoadmapRoute
   '/store': typeof StoreRoute
   '/terms': typeof TermsRoute
@@ -146,8 +164,10 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/forum'
     | '/gallery'
+    | '/login'
     | '/podcast'
     | '/privacy'
+    | '/register'
     | '/roadmap'
     | '/store'
     | '/terms'
@@ -161,8 +181,10 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/forum'
     | '/gallery'
+    | '/login'
     | '/podcast'
     | '/privacy'
+    | '/register'
     | '/roadmap'
     | '/store'
     | '/terms'
@@ -176,8 +198,10 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/forum'
     | '/gallery'
+    | '/login'
     | '/podcast'
     | '/privacy'
+    | '/register'
     | '/roadmap'
     | '/store'
     | '/terms'
@@ -192,8 +216,10 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   ForumRoute: typeof ForumRoute
   GalleryRoute: typeof GalleryRoute
+  LoginRoute: typeof LoginRoute
   PodcastRoute: typeof PodcastRoute
   PrivacyRoute: typeof PrivacyRoute
+  RegisterRoute: typeof RegisterRoute
   RoadmapRoute: typeof RoadmapRoute
   StoreRoute: typeof StoreRoute
   TermsRoute: typeof TermsRoute
@@ -257,6 +283,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GalleryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/podcast': {
       id: '/podcast'
       path: '/podcast'
@@ -269,6 +302,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/register': {
+      id: '/register'
+      path: '/register'
+      fullPath: '/register'
+      preLoaderRoute: typeof RegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/roadmap': {
@@ -304,8 +344,10 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   ForumRoute: ForumRoute,
   GalleryRoute: GalleryRoute,
+  LoginRoute: LoginRoute,
   PodcastRoute: PodcastRoute,
   PrivacyRoute: PrivacyRoute,
+  RegisterRoute: RegisterRoute,
   RoadmapRoute: RoadmapRoute,
   StoreRoute: StoreRoute,
   TermsRoute: TermsRoute,

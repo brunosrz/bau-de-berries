@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
 import { getForumSession } from '@baudeberries/api-client/graphql';
+import { getForumAppOrigin } from '../lib/app-origins.js';
 
 type SitePath =
   | '/'
@@ -17,19 +18,21 @@ type SitePath =
   | '/contributions'
   | '/privacy'
   | '/terms'
-  | '/dashboard';
+  | '/dashboard'
+  | '/login'
+  | '/register';
 
 type SiteHeaderProps = {
   activePath: SitePath;
 };
 
-const forumAppUrl = 'https://forum.baudeberries.com';
-
 export function SiteHeader({ activePath }: SiteHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const locale = getLocale();
   const nextLocale = locale === 'pt' ? 'en' : 'pt';
-  const forumHomeUrl = `${forumAppUrl}${locale === 'en' ? '/en/' : '/'}`;
+  const forumHomeUrl = `${getForumAppOrigin()}${locale === 'en' ? '/en/' : '/'}`;
+  const loginHref = `${localizeHref('/login')}?returnTo=${encodeURIComponent(forumHomeUrl)}`;
+  const registerHref = `${localizeHref('/register')}?returnTo=${encodeURIComponent(forumHomeUrl)}`;
   const session = useQuery({
     queryKey: ['forum-session'],
     queryFn: getForumSession,
@@ -109,13 +112,13 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
         ) : sessionResolved ? (
           <div className="flex items-center gap-2">
             <a
-              href={`${forumHomeUrl}#forum-auth`}
+              href={loginHref}
               className="rounded-full border border-white/20 px-3 py-2 text-sm text-white/80 hover:border-sky-300 hover:text-white"
             >
               {m.forum_header_login()}
             </a>
             <a
-              href={`${forumHomeUrl}?signup=1#forum-auth`}
+              href={registerHref}
               className="rounded-full bg-white px-3 py-2 text-sm font-semibold text-zinc-950"
             >
               {m.forum_header_register()}
@@ -177,14 +180,14 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
         ) : sessionResolved ? (
           <div className="grid grid-cols-2 gap-2 border-t border-white/10 pt-2">
             <a
-              href={`${forumHomeUrl}#forum-auth`}
+              href={loginHref}
               onClick={() => setMenuOpen(false)}
               className="rounded-xl border border-white/15 px-4 py-3 text-center text-sm text-white"
             >
               {m.forum_header_login()}
             </a>
             <a
-              href={`${forumHomeUrl}?signup=1#forum-auth`}
+              href={registerHref}
               onClick={() => setMenuOpen(false)}
               className="rounded-xl bg-white px-4 py-3 text-center text-sm font-semibold text-zinc-950"
             >

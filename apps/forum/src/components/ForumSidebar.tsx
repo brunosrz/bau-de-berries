@@ -13,23 +13,19 @@ import {
 } from 'lucide-react';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
+import { accountAppHref } from '../lib/account-app.js';
 
 type ForumSidebarProps = {
   signedIn: boolean;
-  onLoginClick: () => void;
-  onRegisterClick: () => void;
   profileHref: string | null;
 };
 
-export function ForumSidebar({
-  signedIn,
-  onLoginClick,
-  onRegisterClick,
-  profileHref,
-}: ForumSidebarProps) {
+export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
   const locale = getLocale();
   const nextLocale = locale === 'pt' ? 'en' : 'pt';
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const returnTo =
+    typeof window === 'undefined' ? undefined : window.location.href;
 
   useEffect(() => {
     const saved = window.localStorage.getItem('baudeberries-forum-theme');
@@ -104,7 +100,9 @@ export function ForumSidebar({
           {m.forum_nav_notifications()}
         </a>
         <a
-          href={signedIn ? '#forum-composer' : '#forum-auth'}
+          href={
+            signedIn ? '#forum-composer' : accountAppHref('/login', returnTo)
+          }
           className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
         >
           <FilePlus2 size={17} aria-hidden="true" />
@@ -118,32 +116,31 @@ export function ForumSidebar({
             <UserRound size={17} aria-hidden="true" />
             {m.forum_nav_profile()}
           </a>
-        ) : (
-          <button
-            type="button"
-            onClick={
-              signedIn
-                ? () =>
-                    document
-                      .getElementById('forum-auth')
-                      ?.scrollIntoView({ behavior: 'smooth' })
-                : onLoginClick
-            }
-            className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
+        ) : signedIn ? (
+          <a
+            href={profileHref ?? '#feed'}
+            className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
           >
             <UserRound size={17} aria-hidden="true" />
-            {signedIn ? m.forum_nav_account() : m.forum_nav_sign_in()}
-          </button>
+            {m.forum_nav_account()}
+          </a>
+        ) : (
+          <a
+            href={accountAppHref('/login', returnTo)}
+            className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
+          >
+            <UserRound size={17} aria-hidden="true" />
+            {m.forum_nav_sign_in()}
+          </a>
         )}
         {!signedIn ? (
-          <button
-            type="button"
-            onClick={onRegisterClick}
+          <a
+            href={accountAppHref('/register', returnTo)}
             className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
           >
             <Compass size={17} aria-hidden="true" />
             {m.forum_nav_join()}
-          </button>
+          </a>
         ) : null}
       </nav>
 

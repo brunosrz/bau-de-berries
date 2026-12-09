@@ -1,14 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { useRef, useState, type DragEvent } from 'react';
 import { m } from '../paraglide/messages.js';
 import {
-  getForumMedia,
   uploadForumMedia,
   type ForumMedia,
 } from '@baudeberries/api-client/graphql';
 
 type ForumMediaPickerProps = {
-  accountId: string;
   csrfToken: string;
   onInsert: (media: ForumMedia) => void;
 };
@@ -16,25 +14,14 @@ type ForumMediaPickerProps = {
 const ACCEPTED_IMAGE_TYPES = 'image/png,image/jpeg,image/webp,image/avif';
 
 export function ForumMediaPicker({
-  accountId,
   csrfToken,
   onInsert,
 }: ForumMediaPickerProps) {
-  const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [uploadFailed, setUploadFailed] = useState(false);
-  const media = useQuery({
-    queryKey: ['forum-media', accountId],
-    queryFn: getForumMedia,
-  });
   const upload = useMutation({
     mutationFn: (file: File) => uploadForumMedia(file, csrfToken),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ['forum-media', accountId],
-      });
-    },
   });
 
   async function handleFiles(files: FileList | File[] | null) {
@@ -116,41 +103,6 @@ export function ForumMediaPicker({
           {m.forum_media_error()}
         </p>
       ) : null}
-      {media.isError ? (
-        <p className="mt-3 text-xs text-rose-200" role="alert">
-          {m.forum_media_library_error()}
-        </p>
-      ) : null}
-      {media.isPending ? (
-        <p className="mt-3 text-xs text-white/45" role="status">
-          {m.forum_media_loading()}
-        </p>
-      ) : media.data?.length ? (
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {media.data.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onInsert(item)}
-              aria-label={m.forum_media_insert({ name: item.originalName })}
-              className="overflow-hidden rounded-xl border border-white/10 text-left transition hover:border-sky-200/60 focus-visible:outline-2 focus-visible:outline-sky-200"
-            >
-              <img
-                src={item.url}
-                crossOrigin="use-credentials"
-                alt=""
-                loading="lazy"
-                className="h-24 w-full bg-black/25 object-cover"
-              />
-              <span className="block truncate px-2 py-2 text-[11px] text-white/70">
-                {item.originalName}
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="mt-3 text-xs text-white/45">{m.forum_media_empty()}</p>
-      )}
       <p className="mt-3 text-[11px] leading-5 text-white/40">
         {m.forum_media_publication_notice()}
       </p>

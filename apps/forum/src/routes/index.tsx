@@ -5,8 +5,8 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Search } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Search } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
@@ -20,12 +20,7 @@ import {
   getForumComments,
   getForumPosts,
   getForumSession,
-  logoutForumSession,
-  loginEmailForumAccount,
-  registerEmailForumAccount,
-  ForumApiError,
   reportForumPost,
-  startLocalForumSession,
   searchForum,
   getForumNotifications,
   getForumNotificationPreferences,
@@ -40,6 +35,7 @@ import {
 } from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
 import { getLocale } from '../paraglide/runtime.js';
+import { accountAppHref, currentAccountAppOrigin } from '../lib/account-app.js';
 
 type ForumPostType = 'project' | 'insight' | 'question' | 'discussion';
 
@@ -97,17 +93,11 @@ export const Route = createFileRoute('/')({
 
 function ForumPage() {
   const isEnglish = getLocale() === 'en';
+  const apiOrigin = new URL(
+    import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql',
+  ).origin;
   const queryClient = useQueryClient();
-  const [ageConfirmed, setAgeConfirmed] = useState(false);
-  const [termsAccepted, setTermsAccepted] = useState(false);
-  const [emailResult, setEmailResult] = useState<{
-    localVerifyUrl: string | null;
-  } | null>(null);
-  const [emailMode, setEmailMode] = useState<'login' | 'register'>('login');
-  const [showPassword, setShowPassword] = useState(false);
-  const [showPasswordConfirmation, setShowPasswordConfirmation] =
-    useState(false);
-  const [emailFormError, setEmailFormError] = useState<string | null>(null);
+  const [mediaPickerKey, setMediaPickerKey] = useState(0);
   const [searchText, setSearchText] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
   const [activeFeed, setActiveFeed] = useState<'recent' | 'following' | 'hot'>(
@@ -119,15 +109,7 @@ function ForumPage() {
   const [postInteractions, setPostInteractions] = useState<
     Record<string, boolean>
   >({});
-  const [siteOrigin, setSiteOrigin] = useState('');
-  useEffect(() => {
-    setSiteOrigin(window.location.origin);
-    if (new URLSearchParams(window.location.search).get('signup') === '1') {
-      setEmailMode('register');
-    }
-  }, []);
   const [postBodyMarkdown, setPostBodyMarkdown] = useState('');
-  const [mediaPickerKey, setMediaPickerKey] = useState(0);
   const postBodyRef = useRef<HTMLTextAreaElement>(null);
   const postBodyValueRef = useRef('');
   const posts = useInfiniteQuery({
@@ -146,27 +128,6 @@ function ForumPage() {
   const session = useQuery({
     queryKey: ['forum-session'],
     queryFn: getForumSession,
-  });
-  const login = useMutation({
-    mutationFn: (account: 'alice' | 'bob') => startLocalForumSession(account),
-    onSuccess: (value) => queryClient.setQueryData(['forum-session'], value),
-  });
-  const emailRegister = useMutation({
-    mutationFn: registerEmailForumAccount,
-    onMutate: () => setEmailResult(null),
-    onSuccess: (result) => setEmailResult(result),
-  });
-  const emailPasswordLogin = useMutation({
-    mutationFn: loginEmailForumAccount,
-    onSuccess: (value) => queryClient.setQueryData(['forum-session'], value),
-  });
-  const logout = useMutation({
-    mutationFn: (csrfToken: string) => logoutForumSession(csrfToken),
-    onSuccess: () =>
-      queryClient.setQueryData<ForumSession>(['forum-session'], {
-        account: null,
-        csrfToken: null,
-      }),
   });
   const publish = useMutation({
     mutationFn: ({
@@ -267,40 +228,11 @@ function ForumPage() {
     onSuccess: (preferences) =>
       queryClient.setQueryData(['forum-notification-preferences'], preferences),
   });
-  const apiOrigin = new URL(
-    import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql',
-  ).origin;
-  const apiPath = new URL(
-    import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql',
-  ).pathname
-    .replace(/\/$/, '')
-    .replace(/\/graphql$/, '');
-  const termsVersion = '2026-12-08';
-  const oauthParameters = new URLSearchParams({
-    ageConfirmed: '1',
-    termsVersion,
-    returnTo: siteOrigin,
-  });
-  const googleAuthUrl = `${apiOrigin}${apiPath}/auth/google/start?${oauthParameters}`;
-  const githubAuthUrl = `${apiOrigin}${apiPath}/auth/github/start?${oauthParameters}`;
-
   return (
     <main className="min-h-screen bg-[#09090b] text-white lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <ForumSidebar
         signedIn={Boolean(currentAccount && csrfToken)}
         profileHref={currentHandle ? `/profile/${currentHandle}` : null}
-        onLoginClick={() => {
-          setEmailMode('login');
-          document
-            .getElementById('forum-auth')
-            ?.scrollIntoView({ behavior: 'smooth' });
-        }}
-        onRegisterClick={() => {
-          setEmailMode('register');
-          document
-            .getElementById('forum-auth')
-            ?.scrollIntoView({ behavior: 'smooth' });
-        }}
       />
       <section className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8 sm:py-12">
         <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
@@ -313,341 +245,35 @@ function ForumPage() {
           {m.page_forum_hero_copy()}
         </p>
 
-        <div className="mt-8 flex flex-wrap items-center gap-3">
-          <p className="text-sm text-white/50">
-            {m.forum_hero_supporting_copy()}
-          </p>
-        </div>
-
-        <section
-          id="forum-auth"
-          className="mt-8 scroll-mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-6"
-        >
-          {session.isLoading ? (
-            <p className="text-sm text-white/55" role="status">
-              {m.forum_loading()}
-            </p>
-          ) : currentAccount && csrfToken ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                {safeForumAvatarUrl(currentAccount.avatarUrl) ? (
-                  <img
-                    src={
-                      safeForumAvatarUrl(currentAccount.avatarUrl) ?? undefined
-                    }
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="size-10 rounded-full object-cover"
-                  />
-                ) : null}
-                <p className="text-sm text-white">
-                  {currentAccount.displayName}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => logout.mutate(csrfToken)}
-                disabled={logout.isPending}
-                className="text-sm text-white/60 underline underline-offset-4"
-              >
-                {m.forum_logout()}
-              </button>
-            </div>
-          ) : (
-            <div>
-              <h2 className="text-lg font-semibold text-white">
-                {m.forum_signin_title()}
-              </h2>
-              <p className="mt-2 text-sm text-white/55">
-                {m.forum_login_required()}
-              </p>
-              <label className="mt-4 flex items-start gap-3 text-sm text-white/75">
-                <input
-                  type="checkbox"
-                  checked={ageConfirmed}
-                  onChange={(event) => setAgeConfirmed(event.target.checked)}
-                  className="mt-1 accent-sky-300"
-                />
-                {m.forum_age_confirmation()}
-              </label>
-              <label className="mt-3 flex items-start gap-3 text-sm text-white/75">
-                <input
-                  type="checkbox"
-                  checked={termsAccepted}
-                  onChange={(event) =>
-                    setTermsAccepted(event.currentTarget.checked)
-                  }
-                  className="mt-1 accent-sky-300"
-                />
-                <span>
-                  {m.forum_terms_acceptance_prefix()}{' '}
-                  <a
-                    href={`https://www.baudeberries.com${isEnglish ? '/en' : ''}/terms`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sky-200 underline underline-offset-4"
-                  >
-                    {m.forum_terms_link()}
-                  </a>
-                  {m.forum_terms_acceptance_middle()}{' '}
-                  <a
-                    href={`https://www.baudeberries.com${isEnglish ? '/en' : ''}/privacy`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sky-200 underline underline-offset-4"
-                  >
-                    {m.privacy_page_title()}
-                  </a>
-                  .
-                </span>
-              </label>
-              <div className="mt-4 flex flex-wrap gap-3">
-                <a
-                  href={
-                    ageConfirmed && termsAccepted && siteOrigin
-                      ? googleAuthUrl
-                      : undefined
-                  }
-                  aria-disabled={!ageConfirmed || !termsAccepted || !siteOrigin}
-                  onClick={(event) => {
-                    if (!ageConfirmed || !termsAccepted || !siteOrigin)
-                      event.preventDefault();
-                  }}
-                  className={`rounded-full px-4 py-2.5 text-sm font-semibold ${ageConfirmed && termsAccepted && siteOrigin ? 'bg-white text-zinc-950' : 'cursor-not-allowed bg-white/10 text-white/35'}`}
-                >
-                  {m.forum_login_with_google()}
-                </a>
-                <a
-                  href={
-                    ageConfirmed && termsAccepted && siteOrigin
-                      ? githubAuthUrl
-                      : undefined
-                  }
-                  aria-disabled={!ageConfirmed || !termsAccepted || !siteOrigin}
-                  onClick={(event) => {
-                    if (!ageConfirmed || !termsAccepted || !siteOrigin)
-                      event.preventDefault();
-                  }}
-                  className={`rounded-full border px-4 py-2.5 text-sm ${ageConfirmed && termsAccepted && siteOrigin ? 'border-white/20 text-white' : 'cursor-not-allowed border-white/10 text-white/35'}`}
-                >
-                  {m.forum_login_with_github()}
-                </a>
-                {import.meta.env.DEV ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => login.mutate('alice')}
-                      className="rounded-full border border-amber-200/20 px-4 py-2.5 text-sm text-amber-100"
-                    >
-                      {m.forum_local_login_alice()}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => login.mutate('bob')}
-                      className="rounded-full border border-amber-200/20 px-4 py-2.5 text-sm text-amber-100"
-                    >
-                      {m.forum_local_login_bob()}
-                    </button>
-                  </>
-                ) : null}
-              </div>
-              <form
-                className="mt-5 grid gap-3 border-t border-white/10 pt-5 sm:grid-cols-[1fr_1fr_auto]"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const data = new FormData(event.currentTarget);
-                  const email = String(data.get('email') ?? '');
-                  const password = String(data.get('password') ?? '');
-                  if (emailMode === 'login') {
-                    setEmailFormError(null);
-                    emailPasswordLogin.mutate({ email, password });
-                  } else {
-                    if (!ageConfirmed || !termsAccepted) {
-                      setEmailFormError(
-                        !ageConfirmed
-                          ? m.forum_age_required()
-                          : m.forum_email_terms_required(),
-                      );
-                      return;
-                    }
-                    const confirmation = String(
-                      data.get('passwordConfirmation') ?? '',
-                    );
-                    if (password !== confirmation) {
-                      setEmailFormError(m.forum_password_confirmation_error());
-                      return;
-                    }
-                    setEmailFormError(null);
-                    emailRegister.mutate({
-                      email,
-                      password,
-                      displayName: String(data.get('displayName') ?? ''),
-                      ageConfirmed,
-                      termsAccepted: true,
-                      termsVersion,
-                      confirmationSubject: m.forum_email_confirmation_subject(),
-                      confirmationBody: m.forum_email_confirmation_body({
-                        verificationUrl: '{verificationUrl}',
-                      }),
-                    });
-                  }
-                }}
-              >
-                {emailMode === 'register' ? (
-                  <label className="text-sm text-white/70">
-                    {m.forum_display_name_label()}
-                    <input
-                      name="displayName"
-                      autoComplete="name"
-                      required
-                      maxLength={80}
-                      className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white"
-                    />
-                  </label>
-                ) : null}
-                <label className="text-sm text-white/70">
-                  {m.forum_email_label()}
-                  <input
-                    name="email"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    maxLength={254}
-                    className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white"
-                  />
-                </label>
-                <label className="text-sm text-white/70">
-                  {m.forum_password_label()}
-                  <span className="mt-2 flex min-h-11 overflow-hidden rounded-xl border border-white/15 bg-black/25 focus-within:border-sky-200/60">
-                    <input
-                      name="password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete={
-                        emailMode === 'login'
-                          ? 'current-password'
-                          : 'new-password'
-                      }
-                      required
-                      minLength={12}
-                      maxLength={1024}
-                      className="min-w-0 flex-1 bg-transparent px-3 text-white outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((visible) => !visible)}
-                      aria-label={
-                        showPassword
-                          ? m.forum_password_hide()
-                          : m.forum_password_show()
-                      }
-                      aria-pressed={showPassword}
-                      className="grid w-11 shrink-0 place-items-center text-white/60 hover:text-white"
-                    >
-                      {showPassword ? (
-                        <EyeOff size={18} aria-hidden="true" />
-                      ) : (
-                        <Eye size={18} aria-hidden="true" />
-                      )}
-                    </button>
-                  </span>
-                </label>
-                {emailMode === 'register' ? (
-                  <label className="text-sm text-white/70">
-                    {m.forum_password_confirmation_label()}
-                    <span className="mt-2 flex min-h-11 overflow-hidden rounded-xl border border-white/15 bg-black/25 focus-within:border-sky-200/60">
-                      <input
-                        name="passwordConfirmation"
-                        type={showPasswordConfirmation ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        required
-                        minLength={12}
-                        maxLength={1024}
-                        className="min-w-0 flex-1 bg-transparent px-3 text-white outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setShowPasswordConfirmation((visible) => !visible)
-                        }
-                        aria-label={
-                          showPasswordConfirmation
-                            ? m.forum_password_confirmation_hide()
-                            : m.forum_password_confirmation_show()
-                        }
-                        aria-pressed={showPasswordConfirmation}
-                        className="grid w-11 shrink-0 place-items-center text-white/60 hover:text-white"
-                      >
-                        {showPasswordConfirmation ? (
-                          <EyeOff size={18} aria-hidden="true" />
-                        ) : (
-                          <Eye size={18} aria-hidden="true" />
-                        )}
-                      </button>
-                    </span>
-                  </label>
-                ) : null}
-                <button
-                  type="submit"
-                  disabled={
-                    (emailMode === 'register' &&
-                      (!ageConfirmed || !termsAccepted)) ||
-                    emailRegister.isPending ||
-                    emailPasswordLogin.isPending
-                  }
-                  className="self-end rounded-full border border-white/20 px-4 py-3 text-sm text-white disabled:opacity-40"
-                >
-                  {emailMode === 'login'
-                    ? m.forum_email_login()
-                    : m.forum_email_register()}
-                </button>
-              </form>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmailMode(emailMode === 'login' ? 'register' : 'login');
-                  setEmailResult(null);
-                  setEmailFormError(null);
-                  emailRegister.reset();
-                  emailPasswordLogin.reset();
-                }}
-                className="mt-3 text-sm text-sky-200 underline underline-offset-4"
-              >
-                {emailMode === 'login'
-                  ? m.forum_email_create_account()
-                  : m.forum_email_existing_account()}
-              </button>
-              {emailFormError ||
-              emailRegister.isError ||
-              emailPasswordLogin.isError ? (
-                <p role="alert" className="mt-3 text-sm text-rose-200">
-                  {emailFormError ??
-                    describeEmailError(
-                      emailRegister.isError
-                        ? emailRegister.error
-                        : emailPasswordLogin.error,
-                    )}
-                </p>
-              ) : null}
-              {emailResult ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="mt-4 rounded-xl border border-emerald-200/20 bg-emerald-200/[.06] p-4 text-sm leading-6 text-emerald-100"
-                >
-                  <p>{m.forum_email_sent()}</p>
-                  {import.meta.env.DEV && emailResult.localVerifyUrl ? (
-                    <a
-                      className="mt-2 inline-block underline"
-                      href={emailResult.localVerifyUrl}
-                    >
-                      {m.forum_email_test_link()}
-                    </a>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          )}
-        </section>
+        <p className="mt-8 max-w-3xl text-sm text-white/50">
+          {m.forum_hero_supporting_copy()}
+        </p>
+        {!currentAccount ? (
+          <div className="mt-5 flex flex-wrap gap-3">
+            <a
+              href={accountAppHref(
+                '/login',
+                typeof window === 'undefined'
+                  ? undefined
+                  : window.location.href,
+              )}
+              className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950"
+            >
+              {m.forum_header_login()}
+            </a>
+            <a
+              href={accountAppHref(
+                '/register',
+                typeof window === 'undefined'
+                  ? undefined
+                  : window.location.href,
+              )}
+              className="rounded-full border border-white/20 px-5 py-3 text-sm text-white"
+            >
+              {m.forum_header_register()}
+            </a>
+          </div>
+        ) : null}
 
         {currentAccount && csrfToken ? (
           <section
@@ -882,7 +508,6 @@ function ForumPage() {
             {currentAccount && csrfToken ? (
               <ForumMediaPicker
                 key={mediaPickerKey}
-                accountId={currentAccount.id}
                 csrfToken={csrfToken}
                 onInsert={(media) =>
                   insertForumMediaMarkdown(
@@ -1274,6 +899,23 @@ function ForumPage() {
           </>
         )}
       </section>
+      <footer className="border-t border-white/10 px-5 py-6 text-center text-xs text-white/45">
+        <a
+          href={`${currentAccountAppOrigin()}${isEnglish ? '/en' : ''}/privacy`}
+          className="underline underline-offset-4 hover:text-white"
+        >
+          {m.privacy_page_title()}
+        </a>
+        <span aria-hidden="true" className="px-3">
+          ·
+        </span>
+        <a
+          href={`${currentAccountAppOrigin()}${isEnglish ? '/en' : ''}/terms`}
+          className="underline underline-offset-4 hover:text-white"
+        >
+          {m.terms_page_title()}
+        </a>
+      </footer>
     </main>
   );
 }
@@ -1463,27 +1105,6 @@ function safeForumAvatarUrl(value: string | null): string | null {
   } catch {
     return null;
   }
-}
-
-function describeEmailError(error: unknown): string {
-  if (error instanceof ForumApiError) {
-    if (error.code === 'TERMS_REQUIRED') return m.forum_email_terms_error();
-    if (error.code === 'AGE_CONFIRMATION_REQUIRED')
-      return m.forum_age_required();
-    if (error.code === 'INVALID_CREDENTIALS' || error.status === 401)
-      return m.forum_email_invalid_credentials();
-    if (error.code === 'EMAIL_DELIVERY_UNAVAILABLE')
-      return m.forum_email_delivery_error();
-    if (error.status === 429) return m.forum_email_rate_limit();
-    if (error.status >= 500 || error.code === 'UNAVAILABLE')
-      return m.forum_email_service_error();
-    if (error.status === 403 || error.status === 404)
-      return m.forum_email_configuration_error();
-    if (error.status === 400 || error.status === 413)
-      return m.forum_email_input_error();
-  }
-  if (error instanceof TypeError) return m.forum_email_network_error();
-  return m.forum_email_unexpected_error();
 }
 
 function safeForumImageUrl(

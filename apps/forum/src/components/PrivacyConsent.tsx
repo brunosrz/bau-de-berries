@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouterState } from '@tanstack/react-router';
 import { m } from '../paraglide/messages.js';
+import { currentAccountAppOrigin } from '../lib/account-app.js';
 
 type Preferences = {
   version: 1;
@@ -193,7 +194,7 @@ export function PrivacyConsent() {
             {m.privacy_center_copy()}
           </p>
           <a
-            href={`https://www.baudeberries.com${pathname.startsWith('/en') ? '/en' : ''}/privacy#cookies`}
+            href={`${currentAccountAppOrigin()}${pathname.startsWith('/en') ? '/en' : ''}/privacy#cookies`}
             className="mt-2 inline-block text-xs text-sky-300 underline underline-offset-4"
           >
             {m.privacy_read_policy()}

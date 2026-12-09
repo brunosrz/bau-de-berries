@@ -10,6 +10,8 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ProfileHandleRouteImport } from './routes/profile.$handle'
 import { Route as ProfileHandleFollowersRouteImport } from './routes/profile.$handle.followers'
 import { Route as ProfileHandleFollowingRouteImport } from './routes/profile.$handle.following'
@@ -17,6 +19,16 @@ import { Route as ProfileHandleFollowingRouteImport } from './routes/profile.$ha
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RegisterRoute = RegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProfileHandleRoute = ProfileHandleRouteImport.update({
@@ -37,12 +49,16 @@ const ProfileHandleFollowingRoute = ProfileHandleFollowingRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
+  '/register': typeof RegisterRoute
   '/profile/$handle': typeof ProfileHandleRouteWithChildren
   '/profile/$handle/followers': typeof ProfileHandleFollowersRoute
   '/profile/$handle/following': typeof ProfileHandleFollowingRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
+  '/register': typeof RegisterRoute
   '/profile/$handle': typeof ProfileHandleRouteWithChildren
   '/profile/$handle/followers': typeof ProfileHandleFollowersRoute
   '/profile/$handle/following': typeof ProfileHandleFollowingRoute
@@ -50,6 +66,8 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
+  '/register': typeof RegisterRoute
   '/profile/$handle': typeof ProfileHandleRouteWithChildren
   '/profile/$handle/followers': typeof ProfileHandleFollowersRoute
   '/profile/$handle/following': typeof ProfileHandleFollowingRoute
@@ -58,18 +76,24 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/login'
+    | '/register'
     | '/profile/$handle'
     | '/profile/$handle/followers'
     | '/profile/$handle/following'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/login'
+    | '/register'
     | '/profile/$handle'
     | '/profile/$handle/followers'
     | '/profile/$handle/following'
   id:
     | '__root__'
     | '/'
+    | '/login'
+    | '/register'
     | '/profile/$handle'
     | '/profile/$handle/followers'
     | '/profile/$handle/following'
@@ -77,6 +101,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  LoginRoute: typeof LoginRoute
+  RegisterRoute: typeof RegisterRoute
   ProfileHandleRoute: typeof ProfileHandleRouteWithChildren
 }
 
@@ -87,6 +113,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/register': {
+      id: '/register'
+      path: '/register'
+      fullPath: '/register'
+      preLoaderRoute: typeof RegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/profile/$handle': {
@@ -129,6 +169,8 @@ const ProfileHandleRouteWithChildren = ProfileHandleRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  LoginRoute: LoginRoute,
+  RegisterRoute: RegisterRoute,
   ProfileHandleRoute: ProfileHandleRouteWithChildren,
 }
 export const routeTree = rootRouteImport

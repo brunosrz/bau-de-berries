@@ -117,6 +117,31 @@ pub fn normalize_preview_path<'a>(path: &'a str, prefix: &str) -> Option<&'a str
     Some(if suffix.is_empty() { "/" } else { suffix })
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn is_valid_oauth_return_path(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.starts_with("//")
+        && !path.contains(['\\', '?', '#'])
+        && !path.chars().any(char::is_control)
+}
+
+#[cfg(test)]
+mod oauth_return_path_tests {
+    use super::is_valid_oauth_return_path;
+
+    #[test]
+    fn allows_only_local_path_only_redirect_targets() {
+        assert!(is_valid_oauth_return_path("/login"));
+        assert!(is_valid_oauth_return_path("/en/login"));
+        assert!(!is_valid_oauth_return_path("https://attacker.example"));
+        assert!(!is_valid_oauth_return_path("//attacker.example"));
+        assert!(!is_valid_oauth_return_path(
+            "/login?next=https://attacker.example"
+        ));
+        assert!(!is_valid_oauth_return_path("/\\\\attacker.example"));
+    }
+}
+
 #[cfg(test)]
 mod preview_path_tests {
     use super::normalize_preview_path;
