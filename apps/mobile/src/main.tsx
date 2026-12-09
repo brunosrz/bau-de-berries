@@ -278,7 +278,7 @@ function MobileApp() {
     api.pathname = `${api.pathname.replace(/\/graphql$/, '')}/auth/${provider}/start`;
     api.searchParams.set('ageConfirmed', '1');
     api.searchParams.set('termsVersion', '2026-12-08');
-    api.searchParams.set('returnTo', 'https://forum.baudeberries.com');
+    api.searchParams.set('returnTo', 'https://social.baudeberries.com');
     api.searchParams.set('mobile', '1');
     await Browser.open({ url: api.href, presentationStyle: 'popover' });
   };

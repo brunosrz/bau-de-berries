@@ -30,7 +30,7 @@ export const Route = createRootRoute({
         },
         {
           rel: 'canonical',
-          href: `https://forum.baudeberries.com${locale === 'en' ? '/en' : ''}/`,
+          href: `https://social.baudeberries.com${locale === 'en' ? '/en' : ''}/`,
         },
       ],
     };

@@ -11,7 +11,7 @@ watch_dir = ["backend/crates", "backend/migrations"]
 
 [vars]
 APP_ENV = "production"
-ALLOWED_ORIGINS = "https://www.baudeberries.com,https://forum.baudeberries.com,https://loja.baudeberries.com,capacitor://localhost,https://localhost"
+ALLOWED_ORIGINS = "https://www.baudeberries.com,https://social.baudeberries.com,https://loja.baudeberries.com,capacitor://localhost,https://localhost"
 AUTH_COOKIE_DOMAIN = "baudeberries.com"
 PUBLIC_API_URL = "https://api.baudeberries.com"
 PUBLIC_SITE_URL = "https://www.baudeberries.com"

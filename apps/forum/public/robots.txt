@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://forum.baudeberries.com/sitemap.xml
+Sitemap: https://social.baudeberries.com/sitemap.xml

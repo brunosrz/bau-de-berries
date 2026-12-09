@@ -68,22 +68,22 @@ export const Route = createFileRoute('/')({
       links: [
         {
           rel: 'canonical',
-          href: `https://forum.baudeberries.com${languagePath}/`,
+          href: `https://social.baudeberries.com${languagePath}/`,
         },
         {
           rel: 'alternate',
           hrefLang: 'pt-BR',
-          href: 'https://forum.baudeberries.com/',
+          href: 'https://social.baudeberries.com/',
         },
         {
           rel: 'alternate',
           hrefLang: 'en',
-          href: 'https://forum.baudeberries.com/en/',
+          href: 'https://social.baudeberries.com/en/',
         },
         {
           rel: 'alternate',
           hrefLang: 'x-default',
-          href: 'https://forum.baudeberries.com/',
+          href: 'https://social.baudeberries.com/',
         },
       ],
     };

@@ -128,6 +128,86 @@ jobs:
       - name: Build iOS simulator app
         run: xcodebuild -project apps/mobile/ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
 
+  deploy_forum_vercel:
+    name: Deploy forum to Vercel
+    needs: quality
+    if: >-
+      needs.quality.result == 'success' &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: vercel-forum-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_FORUM_PROJECT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.13.1
+      - name: Install Vercel CLI
+        run: npm install --global vercel@68.6.0
+      - name: Resolve paired site preview alias
+        if: github.event_name == 'pull_request'
+        id: site_preview
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          SITE_COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "VERCEL_TOKEN, VERCEL_ORG_ID e VERCEL_FORUM_PROJECT_ID são necessários para publicar o preview do fórum." >&2
+            exit 1
+          fi
+
+          for attempt in $(seq 1 60); do
+            deployments="$(vercel ls bau-de-berries --scope "$VERCEL_ORG_ID" --meta "githubCommitSha=$SITE_COMMIT_SHA" --json --token "$VERCEL_TOKEN")"
+            site_alias="$(printf '%s' "$deployments" | jq -r '.deployments[] | select(.state == "READY") | .meta.branchAlias // empty' | head -n 1)"
+            if [ -n "$site_alias" ]; then
+              case "$site_alias" in
+                bau-de-berries-git-*.vercel.app) ;;
+                *) echo "A Vercel retornou um alias inesperado para o preview do site." >&2; exit 1 ;;
+              esac
+              forum_alias="${site_alias/bau-de-berries-git-/bau-de-berries-forum-git-}"
+              echo "forum_alias=$forum_alias" >> "$GITHUB_OUTPUT"
+              echo "Preview do fórum pareado com o preview do site: $forum_alias"
+              exit 0
+            fi
+            sleep 10
+          done
+
+          echo "O preview do site para o commit $SITE_COMMIT_SHA não ficou pronto a tempo." >&2
+          exit 1
+      - name: Validate forum project configuration
+        run: |
+          if [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "Configure VERCEL_ORG_ID como secret e VERCEL_FORUM_PROJECT_ID como repository variable." >&2
+            exit 1
+          fi
+      - name: Deploy forum preview
+        if: github.event_name == 'pull_request'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          FORUM_BRANCH_ALIAS: ${{ steps.site_preview.outputs.forum_alias }}
+          PULL_REQUEST_ID: ${{ github.event.pull_request.number }}
+        run: |
+          deployment="$(vercel deploy --yes --scope "$VERCEL_ORG_ID" --project "$VERCEL_PROJECT_ID" --token "$VERCEL_TOKEN" --environment preview --build-env "VERCEL_GIT_PULL_REQUEST_ID=$PULL_REQUEST_ID" --build-env "VERCEL_BRANCH_URL=$FORUM_BRANCH_ALIAS" --json)"
+          deployment_url="$(printf '%s' "$deployment" | jq -er '.url // .deployment.url')"
+          vercel alias set "$deployment_url" "$FORUM_BRANCH_ALIAS" --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN"
+          echo "Fórum publicado em https://$FORUM_BRANCH_ALIAS"
+      - name: Deploy forum production
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --yes --scope "$VERCEL_ORG_ID" --project "$VERCEL_PROJECT_ID" --token "$VERCEL_TOKEN" --prod
+
   deploy_api_production:
     name: Deploy API to Cloudflare production
     needs: quality

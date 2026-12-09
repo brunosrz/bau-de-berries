@@ -1,4 +1,4 @@
-const PRODUCTION_FORUM_ORIGIN = 'https://forum.baudeberries.com';
+const PRODUCTION_FORUM_ORIGIN = 'https://social.baudeberries.com';
 
 function currentPreviewHost(): string | null {
   if (typeof window === 'undefined') return null;

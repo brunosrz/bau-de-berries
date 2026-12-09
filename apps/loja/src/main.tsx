@@ -47,7 +47,7 @@ function StoreLanding() {
         </a>
         <nav className="flex items-center gap-2 text-sm text-white/65">
           <a href="https://www.baudeberries.com/">{m.nav_home()}</a>
-          <a href="https://forum.baudeberries.com">{m.nav_forum()}</a>
+          <a href="https://social.baudeberries.com">{m.nav_forum()}</a>
           <Button
             asChild
             className="rounded-full border-white/15 px-3 py-2 text-white/75"

@@ -17,7 +17,7 @@ import { localizeHref } from '../paraglide/runtime.js';
 type AuthMode = 'login' | 'register';
 
 const TERMS_VERSION = '2026-12-08';
-const FORUM_PRODUCTION_HOST = 'forum.baudeberries.com';
+const FORUM_PRODUCTION_HOST = 'social.baudeberries.com';
 const VERCEL_TEAM_SUFFIX = '-brunos-projects-3974b54d.vercel.app';
 const RETURN_TARGET_KEY = 'baudeberries-account-return-target';
 
