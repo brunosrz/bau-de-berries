@@ -17,7 +17,10 @@ A API é compilada de Rust para WebAssembly com `worker-build` e publicada pelo 
 
    ```bash
    pnpm cf:d1:create
+   pnpm exec wrangler d1 create bau-de-berries-preview
    ```
+
+   O D1 `bau-de-berries-preview` é compartilhado por todos os Workers de preview; crie-o uma vez. O deploy automático o reutiliza.
 
 5. Crie o bucket R2 de produção e o bucket separado para previews:
 
@@ -72,7 +75,7 @@ O deploy usa o ambiente base de produção. `pnpm cf:dev` seleciona o ambiente l
 
 ## CI e deploy pelo SCons
 
-O GitHub Actions valida pull requests para qualquer branch e publica/atualiza um Worker Rust isolado para cada PR interno, em `https://api-preview.baudeberries.com/pr-<n>`. Os Workers de todos os PRs compartilham o D1 `bau-de-berries-pr-1212`, o bucket R2 `bau-de-berries-preview` e o namespace de rate limit `2001`; apenas o Worker, a rota e os secrets de runtime são separados pelo número do PR. Novos commits atualizam o mesmo Worker. Recursos antigos com nomes por PR permanecem intactos e não são usados por novos deploys. A integração Git nativa da Vercel publica o site e `VERCEL_GIT_PULL_REQUEST_ID` faz o frontend apontar para a mesma rota. PRs de forks não recebem credenciais.
+O GitHub Actions valida pull requests para qualquer branch e publica/atualiza um Worker Rust isolado para cada PR interno, em `https://api-preview.baudeberries.com/pr-<n>`. Os Workers de todos os PRs compartilham o D1 `bau-de-berries-preview`, o bucket R2 `bau-de-berries-preview` e o namespace de rate limit `2001`; apenas o Worker, a rota e os secrets de runtime são separados pelo número do PR. Novos commits atualizam o mesmo Worker. Recursos antigos com nomes por PR permanecem intactos e não são usados por novos deploys. A integração Git nativa da Vercel publica o site e `VERCEL_GIT_PULL_REQUEST_ID` faz o frontend apontar para a mesma rota. PRs de forks não recebem credenciais.
 
 Os comandos manuais são `scons preview` (site + API no ID local fixo 1212), `scons prod` (site + API de produção), `scons env` (sincroniza configurações sem compilar/publicar código), `scons lint` e `scons tests`. O deploy automático precisa dos GitHub Actions Secrets `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` e `SITE_ADMIN_EMAIL`, com permissões mínimas para Worker, D1, R2, DNS e rotas; não sincroniza secrets OAuth nem envs da Vercel.
 

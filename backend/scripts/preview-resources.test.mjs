@@ -6,7 +6,7 @@ test('shares preview storage and rate limiting while isolating each PR Worker', 
   const first = previewResourcesFor('36');
   const second = previewResourcesFor('42');
 
-  assert.equal(first.databaseName, 'bau-de-berries-pr-1212');
+  assert.equal(first.databaseName, 'bau-de-berries-preview');
   assert.equal(first.bucketName, 'bau-de-berries-preview');
   assert.equal(first.rateLimitNamespaceId, '2001');
   assert.equal(first.databaseName, second.databaseName);

@@ -1,4 +1,4 @@
-const sharedDatabaseName = 'bau-de-berries-pr-1212';
+const sharedDatabaseName = 'bau-de-berries-preview';
 const sharedBucketName = 'bau-de-berries-preview';
 const sharedRateLimitNamespaceId = '2001';
 
