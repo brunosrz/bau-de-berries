@@ -907,10 +907,7 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     };
     redirect.set_fragment(None);
     let mut response = redirect_response(&redirect)?;
-    response.headers_mut().append(
-        "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)),
-    )?;
+    set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
     let oauth_cookie_path = oauth_cookie_path(env);
     response.headers_mut().append(
         "Set-Cookie",
@@ -1131,6 +1128,53 @@ fn session_cookie_path(env: &Env) -> String {
         .map(|value| value.to_string())
         .unwrap_or_default();
     crate::scoped_cookie_path(&app_environment, &preview_prefix, "/")
+}
+
+fn normalized_session_cookie_domain(configured: Option<&str>) -> Option<&'static str> {
+    let configured = configured?.trim();
+    let normalized = configured.strip_prefix('.').unwrap_or(configured);
+    (normalized.eq_ignore_ascii_case("baudeberries.com")
+        && !normalized.starts_with('.')
+        && !normalized.ends_with('.'))
+    .then_some("; Domain=baudeberries.com")
+}
+
+fn session_cookie_domain(env: &Env) -> Option<&'static str> {
+    let configured = env.var("AUTH_COOKIE_DOMAIN").ok()?;
+    normalized_session_cookie_domain(Some(&configured.to_string()))
+}
+
+fn session_cookie_header(env: &Env, token: &str, max_age: usize, shared: bool) -> String {
+    let path = session_cookie_path(env);
+    let domain = if shared {
+        session_cookie_domain(env).unwrap_or("")
+    } else {
+        ""
+    };
+    format!(
+        "{AUTH_COOKIE}={token}; HttpOnly; Secure; SameSite={}; Path={path}; Max-Age={max_age}{domain}",
+        session_cookie_same_site(env),
+    )
+}
+
+fn set_session_cookie(
+    response: &mut Response,
+    env: &Env,
+    token: &str,
+    max_age: usize,
+) -> Result<()> {
+    let shared = session_cookie_domain(env).is_some();
+    response.headers_mut().append(
+        "Set-Cookie",
+        &session_cookie_header(env, token, max_age, shared),
+    )?;
+    if shared {
+        // Remove the previous host-only cookie before the browser stores the parent-domain one.
+        response
+            .headers_mut()
+            .append("Set-Cookie", &session_cookie_header(env, "", 0, false))?;
+    }
+    Ok(())
 }
 
 fn oauth_cookie_path(env: &Env) -> String {
@@ -1478,7 +1522,7 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
         csrf_token: Some(csrf_token),
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut().append("Set-Cookie", &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)))?;
+    set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -1570,10 +1614,7 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
     let target = worker::Url::parse(&format!("{site_base}/forum?email=verified"))
         .map_err(|_| worker::Error::RustError("URL inválida".to_owned()))?;
     let mut response = redirect_response(&target)?;
-    response.headers_mut().append(
-        "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)),
-    )?;
+    set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -1748,10 +1789,7 @@ async fn handle_local_test_session(mut request: Request, env: &Env) -> Result<Re
         csrf_token: Some(csrf_token),
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut().append(
-        "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)),
-    )?;
+    set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -1885,14 +1923,7 @@ async fn handle_logout(request: Request, env: &Env) -> Result<Response> {
         csrf_token: None,
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut().append(
-        "Set-Cookie",
-        &format!(
-            "{AUTH_COOKIE}=; HttpOnly; Secure; SameSite={}; Path={}; Max-Age=0",
-            session_cookie_same_site(env),
-            session_cookie_path(env),
-        ),
-    )?;
+    set_session_cookie(&mut response, env, "", 0)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
