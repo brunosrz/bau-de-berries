@@ -59,6 +59,7 @@ DOTENV_VALUES = _dotenv_values(DOTENV)
 CONFIG = {**DOTENV_VALUES, **os.environ, **ARGUMENTS}
 PNPM = shutil.which("pnpm") or "pnpm"
 VERCEL = shutil.which("vercel") or "vercel"
+UV = shutil.which("uv") or "uv"
 
 
 def _run(command, *, input_text=None, env=None, unset_env=(), cwd=ROOT):
@@ -107,6 +108,7 @@ Baú de Berries — SCons
   Qualidade
     scons lint                    lint frontend e Rust
     scons tests                   testes Rust, GraphQL e Worker local
+    scons pitch                   gera o pitch deck editável em docs/
 
   Ambiente
     Valores do shell têm prioridade; valores ausentes podem vir de .env.
@@ -114,6 +116,20 @@ Baú de Berries — SCons
     CLOUDFLARE_API_TOKEN, VERCEL_TOKEN e credenciais R2 de administração
     nunca são copiadas para os runtimes.
 """.strip()
+    )
+
+
+def _action_pitch(target, source, env):
+    _run(
+        [
+            UV,
+            "run",
+            "--no-project",
+            "--with-requirements",
+            "utils/requirements-pitch.txt",
+            "python",
+            "utils/generate_pitch_deck.py",
+        ]
     )
 
 
@@ -430,6 +446,7 @@ targets = [
     help_target,
     Alias("lint", [], _action_lint),
     Alias("tests", [], _action_tests),
+    Alias("pitch", [], _action_pitch),
     Alias("preview", [], _action_preview),
     Alias("prod", [], _action_prod),
     Alias("env", [], _action_env),
