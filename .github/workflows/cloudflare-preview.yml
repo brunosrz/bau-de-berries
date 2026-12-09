@@ -147,6 +147,11 @@ jobs:
   deploy:
     name: Update isolated API preview
     needs: [detect, build]
+    concurrency:
+      # Every PR applies migrations to the same preview D1, so serialize this
+      # deployment section even though the Worker names and routes are isolated.
+      group: cloudflare-preview-shared-d1
+      cancel-in-progress: false
     if: >-
       always() &&
       needs.detect.outputs.has_backend == 'true' &&

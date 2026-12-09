@@ -30,7 +30,8 @@
     "i18n:check": "uv run --no-project python utils/i18n.py --check",
     "graphql:generate": "graphql-codegen --config codegen.ts && prettier --write src/graphql/generated.ts",
     "graphql:check": "pnpm graphql:generate && git diff --exit-code -- src/graphql/generated.ts",
-    "cf:test:local": "node backend/scripts/test-worker-local.mjs",
+    "cf:test:local": "pnpm test:preview-resources && node backend/scripts/test-worker-local.mjs",
+    "test:preview-resources": "node --test backend/scripts/preview-resources.test.mjs",
     "test:frontend": "node --test tests/*.test.mjs",
     "cf:test:remote": "node --env-file-if-exists=.env backend/scripts/test-worker-remote.mjs",
     "graphql:schema:check": "cargo run --manifest-path backend/Cargo.toml -p api --bin export_schema | pnpm exec prettier --parser graphql | diff -u backend/schema.graphql -"
