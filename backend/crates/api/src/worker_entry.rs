@@ -1,10 +1,18 @@
+use crate::authorization::{
+    self, AccountAttributes, Action as AuthorizationAction, MediaAttributes, Permission,
+    PostAttributes, SiteRole, SubjectAttributes,
+};
 use crate::forum_auth::{hash_password, normalize_email, verify_password};
 use crate::origin_is_allowed;
-use crate::{confirmation_email_html, resend_confirmation_payload, resend_request_succeeded};
+use crate::{
+    confirmation_email_html, resend_confirmation_payload, resend_request_succeeded,
+    validate_site_return_origin,
+};
 use async_graphql::Request as GraphqlRequest;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use worker::{Context, Env, Method, Request, Response, Result};
 
 const GRAPHQL_PATH: &str = "/graphql";
@@ -42,6 +50,7 @@ struct ForumQuery {
 #[serde(rename_all(serialize = "camelCase", deserialize = "snake_case"))]
 struct ForumPostRecord {
     id: String,
+    author_account_id: Option<String>,
     title: String,
     body_markdown: String,
     author_display_name: String,
@@ -101,6 +110,14 @@ struct EmailRegisterInput {
 #[derive(Deserialize)]
 struct EmailVerifyQuery {
     token: Option<String>,
+    #[serde(rename = "returnTo")]
+    return_to: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct EmailVerificationRecord {
+    email: String,
+    return_origin: String,
 }
 
 #[derive(Deserialize)]
@@ -110,6 +127,7 @@ struct EmailCredentialRecord {
     avatar_url: Option<String>,
     password_hash: String,
     email_verified_at: Option<String>,
+    status: String,
 }
 
 #[derive(Serialize)]
@@ -125,11 +143,117 @@ struct SessionAccount {
     id: String,
     display_name: String,
     avatar_url: Option<String>,
+    active: bool,
+    roles: Vec<SiteRole>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SiteAccountRecord {
+    id: String,
+    email: Option<String>,
+    display_name: String,
+    roles: Vec<SiteRole>,
 }
 
 struct AuthenticatedUser {
     account: SessionAccount,
     csrf_token: String,
+    active: bool,
+    permissions: HashSet<Permission>,
+}
+
+fn authorization_subject(user: &AuthenticatedUser) -> SubjectAttributes {
+    SubjectAttributes {
+        account_id: user.account.id.clone(),
+        active: user.active,
+        roles: user.account.roles.iter().copied().collect(),
+        permissions: user.permissions.clone(),
+    }
+}
+
+fn authorize_user(
+    user: &AuthenticatedUser,
+    action: AuthorizationAction,
+    post: Option<PostAttributes<'_>>,
+    account: Option<AccountAttributes<'_>>,
+) -> bool {
+    authorization::authorize(&authorization_subject(user), action, post, account).allowed
+}
+
+async fn account_roles_and_permissions(
+    database: &worker::D1Database,
+    account_id: &str,
+) -> Result<(Vec<SiteRole>, HashSet<Permission>)> {
+    let account = worker::D1Type::Text(account_id);
+    let rows = database
+        .prepare("SELECT role_key FROM site_account_roles WHERE account_id = ?1 AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) ORDER BY role_key")
+        .bind_refs([&account])?
+        .all()
+        .await?
+        .results::<AuthorizationRoleRecord>()?;
+    let mut roles = Vec::with_capacity(rows.len());
+    for row in rows {
+        let role = SiteRole::from_database(&row.role_key)
+            .ok_or_else(|| worker::Error::RustError("papel de site inválido".to_owned()))?;
+        roles.push(role);
+    }
+    let rows = database
+        .prepare("WITH RECURSIVE role_tree(role_key) AS (SELECT role_key FROM site_account_roles WHERE account_id = ?1 AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) UNION SELECT inheritance.inherited_role_key FROM site_role_inheritance inheritance JOIN role_tree ON inheritance.role_key = role_tree.role_key) SELECT DISTINCT permission.permission_key FROM site_role_permissions assignment JOIN site_permissions permission ON permission.permission_key = assignment.permission_key WHERE assignment.role_key IN (SELECT role_key FROM role_tree)")
+        .bind_refs([&account])?
+        .all()
+        .await?
+        .results::<AuthorizationPermissionRecord>()?;
+    let permissions = rows
+        .into_iter()
+        .filter_map(|row| Permission::from_database(&row.permission_key))
+        .collect();
+    if roles.is_empty() {
+        return Err(worker::Error::RustError(
+            "conta sem papel de site".to_owned(),
+        ));
+    }
+    Ok((roles, permissions))
+}
+
+async fn assign_site_role(
+    database: &worker::D1Database,
+    account_id: &str,
+    role: SiteRole,
+    source: &str,
+) -> Result<()> {
+    let account = worker::D1Type::Text(account_id);
+    let role_key = worker::D1Type::Text(role.as_str());
+    let source = worker::D1Type::Text(source);
+    let result = database
+        .prepare("INSERT OR IGNORE INTO site_account_roles (account_id, role_key, grant_source) SELECT ?1, role_key, ?3 FROM site_roles WHERE role_key = ?2")
+        .bind_refs([&account, &role_key, &source])?
+        .run()
+        .await?;
+    if result
+        .meta()?
+        .and_then(|meta| meta.changes)
+        .is_some_and(|changes| changes > 0)
+    {
+        let audit_id = worker::D1Type::Text(&uuid::Uuid::new_v4().to_string());
+        let action = worker::D1Type::Text("grant");
+        database
+            .prepare("INSERT INTO site_role_assignment_audit (id, target_account_id, role_key, action, grant_source) VALUES (?1, ?2, ?3, ?4, ?5)")
+            .bind_refs([&audit_id, &account, &role_key, &action, &source])?
+            .run()
+            .await?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct AuthorizationRoleRecord {
+    role_key: String,
+}
+
+#[derive(Deserialize)]
+struct AuthorizationPermissionRecord {
+    permission_key: String,
 }
 
 #[derive(Deserialize)]
@@ -253,6 +377,7 @@ struct OAuthStateRecord {
     provider: String,
     code_verifier: String,
     terms_version: String,
+    return_origin: String,
 }
 
 #[derive(Deserialize)]
@@ -359,6 +484,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == FORUM_POSTS_PATH && request.method() == Method::Post {
         return handle_create_post(request, &env).await;
+    }
+    if path == "/site/admin/accounts" || path.starts_with("/site/admin/accounts/") {
+        return handle_site_admin_accounts(request, &env, &path).await;
+    }
+    if let Some(post_id) = parse_forum_post_path(&path) {
+        return match request.method() {
+            Method::Delete | Method::Options => handle_delete_post(request, &env, &post_id).await,
+            _ => Response::error("method not allowed", 405),
+        };
     }
     if let Some((post_id, action)) = parse_forum_subresource_path(&path) {
         return match action {
@@ -571,12 +705,19 @@ fn parse_forum_subresource_path(path: &str) -> Option<(String, &'static str)> {
     Some((id.to_owned(), action))
 }
 
+fn parse_forum_post_path(path: &str) -> Option<String> {
+    let id = path.strip_prefix("/forum/posts/")?;
+    (uuid::Uuid::parse_str(id).ok()?.to_string() == id).then(|| id.to_owned())
+}
+
 #[derive(Deserialize)]
 struct OAuthStartQuery {
     #[serde(rename = "ageConfirmed")]
     age_confirmed: Option<String>,
     #[serde(rename = "termsVersion")]
     terms_version: Option<String>,
+    #[serde(rename = "returnTo")]
+    return_to: Option<String>,
 }
 
 async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Result<Response> {
@@ -593,7 +734,10 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
         {
             query
         }
-        _ => return oauth_failure_redirect(env),
+        _ => return oauth_failure_redirect(env, None),
+    };
+    let Some(return_origin) = site_return_origin(env, query.return_to.as_deref()) else {
+        return oauth_failure_redirect(env, None);
     };
     let client_id_name = match provider {
         OAuthProvider::Google => "GOOGLE_OAUTH_CLIENT_ID",
@@ -620,9 +764,10 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     let provider_name = worker::D1Type::Text(provider.name());
     let code_verifier = worker::D1Type::Text(&verifier);
     let terms_version = worker::D1Type::Text(CURRENT_TERMS_VERSION);
+    let return_origin_value = worker::D1Type::Text(&return_origin);
     if database
-        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, expires_at) VALUES (?1, ?2, ?3, ?4, datetime('now', '+10 minutes'))")
-        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version])?
+        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, return_origin, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now', '+10 minutes'))")
+        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version, &return_origin_value])?
         .run()
         .await
         .is_err()
@@ -660,11 +805,12 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     }
     let mut response = redirect_response(&authorization_url)?;
     let cookie_name = oauth_state_cookie(provider);
+    let cookie_path = oauth_cookie_path(env);
     response.headers_mut().append(
         "Set-Cookie",
         &format!(
-            "{cookie_name}={state}; HttpOnly; Secure; SameSite={}; Path=/auth; Max-Age=600",
-            session_cookie_same_site(env)
+            "{cookie_name}={state}; HttpOnly; Secure; SameSite={}; Path={cookie_path}; Max-Age=600",
+            session_cookie_same_site(env),
         ),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
@@ -677,41 +823,44 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     }
     let callback = match request.query::<OAuthCallback>() {
         Ok(callback) => callback,
-        Err(_) => return oauth_failure_redirect(env),
+        Err(_) => return oauth_failure_redirect(env, None),
     };
-    if callback.error.is_some() {
-        return oauth_failure_redirect(env);
-    }
-    let (Some(state), Some(code)) = (callback.state.as_deref(), callback.code.as_deref()) else {
-        return oauth_failure_redirect(env);
+    let Some(state) = callback.state.as_deref() else {
+        return oauth_failure_redirect(env, None);
     };
-    let cookie_name = oauth_state_cookie(provider);
-    let Some(cookie_state) = cookie_value(&request, cookie_name)? else {
-        return oauth_failure_redirect(env);
-    };
-    if !constant_time_eq(state.as_bytes(), cookie_state.as_bytes()) {
-        return oauth_failure_redirect(env);
-    }
     let database = match env.d1("DB") {
         Ok(database) => database,
-        Err(_) => return oauth_failure_redirect(env),
+        Err(_) => return oauth_failure_redirect(env, None),
     };
     let state_hash = hash_token(state);
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
     let state_record = database
-        .prepare("SELECT provider, code_verifier, terms_version FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
+        .prepare("SELECT provider, code_verifier, terms_version, return_origin FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash, &provider_name])?
         .first::<OAuthStateRecord>(None)
         .await?;
     let Some(state_record) = state_record else {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, None);
     };
+    if callback.error.is_some() {
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+    }
+    let Some(code) = callback.code.as_deref() else {
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+    };
+    let cookie_name = oauth_state_cookie(provider);
+    let Some(cookie_state) = cookie_value(&request, cookie_name)? else {
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+    };
+    if !constant_time_eq(state.as_bytes(), cookie_state.as_bytes()) {
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+    }
     if state_record.provider != provider.name() {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
     }
     if state_record.terms_version != CURRENT_TERMS_VERSION {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
     }
     if database
         .prepare("DELETE FROM forum_oauth_states WHERE state_hash = ?1")
@@ -720,20 +869,20 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         .await
         .is_err()
     {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
     }
 
     let profile = match exchange_oauth_code(env, provider, code, &state_record.code_verifier).await
     {
         Ok(profile) => profile,
-        Err(_) => return oauth_failure_redirect(env),
+        Err(_) => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
     };
     let account_id =
         match persist_provider_account(&database, provider, profile, &state_record.terms_version)
             .await
         {
             Ok(id) => id,
-            Err(_) => return oauth_failure_redirect(env),
+            Err(_) => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
         };
     let session_token = new_token();
     let csrf_token = new_token();
@@ -741,13 +890,12 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         .await
         .is_err()
     {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, Some(&state_record.return_origin));
     }
-    let site_base = match configured_base_url(env, "PUBLIC_SITE_URL") {
-        Ok(url) => url,
-        Err(_) => return Response::error("autenticação não configurada", 503),
-    };
-    let mut redirect = match worker::Url::parse(&format!("{site_base}/forum?auth=success")) {
+    let mut redirect = match worker::Url::parse(&format!(
+        "{}/forum?auth=success",
+        state_record.return_origin
+    )) {
         Ok(url) => url,
         Err(_) => return Response::error("autenticação não configurada", 503),
     };
@@ -755,13 +903,14 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     let mut response = redirect_response(&redirect)?;
     response.headers_mut().append(
         "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)),
+        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)),
     )?;
+    let oauth_cookie_path = oauth_cookie_path(env);
     response.headers_mut().append(
         "Set-Cookie",
         &format!(
-            "{cookie_name}=; HttpOnly; Secure; SameSite={}; Path=/auth; Max-Age=0",
-            session_cookie_same_site(env)
+            "{cookie_name}=; HttpOnly; Secure; SameSite={}; Path={oauth_cookie_path}; Max-Age=0",
+            session_cookie_same_site(env),
         ),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
@@ -884,6 +1033,7 @@ async fn persist_provider_account(
         .first::<String>(Some("id"))
         .await?
         .ok_or_else(|| worker::Error::RustError("OAuth account missing".to_owned()))?;
+    assign_site_role(database, &account, SiteRole::Member, "system").await?;
     Ok(account)
 }
 
@@ -942,6 +1092,18 @@ fn configured_base_url(env: &Env, variable: &str) -> Result<String> {
     })
 }
 
+fn site_return_origin(env: &Env, raw_origin: Option<&str>) -> Option<String> {
+    let allowed_origins = env.var("ALLOWED_ORIGINS").ok()?.to_string();
+    let app_environment = env.var("APP_ENV").ok()?.to_string();
+    let production_site_url = env.var("PUBLIC_SITE_URL").ok()?.to_string();
+    validate_site_return_origin(
+        raw_origin?,
+        &allowed_origins,
+        &app_environment,
+        &production_site_url,
+    )
+}
+
 fn session_cookie_same_site(env: &Env) -> &'static str {
     if env
         .var("APP_ENV")
@@ -953,6 +1115,30 @@ fn session_cookie_same_site(env: &Env) -> &'static str {
     }
 }
 
+fn session_cookie_path(env: &Env) -> String {
+    let app_environment = env
+        .var("APP_ENV")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let preview_prefix = env
+        .var("PREVIEW_PATH_PREFIX")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    crate::scoped_cookie_path(&app_environment, &preview_prefix, "/")
+}
+
+fn oauth_cookie_path(env: &Env) -> String {
+    let app_environment = env
+        .var("APP_ENV")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let preview_prefix = env
+        .var("PREVIEW_PATH_PREFIX")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    crate::scoped_cookie_path(&app_environment, &preview_prefix, "/auth/")
+}
+
 fn oauth_state_cookie(provider: OAuthProvider) -> &'static str {
     match provider {
         OAuthProvider::Google => "oauth_google_state",
@@ -960,10 +1146,13 @@ fn oauth_state_cookie(provider: OAuthProvider) -> &'static str {
     }
 }
 
-fn oauth_failure_redirect(env: &Env) -> Result<Response> {
-    let site_base = match configured_base_url(env, "PUBLIC_SITE_URL") {
-        Ok(url) => url,
-        Err(_) => return Response::error("autenticação indisponível", 503),
+fn oauth_failure_redirect(env: &Env, return_origin: Option<&str>) -> Result<Response> {
+    let site_base = match return_origin
+        .and_then(|origin| site_return_origin(env, Some(origin)))
+        .or_else(|| configured_base_url(env, "PUBLIC_SITE_URL").ok())
+    {
+        Some(url) => url,
+        None => return Response::error("autenticação indisponível", 503),
     };
     let target = worker::Url::parse(&format!("{site_base}/forum?auth=failed"))
         .map_err(|_| worker::Error::RustError("OAuth redirect inválido".to_owned()))?;
@@ -981,6 +1170,12 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
             origin.as_deref(),
         );
     }
+    let Some(return_origin) = site_return_origin(env, origin.as_deref()) else {
+        return api_cors_response(
+            Response::error("site origin inválida", 400)?,
+            origin.as_deref(),
+        );
+    };
     if request.method() == Method::Options {
         return api_preflight(origin.as_deref(), "POST, OPTIONS");
     }
@@ -1087,6 +1282,7 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
         response.headers_mut().set("Cache-Control", "no-store")?;
         return Ok(response);
     }
+    assign_site_role(&database, &account_id, SiteRole::Member, "system").await?;
     let token = new_token();
     let token_hash = hash_token(&token);
     let hash = worker::D1Type::Text(&token_hash);
@@ -1098,10 +1294,17 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
         .bind_refs([&address])?
         .run()
         .await?;
-    database.prepare("INSERT INTO forum_email_tokens (token_hash, email, display_name, expires_at) VALUES (?1, ?2, ?3, datetime('now', '+15 minutes'))")
-        .bind_refs([&hash, &address, &name])?.run().await?;
+    let return_origin_value = worker::D1Type::Text(&return_origin);
+    database.prepare("INSERT INTO forum_email_tokens (token_hash, email, display_name, return_origin, expires_at) VALUES (?1, ?2, ?3, ?4, datetime('now', '+15 minutes'))")
+        .bind_refs([&hash, &address, &name, &return_origin_value])?.run().await?;
     let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
-    let verify_url = format!("{api_base}/auth/email/verify?token={token}");
+    let mut verify_url = worker::Url::parse(&format!("{api_base}/auth/email/verify"))
+        .map_err(|_| worker::Error::RustError("URL de confirmação inválida".to_owned()))?;
+    verify_url
+        .query_pairs_mut()
+        .append_pair("token", &token)
+        .append_pair("returnTo", &return_origin);
+    let verify_url = verify_url.to_string();
     if is_local(env) {
         let mut response =
             Response::from_json(&serde_json::json!({"ok": true, "localVerifyUrl": verify_url}))?;
@@ -1233,7 +1436,7 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
     let database = env.d1("DB")?;
     let provider = worker::D1Type::Text("email");
     let subject = worker::D1Type::Text(&email);
-    let account = database.prepare("SELECT id, display_name, avatar_url, password_hash, email_verified_at FROM forum_accounts WHERE provider = ?1 AND provider_subject = ?2")
+    let account = database.prepare("SELECT id, display_name, avatar_url, password_hash, email_verified_at, status FROM forum_accounts WHERE provider = ?1 AND provider_subject = ?2")
         .bind_refs([&provider, &subject])?.first::<EmailCredentialRecord>(None).await?;
     let Some(account) = account else {
         return api_error(
@@ -1243,7 +1446,8 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
             "e-mail ou senha inválidos",
         );
     };
-    if account.email_verified_at.is_none()
+    if account.status != "active"
+        || account.email_verified_at.is_none()
         || !verify_password(&input.password, &account.password_hash)
     {
         return api_error(
@@ -1253,6 +1457,7 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
             "e-mail ou senha inválidos",
         );
     }
+    let (roles, _permissions) = account_roles_and_permissions(&database, &account.id).await?;
     let session_token = new_token();
     let csrf_token = new_token();
     create_session(&database, &account.id, &session_token, &csrf_token).await?;
@@ -1261,11 +1466,13 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
             id: account.id,
             display_name: account.display_name,
             avatar_url: account.avatar_url,
+            active: true,
+            roles,
         }),
         csrf_token: Some(csrf_token),
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut().append("Set-Cookie", &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)))?;
+    response.headers_mut().append("Set-Cookie", &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)))?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -1276,20 +1483,24 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
     }
     let query = request
         .query::<EmailVerifyQuery>()
-        .unwrap_or(EmailVerifyQuery { token: None });
+        .unwrap_or(EmailVerifyQuery {
+            token: None,
+            return_to: None,
+        });
+    let requested_return_origin = site_return_origin(env, query.return_to.as_deref());
     let Some(token) = query
         .token
         .filter(|value| value.len() >= 32 && value.len() <= 128)
     else {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, None);
     };
     let database = env.d1("DB")?;
     let token_hash = hash_token(&token);
     let hash = worker::D1Type::Text(&token_hash);
-    let email = database.prepare("SELECT email FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
-        .bind_refs([&hash])?.first::<String>(Some("email")).await?;
-    let Some(email) = email else {
-        return oauth_failure_redirect(env);
+    let verification = database.prepare("SELECT email, return_origin FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
+        .bind_refs([&hash])?.first::<EmailVerificationRecord>(None).await?;
+    let Some(verification) = verification else {
+        return oauth_failure_redirect(env, requested_return_origin.as_deref());
     };
     let delete_result = database
         .prepare("DELETE FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
@@ -1301,17 +1512,51 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
         .and_then(|meta| meta.changes)
         .is_some_and(|changes| changes == 1)
     {
-        return oauth_failure_redirect(env);
+        return oauth_failure_redirect(env, Some(&verification.return_origin));
     }
-    let email = worker::D1Type::Text(&email);
+    let email = verification.email;
+    let email_value = worker::D1Type::Text(&email);
     database.prepare("UPDATE forum_accounts SET email_verified_at = CURRENT_TIMESTAMP WHERE provider = 'email' AND provider_subject = ?1 AND email_verified_at IS NULL")
-        .bind_refs([&email])?.run().await?;
-    let site_base = configured_base_url(env, "PUBLIC_SITE_URL")?;
+        .bind_refs([&email_value])?.run().await?;
+    if let Some(admin_email) = configured_site_admin_email(env) {
+        if email.eq_ignore_ascii_case(&admin_email) {
+            let account_id = database
+                .prepare("SELECT id FROM forum_accounts WHERE provider = 'email' AND provider_subject = ?1 AND email_verified_at IS NOT NULL")
+                .bind_refs([&email_value])?
+                .first::<String>(Some("id"))
+                .await?;
+            if let Some(account_id) = account_id {
+                assign_site_role(
+                    &database,
+                    &account_id,
+                    SiteRole::SiteAdmin,
+                    "bootstrap_secret",
+                )
+                .await?;
+            }
+        }
+    }
+    let site_base = site_return_origin(env, Some(&verification.return_origin))
+        .or_else(|| configured_base_url(env, "PUBLIC_SITE_URL").ok())
+        .ok_or_else(|| worker::Error::RustError("URL de site inválida".to_owned()))?;
     let target = worker::Url::parse(&format!("{site_base}/forum?email=verified"))
         .map_err(|_| worker::Error::RustError("URL inválida".to_owned()))?;
     let mut response = redirect_response(&target)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
+}
+
+fn configured_site_admin_email(env: &Env) -> Option<String> {
+    env.secret("SITE_ADMIN_EMAIL")
+        .map(|secret| secret.to_string())
+        .ok()
+        .or_else(|| {
+            env.var("SITE_ADMIN_EMAIL")
+                .map(|value| value.to_string())
+                .ok()
+        })
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
 }
 
 async fn handle_local_test_session(mut request: Request, env: &Env) -> Result<Response> {
@@ -1358,16 +1603,24 @@ async fn handle_local_test_session(mut request: Request, env: &Env) -> Result<Re
             );
         }
     };
-    let (subject, account_id, display_name) = match input.account.as_str() {
+    let (subject, account_id, display_name, role) = match input.account.as_str() {
         "alice" => (
             "local:alice",
             "00000000-0000-4000-8000-000000000101",
             "Alice Teste",
+            SiteRole::Member,
         ),
         "bob" => (
             "local:bob",
             "00000000-0000-4000-8000-000000000102",
             "Beto Teste",
+            SiteRole::Member,
+        ),
+        "admin" => (
+            "local:admin",
+            "00000000-0000-4000-8000-000000000103",
+            "Admin Teste",
+            SiteRole::SiteAdmin,
         ),
         _ => {
             return api_error(
@@ -1413,6 +1666,32 @@ async fn handle_local_test_session(mut request: Request, env: &Env) -> Result<Re
             "serviço indisponível",
         );
     }
+    if assign_site_role(&database, account_id, SiteRole::Member, "system")
+        .await
+        .is_err()
+        || (role != SiteRole::Member
+            && assign_site_role(&database, account_id, role, "system")
+                .await
+                .is_err())
+    {
+        return api_error(
+            origin.as_deref(),
+            500,
+            "INTERNAL_SERVER_ERROR",
+            "serviço indisponível",
+        );
+    }
+    let (roles, _permissions) = match account_roles_and_permissions(&database, account_id).await {
+        Ok(authority) => authority,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "serviço indisponível",
+            );
+        }
+    };
     let session_token = new_token();
     let csrf_token = new_token();
     if create_session(&database, account_id, &session_token, &csrf_token)
@@ -1431,13 +1710,15 @@ async fn handle_local_test_session(mut request: Request, env: &Env) -> Result<Re
             id: account_id.to_owned(),
             display_name: display_name.to_owned(),
             avatar_url: None,
+            active: true,
+            roles,
         }),
         csrf_token: Some(csrf_token),
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().append(
         "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)),
+        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
@@ -1575,8 +1856,9 @@ async fn handle_logout(request: Request, env: &Env) -> Result<Response> {
     response.headers_mut().append(
         "Set-Cookie",
         &format!(
-            "{AUTH_COOKIE}=; HttpOnly; Secure; SameSite={}; Path=/; Max-Age=0",
-            session_cookie_same_site(env)
+            "{AUTH_COOKIE}=; HttpOnly; Secure; SameSite={}; Path={}; Max-Age=0",
+            session_cookie_same_site(env),
+            session_cookie_path(env),
         ),
     )?;
     response.headers_mut().set("Cache-Control", "no-store")?;
@@ -1627,6 +1909,14 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
             403,
             "CSRF_INVALID",
             "sessão inválida; atualize a página",
+        );
+    }
+    if !authorize_user(&user, AuthorizationAction::CreatePost, None, None) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "FORBIDDEN",
+            "esta conta não pode publicar",
         );
     }
     let body = request.bytes().await?;
@@ -1743,6 +2033,426 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
     Ok(response)
 }
 
+async fn handle_delete_post(request: Request, env: &Env, post_id: &str) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "DELETE, OPTIONS");
+    }
+    if request.method() != Method::Delete {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(user) = authenticated_user(&request, env).await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "UNAUTHENTICATED",
+            "entre na conta para excluir a publicação",
+        );
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let database = env.d1("DB")?;
+    let id = worker::D1Type::Text(post_id);
+    let post = database
+        .prepare("SELECT author_account_id, body_markdown, status FROM forum_posts WHERE id = ?1")
+        .bind_refs([&id])?
+        .first::<PostOwnershipRecord>(None)
+        .await?;
+    let Some(post) = post else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "POST_NOT_FOUND",
+            "publicação não encontrada",
+        );
+    };
+    if !authorize_user(
+        &user,
+        AuthorizationAction::DeletePost,
+        Some(PostAttributes {
+            owner_account_id: post.author_account_id.as_deref(),
+            status: &post.status,
+        }),
+        None,
+    ) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "FORBIDDEN",
+            "você não pode excluir esta publicação",
+        );
+    }
+    let changed = database
+        .prepare("UPDATE forum_posts SET status = 'deleted', updated_at = CURRENT_TIMESTAMP WHERE id = ?1 AND status = 'published'")
+        .bind_refs([&id])?
+        .run()
+        .await?
+        .meta()?
+        .and_then(|meta| meta.changes)
+        .is_some_and(|changes| changes == 1);
+    if !changed {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "POST_NOT_FOUND",
+            "publicação não encontrada",
+        );
+    }
+    for media_id in
+        crate::forum_media::media_ids_in_markdown(&post.body_markdown).unwrap_or_default()
+    {
+        let media = worker::D1Type::Text(&media_id);
+        database
+            .prepare("UPDATE forum_media SET published_at = NULL WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM forum_posts WHERE status = 'published' AND instr(body_markdown, ?2) > 0)")
+            .bind_refs([&media, &media])?
+            .run()
+            .await?;
+    }
+    let mut response = Response::empty()?.with_status(204);
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+#[derive(Deserialize)]
+struct PostOwnershipRecord {
+    author_account_id: Option<String>,
+    body_markdown: String,
+    status: String,
+}
+
+async fn handle_site_admin_accounts(
+    mut request: Request,
+    env: &Env,
+    path: &str,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    let roles_account_id = path
+        .strip_prefix("/site/admin/accounts/")
+        .and_then(|value| value.strip_suffix("/roles"));
+    let account_id = path.strip_prefix("/site/admin/accounts/");
+    if path != "/site/admin/accounts"
+        && roles_account_id
+            .or(account_id)
+            .is_none_or(|value| value.contains('/') || uuid::Uuid::parse_str(value).is_err())
+    {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "ACCOUNT_NOT_FOUND",
+            "conta não encontrada",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, DELETE, PATCH, OPTIONS");
+    }
+    let Some(user) = authenticated_user(&request, env).await? else {
+        return api_error(origin.as_deref(), 401, "UNAUTHENTICATED", "entre na conta");
+    };
+    let database = env.d1("DB")?;
+    match (path, request.method()) {
+        ("/site/admin/accounts", Method::Get) => {
+            if !authorize_user(&user, AuthorizationAction::ReadAccounts, None, None) {
+                return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+            }
+            let rows = database
+                .prepare("SELECT id, email, display_name FROM forum_accounts ORDER BY created_at DESC, id LIMIT 100")
+                .all()
+                .await?
+                .results::<SiteAccountDatabaseRecord>()?;
+            let mut accounts = Vec::with_capacity(rows.len());
+            for row in rows {
+                let (roles, _) = account_roles_and_permissions(&database, &row.id).await?;
+                accounts.push(SiteAccountRecord {
+                    id: row.id,
+                    email: row.email,
+                    display_name: row.display_name,
+                    roles,
+                });
+            }
+            let mut response = Response::from_json(&accounts)?;
+            api_cors_headers(&mut response, origin.as_deref())?;
+            response.headers_mut().set("Cache-Control", "no-store")?;
+            Ok(response)
+        }
+        (_, Method::Delete) => {
+            if !csrf_is_valid(&request, &user)? {
+                return api_error(
+                    origin.as_deref(),
+                    403,
+                    "CSRF_INVALID",
+                    "sessão inválida; atualize a página",
+                );
+            }
+            let Some(target) = account_id else {
+                return api_error(
+                    origin.as_deref(),
+                    404,
+                    "ACCOUNT_NOT_FOUND",
+                    "conta não encontrada",
+                );
+            };
+            let target_id = worker::D1Type::Text(target);
+            let target_exists = database
+                .prepare("SELECT id FROM forum_accounts WHERE id = ?1")
+                .bind_refs([&target_id])?
+                .first::<String>(Some("id"))
+                .await?
+                .is_some();
+            if !target_exists {
+                return api_error(
+                    origin.as_deref(),
+                    404,
+                    "ACCOUNT_NOT_FOUND",
+                    "conta não encontrada",
+                );
+            }
+            let target_is_site_admin = database
+                .prepare("SELECT EXISTS(SELECT 1 FROM site_account_roles WHERE account_id = ?1 AND role_key = 'site_admin') AS is_admin")
+                .bind_refs([&target_id])?
+                .first::<u32>(Some("is_admin"))
+                .await?
+                .unwrap_or(0)
+                > 0;
+            let site_admin_count = database
+                .prepare("SELECT COUNT(DISTINCT account_id) AS total FROM site_account_roles WHERE role_key = 'site_admin'")
+                .first::<u32>(Some("total"))
+                .await?
+                .unwrap_or(0);
+            let decision = authorization::authorize(
+                &authorization_subject(&user),
+                AuthorizationAction::DeleteAccount,
+                None,
+                Some(AccountAttributes {
+                    account_id: target,
+                    is_last_site_admin: target_is_site_admin && site_admin_count <= 1,
+                }),
+            );
+            if !decision.allowed {
+                let is_last_admin =
+                    decision.reason == authorization::DecisionReason::LastSiteAdministrator;
+                return api_error(
+                    origin.as_deref(),
+                    if is_last_admin { 409 } else { 403 },
+                    if is_last_admin {
+                        "LAST_ADMIN"
+                    } else {
+                        "FORBIDDEN"
+                    },
+                    if is_last_admin {
+                        "não é possível excluir a última conta administradora do site"
+                    } else {
+                        "acesso negado"
+                    },
+                );
+            }
+            let bucket_keys = database
+                .prepare("SELECT object_key FROM forum_media WHERE owner_account_id = ?1")
+                .bind_refs([&target_id])?
+                .all()
+                .await?
+                .results::<ForumMediaKey>()?;
+            let cleanup_target = worker::D1Type::Text(target);
+            let deletion_guard = worker::D1Type::Text(target);
+            database.batch(vec![
+            database
+                    .prepare("UPDATE forum_posts SET status = 'deleted', author_display_name = 'Conta removida', author_avatar_url = NULL, updated_at = CURRENT_TIMESTAMP WHERE author_account_id = ?1 AND (NOT EXISTS (SELECT 1 FROM site_account_roles WHERE account_id = ?1 AND role_key = 'site_admin') OR (SELECT COUNT(DISTINCT account_id) FROM site_account_roles WHERE role_key = 'site_admin') > 1)")
+                    .bind_refs([&cleanup_target])?,
+                database
+                    .prepare("DELETE FROM forum_accounts WHERE id = ?1 AND (NOT EXISTS (SELECT 1 FROM site_account_roles WHERE account_id = ?1 AND role_key = 'site_admin') OR (SELECT COUNT(DISTINCT account_id) FROM site_account_roles WHERE role_key = 'site_admin') > 1)")
+                    .bind_refs([&deletion_guard])?,
+            ]).await?;
+            let still_exists = database
+                .prepare("SELECT id FROM forum_accounts WHERE id = ?1")
+                .bind_refs([&target_id])?
+                .first::<String>(Some("id"))
+                .await?
+                .is_some();
+            if still_exists {
+                return api_error(
+                    origin.as_deref(),
+                    409,
+                    "LAST_SITE_ADMIN",
+                    "não é possível excluir a última conta administradora do site",
+                );
+            }
+            if let Ok(bucket) = env.bucket("OBJECTS") {
+                for key in bucket_keys {
+                    let _ = bucket.delete(&key.object_key).await;
+                }
+            }
+            let mut response = Response::empty()?.with_status(204);
+            api_cors_headers(&mut response, origin.as_deref())?;
+            response.headers_mut().set("Cache-Control", "no-store")?;
+            Ok(response)
+        }
+        (_, Method::Patch) if roles_account_id.is_some() => {
+            if !csrf_is_valid(&request, &user)? {
+                return api_error(origin.as_deref(), 403, "CSRF_INVALID", "sessão inválida");
+            }
+            if !authorize_user(&user, AuthorizationAction::ManageRoles, None, None) {
+                return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+            }
+            let target = roles_account_id.unwrap_or_default();
+            let body = request.bytes().await?;
+            if body.len() > 2048 {
+                return api_error(
+                    origin.as_deref(),
+                    413,
+                    "PAYLOAD_TOO_LARGE",
+                    "pedido acima do limite",
+                );
+            }
+            let input = match serde_json::from_slice::<UpdateAccountRolesInput>(&body) {
+                Ok(input) => input,
+                Err(_) => {
+                    return api_error(origin.as_deref(), 400, "INVALID_INPUT", "papéis inválidos");
+                }
+            };
+            let mut requested = HashSet::new();
+            for role in input.roles {
+                if !matches!(role.as_str(), "member" | "moderator" | "site_admin") {
+                    return api_error(origin.as_deref(), 400, "INVALID_ROLE", "papel desconhecido");
+                }
+                requested.insert(role);
+            }
+            requested.insert("member".to_owned());
+            let target_id = worker::D1Type::Text(target);
+            let exists = database
+                .prepare("SELECT id FROM forum_accounts WHERE id = ?1")
+                .bind_refs([&target_id])?
+                .first::<String>(Some("id"))
+                .await?
+                .is_some();
+            if !exists {
+                return api_error(
+                    origin.as_deref(),
+                    404,
+                    "ACCOUNT_NOT_FOUND",
+                    "conta não encontrada",
+                );
+            }
+            let mut requested: Vec<_> = requested.into_iter().collect();
+            requested.sort();
+            let (existing_roles, _) = account_roles_and_permissions(&database, target).await?;
+            let revoked_roles: Vec<_> = existing_roles
+                .iter()
+                .map(|role| role.as_str())
+                .filter(|role| !requested.iter().any(|requested| requested == role))
+                .collect();
+            if revoked_roles.contains(&"site_admin") {
+                let admin_count = database
+                    .prepare("SELECT COUNT(DISTINCT account_id) AS total FROM site_account_roles WHERE role_key = 'site_admin'")
+                    .first::<u32>(Some("total"))
+                    .await?
+                    .unwrap_or(0);
+                if admin_count <= 1 {
+                    return api_error(
+                        origin.as_deref(),
+                        409,
+                        "LAST_SITE_ADMIN",
+                        "não é possível remover o último papel de administrador do site",
+                    );
+                }
+            }
+            let requested_json = serde_json::to_string(&requested)
+                .map_err(|_| worker::Error::RustError("papéis inválidos".to_owned()))?;
+            let requested_value = worker::D1Type::Text(&requested_json);
+            let actor = worker::D1Type::Text(&user.account.id);
+            database
+                .prepare("DELETE FROM site_account_roles WHERE account_id = ?1 AND role_key NOT IN (SELECT value FROM json_each(?2)) AND NOT (role_key = 'site_admin' AND (SELECT COUNT(DISTINCT account_id) FROM site_account_roles WHERE role_key = 'site_admin') <= 1)")
+                .bind_refs([&target_id, &requested_value])?
+                .run()
+                .await?;
+            for role in requested {
+                let role_value = worker::D1Type::Text(&role);
+                let source = worker::D1Type::Text("site_admin");
+                let grant = database
+                    .prepare("INSERT OR IGNORE INTO site_account_roles (account_id, role_key, granted_by_account_id, grant_source) SELECT ?1, role_key, ?2, ?3 FROM site_roles WHERE role_key = ?4")
+                    .bind_refs([&target_id, &actor, &source, &role_value])?
+                    .run()
+                    .await?;
+                if grant.meta()?.and_then(|meta| meta.changes).unwrap_or(0) > 0 {
+                    let audit_id_value = uuid::Uuid::new_v4().to_string();
+                    let audit_id = worker::D1Type::Text(&audit_id_value);
+                    let action = worker::D1Type::Text("grant");
+                    database
+                        .prepare("INSERT INTO site_role_assignment_audit (id, actor_account_id, target_account_id, role_key, action, grant_source) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+                        .bind_refs([&audit_id, &actor, &target_id, &role_value, &action, &source])?
+                        .run()
+                        .await?;
+                }
+            }
+            let (roles, _) = account_roles_and_permissions(&database, target).await?;
+            for revoked_role in revoked_roles {
+                let audit_id_value = uuid::Uuid::new_v4().to_string();
+                let audit_id = worker::D1Type::Text(&audit_id_value);
+                let actor = worker::D1Type::Text(&user.account.id);
+                let target_id = worker::D1Type::Text(target);
+                let role_key = worker::D1Type::Text(revoked_role);
+                let action = worker::D1Type::Text("revoke");
+                let source = worker::D1Type::Text("site_admin");
+                database.prepare("INSERT INTO site_role_assignment_audit (id, actor_account_id, target_account_id, role_key, action, grant_source) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM site_account_roles WHERE account_id = ?3 AND role_key = ?4)")
+                    .bind_refs([&audit_id, &actor, &target_id, &role_key, &action, &source])?.run().await?;
+            }
+            let mut response = Response::from_json(&roles)?;
+            api_cors_headers(&mut response, origin.as_deref())?;
+            response.headers_mut().set("Cache-Control", "no-store")?;
+            Ok(response)
+        }
+        _ => api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct SiteAccountDatabaseRecord {
+    id: String,
+    email: Option<String>,
+    display_name: String,
+}
+
+#[derive(Deserialize)]
+struct UpdateAccountRolesInput {
+    roles: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ForumMediaKey {
+    object_key: String,
+}
+
 async fn handle_list_forum_media(request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if origin.is_some() && !request_origin_allowed(origin.as_deref(), env) {
@@ -1772,6 +2482,17 @@ async fn handle_list_forum_media(request: Request, env: &Env) -> Result<Response
             );
         }
     };
+    if !authorization::authorize_media_read(
+        Some(&authorization_subject(&user)),
+        MediaAttributes {
+            owner_account_id: &user.account.id,
+            is_published: false,
+        },
+    )
+    .allowed
+    {
+        return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+    }
     let database = env.d1("DB")?;
     let owner = worker::D1Type::Text(&user.account.id);
     let rows = database
@@ -1878,6 +2599,9 @@ async fn handle_upload_forum_media(mut request: Request, env: &Env) -> Result<Re
             "CSRF_INVALID",
             "sessão inválida; atualize a página",
         );
+    }
+    if !authorize_user(&user, AuthorizationAction::UploadMedia, None, None) {
+        return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
     }
     let form = match request.form_data().await {
         Ok(form) => form,
@@ -2046,17 +2770,24 @@ async fn handle_get_forum_media(request: Request, env: &Env, media_id: &str) -> 
             "imagem não encontrada",
         );
     };
+    let owner = authenticated_user(&request, env).await.ok().flatten();
+    let subject = owner.as_ref().map(authorization_subject);
     let is_public = record.published_at.is_some();
-    if !is_public {
-        let owner = authenticated_user(&request, env).await.ok().flatten();
-        if !owner.is_some_and(|user| user.account.id == record.owner_account_id) {
-            return api_error(
-                origin.as_deref(),
-                404,
-                "MEDIA_NOT_FOUND",
-                "imagem não encontrada",
-            );
-        }
+    if !authorization::authorize_media_read(
+        subject.as_ref(),
+        MediaAttributes {
+            owner_account_id: &record.owner_account_id,
+            is_published: is_public,
+        },
+    )
+    .allowed
+    {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "MEDIA_NOT_FOUND",
+            "imagem não encontrada",
+        );
     }
     let bucket = env.bucket("OBJECTS")?;
     let object = bucket.get(&record.object_key).execute().await?;
@@ -2206,6 +2937,9 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
             "sessão inválida; atualize a página",
         );
     }
+    if !authorize_user(&user, AuthorizationAction::CreateComment, None, None) {
+        return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+    }
     let body = request.bytes().await?;
     if body.len() > MAX_FORUM_WRITE_BYTES {
         return api_error(
@@ -2319,6 +3053,9 @@ async fn handle_create_report(mut request: Request, env: &Env, post_id: &str) ->
             "sessão inválida; atualize a página",
         );
     }
+    if !authorize_user(&user, AuthorizationAction::CreateReport, None, None) {
+        return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+    }
     let body = request.bytes().await?;
     if body.len() > 2048 {
         return api_error(
@@ -2416,17 +3153,25 @@ async fn authenticated_user(request: &Request, env: &Env) -> Result<Option<Authe
     let token_hash = hash_token(&token);
     let hash = worker::D1Type::Text(&token_hash);
     let row = database
-        .prepare("SELECT a.id, a.display_name, a.avatar_url, s.csrf_token FROM forum_sessions s JOIN forum_accounts a ON a.id = s.account_id WHERE s.token_hash = ?1 AND s.expires_at > CURRENT_TIMESTAMP")
+        .prepare("SELECT a.id, a.display_name, a.avatar_url, a.status, s.csrf_token FROM forum_sessions s JOIN forum_accounts a ON a.id = s.account_id WHERE s.token_hash = ?1 AND s.expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash])?
         .first::<AuthenticatedRow>(None)
         .await?;
-    Ok(row.map(|row| AuthenticatedUser {
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let (roles, permissions) = account_roles_and_permissions(&database, &row.id).await?;
+    Ok(Some(AuthenticatedUser {
         account: SessionAccount {
-            id: row.id,
+            id: row.id.clone(),
             display_name: row.display_name,
             avatar_url: row.avatar_url,
+            active: row.status == "active",
+            roles,
         },
         csrf_token: row.csrf_token,
+        active: row.status == "active",
+        permissions,
     }))
 }
 
@@ -2435,6 +3180,7 @@ struct AuthenticatedRow {
     id: String,
     display_name: String,
     avatar_url: Option<String>,
+    status: String,
     csrf_token: String,
 }
 
@@ -2589,7 +3335,7 @@ async fn load_forum_posts(
         let post_id = D1Type::Text(&cursor.post_id);
         let search = D1Type::Text(search);
         database
-            .prepare("SELECT id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (LOWER(title) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(body_markdown) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(author_display_name) LIKE LOWER(?2) ESCAPE '\\') AND (published_at < ?3 OR (published_at = ?3 AND id < ?4)) ORDER BY published_at DESC, id DESC LIMIT ?5")
+            .prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (LOWER(title) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(body_markdown) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(author_display_name) LIKE LOWER(?2) ESCAPE '\\') AND (published_at < ?3 OR (published_at = ?3 AND id < ?4)) ORDER BY published_at DESC, id DESC LIMIT ?5")
             .bind_refs([&status, &search, &published_at, &post_id, &limit])
             .map_err(|_| ForumLoadError::Storage)?
             .all()
@@ -2598,7 +3344,7 @@ async fn load_forum_posts(
     } else if let Some(search) = search.as_ref() {
         let search = D1Type::Text(search);
         database
-            .prepare("SELECT id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (LOWER(title) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(body_markdown) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(author_display_name) LIKE LOWER(?2) ESCAPE '\\') ORDER BY published_at DESC, id DESC LIMIT ?3")
+            .prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (LOWER(title) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(body_markdown) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(author_display_name) LIKE LOWER(?2) ESCAPE '\\') ORDER BY published_at DESC, id DESC LIMIT ?3")
             .bind_refs([&status, &search, &limit])
             .map_err(|_| ForumLoadError::Storage)?
             .all()
@@ -2608,7 +3354,7 @@ async fn load_forum_posts(
         let published_at = D1Type::Text(&cursor.published_at);
         let post_id = D1Type::Text(&cursor.post_id);
         database
-            .prepare("SELECT id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (published_at < ?2 OR (published_at = ?2 AND id < ?3)) ORDER BY published_at DESC, id DESC LIMIT ?4")
+            .prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (published_at < ?2 OR (published_at = ?2 AND id < ?3)) ORDER BY published_at DESC, id DESC LIMIT ?4")
             .bind_refs([&status, &published_at, &post_id, &limit])
             .map_err(|_| ForumLoadError::Storage)?
             .all()
@@ -2616,7 +3362,7 @@ async fn load_forum_posts(
             .map_err(|_| ForumLoadError::Storage)?
     } else {
         database
-            .prepare("SELECT id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 ORDER BY published_at DESC, id DESC LIMIT ?2")
+            .prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 ORDER BY published_at DESC, id DESC LIMIT ?2")
             .bind_refs([&status, &limit])
             .map_err(|_| ForumLoadError::Storage)?
             .all()

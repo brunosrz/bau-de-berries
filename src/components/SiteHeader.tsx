@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
+import { getForumSession } from '../lib/graphql/operations.js';
 
 type SitePath =
   | '/'
@@ -14,7 +16,8 @@ type SitePath =
   | '/gallery'
   | '/contributions'
   | '/privacy'
-  | '/terms';
+  | '/terms'
+  | '/admin';
 
 type SiteHeaderProps = {
   activePath: SitePath;
@@ -30,6 +33,12 @@ export function SiteHeader({
   const [menuOpen, setMenuOpen] = useState(false);
   const locale = getLocale();
   const nextLocale = locale === 'pt' ? 'en' : 'pt';
+  const session = useQuery({
+    queryKey: ['forum-session'],
+    queryFn: getForumSession,
+  });
+  const isSiteAdmin =
+    session.data?.account?.roles.includes('site_admin') === true;
   const links = [
     { path: '/', label: m.nav_home() },
     { path: '/about', label: m.nav_about() },
@@ -74,6 +83,15 @@ export function SiteHeader({
             {link.label}
           </a>
         ))}
+        {isSiteAdmin ? (
+          <a
+            href={localizeHref('/admin')}
+            aria-current={activePath === '/admin' ? 'page' : undefined}
+            className={`text-sm whitespace-nowrap transition ${activePath === '/admin' ? 'text-sky-300' : 'text-white/60 hover:text-white'}`}
+          >
+            {m.site_admin_nav()}
+          </a>
+        ) : null}
         <LanguageLink
           activePath={activePath}
           locale={locale}
@@ -138,6 +156,16 @@ export function SiteHeader({
             {link.label}
           </a>
         ))}
+        {isSiteAdmin ? (
+          <a
+            href={localizeHref('/admin')}
+            aria-current={activePath === '/admin' ? 'page' : undefined}
+            onClick={() => setMenuOpen(false)}
+            className={`rounded-xl px-4 py-3 text-sm transition ${activePath === '/admin' ? 'bg-sky-300/10 text-sky-200' : 'text-white/70 hover:bg-white/[.06] hover:text-white'}`}
+          >
+            {m.site_admin_nav()}
+          </a>
+        ) : null}
         {activePath === '/forum' ? (
           <div className="grid grid-cols-2 gap-2 border-t border-white/10 pt-2">
             <a

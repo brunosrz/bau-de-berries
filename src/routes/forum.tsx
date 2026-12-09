@@ -12,10 +12,12 @@ import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { SiteHeader } from '../components/SiteHeader.js';
 import { ForumMediaPicker } from '../components/ForumMediaPicker.js';
+import { ForumMarkdownLink } from '../components/ForumMarkdownLink.js';
 import { createSeoHead } from '../lib/seo.js';
 import {
   createForumComment,
   createForumPost,
+  deleteForumPost,
   getForumComments,
   getForumPosts,
   getForumSession,
@@ -72,13 +74,17 @@ function ForumPage() {
   const [emailFormError, setEmailFormError] = useState<string | null>(null);
   const [searchText, setSearchText] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
+  const [siteOrigin, setSiteOrigin] = useState('');
   useEffect(() => {
+    setSiteOrigin(window.location.origin);
     if (new URLSearchParams(window.location.search).get('signup') === '1') {
       setEmailMode('register');
     }
   }, []);
   const [postBodyMarkdown, setPostBodyMarkdown] = useState('');
+  const [mediaPickerKey, setMediaPickerKey] = useState(0);
   const postBodyRef = useRef<HTMLTextAreaElement>(null);
+  const postBodyValueRef = useRef('');
   const posts = useInfiniteQuery({
     queryKey: ['forum-posts', activeSearch],
     queryFn: ({ pageParam }) =>
@@ -128,6 +134,13 @@ function ForumPage() {
       await queryClient.invalidateQueries({ queryKey: ['forum-posts'] });
     },
   });
+  const deletePost = useMutation({
+    mutationFn: ({ postId, token }: { postId: string; token: string }) =>
+      deleteForumPost(postId, token),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['forum-posts'] });
+    },
+  });
   const currentAccount = session.data?.account ?? null;
   const csrfToken = session.data?.csrfToken ?? null;
   const apiOrigin = new URL(
@@ -139,8 +152,13 @@ function ForumPage() {
     .replace(/\/$/, '')
     .replace(/\/graphql$/, '');
   const termsVersion = '2026-12-08';
-  const googleAuthUrl = `${apiOrigin}${apiPath}/auth/google/start?ageConfirmed=1&termsVersion=${termsVersion}`;
-  const githubAuthUrl = `${apiOrigin}${apiPath}/auth/github/start?ageConfirmed=1&termsVersion=${termsVersion}`;
+  const oauthParameters = new URLSearchParams({
+    ageConfirmed: '1',
+    termsVersion,
+    returnTo: siteOrigin,
+  });
+  const googleAuthUrl = `${apiOrigin}${apiPath}/auth/google/start?${oauthParameters}`;
+  const githubAuthUrl = `${apiOrigin}${apiPath}/auth/github/start?${oauthParameters}`;
 
   return (
     <main className="min-h-screen bg-[#09090b] text-white">
@@ -251,25 +269,31 @@ function ForumPage() {
               <div className="mt-4 flex flex-wrap gap-3">
                 <a
                   href={
-                    ageConfirmed && termsAccepted ? googleAuthUrl : undefined
+                    ageConfirmed && termsAccepted && siteOrigin
+                      ? googleAuthUrl
+                      : undefined
                   }
-                  aria-disabled={!ageConfirmed || !termsAccepted}
+                  aria-disabled={!ageConfirmed || !termsAccepted || !siteOrigin}
                   onClick={(event) => {
-                    if (!ageConfirmed || !termsAccepted) event.preventDefault();
+                    if (!ageConfirmed || !termsAccepted || !siteOrigin)
+                      event.preventDefault();
                   }}
-                  className={`rounded-full px-4 py-2.5 text-sm font-semibold ${ageConfirmed && termsAccepted ? 'bg-white text-zinc-950' : 'cursor-not-allowed bg-white/10 text-white/35'}`}
+                  className={`rounded-full px-4 py-2.5 text-sm font-semibold ${ageConfirmed && termsAccepted && siteOrigin ? 'bg-white text-zinc-950' : 'cursor-not-allowed bg-white/10 text-white/35'}`}
                 >
                   {m.forum_login_with_google()}
                 </a>
                 <a
                   href={
-                    ageConfirmed && termsAccepted ? githubAuthUrl : undefined
+                    ageConfirmed && termsAccepted && siteOrigin
+                      ? githubAuthUrl
+                      : undefined
                   }
-                  aria-disabled={!ageConfirmed || !termsAccepted}
+                  aria-disabled={!ageConfirmed || !termsAccepted || !siteOrigin}
                   onClick={(event) => {
-                    if (!ageConfirmed || !termsAccepted) event.preventDefault();
+                    if (!ageConfirmed || !termsAccepted || !siteOrigin)
+                      event.preventDefault();
                   }}
-                  className={`rounded-full border px-4 py-2.5 text-sm ${ageConfirmed && termsAccepted ? 'border-white/20 text-white' : 'cursor-not-allowed border-white/10 text-white/35'}`}
+                  className={`rounded-full border px-4 py-2.5 text-sm ${ageConfirmed && termsAccepted && siteOrigin ? 'border-white/20 text-white' : 'cursor-not-allowed border-white/10 text-white/35'}`}
                 >
                   {m.forum_login_with_github()}
                 </a>
@@ -509,6 +533,8 @@ function ForumPage() {
                   onSuccess: () => {
                     form.reset();
                     setPostBodyMarkdown('');
+                    postBodyValueRef.current = '';
+                    setMediaPickerKey((current) => current + 1);
                   },
                 },
               );
@@ -535,9 +561,10 @@ function ForumPage() {
                 rows={7}
                 ref={postBodyRef}
                 value={postBodyMarkdown}
-                onChange={(event) =>
-                  setPostBodyMarkdown(event.currentTarget.value)
-                }
+                onChange={(event) => {
+                  postBodyValueRef.current = event.currentTarget.value;
+                  setPostBodyMarkdown(event.currentTarget.value);
+                }}
                 className="mt-2 w-full rounded-xl border border-white/15 bg-black/25 p-3 text-white outline-none focus:border-sky-200/60"
               />
               <span className="mt-2 block text-xs leading-5 text-white/45">
@@ -546,14 +573,18 @@ function ForumPage() {
             </label>
             {currentAccount && csrfToken ? (
               <ForumMediaPicker
+                key={mediaPickerKey}
                 accountId={currentAccount.id}
                 csrfToken={csrfToken}
                 onInsert={(media) =>
                   insertForumMediaMarkdown(
                     media,
-                    postBodyMarkdown,
+                    postBodyValueRef.current,
                     postBodyRef.current,
-                    setPostBodyMarkdown,
+                    (value) => {
+                      postBodyValueRef.current = value;
+                      setPostBodyMarkdown(value);
+                    },
                   )
                 }
               />
@@ -704,6 +735,25 @@ function ForumPage() {
                           </div>
                         </div>
                         <div className="flex gap-4">
+                          {(currentAccount?.roles.includes('site_admin') ||
+                            currentAccount?.roles.includes('moderator') ||
+                            currentAccount?.id === post.authorAccountId) &&
+                          csrfToken ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                window.confirm(m.forum_delete_post_confirm()) &&
+                                deletePost.mutate({
+                                  postId: post.id,
+                                  token: csrfToken,
+                                })
+                              }
+                              disabled={deletePost.isPending}
+                              className="text-sm text-rose-200 underline underline-offset-4 disabled:opacity-50"
+                            >
+                              {m.forum_delete_post()}
+                            </button>
+                          ) : null}
                           {post.projectUrl ? (
                             <a
                               href={post.projectUrl}
@@ -747,14 +797,9 @@ function ForumPage() {
                               </ol>
                             ),
                             a: ({ href, children }) => (
-                              <a
-                                href={href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-sky-200 underline underline-offset-4"
-                              >
+                              <ForumMarkdownLink href={href}>
                                 {children}
-                              </a>
+                              </ForumMarkdownLink>
                             ),
                             img: ({ src, alt }) => {
                               const imageUrl = safeForumImageUrl(
@@ -787,6 +832,11 @@ function ForumPage() {
                           {post.bodyMarkdown}
                         </ReactMarkdown>
                       </div>
+                      {deletePost.isError ? (
+                        <p className="mt-3 text-sm text-rose-200" role="alert">
+                          {m.forum_action_error()}
+                        </p>
+                      ) : null}
                       <ForumConversation
                         postId={post.id}
                         account={currentAccount}
@@ -879,14 +929,9 @@ function ForumConversation({
                   rehypePlugins={[rehypeSanitize]}
                   components={{
                     a: ({ href, children }) => (
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sky-200 underline underline-offset-4"
-                      >
+                      <ForumMarkdownLink href={href}>
                         {children}
-                      </a>
+                      </ForumMarkdownLink>
                     ),
                   }}
                 >

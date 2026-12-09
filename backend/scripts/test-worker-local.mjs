@@ -88,6 +88,8 @@ const worker = spawn(
     '--persist-to',
     persistDirectory,
     '--local',
+    '--var',
+    'SITE_ADMIN_EMAIL:admin@example.test',
   ],
   { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' },
 );
@@ -137,6 +139,29 @@ async function jsonRequest(path, body, { cookie, csrfToken } = {}) {
     parsed = { error: text };
   }
   return { response, body: parsed };
+}
+
+async function accountRequest(
+  path,
+  { method = 'GET', cookie, csrfToken, payload } = {},
+) {
+  const headers = { Origin: 'http://localhost:5173' };
+  if (payload !== undefined) headers['Content-Type'] = 'application/json';
+  if (cookie) headers.Cookie = cookie;
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = { error: text };
+  }
+  return { response, body };
 }
 
 async function main() {
@@ -458,7 +483,10 @@ async function main() {
   await new Promise((resolve) => setTimeout(resolve, 100));
   if (
     emailVerification.status !== 302 ||
-    !emailVerification.headers.get('location')?.includes('email=verified')
+    !emailVerification.headers.get('location')?.includes('email=verified') ||
+    !emailVerification.headers
+      .get('location')
+      ?.startsWith('http://localhost:5173/forum?email=verified')
   ) {
     throw new Error(
       `Email confirmation did not verify the registered address: ${emailVerification.status} ${emailVerification.headers.get('location')} ${emailVerificationBody}\n${workerOutput.slice(-3_000)}`,
@@ -476,6 +504,37 @@ async function main() {
     replayedVerification.headers.has('set-cookie')
   ) {
     throw new Error('Email verification token was reusable');
+  }
+  const primaryAdminRegistration = await jsonRequest('/auth/email/register', {
+    email: 'admin@example.test',
+    password: 'Another Correct Horse Battery!',
+    displayName: 'Administrador Principal',
+    ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-08',
+    confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (
+    primaryAdminRegistration.response.status !== 200 ||
+    !primaryAdminRegistration.body.localVerifyUrl
+  ) {
+    throw new Error(
+      'Primary admin account could not be registered in local D1',
+    );
+  }
+  await fetch(primaryAdminRegistration.body.localVerifyUrl, {
+    redirect: 'manual',
+  });
+  const primaryAdminLogin = await jsonRequest('/auth/email/login', {
+    email: 'admin@example.test',
+    password: 'Another Correct Horse Battery!',
+  });
+  if (
+    primaryAdminLogin.response.status !== 200 ||
+    !primaryAdminLogin.body.account?.roles?.includes('site_admin')
+  ) {
+    throw new Error('Confirmed primary admin email was not promoted to admin');
   }
   const wrongEmailPassword = await jsonRequest('/auth/email/login', {
     email: 'member@example.com',
@@ -508,7 +567,8 @@ async function main() {
     emailLogin.response.status !== 200 ||
     emailLogin.body.account?.displayName !== 'Pessoa E-mail' ||
     !emailLogin.body.csrfToken ||
-    !emailCookie?.startsWith('forum_session=')
+    !emailCookie?.startsWith('forum_session=') ||
+    !emailLogin.response.headers.get('set-cookie')?.includes('Path=/;')
   ) {
     throw new Error('Verified email/password login failed');
   }
@@ -737,6 +797,133 @@ async function main() {
   if (bobPost.response.status !== 200 || !bobPost.body.id) {
     throw new Error('Bob could not publish a project using his account');
   }
+  const adminLogin = await jsonRequest('/__local/test-session', {
+    account: 'admin',
+  });
+  const adminCookie = adminLogin.response.headers
+    .get('set-cookie')
+    ?.split(';', 1)[0];
+  const adminSession = adminLogin.body;
+  if (
+    adminLogin.response.status !== 200 ||
+    !adminSession.account?.roles?.includes('site_admin') ||
+    !adminCookie
+  ) {
+    throw new Error('Local admin role was not loaded from the account record');
+  }
+  const primaryAdminCleanup = await accountRequest(
+    `/site/admin/accounts/${primaryAdminLogin.body.account.id}`,
+    {
+      method: 'DELETE',
+      cookie: adminCookie,
+      csrfToken: adminSession.csrfToken,
+    },
+  );
+  if (primaryAdminCleanup.response.status !== 204) {
+    throw new Error(
+      `Administrator could not delete another admin account: ${primaryAdminCleanup.response.status} ${JSON.stringify(primaryAdminCleanup.body)}`,
+    );
+  }
+  const memberAdminList = await accountRequest('/site/admin/accounts', {
+    cookie: aliceCookie,
+  });
+  if (
+    memberAdminList.response.status !== 403 ||
+    memberAdminList.body.code !== 'FORBIDDEN'
+  ) {
+    throw new Error('A member could access the administrator account list');
+  }
+  const memberDeleteAccount = await accountRequest(
+    `/site/admin/accounts/${adminSession.account.id}`,
+    {
+      method: 'DELETE',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+    },
+  );
+  if (memberDeleteAccount.response.status !== 403) {
+    throw new Error('A member could delete an account');
+  }
+  const moderationTarget = await jsonRequest(
+    '/forum/posts',
+    {
+      title: 'Post para testar papel de moderação',
+      bodyMarkdown: 'Conteúdo de teste.',
+    },
+    { cookie: bobCookie, csrfToken: bobSession.csrfToken },
+  );
+  const grantModerator = await accountRequest(
+    `/site/admin/accounts/${aliceSession.account.id}/roles`,
+    {
+      method: 'PATCH',
+      cookie: adminCookie,
+      csrfToken: adminSession.csrfToken,
+      payload: { roles: ['member', 'moderator'] },
+    },
+  );
+  if (
+    grantModerator.response.status !== 200 ||
+    !grantModerator.body.includes('moderator')
+  ) {
+    throw new Error('A site administrator could not grant the moderator role');
+  }
+  const moderatorCanDelete = await accountRequest(
+    `/forum/posts/${moderationTarget.body.id}`,
+    {
+      method: 'DELETE',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+    },
+  );
+  if (moderatorCanDelete.response.status !== 204) {
+    throw new Error(
+      'The moderator role did not grant its configured permission',
+    );
+  }
+  const revokeModerator = await accountRequest(
+    `/site/admin/accounts/${aliceSession.account.id}/roles`,
+    {
+      method: 'PATCH',
+      cookie: adminCookie,
+      csrfToken: adminSession.csrfToken,
+      payload: { roles: ['member'] },
+    },
+  );
+  if (
+    revokeModerator.response.status !== 200 ||
+    revokeModerator.body.includes('moderator')
+  ) {
+    throw new Error('A site administrator could not revoke the moderator role');
+  }
+  const crossAccountDelete = await accountRequest(
+    `/forum/posts/${alicePost.body.id}`,
+    { method: 'DELETE', cookie: bobCookie, csrfToken: bobSession.csrfToken },
+  );
+  if (crossAccountDelete.response.status !== 403) {
+    throw new Error('A member could delete another member’s post');
+  }
+  const ownerCannotDeleteOtherPost = await accountRequest(
+    `/forum/posts/${bobPost.body.id}`,
+    {
+      method: 'DELETE',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+    },
+  );
+  if (ownerCannotDeleteOtherPost.response.status !== 403) {
+    throw new Error('Post ownership was not enforced for deletion');
+  }
+  const adminDeletePost = await accountRequest(
+    `/forum/posts/${bobPost.body.id}`,
+    {
+      method: 'DELETE',
+      cookie: adminCookie,
+      csrfToken: adminSession.csrfToken,
+    },
+  );
+  if (adminDeletePost.response.status !== 204) {
+    throw new Error('Administrator could not delete another member’s post');
+  }
 
   const bobComment = await jsonRequest(
     `/forum/posts/${alicePost.body.id}/comments`,
@@ -830,13 +1017,49 @@ async function main() {
   if (postAfterLogout.response.status !== 401) {
     throw new Error('A revoked forum session was still authorized');
   }
+  const ownerDelete = await accountRequest(
+    `/forum/posts/${emailPost.body.id}`,
+    {
+      method: 'DELETE',
+      cookie: emailCookie,
+      csrfToken: emailLogin.body.csrfToken,
+    },
+  );
+  if (ownerDelete.response.status !== 204) {
+    throw new Error('An author could not delete their own post');
+  }
+  const adminDeleteAccount = await accountRequest(
+    `/site/admin/accounts/${bobSession.account.id}`,
+    {
+      method: 'DELETE',
+      cookie: adminCookie,
+      csrfToken: adminSession.csrfToken,
+    },
+  );
+  if (adminDeleteAccount.response.status !== 204) {
+    throw new Error('Administrator could not delete a member account');
+  }
+  const lastAdminDelete = await accountRequest(
+    `/site/admin/accounts/${adminSession.account.id}`,
+    {
+      method: 'DELETE',
+      cookie: adminCookie,
+      csrfToken: adminSession.csrfToken,
+    },
+  );
+  if (
+    lastAdminDelete.response.status !== 409 ||
+    lastAdminDelete.body.code !== 'LAST_ADMIN'
+  ) {
+    throw new Error('Forum allowed deletion of its last administrator');
+  }
 
   const publishedPostsResponse = await fetch(`${baseUrl}/forum/posts?first=10`);
   const publishedPosts = await publishedPostsResponse.json();
   const publishedNames = publishedPosts.nodes.map((post) => post.title);
   if (
     !publishedNames.includes('Jogo da Alice') ||
-    !publishedNames.includes('Ferramenta do Beto') ||
+    publishedNames.includes('Ferramenta do Beto') ||
     publishedNames.includes('Rascunho privado') ||
     publishedNames.includes('Publicação oculta')
   ) {
