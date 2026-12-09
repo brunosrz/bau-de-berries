@@ -36,7 +36,7 @@ O roadmap registra a direção anunciada pela comunidade, não funcionalidades d
 
 ## Estrutura e desenvolvimento
 
-O repositório usa pnpm workspaces e Turborepo. O site completo fica em `apps/web`; nesta etapa, o fórum continua na rota `/forum` desse app. Os pacotes compartilhados ficam em `packages/types`, `packages/ui` e `packages/i18n`. A API Rust, as migrations e a configuração Cloudflare permanecem no root.
+O repositório usa pnpm workspaces e Turborepo. O site institucional e o painel ficam em `apps/web`; o fórum fica em `apps/forum` e será publicado em `forum.baudeberries.com`. Os apps compartilham cliente de API, tipos, componentes e traduções nos pacotes `packages/api-client`, `packages/types`, `packages/ui` e `packages/i18n`. A API Rust, as migrations e a configuração Cloudflare permanecem no root.
 
 ```bash
 pnpm install

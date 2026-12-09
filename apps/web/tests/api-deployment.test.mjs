@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveForumApiUrl } from '../src/lib/api-deployment.ts';
+import { resolveForumApiUrl } from '@baudeberries/api-client/deployment';
 
 test('maps a Vercel pull request preview to its matching API route', () => {
   assert.equal(

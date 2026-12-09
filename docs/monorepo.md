@@ -1,33 +1,24 @@
 # Monorepo web
 
-O repositório usa pnpm workspaces para agrupar aplicações e pacotes compartilhados, com Turborepo para coordenar build, lint, typecheck, formatação e testes.
+O repositório usa pnpm workspaces para aplicações e pacotes compartilhados, com Turborepo coordenando build, lint, typecheck, formatação e testes.
 
 ## Estrutura
 
-- `apps/web`: site atual inteiro. O fórum continua dentro dele nesta etapa.
-- `packages/types`: contratos TypeScript gerados usando o schema GraphQL publicado pela API Rust.
-- `packages/ui`: componentes React reutilizáveis, com primitivas Radix e utilitários Tailwind.
-- `packages/i18n`: projeto Paraglide e fontes de tradução pt/en compartilhados.
-- `backend`: API Rust, schema GraphQL e migrations D1; segue como serviço comum.
+- `apps/web`: site institucional e painel da conta.
+- `apps/forum`: rede social pública, publicada em `forum.baudeberries.com`.
+- `apps/loja`: app reservado para a próxima etapa de extração da loja.
+- `packages/api-client`: cliente GraphQL/REST comum aos apps web e fórum.
+- `packages/types`: contratos TypeScript gerados a partir do schema GraphQL da API Rust.
+- `packages/ui`: componentes React com Radix e Tailwind.
+- `packages/i18n`: fontes Paraglide e traduções pt/en compartilhadas.
+- `backend`: API Rust, schema GraphQL e migrations D1 compartilhados.
 
 ## Comandos
 
-Execute na raiz:
+Na raiz, `pnpm dev` inicia o site e `pnpm dev:forum` inicia o fórum. `pnpm build`, `pnpm check`, `pnpm lint`, `pnpm typecheck` e `pnpm test:frontend` operam em todos os workspaces. Cada app gera localmente seus artefatos Paraglide a partir de `packages/i18n`; os arquivos gerados não são versionados.
 
-```bash
-pnpm install
-pnpm dev
-pnpm check
-pnpm lint
-pnpm typecheck
-pnpm test:frontend
-pnpm build
-```
+## Vercel e preview
 
-Para executar uma tarefa diretamente em um pacote, use `pnpm --filter @baudeberries/web <comando>`, `pnpm --filter @baudeberries/types <comando>` ou o nome do workspace desejado. A geração de traduções acontece no app consumidor, enquanto a fonte comum permanece em `packages/i18n`.
+Configure dois projetos Vercel ligados ao mesmo repositório: o site usa Root Directory `/`, e o fórum usa `apps/forum` com o nome `bau-de-berries-forum`. O root `vercel.json` prepara o Build Output do site; `apps/forum/vercel.json` configura o Build Output independente do fórum. Configure no `.env` local o ID do projeto do site (`VERCEL_PROJECT_ID`) e do fórum (`VERCEL_FORUM_PROJECT_ID`).
 
-O root mantém SCons, Wrangler, os workflows e as ferramentas da API. `scons preview`, `scons prod`, `scons env`, `scons lint` e `scons tests` continuam sendo os comandos de operação. A integração Git da Vercel executa o build configurado em `vercel.json`, com saída em `apps/web/.vercel/output`; o build usa as variáveis do ID do PR para selecionar a API correspondente.
-
-## Migração em etapas
-
-Este PR estabelece a estrutura sem extrair o fórum. A futura etapa do app social poderá mover `/forum` para `apps/forum` e compartilhar contratos, UI e traduções sem duplicar a API Rust ou o conteúdo de idioma.
+`SCons` publica os dois apps e a API no mesmo comando. Em previews, ambos recebem o mesmo ID numérico e chamam `api-preview.baudeberries.com/pr-<id>`; commits seguintes reutilizam o Worker, o D1 e o R2 existentes. Em produção, o fórum usa `forum.baudeberries.com` e ambos os apps chamam `api.baudeberries.com`.

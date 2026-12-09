@@ -12,7 +12,7 @@ import {
   updateSiteAccountRoles,
   type ForumSession,
   type SiteRole,
-} from '../lib/graphql/operations.js';
+} from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
 import { getLocale, setLocale } from '../paraglide/runtime.js';
 

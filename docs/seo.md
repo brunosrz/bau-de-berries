@@ -1,6 +1,6 @@
 # SEO, Google Analytics e Search Console
 
-O site oferece conteúdo em português e inglês nas rotas `/` e `/en`, além do roadmap em `/roadmap` e `/en/roadmap`. Cada página define título, descrição, URL canônica, versões de idioma, prévia social e dados estruturados próprios. O sitemap e o `robots.txt` ficam em `apps/web/public/`.
+O site oferece conteúdo em português e inglês nas rotas `/` e `/en`; sua navegação e sitemap permanecem em `apps/web/public/`. O app do fórum tem domínio, canonical e sitemap próprios em `apps/forum/public/`. Cada superfície indexável define título, descrição, URL canônica e alternates de idioma sem apontar para o domínio do outro app.
 
 ## Assets de SEO e ilustrações
 

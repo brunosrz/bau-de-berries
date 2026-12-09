@@ -4,9 +4,9 @@ import type {
   EchoMutation,
   EchoMutationVariables,
 } from '@baudeberries/types/graphql';
-import backendCapabilitiesDocument from '../../graphql/backend-capabilities.graphql?raw';
-import backendModulesDocument from '../../graphql/backend-modules.graphql?raw';
-import echoDocument from '../../graphql/echo.graphql?raw';
+import backendCapabilitiesDocument from './backend-capabilities.graphql?raw';
+import backendModulesDocument from './backend-modules.graphql?raw';
+import echoDocument from './echo.graphql?raw';
 import { requestGraphQL } from './client.js';
 
 export function getBackendCapabilities(): Promise<BackendCapabilitiesQuery> {

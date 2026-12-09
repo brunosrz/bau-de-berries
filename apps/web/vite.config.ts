@@ -7,7 +7,7 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { nitro } from 'nitro/vite';
 import process from 'node:process';
-import { resolveForumApiUrl } from './src/lib/api-deployment.ts';
+import { resolveForumApiUrl } from '@baudeberries/api-client/deployment';
 
 export default defineConfig(({ mode }) => {
   const envDirectory = resolve(

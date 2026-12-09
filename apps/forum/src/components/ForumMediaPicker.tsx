@@ -5,7 +5,7 @@ import {
   getForumMedia,
   uploadForumMedia,
   type ForumMedia,
-} from '../lib/graphql/operations.js';
+} from '@baudeberries/api-client/graphql';
 
 type ForumMediaPickerProps = {
   accountId: string;
