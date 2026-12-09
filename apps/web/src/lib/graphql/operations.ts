@@ -3,7 +3,7 @@ import type {
   BackendModulesQuery,
   EchoMutation,
   EchoMutationVariables,
-} from '../../graphql/generated.js';
+} from '@baudeberries/types/graphql';
 import backendCapabilitiesDocument from '../../graphql/backend-capabilities.graphql?raw';
 import backendModulesDocument from '../../graphql/backend-modules.graphql?raw';
 import echoDocument from '../../graphql/echo.graphql?raw';
@@ -418,6 +418,17 @@ export async function logoutForumSession(csrfToken: string): Promise<void> {
     },
   );
   if (!response.ok) throw new Error(`Logout failed: ${response.status}`);
+}
+
+export async function updateForumProfile(
+  displayName: string,
+  csrfToken: string,
+): Promise<ForumSession> {
+  const value = await forumRequest('/auth/account', 'PATCH', csrfToken, {
+    displayName,
+  });
+  if (!isForumSession(value)) throw new Error('Invalid profile response');
+  return value;
 }
 
 async function forumWrite(

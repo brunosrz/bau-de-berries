@@ -79,8 +79,8 @@ Preencha os campos entre colchetes e mantenha o restante como guia de estilo:
 
 As imagens abaixo servem como âncoras para materiais, textura, paleta e composição:
 
-- [Mapa de protótipo](../../public/brand/banners/assets/02-mapa-de-prototipo.png)
-- [Impressão independente](../../public/brand/banners/assets/03-impressao-independente.png)
-- [Mesa de criação](../../public/brand/banners/assets/04-mesa-de-criacao.png)
-- [Tesouros, frutas e bagas na sala vintage](../../public/tesouros-frutas-bagas-sala-vintage.png)
-- [Baú do tesouro com frutas e moedas](../../public/bau-tesouro-frutas-moedas.png)
+- [Mapa de protótipo](../../apps/web/public/brand/banners/assets/02-mapa-de-prototipo.png)
+- [Impressão independente](../../apps/web/public/brand/banners/assets/03-impressao-independente.png)
+- [Mesa de criação](../../apps/web/public/brand/banners/assets/04-mesa-de-criacao.png)
+- [Tesouros, frutas e bagas na sala vintage](../../apps/web/public/tesouros-frutas-bagas-sala-vintage.png)
+- [Baú do tesouro com frutas e moedas](../../apps/web/public/bau-tesouro-frutas-moedas.png)

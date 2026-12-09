@@ -214,23 +214,6 @@ fn encode_cursor(index: usize) -> String {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-pub(crate) fn strip_preview_path_prefix<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
-    if prefix.is_empty() {
-        return Some(path);
-    }
-
-    if !prefix.starts_with('/') || prefix.ends_with('/') {
-        return None;
-    }
-
-    let remainder = path.strip_prefix(prefix)?;
-    if remainder.is_empty() {
-        return Some("/");
-    }
-    remainder.starts_with('/').then_some(remainder)
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn origin_is_allowed(origin: Option<&str>, allowed_origins: &str) -> bool {
     origin.is_none_or(|origin| {
         allowed_origins
@@ -274,13 +257,11 @@ pub(crate) fn validate_site_return_origin(
                 .ascii_serialization();
             (origin != production_origin).then_some(origin)
         }
-        "production" => {
-            let production_origin = worker::Url::parse(production_site_url)
-                .ok()?
-                .origin()
-                .ascii_serialization();
-            (origin == production_origin).then_some(origin)
-        }
+        "production" => allowed_origins
+            .split(',')
+            .map(str::trim)
+            .any(|allowed| allowed == origin)
+            .then_some(origin),
         "local" if local_http => Some(origin),
         _ => None,
     }
@@ -451,22 +432,8 @@ async fn verify_local_bindings(env: &worker::Env) -> Result<LocalBindingProbe, &
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        build_schema, origin_is_allowed, scoped_cookie_path, strip_preview_path_prefix,
-        validate_site_return_origin,
-    };
+    use super::{build_schema, origin_is_allowed, scoped_cookie_path, validate_site_return_origin};
     use async_graphql::Request;
-
-    #[test]
-    fn preview_path_prefix_is_removed_only_at_a_path_boundary() {
-        assert_eq!(
-            strip_preview_path_prefix("/pr-26/graphql", "/pr-26"),
-            Some("/graphql")
-        );
-        assert_eq!(strip_preview_path_prefix("/pr-26", "/pr-26"), Some("/"));
-        assert_eq!(strip_preview_path_prefix("/pr-260/graphql", "/pr-26"), None);
-        assert_eq!(strip_preview_path_prefix("/graphql", ""), Some("/graphql"));
-    }
 
     #[test]
     fn preview_return_origin_accepts_allowed_vercel_preview_only() {

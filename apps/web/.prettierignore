@@ -1,0 +1,4 @@
+src/paraglide/
+.tanstack/
+.vercel/
+*.gen.ts

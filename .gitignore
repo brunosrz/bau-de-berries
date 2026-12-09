@@ -1,14 +1,20 @@
 node_modules/
+.turbo/
 dist/
 .output/
 .tanstack/
-project.inlang/cache/
+apps/web/src/paraglide/
+packages/i18n/project.inlang/cache/
+packages/i18n/project.inlang/.lix/
+packages/i18n/project.inlang/.meta.json
 .env
 .env.*
 !.env.example
 __pycache__/
 *.py[cod]
 .venv/
+/.vercel/
+apps/web/.vercel/
 /backend/target/
 .dev.vars
 .dev.vars.*
@@ -16,5 +22,4 @@ __pycache__/
 backend/schema.graphql.tmp
 build/
 .wrangler/
-.turbo/
 .vercel/

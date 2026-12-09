@@ -93,6 +93,12 @@ struct EmailLoginInput {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct UpdateAccountProfileInput {
+    display_name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct EmailRegisterInput {
     email: String,
     password: String,
@@ -118,6 +124,12 @@ struct EmailVerifyQuery {
 struct EmailVerificationRecord {
     email: String,
     return_origin: String,
+}
+
+#[derive(Deserialize)]
+struct VerifiedEmailAccountRecord {
+    id: String,
+    status: String,
 }
 
 #[derive(Deserialize)]
@@ -463,6 +475,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == AUTH_SESSION_PATH {
         return handle_auth_session(request, &env).await;
+    }
+    if path == "/auth/account" {
+        return handle_update_account_profile(request, &env).await;
     }
     if path == LOCAL_TEST_SESSION_PATH {
         return handle_local_test_session(request, &env).await;
@@ -901,10 +916,7 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     };
     redirect.set_fragment(None);
     let mut response = redirect_response(&redirect)?;
-    response.headers_mut().append(
-        "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)),
-    )?;
+    set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
     let oauth_cookie_path = oauth_cookie_path(env);
     response.headers_mut().append(
         "Set-Cookie",
@@ -1125,6 +1137,53 @@ fn session_cookie_path(env: &Env) -> String {
         .map(|value| value.to_string())
         .unwrap_or_default();
     crate::scoped_cookie_path(&app_environment, &preview_prefix, "/")
+}
+
+fn normalized_session_cookie_domain(configured: Option<&str>) -> Option<&'static str> {
+    let configured = configured?.trim();
+    let normalized = configured.strip_prefix('.').unwrap_or(configured);
+    (normalized.eq_ignore_ascii_case("baudeberries.com")
+        && !normalized.starts_with('.')
+        && !normalized.ends_with('.'))
+    .then_some("; Domain=baudeberries.com")
+}
+
+fn session_cookie_domain(env: &Env) -> Option<&'static str> {
+    let configured = env.var("AUTH_COOKIE_DOMAIN").ok()?;
+    normalized_session_cookie_domain(Some(&configured.to_string()))
+}
+
+fn session_cookie_header(env: &Env, token: &str, max_age: usize, shared: bool) -> String {
+    let path = session_cookie_path(env);
+    let domain = if shared {
+        session_cookie_domain(env).unwrap_or("")
+    } else {
+        ""
+    };
+    format!(
+        "{AUTH_COOKIE}={token}; HttpOnly; Secure; SameSite={}; Path={path}; Max-Age={max_age}{domain}",
+        session_cookie_same_site(env),
+    )
+}
+
+fn set_session_cookie(
+    response: &mut Response,
+    env: &Env,
+    token: &str,
+    max_age: usize,
+) -> Result<()> {
+    let shared = session_cookie_domain(env).is_some();
+    response.headers_mut().append(
+        "Set-Cookie",
+        &session_cookie_header(env, token, max_age, shared),
+    )?;
+    if shared {
+        // Remove the previous host-only cookie before the browser stores the parent-domain one.
+        response
+            .headers_mut()
+            .append("Set-Cookie", &session_cookie_header(env, "", 0, false))?;
+    }
+    Ok(())
 }
 
 fn oauth_cookie_path(env: &Env) -> String {
@@ -1472,7 +1531,7 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
         csrf_token: Some(csrf_token),
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut().append("Set-Cookie", &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)))?;
+    set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -1536,12 +1595,35 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
             }
         }
     }
+    let account = database
+        .prepare("SELECT id, status FROM forum_accounts WHERE provider = 'email' AND provider_subject = ?1 AND email_verified_at IS NOT NULL")
+        .bind_refs([&email_value])?
+        .first::<VerifiedEmailAccountRecord>(None)
+        .await?;
+    let Some(account) = account.filter(|account| account.status == "active") else {
+        return oauth_failure_redirect(env, Some(&verification.return_origin));
+    };
+    if account_roles_and_permissions(&database, &account.id)
+        .await
+        .is_err()
+    {
+        return oauth_failure_redirect(env, Some(&verification.return_origin));
+    }
+    let session_token = new_token();
+    let csrf_token = new_token();
+    if create_session(&database, &account.id, &session_token, &csrf_token)
+        .await
+        .is_err()
+    {
+        return oauth_failure_redirect(env, Some(&verification.return_origin));
+    }
     let site_base = site_return_origin(env, Some(&verification.return_origin))
         .or_else(|| configured_base_url(env, "PUBLIC_SITE_URL").ok())
         .ok_or_else(|| worker::Error::RustError("URL de site inválida".to_owned()))?;
     let target = worker::Url::parse(&format!("{site_base}/forum?email=verified"))
         .map_err(|_| worker::Error::RustError("URL inválida".to_owned()))?;
     let mut response = redirect_response(&target)?;
+    set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -1716,10 +1798,7 @@ async fn handle_local_test_session(mut request: Request, env: &Env) -> Result<Re
         csrf_token: Some(csrf_token),
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut().append(
-        "Set-Cookie",
-        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path={}; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env), session_cookie_path(env)),
-    )?;
+    set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -1853,14 +1932,107 @@ async fn handle_logout(request: Request, env: &Env) -> Result<Response> {
         csrf_token: None,
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut().append(
-        "Set-Cookie",
-        &format!(
-            "{AUTH_COOKIE}=; HttpOnly; Secure; SameSite={}; Path={}; Max-Age=0",
-            session_cookie_same_site(env),
-            session_cookie_path(env),
-        ),
-    )?;
+    set_session_cookie(&mut response, env, "", 0)?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_update_account_profile(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "PATCH, OPTIONS");
+    }
+    if request.method() != Method::Patch {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let Some(user) = authenticated_user(&request, env).await? else {
+        return api_error(origin.as_deref(), 401, "UNAUTHENTICATED", "entre na conta");
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let account_id = user.account.id.as_str();
+    if !authorize_user(
+        &user,
+        AuthorizationAction::UpdateOwnAccount,
+        None,
+        Some(AccountAttributes {
+            account_id,
+            is_last_site_admin: false,
+        }),
+    ) {
+        return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+    }
+    let body = request.bytes().await?;
+    if body.len() > 2048 {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "PAYLOAD_TOO_LARGE",
+            "pedido acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<UpdateAccountProfileInput>(&body) {
+        Ok(input) => input,
+        Err(_) => return api_error(origin.as_deref(), 400, "INVALID_INPUT", "perfil inválido"),
+    };
+    if input.display_name.trim().chars().count() > 80 {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_DISPLAY_NAME",
+            "nome público acima do limite",
+        );
+    }
+    let Some(display_name) = normalize_display_name(&input.display_name) else {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_DISPLAY_NAME",
+            "informe um nome público válido",
+        );
+    };
+    let database = env.d1("DB")?;
+    let id = worker::D1Type::Text(account_id);
+    let name = worker::D1Type::Text(&display_name);
+    database
+        .prepare("UPDATE forum_accounts SET display_name = ?1 WHERE id = ?2 AND status = 'active'")
+        .bind_refs([&name, &id])?
+        .run()
+        .await?;
+    let mut account = user.account;
+    account.display_name = display_name;
+    let mut response = Response::from_json(&SessionResponse {
+        account: Some(account),
+        csrf_token: Some(user.csrf_token),
+    })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }

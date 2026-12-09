@@ -110,7 +110,7 @@ Baú de Berries — SCons
 
   Ambiente
     Valores do shell têm prioridade; valores ausentes podem vir de .env.
-    VITE_API_URL é calculada pelo vite.config.ts para cada deployment.
+    VITE_API_URL é calculada por apps/web/vite.config.ts para cada deployment.
     CLOUDFLARE_API_TOKEN, VERCEL_TOKEN e credenciais R2 de administração
     nunca são copiadas para os runtimes.
 """.strip()

@@ -114,6 +114,7 @@ const config = {
     PREVIEW_PATH_PREFIX: previewPrefix,
     ALLOWED_ORIGINS:
       'https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app',
+    AUTH_COOKIE_DOMAIN: 'baudeberries.com',
     PUBLIC_API_URL: apiBaseUrl,
     PUBLIC_SITE_URL: 'https://www.baudeberries.com',
     EMAIL_FROM: 'Baú de Berries <contato@baudeberries.com>',

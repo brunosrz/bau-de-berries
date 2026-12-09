@@ -1,0 +1,25 @@
+{
+  "name": "@baudeberries/types",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./graphql": "./src/graphql/generated.ts"
+  },
+  "scripts": {
+    "codegen": "graphql-codegen --config codegen.ts && prettier --write src/graphql/generated.ts",
+    "graphql:check": "pnpm codegen && git diff --exit-code -- src/graphql/generated.ts",
+    "build": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "oxlint --deny-warnings src",
+    "check": "prettier --check src codegen.ts tsconfig.json package.json"
+  },
+  "devDependencies": {
+    "@graphql-codegen/cli": "^8.0.0",
+    "@graphql-codegen/typescript": "^7.0.1",
+    "@graphql-codegen/typescript-operations": "^7.0.4",
+    "graphql": "^17.1.0",
+    "oxlint": "^1.96.0",
+    "prettier": "^3.10.1",
+    "typescript": "^7.0.2"
+  }
+}

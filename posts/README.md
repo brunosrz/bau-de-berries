@@ -15,5 +15,5 @@ Cada post tem seu próprio markdown com a legenda completa:
 [quem-somos.md](quem-somos.md).
 
 Em todas as artes, o baú é o oficial do projeto
-(`public/bau-tesouro-frutas-moedas.png`), sempre aberto, com moedas Belly,
+(`apps/web/public/bau-tesouro-frutas-moedas.png`), sempre aberto, com moedas Belly,
 bagas/Berries e Akuma no Mi, como easter egg pequeno e discreto.

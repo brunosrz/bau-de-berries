@@ -90,6 +90,8 @@ const worker = spawn(
     '--local',
     '--var',
     'SITE_ADMIN_EMAIL:admin@example.test',
+    '--var',
+    'AUTH_COOKIE_DOMAIN:baudeberries.com',
   ],
   { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' },
 );
@@ -492,6 +494,38 @@ async function main() {
       `Email confirmation did not verify the registered address: ${emailVerification.status} ${emailVerification.headers.get('location')} ${emailVerificationBody}\n${workerOutput.slice(-3_000)}`,
     );
   }
+  const confirmedEmailCookie = emailVerification.headers
+    .get('set-cookie')
+    ?.split(';', 1)[0];
+  if (!confirmedEmailCookie?.startsWith('forum_session=')) {
+    throw new Error(
+      'Email confirmation did not create an authenticated session',
+    );
+  }
+  const confirmationSetCookie =
+    emailVerification.headers.get('set-cookie') ?? '';
+  if (
+    !confirmationSetCookie.includes('Domain=baudeberries.com') ||
+    !/forum_session=;[^,]*Max-Age=0/.test(confirmationSetCookie)
+  ) {
+    throw new Error(
+      'Email confirmation did not migrate the session to the shared site domain',
+    );
+  }
+  const confirmedEmailSession = await fetch(`${baseUrl}/auth/session`, {
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: confirmedEmailCookie,
+    },
+  });
+  const confirmedEmailSessionBody = await confirmedEmailSession.json();
+  if (
+    confirmedEmailSession.status !== 200 ||
+    confirmedEmailSessionBody.account?.displayName !== 'Pessoa E-mail' ||
+    !confirmedEmailSessionBody.csrfToken
+  ) {
+    throw new Error('Email confirmation did not sign in the new account');
+  }
   const replayedVerification = await fetch(
     emailRegistration.body.localVerifyUrl,
     {
@@ -568,6 +602,12 @@ async function main() {
     emailLogin.body.account?.displayName !== 'Pessoa E-mail' ||
     !emailLogin.body.csrfToken ||
     !emailCookie?.startsWith('forum_session=') ||
+    !emailLogin.response.headers
+      .get('set-cookie')
+      ?.includes('Domain=baudeberries.com') ||
+    !/forum_session=;[^,]*Max-Age=0/.test(
+      emailLogin.response.headers.get('set-cookie') ?? '',
+    ) ||
     !emailLogin.response.headers.get('set-cookie')?.includes('Path=/;')
   ) {
     throw new Error('Verified email/password login failed');
@@ -665,7 +705,10 @@ async function main() {
     throw new Error('Forum accepted an image above the 5 MiB limit');
   }
   const imageBytes = await readFile(
-    new URL('../../public/images/platform/forum-feedback.png', import.meta.url),
+    new URL(
+      '../../apps/web/public/images/platform/forum-feedback.png',
+      import.meta.url,
+    ),
   );
   const validImageForm = new FormData();
   validImageForm.set(
@@ -1008,7 +1051,15 @@ async function main() {
       'X-CSRF-Token': bobSession.csrfToken,
     },
   });
-  if (logout.status !== 200) throw new Error('Bob logout failed');
+  if (
+    logout.status !== 200 ||
+    !logout.headers.get('set-cookie')?.includes('Domain=baudeberries.com') ||
+    !logout.headers.get('set-cookie')?.includes('Max-Age=0')
+  ) {
+    throw new Error(
+      'Bob logout did not revoke and expire the shared session cookie',
+    );
+  }
   const postAfterLogout = await jsonRequest(
     '/forum/posts',
     { title: 'Post após logout', bodyMarkdown: 'Não deve publicar' },
