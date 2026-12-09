@@ -87,7 +87,7 @@
   "forum_email_network_error": "Não foi possível conectar à API do fórum. Verifique sua conexão e tente novamente.",
   "forum_email_rate_limit": "Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente novamente.",
   "forum_email_register": "Criar conta e enviar confirmação",
-  "forum_email_sent": "Se este endereço puder ser cadastrado, enviaremos um e-mail de confirmação. Se você já tem uma conta, entre por aqui.",
+  "forum_email_sent": "Se os dados permitirem criar a conta, enviamos um e-mail de confirmação. Confira sua caixa de entrada e spam e abra o link para confirmar o endereço e ativar sua conta. Se o e-mail não chegar, tente novamente mais tarde ou fale com o suporte.",
   "forum_email_service_error": "O serviço de autenticação está indisponível agora. Tente novamente mais tarde.",
   "forum_email_terms_error": "Aceite os Termos de Uso vigentes antes de criar a conta.",
   "forum_email_terms_required": "Aceite os Termos de Uso para criar a conta.",

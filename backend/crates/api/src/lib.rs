@@ -16,13 +16,39 @@ pub(crate) fn resend_confirmation_payload(
     recipient: &str,
     subject: &str,
     text: &str,
+    html: &str,
 ) -> serde_json::Value {
     serde_json::json!({
         "from": from,
         "to": [recipient],
         "subject": subject,
         "text": text,
+        "html": html,
     })
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn confirmation_email_html(body_template: &str, verify_url: &str) -> String {
+    let body = escape_email_html(body_template);
+    let url = escape_email_html(verify_url);
+    let link = format!("<a href=\"{url}\">{url}</a>");
+    let body = body
+        .replace("{verificationUrl}", &link)
+        .replace('\n', "<br>");
+
+    format!(
+        "<!doctype html><html lang=\"pt-BR\"><body style=\"margin:0;background:#090909;color:#f5f5f5;font-family:Arial,sans-serif\"><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\"><tr><td align=\"center\" style=\"padding:32px 16px\"><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"max-width:560px;background:#111;border:1px solid #292929;border-radius:16px\"><tr><td style=\"padding:28px\"><img src=\"https://www.baudeberries.com/favicon-192x192.png\" width=\"48\" height=\"48\" alt=\"Baú de Berries\" style=\"display:block;border:0;border-radius:12px\"><h1 style=\"font-size:22px;line-height:1.3;margin:20px 0 12px\">Baú de Berries</h1><p style=\"font-size:16px;line-height:1.7;margin:0\">{body}</p></td></tr></table></td></tr></table></body></html>"
+    )
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn escape_email_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -32,7 +58,7 @@ pub(crate) fn resend_request_succeeded(status: u16) -> bool {
 
 #[cfg(test)]
 mod resend_tests {
-    use super::{resend_confirmation_payload, resend_request_succeeded};
+    use super::{confirmation_email_html, resend_confirmation_payload, resend_request_succeeded};
 
     #[test]
     fn confirmation_payload_targets_only_the_recipient_as_plain_text() {
@@ -41,6 +67,7 @@ mod resend_tests {
             "person@example.com",
             "Confirme seu e-mail",
             "Acesse https://example.com/verify?token=opaque",
+            "<p>Confirme: {verificationUrl}</p>",
         );
 
         assert_eq!(payload["from"], "Baú de Berries <contato@baudeberries.com>");
@@ -50,7 +77,20 @@ mod resend_tests {
             payload["text"],
             "Acesse https://example.com/verify?token=opaque"
         );
-        assert!(payload.get("html").is_none());
+        assert_eq!(payload["html"], "<p>Confirme: {verificationUrl}</p>");
+    }
+
+    #[test]
+    fn confirmation_email_html_brands_and_escapes_untrusted_content() {
+        let html = confirmation_email_html(
+            "Clique em {verificationUrl}\n<script>alert(1)</script>",
+            "https://api-preview.baudeberries.com/pr-28/auth/email/verify?token=a&b",
+        );
+
+        assert!(html.contains("https://www.baudeberries.com/favicon-192x192.png"));
+        assert!(html.contains("<a href=\"https://api-preview.baudeberries.com/pr-28/auth/email/verify?token=a&amp;b\">"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
     }
 
     #[test]

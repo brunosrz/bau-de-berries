@@ -62,7 +62,9 @@ function ForumPage() {
   const queryClient = useQueryClient();
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const [emailResult, setEmailResult] = useState<string | null>(null);
+  const [emailResult, setEmailResult] = useState<{
+    localVerifyUrl: string | null;
+  } | null>(null);
   const [emailMode, setEmailMode] = useState<'login' | 'register'>('login');
   const [showPassword, setShowPassword] = useState(false);
   const [showPasswordConfirmation, setShowPasswordConfirmation] =
@@ -95,7 +97,8 @@ function ForumPage() {
   });
   const emailRegister = useMutation({
     mutationFn: registerEmailForumAccount,
-    onSuccess: ({ localVerifyUrl }) => setEmailResult(localVerifyUrl),
+    onMutate: () => setEmailResult(null),
+    onSuccess: (result) => setEmailResult(result),
   });
   const emailPasswordLogin = useMutation({
     mutationFn: loginEmailForumAccount,
@@ -467,14 +470,21 @@ function ForumPage() {
                 </p>
               ) : null}
               {emailResult ? (
-                <p role="status" className="mt-3 text-sm text-emerald-200">
-                  {m.forum_email_sent()}{' '}
-                  {import.meta.env.DEV ? (
-                    <a className="underline" href={emailResult}>
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mt-4 rounded-xl border border-emerald-200/20 bg-emerald-200/[.06] p-4 text-sm leading-6 text-emerald-100"
+                >
+                  <p>{m.forum_email_sent()}</p>
+                  {import.meta.env.DEV && emailResult.localVerifyUrl ? (
+                    <a
+                      className="mt-2 inline-block underline"
+                      href={emailResult.localVerifyUrl}
+                    >
                       {m.forum_email_test_link()}
                     </a>
                   ) : null}
-                </p>
+                </div>
               ) : null}
             </div>
           )}

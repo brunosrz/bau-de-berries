@@ -87,7 +87,7 @@
   "forum_email_network_error": "We could not connect to the forum API. Check your connection and try again.",
   "forum_email_rate_limit": "Too many attempts in a short time. Wait a few minutes and try again.",
   "forum_email_register": "Create account and send confirmation",
-  "forum_email_sent": "If this address can be registered, a confirmation email has been sent. If you already have an account, sign in instead.",
+  "forum_email_sent": "If the details allow an account to be created, we sent a confirmation email. Check your inbox and spam folder, then open the link to confirm your address and activate your account. If the email does not arrive, try again later or contact support.",
   "forum_email_service_error": "The authentication service is unavailable right now. Please try again later.",
   "forum_email_terms_error": "Accept the current Terms of Use before creating an account.",
   "forum_email_terms_required": "Accept the Terms of Use to create the account.",

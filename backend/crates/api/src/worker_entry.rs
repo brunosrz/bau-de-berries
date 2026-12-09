@@ -1,6 +1,6 @@
 use crate::forum_auth::{hash_password, normalize_email, verify_password};
 use crate::origin_is_allowed;
-use crate::{resend_confirmation_payload, resend_request_succeeded};
+use crate::{confirmation_email_html, resend_confirmation_payload, resend_request_succeeded};
 use async_graphql::Request as GraphqlRequest;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
@@ -1143,13 +1143,14 @@ async fn send_email_confirmation(
     let from = env.var("EMAIL_FROM")?.to_string();
     let api_key = env.secret("RESEND_API_KEY")?.to_string();
     let text = body_template.replace("{verificationUrl}", verify_url);
+    let html = confirmation_email_html(body_template, verify_url);
     let headers = worker::Headers::new();
     headers.set("Accept", "application/json")?;
     headers.set("Authorization", &format!("Bearer {api_key}"))?;
     headers.set("Content-Type", "application/json")?;
     headers.set("Idempotency-Key", &hash_token(verify_url))?;
 
-    let body = resend_confirmation_payload(&from, recipient, subject, &text);
+    let body = resend_confirmation_payload(&from, recipient, subject, &text, &html);
     let mut init = worker::RequestInit::new();
     init.with_method(Method::Post)
         .with_headers(headers)
