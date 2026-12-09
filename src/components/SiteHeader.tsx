@@ -13,13 +13,20 @@ type SitePath =
   | '/roadmap'
   | '/gallery'
   | '/contributions'
-  | '/privacy';
+  | '/privacy'
+  | '/terms';
 
 type SiteHeaderProps = {
   activePath: SitePath;
+  onForumLoginClick?: () => void;
+  onForumRegisterClick?: () => void;
 };
 
-export function SiteHeader({ activePath }: SiteHeaderProps) {
+export function SiteHeader({
+  activePath,
+  onForumLoginClick,
+  onForumRegisterClick,
+}: SiteHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const locale = getLocale();
   const nextLocale = locale === 'pt' ? 'en' : 'pt';
@@ -72,6 +79,24 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
           locale={locale}
           nextLocale={nextLocale}
         />
+        {activePath === '/forum' ? (
+          <div className="flex items-center gap-2">
+            <a
+              href={`${localizeHref('/forum')}#forum-auth`}
+              onClick={onForumLoginClick}
+              className="rounded-full border border-white/20 px-3 py-2 text-sm text-white/80 hover:border-sky-300 hover:text-white"
+            >
+              {m.forum_header_login()}
+            </a>
+            <a
+              href={`${localizeHref('/forum')}?signup=1#forum-auth`}
+              onClick={onForumRegisterClick}
+              className="rounded-full bg-white px-3 py-2 text-sm font-semibold text-zinc-950"
+            >
+              {m.forum_header_register()}
+            </a>
+          </div>
+        ) : null}
       </nav>
 
       <div className="flex shrink-0 items-center gap-2 lg:hidden">
@@ -113,6 +138,30 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
             {link.label}
           </a>
         ))}
+        {activePath === '/forum' ? (
+          <div className="grid grid-cols-2 gap-2 border-t border-white/10 pt-2">
+            <a
+              href={`${localizeHref('/forum')}#forum-auth`}
+              onClick={() => {
+                onForumLoginClick?.();
+                setMenuOpen(false);
+              }}
+              className="rounded-xl border border-white/15 px-4 py-3 text-center text-sm text-white"
+            >
+              {m.forum_header_login()}
+            </a>
+            <a
+              href={`${localizeHref('/forum')}?signup=1#forum-auth`}
+              onClick={() => {
+                onForumRegisterClick?.();
+                setMenuOpen(false);
+              }}
+              className="rounded-xl bg-white px-4 py-3 text-center text-sm font-semibold text-zinc-950"
+            >
+              {m.forum_header_register()}
+            </a>
+          </div>
+        ) : null}
       </nav>
     </header>
   );

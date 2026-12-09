@@ -1,11 +1,11 @@
 # Arquitetura da plataforma
 
-Este documento registra decisões confirmadas e limites da fundação. As funcionalidades de produto continuam em issues próprias; esta base não habilita login, publicação, moderação, catálogo ou pagamentos.
+Este documento registra decisões confirmadas e limites da fundação. A issue do fórum habilita leitura pública de posts; login, comentários, publicação autenticada e moderação automatizada ainda precisam de implementação própria.
 
 ## Decisões confirmadas
 
 - Todo o backend de produto será Rust; TypeScript permanece no frontend React/TanStack.
-- GraphQL é a API de produto. Não haverá API REST de recursos em paralelo. Redirecionamentos OAuth e transferência binária para storage são fronteiras de protocolo, não APIs de produto.
+- GraphQL é a API principal de produto. O feed público somente de leitura usa GET `/forum/posts`: `async-graphql` exige futures `Send` nos resolvers, enquanto os futures D1 do `workers-rs` são `!Send` no target WASM. Não foi possível acessar D1 por um resolver assíncrono GraphQL sem violar esse contrato; a rota GET mantém paginação cursor-based e a fronteira segue tipada no Rust.
 - A API é um serviço modular em Cloudflare Workers com `workers-rs` e WebAssembly. A prova local verifica execução GraphQL e bindings D1/R2 por meio do Wrangler.
 - Cloudflare D1 é o banco relacional inicial, acessado pelo binding do Worker e por migrations versionadas. Não usar a API administrativa de D1 em consultas de produto.
 - Cloudflare R2 é o storage inicial, acessado por um adaptador Rust. Chaves, autorização e validação ficam no backend; considerar diferenças de fornecedor caso haja uma migração futura para S3.
@@ -14,7 +14,7 @@ Este documento registra decisões confirmadas e limites da fundação. As funcio
 
 ## API e controles
 
-A implementação atual é `async-graphql` no Worker. O schema configura profundidade máxima 8 e complexidade máxima 100; o transporte limita corpo a 64 KiB, aceita somente POST JSON (e OPTIONS para CORS), define origens explicitamente e usa rate limiter Cloudflare no ambiente de produção. O endpoint não habilita subscription. A mutation `echo` é uma operação de demonstração limitada a 256 bytes, não um recurso de produto.
+A implementação GraphQL atual é `async-graphql` no Worker. O schema configura profundidade máxima 8 e complexidade máxima 100; o transporte limita corpo a 64 KiB, aceita somente POST JSON (e OPTIONS para CORS), define origens explicitamente e usa rate limiter Cloudflare no ambiente de produção. O endpoint não habilita subscription. A mutation `echo` é uma operação de demonstração limitada a 256 bytes, não um recurso de produto. O GET `/forum/posts` aceita 1–10 registros (5 por padrão), rejeita cursor malformado com erro estável, consulta somente posts `published` e usa ordenação/cursor por `published_at, id`; respostas públicas podem ser armazenadas por 30 segundos no navegador e 60 segundos na edge.
 
 Queries e mutations protegidas devem autenticar e autorizar cada operação no servidor quando os fluxos correspondentes forem implementados. Tipos gerados não substituem validação semântica. A query técnica `backendModules` demonstra paginação cursor-based opaca e estável, com limite máximo de 25 itens. Operações caras precisam de limites de recursos e tratamento de duração apropriado ao limite de CPU do Worker; o Cloudflare D1 também limita a execução de cada `batch` a 30 segundos. O Worker HTTP não impõe timeout geral de parede; futuros resolvers que chamem serviços externos devem definir timeout e cancelamento explícitos. O payload e a complexidade são limites da fundação, não substitutos desses controles por resolver.
 

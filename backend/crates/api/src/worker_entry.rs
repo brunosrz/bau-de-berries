@@ -1,12 +1,25 @@
+use crate::forum_auth::{hash_password, normalize_email, verify_password};
 use crate::origin_is_allowed;
+use crate::{confirmation_email_html, resend_confirmation_payload, resend_request_succeeded};
 use async_graphql::Request as GraphqlRequest;
-use serde::Serialize;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use worker::{Context, Env, Method, Request, Response, Result};
 
 const GRAPHQL_PATH: &str = "/graphql";
+const FORUM_POSTS_PATH: &str = "/forum/posts";
+const FORUM_MEDIA_PATH: &str = "/forum/media";
+const AUTH_SESSION_PATH: &str = "/auth/session";
+const LOCAL_TEST_SESSION_PATH: &str = "/__local/test-session";
+const AUTH_COOKIE: &str = "forum_session";
+const SESSION_SECONDS: usize = 2_592_000;
+const MAX_FORUM_WRITE_BYTES: usize = 16 * 1024;
+const MAX_FORUM_MEDIA_BYTES: usize = 5 * 1024 * 1024;
 const LOCAL_BINDINGS_PATH: &str = "/__local/bindings";
 const LOCAL_OPERATIONS_PATH: &str = "/__local/operations";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
+const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
 #[derive(Serialize)]
 struct LocalOperationsProbe {
@@ -18,15 +31,267 @@ struct PublicError {
     error: &'static str,
 }
 
+#[derive(Deserialize)]
+struct ForumQuery {
+    first: Option<i32>,
+    after: Option<String>,
+    q: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all(serialize = "camelCase", deserialize = "snake_case"))]
+struct ForumPostRecord {
+    id: String,
+    title: String,
+    body_markdown: String,
+    author_display_name: String,
+    author_avatar_url: Option<String>,
+    project_url: Option<String>,
+    published_at: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumPostsPage {
+    nodes: Vec<ForumPostRecord>,
+    page_info: ForumPageInfo,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumPageInfo {
+    has_next_page: bool,
+    end_cursor: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ForumPageError {
+    error: &'static str,
+    code: &'static str,
+}
+
+#[derive(Deserialize)]
+struct LocalSessionInput {
+    account: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EmailLoginInput {
+    email: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EmailRegisterInput {
+    email: String,
+    password: String,
+    display_name: String,
+    confirmation_subject: String,
+    confirmation_body: String,
+    #[serde(default)]
+    terms_accepted: bool,
+    #[serde(default)]
+    terms_version: String,
+    #[serde(rename = "ageConfirmed")]
+    age_confirmed: bool,
+}
+
+#[derive(Deserialize)]
+struct EmailVerifyQuery {
+    token: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct EmailCredentialRecord {
+    id: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    password_hash: String,
+    email_verified_at: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionResponse {
+    account: Option<SessionAccount>,
+    csrf_token: Option<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionAccount {
+    id: String,
+    display_name: String,
+    avatar_url: Option<String>,
+}
+
+struct AuthenticatedUser {
+    account: SessionAccount,
+    csrf_token: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreatePostInput {
+    title: String,
+    body_markdown: String,
+    project_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateCommentInput {
+    body_markdown: String,
+}
+
+#[derive(Deserialize)]
+struct CreateReportInput {
+    reason: String,
+}
+
+#[derive(Serialize)]
+struct CreatedId {
+    id: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all(serialize = "camelCase", deserialize = "snake_case"))]
+struct ForumCommentRecord {
+    id: String,
+    post_id: String,
+    body_markdown: String,
+    author_display_name: String,
+    author_avatar_url: Option<String>,
+    created_at: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumMediaRecord {
+    id: String,
+    original_name: String,
+    content_type: String,
+    byte_size: i64,
+    sha256: String,
+    url: String,
+    created_at: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumMediaUploadResponse {
+    id: String,
+    original_name: String,
+    content_type: String,
+    byte_size: usize,
+    sha256: String,
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct ForumMediaObjectRecord {
+    owner_account_id: String,
+    object_key: String,
+    content_type: String,
+    sha256: String,
+    published_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ForumMediaListRecord {
+    id: String,
+    original_name: String,
+    content_type: String,
+    byte_size: i64,
+    sha256: String,
+    created_at: String,
+}
+
+#[derive(Serialize)]
+struct ForumApiError {
+    error: &'static str,
+    code: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum OAuthProvider {
+    Google,
+    Github,
+}
+
+impl OAuthProvider {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Github => "github",
+        }
+    }
+
+    fn from_path(path: &str, suffix: &str) -> Option<Self> {
+        match path {
+            "/auth/google/start" if suffix == "start" => Some(Self::Google),
+            "/auth/github/start" if suffix == "start" => Some(Self::Github),
+            "/auth/google/callback" if suffix == "callback" => Some(Self::Google),
+            "/auth/github/callback" if suffix == "callback" => Some(Self::Github),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct OAuthCallback {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OAuthStateRecord {
+    provider: String,
+    code_verifier: String,
+    terms_version: String,
+}
+
+#[derive(Deserialize)]
+struct OAuthTokenResponse {
+    access_token: String,
+}
+
+#[derive(Deserialize)]
+struct GoogleProfile {
+    sub: String,
+    name: Option<String>,
+    picture: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GithubProfile {
+    id: i64,
+    login: String,
+    name: Option<String>,
+    avatar_url: Option<String>,
+}
+
 #[worker::event(fetch)]
 pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<Response> {
     let request_path = request.url()?.path().to_owned();
-    let preview_prefix = env
-        .var("PREVIEW_PATH_PREFIX")
-        .map(|value| value.to_string())
-        .unwrap_or_default();
-    let Some(path) = crate::strip_preview_path_prefix(&request_path, &preview_prefix) else {
-        return Response::error("not found", 404);
+    let path = if env
+        .var("APP_ENV")
+        .is_ok_and(|value| value.to_string() == "preview")
+    {
+        let prefix = env
+            .var("PREVIEW_PATH_PREFIX")
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        match crate::normalize_preview_path(&request_path, &prefix) {
+            Some(path) => path.to_owned(),
+            None => return Response::error("not found", 404),
+        }
+    } else {
+        request_path
     };
     if path == LOCAL_OPERATIONS_PATH {
         if !is_local(&env) {
@@ -55,6 +320,132 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             Err(error) => Response::from_json(&PublicError { error })
                 .map(|response| response.with_status(500)),
         };
+    }
+    if let Some(provider) = OAuthProvider::from_path(&path, "start") {
+        return start_oauth(request, &env, provider).await;
+    }
+    if let Some(provider) = OAuthProvider::from_path(&path, "callback") {
+        return finish_oauth(request, &env, provider).await;
+    }
+    if path == "/auth/email/register" {
+        return register_email_account(request, &env).await;
+    }
+    if path == "/auth/email/login" {
+        return login_email_account(request, &env).await;
+    }
+    if path == "/auth/email/verify" {
+        return verify_email_login(request, &env).await;
+    }
+    if path == AUTH_SESSION_PATH {
+        return handle_auth_session(request, &env).await;
+    }
+    if path == LOCAL_TEST_SESSION_PATH {
+        return handle_local_test_session(request, &env).await;
+    }
+    if path == "/auth/logout" {
+        return handle_logout(request, &env).await;
+    }
+    if path == FORUM_MEDIA_PATH {
+        return match request.method() {
+            Method::Get => handle_list_forum_media(request, &env).await,
+            Method::Post | Method::Options => handle_upload_forum_media(request, &env).await,
+            _ => Response::error("method not allowed", 405),
+        };
+    }
+    if let Some(media_id) = path.strip_prefix("/forum/media/") {
+        if !media_id.is_empty() && !media_id.contains('/') {
+            return handle_get_forum_media(request, &env, media_id).await;
+        }
+    }
+    if path == FORUM_POSTS_PATH && request.method() == Method::Post {
+        return handle_create_post(request, &env).await;
+    }
+    if let Some((post_id, action)) = parse_forum_subresource_path(&path) {
+        return match action {
+            "comments" if request.method() == Method::Get => {
+                handle_list_comments(request, &env, &post_id).await
+            }
+            "comments" if request.method() == Method::Options => {
+                handle_create_comment(request, &env, &post_id).await
+            }
+            "comments" if request.method() == Method::Post => {
+                handle_create_comment(request, &env, &post_id).await
+            }
+            "report" if request.method() == Method::Options => {
+                handle_create_report(request, &env, &post_id).await
+            }
+            "report" if request.method() == Method::Post => {
+                handle_create_report(request, &env, &post_id).await
+            }
+            _ => Response::error("method not allowed", 405),
+        };
+    }
+    if path == FORUM_POSTS_PATH {
+        let allowed_origins = env
+            .var("ALLOWED_ORIGINS")
+            .map(|value| value.to_string())
+            .unwrap_or_default();
+        let origin = request.headers().get("Origin")?;
+        if !origin_is_allowed(origin.as_deref(), &allowed_origins) {
+            return response_with_cors(
+                Response::error("origin not allowed", 403)?,
+                origin.as_deref(),
+            );
+        }
+        if request.method() == Method::Options {
+            return api_preflight(origin.as_deref(), "GET, POST, OPTIONS");
+        }
+        if request.method() != Method::Get {
+            return response_with_cors(
+                Response::error("method not allowed", 405)?,
+                origin.as_deref(),
+            );
+        }
+        if !is_local(&env) && !rate_limit_allowed(&request, &env).await {
+            return response_with_cors(
+                Response::from_json(&PublicError {
+                    error: "limite de requisições excedido",
+                })?
+                .with_status(429),
+                origin.as_deref(),
+            );
+        }
+        let query = match request.query::<ForumQuery>() {
+            Ok(query) => query,
+            Err(_) => {
+                return response_with_cors(
+                    Response::from_json(&ForumPageError {
+                        error: "parâmetros inválidos",
+                        code: "INVALID_PAGINATION",
+                    })?
+                    .with_status(400),
+                    origin.as_deref(),
+                );
+            }
+        };
+        let mut response = match load_forum_posts(&env, query).await {
+            Ok(page) => Response::from_json(&page)?,
+            Err(ForumLoadError::InvalidPagination) => Response::from_json(&ForumPageError {
+                error: "parâmetros de paginação inválidos",
+                code: "INVALID_PAGINATION",
+            })?
+            .with_status(400),
+            Err(ForumLoadError::Storage) => Response::from_json(&PublicError {
+                error: "não foi possível carregar as publicações",
+            })?
+            .with_status(500),
+        };
+        set_cors_headers(&mut response, origin.as_deref())?;
+        let cache_control = if (200..300).contains(&response.status_code()) {
+            "public, max-age=30, s-maxage=60"
+        } else {
+            "no-store"
+        };
+        response.headers_mut().set("Cache-Control", cache_control)?;
+        response
+            .headers_mut()
+            .set("X-Content-Type-Options", "nosniff")?;
+        return Ok(response);
     }
     if path != GRAPHQL_PATH {
         return Response::error("not found", 404);
@@ -164,6 +555,2093 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     Ok(response)
 }
 
+fn parse_forum_subresource_path(path: &str) -> Option<(String, &'static str)> {
+    let tail = path.strip_prefix("/forum/posts/")?;
+    let mut parts = tail.split('/');
+    let id = parts.next()?;
+    let action = parts.next()?;
+    if parts.next().is_some() || uuid::Uuid::parse_str(id).ok()?.to_string() != id {
+        return None;
+    }
+    let action = match action {
+        "comments" => "comments",
+        "report" => "report",
+        _ => return None,
+    };
+    Some((id.to_owned(), action))
+}
+
+#[derive(Deserialize)]
+struct OAuthStartQuery {
+    #[serde(rename = "ageConfirmed")]
+    age_confirmed: Option<String>,
+    #[serde(rename = "termsVersion")]
+    terms_version: Option<String>,
+}
+
+async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Result<Response> {
+    if request.method() != Method::Get {
+        return Response::error("method not allowed", 405);
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return Response::error("limite de requisições excedido", 429);
+    }
+    let query = match request.query::<OAuthStartQuery>() {
+        Ok(query)
+            if query.age_confirmed.as_deref() == Some("1")
+                && query.terms_version.as_deref() == Some(CURRENT_TERMS_VERSION) =>
+        {
+            query
+        }
+        _ => return oauth_failure_redirect(env),
+    };
+    let client_id_name = match provider {
+        OAuthProvider::Google => "GOOGLE_OAUTH_CLIENT_ID",
+        OAuthProvider::Github => "GITHUB_OAUTH_CLIENT_ID",
+    };
+    let client_id = match env.var(client_id_name) {
+        Ok(value) if !value.to_string().trim().is_empty() => value.to_string(),
+        _ => return Response::error("autenticação não configurada", 503),
+    };
+    let api_base = match configured_base_url(env, "PUBLIC_API_URL") {
+        Ok(value) => value,
+        Err(_) => return Response::error("autenticação não configurada", 503),
+    };
+    let redirect_uri = format!("{api_base}/auth/{}/callback", provider.name());
+    let state = new_token();
+    let verifier = new_token();
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let state_hash = hash_token(&state);
+    let database = match env.d1("DB") {
+        Ok(database) => database,
+        Err(_) => return Response::error("serviço indisponível", 503),
+    };
+    let hash = worker::D1Type::Text(&state_hash);
+    let provider_name = worker::D1Type::Text(provider.name());
+    let code_verifier = worker::D1Type::Text(&verifier);
+    let terms_version = worker::D1Type::Text(CURRENT_TERMS_VERSION);
+    if database
+        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, expires_at) VALUES (?1, ?2, ?3, ?4, datetime('now', '+10 minutes'))")
+        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version])?
+        .run()
+        .await
+        .is_err()
+    {
+        return Response::error("serviço indisponível", 503);
+    }
+
+    let authorization_endpoint = match provider {
+        OAuthProvider::Google => "https://accounts.google.com/o/oauth2/v2/auth",
+        OAuthProvider::Github => "https://github.com/login/oauth/authorize",
+    };
+    let mut authorization_url = match worker::Url::parse(authorization_endpoint) {
+        Ok(url) => url,
+        Err(_) => return Response::error("autenticação indisponível", 503),
+    };
+    {
+        let mut parameters = authorization_url.query_pairs_mut();
+        parameters
+            .append_pair("client_id", &client_id)
+            .append_pair("redirect_uri", &redirect_uri)
+            .append_pair("response_type", "code")
+            .append_pair("state", &state)
+            .append_pair("code_challenge", &challenge)
+            .append_pair("code_challenge_method", "S256");
+        match provider {
+            OAuthProvider::Google => {
+                parameters
+                    .append_pair("scope", "openid profile")
+                    .append_pair("prompt", "select_account");
+            }
+            OAuthProvider::Github => {
+                parameters.append_pair("scope", "read:user");
+            }
+        }
+    }
+    let mut response = redirect_response(&authorization_url)?;
+    let cookie_name = oauth_state_cookie(provider);
+    response.headers_mut().append(
+        "Set-Cookie",
+        &format!(
+            "{cookie_name}={state}; HttpOnly; Secure; SameSite={}; Path=/auth; Max-Age=600",
+            session_cookie_same_site(env)
+        ),
+    )?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Result<Response> {
+    if request.method() != Method::Get {
+        return Response::error("method not allowed", 405);
+    }
+    let callback = match request.query::<OAuthCallback>() {
+        Ok(callback) => callback,
+        Err(_) => return oauth_failure_redirect(env),
+    };
+    if callback.error.is_some() {
+        return oauth_failure_redirect(env);
+    }
+    let (Some(state), Some(code)) = (callback.state.as_deref(), callback.code.as_deref()) else {
+        return oauth_failure_redirect(env);
+    };
+    let cookie_name = oauth_state_cookie(provider);
+    let Some(cookie_state) = cookie_value(&request, cookie_name)? else {
+        return oauth_failure_redirect(env);
+    };
+    if !constant_time_eq(state.as_bytes(), cookie_state.as_bytes()) {
+        return oauth_failure_redirect(env);
+    }
+    let database = match env.d1("DB") {
+        Ok(database) => database,
+        Err(_) => return oauth_failure_redirect(env),
+    };
+    let state_hash = hash_token(state);
+    let hash = worker::D1Type::Text(&state_hash);
+    let provider_name = worker::D1Type::Text(provider.name());
+    let state_record = database
+        .prepare("SELECT provider, code_verifier, terms_version FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
+        .bind_refs([&hash, &provider_name])?
+        .first::<OAuthStateRecord>(None)
+        .await?;
+    let Some(state_record) = state_record else {
+        return oauth_failure_redirect(env);
+    };
+    if state_record.provider != provider.name() {
+        return oauth_failure_redirect(env);
+    }
+    if state_record.terms_version != CURRENT_TERMS_VERSION {
+        return oauth_failure_redirect(env);
+    }
+    if database
+        .prepare("DELETE FROM forum_oauth_states WHERE state_hash = ?1")
+        .bind_refs([&hash])?
+        .run()
+        .await
+        .is_err()
+    {
+        return oauth_failure_redirect(env);
+    }
+
+    let profile = match exchange_oauth_code(env, provider, code, &state_record.code_verifier).await
+    {
+        Ok(profile) => profile,
+        Err(_) => return oauth_failure_redirect(env),
+    };
+    let account_id =
+        match persist_provider_account(&database, provider, profile, &state_record.terms_version)
+            .await
+        {
+            Ok(id) => id,
+            Err(_) => return oauth_failure_redirect(env),
+        };
+    let session_token = new_token();
+    let csrf_token = new_token();
+    if create_session(&database, &account_id, &session_token, &csrf_token)
+        .await
+        .is_err()
+    {
+        return oauth_failure_redirect(env);
+    }
+    let site_base = match configured_base_url(env, "PUBLIC_SITE_URL") {
+        Ok(url) => url,
+        Err(_) => return Response::error("autenticação não configurada", 503),
+    };
+    let mut redirect = match worker::Url::parse(&format!("{site_base}/forum?auth=success")) {
+        Ok(url) => url,
+        Err(_) => return Response::error("autenticação não configurada", 503),
+    };
+    redirect.set_fragment(None);
+    let mut response = redirect_response(&redirect)?;
+    response.headers_mut().append(
+        "Set-Cookie",
+        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)),
+    )?;
+    response.headers_mut().append(
+        "Set-Cookie",
+        &format!(
+            "{cookie_name}=; HttpOnly; Secure; SameSite={}; Path=/auth; Max-Age=0",
+            session_cookie_same_site(env)
+        ),
+    )?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn exchange_oauth_code(
+    env: &Env,
+    provider: OAuthProvider,
+    code: &str,
+    verifier: &str,
+) -> Result<(String, String, Option<String>)> {
+    let (client_id_key, secret_key) = match provider {
+        OAuthProvider::Google => ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"),
+        OAuthProvider::Github => ("GITHUB_OAUTH_CLIENT_ID", "GITHUB_OAUTH_CLIENT_SECRET"),
+    };
+    let client_id = env.var(client_id_key)?.to_string();
+    let client_secret = env.secret(secret_key)?.to_string();
+    let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
+    let redirect_uri = format!("{api_base}/auth/{}/callback", provider.name());
+    let token_endpoint = match provider {
+        OAuthProvider::Google => "https://oauth2.googleapis.com/token",
+        OAuthProvider::Github => "https://github.com/login/oauth/access_token",
+    };
+    let mut form_url = worker::Url::parse("https://localhost")
+        .map_err(|_| worker::Error::RustError("OAuth URL inválida".to_owned()))?;
+    {
+        let mut form = form_url.query_pairs_mut();
+        form.append_pair("client_id", &client_id)
+            .append_pair("client_secret", &client_secret)
+            .append_pair("code", code)
+            .append_pair("code_verifier", verifier)
+            .append_pair("redirect_uri", &redirect_uri)
+            .append_pair("grant_type", "authorization_code");
+    }
+    let body = form_url.query().unwrap_or_default().to_owned();
+    let headers = worker::Headers::new();
+    headers.set("Accept", "application/json")?;
+    headers.set("Content-Type", "application/x-www-form-urlencoded")?;
+    let mut init = worker::RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(worker::wasm_bindgen::JsValue::from_str(&body)));
+    let token_request = Request::new_with_init(token_endpoint, &init)?;
+    let mut token_response = worker::Fetch::Request(token_request).send().await?;
+    if !(200..300).contains(&token_response.status_code()) {
+        return Err(worker::Error::RustError(
+            "OAuth token exchange failed".to_owned(),
+        ));
+    }
+    let token = token_response.json::<OAuthTokenResponse>().await?;
+    let (profile_endpoint, user_agent) = match provider {
+        OAuthProvider::Google => ("https://openidconnect.googleapis.com/v1/userinfo", None),
+        OAuthProvider::Github => (
+            "https://api.github.com/user",
+            Some("BaudeDeBerriesForum/1.0"),
+        ),
+    };
+    let profile_headers = worker::Headers::new();
+    profile_headers.set("Accept", "application/json")?;
+    profile_headers.set("Authorization", &format!("Bearer {}", token.access_token))?;
+    if let Some(user_agent) = user_agent {
+        profile_headers.set("User-Agent", user_agent)?;
+    }
+    let mut profile_init = worker::RequestInit::new();
+    profile_init.with_headers(profile_headers);
+    let profile_request = Request::new_with_init(profile_endpoint, &profile_init)?;
+    let mut profile_response = worker::Fetch::Request(profile_request).send().await?;
+    if !(200..300).contains(&profile_response.status_code()) {
+        return Err(worker::Error::RustError(
+            "OAuth user profile request failed".to_owned(),
+        ));
+    }
+    match provider {
+        OAuthProvider::Google => {
+            let profile = profile_response.json::<GoogleProfile>().await?;
+            let name = profile.name.unwrap_or_else(|| "Google member".to_owned());
+            Ok((profile.sub, name, profile.picture))
+        }
+        OAuthProvider::Github => {
+            let profile = profile_response.json::<GithubProfile>().await?;
+            let name = profile.name.unwrap_or(profile.login);
+            Ok((profile.id.to_string(), name, profile.avatar_url))
+        }
+    }
+}
+
+async fn persist_provider_account(
+    database: &worker::D1Database,
+    provider: OAuthProvider,
+    identity: (String, String, Option<String>),
+    terms_version: &str,
+) -> Result<String> {
+    let (subject, display_name, avatar_url) = identity;
+    let subject = if subject.len() <= 255 && !subject.is_empty() {
+        subject
+    } else {
+        return Err(worker::Error::RustError(
+            "OAuth subject inválido".to_owned(),
+        ));
+    };
+    let display_name = normalize_display_name(&display_name)
+        .ok_or_else(|| worker::Error::RustError("OAuth display name inválido".to_owned()))?;
+    let avatar_url = avatar_url.and_then(|value| normalize_avatar_url(&value));
+    let account_id = uuid::Uuid::new_v4().to_string();
+    let id = worker::D1Type::Text(&account_id);
+    let provider_name = worker::D1Type::Text(provider.name());
+    let provider_subject = worker::D1Type::Text(&subject);
+    let name = worker::D1Type::Text(&display_name);
+    let avatar = worker::D1Type::Text(avatar_url.as_deref().unwrap_or(""));
+    let terms_version = worker::D1Type::Text(terms_version);
+    database
+        .prepare("INSERT INTO forum_accounts (id, provider, provider_subject, display_name, avatar_url, age_attested_at, terms_version, terms_accepted_at) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), CURRENT_TIMESTAMP, ?6, CURRENT_TIMESTAMP) ON CONFLICT(provider, provider_subject) DO UPDATE SET display_name = excluded.display_name, avatar_url = excluded.avatar_url, terms_version = excluded.terms_version, terms_accepted_at = CURRENT_TIMESTAMP")
+        .bind_refs([&id, &provider_name, &provider_subject, &name, &avatar, &terms_version])?
+        .run()
+        .await?;
+    let account = database
+        .prepare("SELECT id FROM forum_accounts WHERE provider = ?1 AND provider_subject = ?2")
+        .bind_refs([&provider_name, &provider_subject])?
+        .first::<String>(Some("id"))
+        .await?
+        .ok_or_else(|| worker::Error::RustError("OAuth account missing".to_owned()))?;
+    Ok(account)
+}
+
+fn normalize_display_name(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() || value.chars().any(char::is_control) {
+        return None;
+    }
+    Some(value.chars().take(80).collect())
+}
+
+fn normalize_avatar_url(value: &str) -> Option<String> {
+    let url = worker::Url::parse(value).ok()?;
+    if url.scheme() != "https" || url.username() != "" || url.password().is_some() {
+        return None;
+    }
+    let host = url.host_str()?;
+    let allowed = host == "lh3.googleusercontent.com"
+        || host == "avatars.githubusercontent.com"
+        || host == "github.com";
+    allowed.then(|| url.to_string())
+}
+
+fn configured_base_url(env: &Env, variable: &str) -> Result<String> {
+    let raw = env.var(variable)?.to_string();
+    let url = worker::Url::parse(raw.trim())
+        .map_err(|_| worker::Error::RustError("OAuth URL inválida".to_owned()))?;
+    let preview_prefix = env
+        .var("PREVIEW_PATH_PREFIX")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let is_preview = env
+        .var("APP_ENV")
+        .is_ok_and(|value| value.to_string() == "preview");
+    let local = is_local(env)
+        && (url.host_str() == Some("localhost") || url.host_str() == Some("127.0.0.1"));
+    let preview_path = is_preview
+        && variable == "PUBLIC_API_URL"
+        && crate::normalize_preview_path(&preview_prefix, &preview_prefix) == Some("/")
+        && url.path() == preview_prefix;
+    if (url.scheme() != "https" && !(local && url.scheme() == "http"))
+        || url.host_str().is_none()
+        || url.username() != ""
+        || url.password().is_some()
+        || (url.path() != "/" && !preview_path)
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(worker::Error::RustError("OAuth URL inválida".to_owned()));
+    }
+    let origin = url.origin().ascii_serialization();
+    Ok(if preview_path {
+        format!("{origin}{preview_prefix}")
+    } else {
+        origin
+    })
+}
+
+fn session_cookie_same_site(env: &Env) -> &'static str {
+    if env
+        .var("APP_ENV")
+        .is_ok_and(|value| value.to_string() == "preview")
+    {
+        "None"
+    } else {
+        "Lax"
+    }
+}
+
+fn oauth_state_cookie(provider: OAuthProvider) -> &'static str {
+    match provider {
+        OAuthProvider::Google => "oauth_google_state",
+        OAuthProvider::Github => "oauth_github_state",
+    }
+}
+
+fn oauth_failure_redirect(env: &Env) -> Result<Response> {
+    let site_base = match configured_base_url(env, "PUBLIC_SITE_URL") {
+        Ok(url) => url,
+        Err(_) => return Response::error("autenticação indisponível", 503),
+    };
+    let target = worker::Url::parse(&format!("{site_base}/forum?auth=failed"))
+        .map_err(|_| worker::Error::RustError("OAuth redirect inválido".to_owned()))?;
+    let mut response = redirect_response(&target)?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn register_email_account(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    let allowed = env.var("ALLOWED_ORIGINS")?.to_string();
+    if !origin_is_allowed(origin.as_deref(), &allowed) {
+        return api_cors_response(
+            Response::error("origin not allowed", 403)?,
+            origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_cors_response(
+            Response::error("method not allowed", 405)?,
+            origin.as_deref(),
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > 2048 {
+        return api_cors_response(
+            Response::error("request body too large", 413)?,
+            origin.as_deref(),
+        );
+    }
+    let input = match serde_json::from_slice::<EmailRegisterInput>(&body) {
+        Ok(input) => input,
+        Err(_) => {
+            return api_cors_response(Response::error("invalid request", 400)?, origin.as_deref());
+        }
+    };
+    if !input.age_confirmed {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "AGE_CONFIRMATION_REQUIRED",
+            "confirmação de idade necessária",
+        );
+    }
+    if !input.terms_accepted || input.terms_version != CURRENT_TERMS_VERSION {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "TERMS_REQUIRED",
+            "aceite dos termos necessário",
+        );
+    }
+    let email = match normalize_email(&input.email) {
+        Some(email) => email,
+        None => {
+            return api_cors_response(Response::error("invalid email", 400)?, origin.as_deref());
+        }
+    };
+    let display_name = match normalize_display_name(&input.display_name) {
+        Some(name) => name,
+        None => return api_cors_response(Response::error("invalid name", 400)?, origin.as_deref()),
+    };
+    if !(12..=1024).contains(&input.password.len()) || input.password.chars().any(char::is_control)
+    {
+        return api_cors_response(Response::error("invalid password", 400)?, origin.as_deref());
+    }
+    if input.confirmation_subject.is_empty()
+        || input.confirmation_subject.len() > 160
+        || input.confirmation_subject.chars().any(char::is_control)
+        || input.confirmation_body.len() > 1000
+        || !input.confirmation_body.contains("{verificationUrl}")
+    {
+        return api_cors_response(
+            Response::error("invalid confirmation message", 400)?,
+            origin.as_deref(),
+        );
+    }
+    let database = env.d1("DB")?;
+    let account_id = uuid::Uuid::new_v4().to_string();
+    let id = worker::D1Type::Text(&account_id);
+    let provider = worker::D1Type::Text("email");
+    let subject = worker::D1Type::Text(&email);
+    let public_email = worker::D1Type::Text(&email);
+    let name = worker::D1Type::Text(&display_name);
+    let password_hash = hash_password(&input.password, &new_token());
+    let encoded_hash = worker::D1Type::Text(&password_hash);
+    let terms_version = worker::D1Type::Text(&input.terms_version);
+    let insert = database.prepare("INSERT INTO forum_accounts (id, provider, provider_subject, email, password_hash, email_verified_at, display_name, avatar_url, age_attested_at, terms_version, terms_accepted_at) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, NULL, CURRENT_TIMESTAMP, ?7, CURRENT_TIMESTAMP) ON CONFLICT(provider, provider_subject) DO UPDATE SET password_hash = excluded.password_hash, display_name = excluded.display_name, terms_version = excluded.terms_version, terms_accepted_at = CURRENT_TIMESTAMP WHERE forum_accounts.email_verified_at IS NULL")
+        .bind_refs([&id, &provider, &subject, &public_email, &encoded_hash, &name, &terms_version])?;
+    let insert_result = match insert.run().await {
+        Ok(result) => result,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                503,
+                "UNAVAILABLE",
+                "cadastro indisponível",
+            );
+        }
+    };
+    let account_changed = insert_result
+        .meta()?
+        .and_then(|meta| meta.changes)
+        .is_some_and(|changes| changes > 0);
+    if !account_changed {
+        // Keep the response generic for verified addresses to prevent account enumeration.
+        let mut response =
+            Response::from_json(&serde_json::json!({"ok": true, "localVerifyUrl": null}))?;
+        api_cors_headers(&mut response, origin.as_deref())?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        return Ok(response);
+    }
+    let token = new_token();
+    let token_hash = hash_token(&token);
+    let hash = worker::D1Type::Text(&token_hash);
+    let address = worker::D1Type::Text(&email);
+    database
+        .prepare(
+            "DELETE FROM forum_email_tokens WHERE email = ?1 OR expires_at <= CURRENT_TIMESTAMP",
+        )
+        .bind_refs([&address])?
+        .run()
+        .await?;
+    database.prepare("INSERT INTO forum_email_tokens (token_hash, email, display_name, expires_at) VALUES (?1, ?2, ?3, datetime('now', '+15 minutes'))")
+        .bind_refs([&hash, &address, &name])?.run().await?;
+    let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
+    let verify_url = format!("{api_base}/auth/email/verify?token={token}");
+    if is_local(env) {
+        let mut response =
+            Response::from_json(&serde_json::json!({"ok": true, "localVerifyUrl": verify_url}))?;
+        api_cors_headers(&mut response, origin.as_deref())?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        return Ok(response);
+    }
+    if send_email_confirmation(
+        env,
+        &email,
+        &verify_url,
+        &input.confirmation_subject,
+        &input.confirmation_body,
+    )
+    .await
+    .is_err()
+    {
+        return api_error(
+            origin.as_deref(),
+            503,
+            "EMAIL_DELIVERY_UNAVAILABLE",
+            "não foi possível entregar o e-mail de confirmação",
+        );
+    }
+    let mut response =
+        Response::from_json(&serde_json::json!({"ok": true, "localVerifyUrl": null}))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn send_email_confirmation(
+    env: &Env,
+    recipient: &str,
+    verify_url: &str,
+    subject: &str,
+    body_template: &str,
+) -> Result<()> {
+    let from = env.var("EMAIL_FROM")?.to_string();
+    let api_key = env.secret("RESEND_API_KEY")?.to_string();
+    let text = body_template.replace("{verificationUrl}", verify_url);
+    let html = confirmation_email_html(body_template, verify_url);
+    let headers = worker::Headers::new();
+    headers.set("Accept", "application/json")?;
+    headers.set("Authorization", &format!("Bearer {api_key}"))?;
+    headers.set("Content-Type", "application/json")?;
+    headers.set("Idempotency-Key", &hash_token(verify_url))?;
+
+    let body = resend_confirmation_payload(&from, recipient, subject, &text, &html);
+    let mut init = worker::RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(worker::wasm_bindgen::JsValue::from_str(
+            &body.to_string(),
+        )));
+    let request = Request::new_with_init("https://api.resend.com/emails", &init)?;
+    let response = worker::Fetch::Request(request).send().await?;
+    if !resend_request_succeeded(response.status_code()) {
+        return Err(worker::Error::RustError(format!(
+            "Resend rejected confirmation with status {}",
+            response.status_code()
+        )));
+    }
+    Ok(())
+}
+
+async fn login_email_account(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    let allowed = env.var("ALLOWED_ORIGINS")?.to_string();
+    if !origin_is_allowed(origin.as_deref(), &allowed) {
+        return api_cors_response(
+            Response::error("origin not allowed", 403)?,
+            origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_cors_response(
+            Response::error("method not allowed", 405)?,
+            origin.as_deref(),
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > 2048 {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "PAYLOAD_TOO_LARGE",
+            "corpo acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<EmailLoginInput>(&body) {
+        Ok(input) => input,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_INPUT",
+                "credenciais inválidas",
+            );
+        }
+    };
+    let Some(email) = normalize_email(&input.email) else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "INVALID_CREDENTIALS",
+            "e-mail ou senha inválidos",
+        );
+    };
+    if !(12..=1024).contains(&input.password.len()) {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "INVALID_CREDENTIALS",
+            "e-mail ou senha inválidos",
+        );
+    }
+    let database = env.d1("DB")?;
+    let provider = worker::D1Type::Text("email");
+    let subject = worker::D1Type::Text(&email);
+    let account = database.prepare("SELECT id, display_name, avatar_url, password_hash, email_verified_at FROM forum_accounts WHERE provider = ?1 AND provider_subject = ?2")
+        .bind_refs([&provider, &subject])?.first::<EmailCredentialRecord>(None).await?;
+    let Some(account) = account else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "INVALID_CREDENTIALS",
+            "e-mail ou senha inválidos",
+        );
+    };
+    if account.email_verified_at.is_none()
+        || !verify_password(&input.password, &account.password_hash)
+    {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "INVALID_CREDENTIALS",
+            "e-mail ou senha inválidos",
+        );
+    }
+    let session_token = new_token();
+    let csrf_token = new_token();
+    create_session(&database, &account.id, &session_token, &csrf_token).await?;
+    let mut response = Response::from_json(&SessionResponse {
+        account: Some(SessionAccount {
+            id: account.id,
+            display_name: account.display_name,
+            avatar_url: account.avatar_url,
+        }),
+        csrf_token: Some(csrf_token),
+    })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().append("Set-Cookie", &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)))?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
+    if request.method() != Method::Get {
+        return Response::error("method not allowed", 405);
+    }
+    let query = request
+        .query::<EmailVerifyQuery>()
+        .unwrap_or(EmailVerifyQuery { token: None });
+    let Some(token) = query
+        .token
+        .filter(|value| value.len() >= 32 && value.len() <= 128)
+    else {
+        return oauth_failure_redirect(env);
+    };
+    let database = env.d1("DB")?;
+    let token_hash = hash_token(&token);
+    let hash = worker::D1Type::Text(&token_hash);
+    let email = database.prepare("SELECT email FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
+        .bind_refs([&hash])?.first::<String>(Some("email")).await?;
+    let Some(email) = email else {
+        return oauth_failure_redirect(env);
+    };
+    let delete_result = database
+        .prepare("DELETE FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
+        .bind_refs([&hash])?
+        .run()
+        .await?;
+    if !delete_result
+        .meta()?
+        .and_then(|meta| meta.changes)
+        .is_some_and(|changes| changes == 1)
+    {
+        return oauth_failure_redirect(env);
+    }
+    let email = worker::D1Type::Text(&email);
+    database.prepare("UPDATE forum_accounts SET email_verified_at = CURRENT_TIMESTAMP WHERE provider = 'email' AND provider_subject = ?1 AND email_verified_at IS NULL")
+        .bind_refs([&email])?.run().await?;
+    let site_base = configured_base_url(env, "PUBLIC_SITE_URL")?;
+    let target = worker::Url::parse(&format!("{site_base}/forum?email=verified"))
+        .map_err(|_| worker::Error::RustError("URL inválida".to_owned()))?;
+    let mut response = redirect_response(&target)?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_local_test_session(mut request: Request, env: &Env) -> Result<Response> {
+    if !is_local(env) {
+        return Response::error("not found", 404);
+    }
+    let origin = request.headers().get("Origin")?;
+    let allowed_origins = env
+        .var("ALLOWED_ORIGINS")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    if !origin_is_allowed(origin.as_deref(), &allowed_origins) {
+        return api_cors_response(
+            Response::error("origin not allowed", 403)?,
+            origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_cors_response(
+            Response::error("method not allowed", 405)?,
+            origin.as_deref(),
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > 256 {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "PAYLOAD_TOO_LARGE",
+            "corpo acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<LocalSessionInput>(&body) {
+        Ok(input) => input,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_INPUT",
+                "conta de teste inválida",
+            );
+        }
+    };
+    let (subject, account_id, display_name) = match input.account.as_str() {
+        "alice" => (
+            "local:alice",
+            "00000000-0000-4000-8000-000000000101",
+            "Alice Teste",
+        ),
+        "bob" => (
+            "local:bob",
+            "00000000-0000-4000-8000-000000000102",
+            "Beto Teste",
+        ),
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_INPUT",
+                "conta de teste inválida",
+            );
+        }
+    };
+    let database = match env.d1("DB") {
+        Ok(database) => database,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "serviço indisponível",
+            );
+        }
+    };
+    let values = [
+        worker::D1Type::Text(account_id),
+        worker::D1Type::Text(subject),
+        worker::D1Type::Text(display_name),
+    ];
+    let statement = database
+        .prepare("INSERT INTO forum_accounts (id, provider, provider_subject, display_name, age_attested_at) VALUES (?1, 'local', ?2, ?3, CURRENT_TIMESTAMP) ON CONFLICT(provider, provider_subject) DO UPDATE SET display_name = excluded.display_name")
+        .bind_refs(values.iter());
+    let Ok(statement) = statement else {
+        return api_error(
+            origin.as_deref(),
+            500,
+            "INTERNAL_SERVER_ERROR",
+            "serviço indisponível",
+        );
+    };
+    if statement.run().await.is_err() {
+        return api_error(
+            origin.as_deref(),
+            500,
+            "INTERNAL_SERVER_ERROR",
+            "serviço indisponível",
+        );
+    }
+    let session_token = new_token();
+    let csrf_token = new_token();
+    if create_session(&database, account_id, &session_token, &csrf_token)
+        .await
+        .is_err()
+    {
+        return api_error(
+            origin.as_deref(),
+            500,
+            "INTERNAL_SERVER_ERROR",
+            "serviço indisponível",
+        );
+    }
+    let mut response = Response::from_json(&SessionResponse {
+        account: Some(SessionAccount {
+            id: account_id.to_owned(),
+            display_name: display_name.to_owned(),
+            avatar_url: None,
+        }),
+        csrf_token: Some(csrf_token),
+    })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().append(
+        "Set-Cookie",
+        &format!("{AUTH_COOKIE}={session_token}; HttpOnly; Secure; SameSite={}; Path=/; Max-Age={SESSION_SECONDS}", session_cookie_same_site(env)),
+    )?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_auth_session(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    let allowed_origins = env
+        .var("ALLOWED_ORIGINS")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    if !origin_is_allowed(origin.as_deref(), &allowed_origins) {
+        return api_cors_response(
+            Response::error("origin not allowed", 403)?,
+            origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_cors_response(
+            Response::error("method not allowed", 405)?,
+            origin.as_deref(),
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(user) => user,
+        Err(_) => None,
+    };
+    let mut response = Response::from_json(&SessionResponse {
+        account: user.as_ref().map(|value| value.account.clone()),
+        csrf_token: user.map(|value| value.csrf_token),
+    })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_logout(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    let allowed_origins = env
+        .var("ALLOWED_ORIGINS")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    if !origin_is_allowed(origin.as_deref(), &allowed_origins) {
+        return api_cors_response(
+            Response::error("origin not allowed", 403)?,
+            origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_cors_response(
+            Response::error("method not allowed", 405)?,
+            origin.as_deref(),
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para continuar",
+            );
+        }
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let Some(token) = cookie_value(&request, AUTH_COOKIE)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "UNAUTHENTICATED",
+            "entre na conta para continuar",
+        );
+    };
+    let database = match env.d1("DB") {
+        Ok(database) => database,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "serviço indisponível",
+            );
+        }
+    };
+    let token_hash = hash_token(&token);
+    if database
+        .prepare("DELETE FROM forum_sessions WHERE token_hash = ?1")
+        .bind_refs([&worker::D1Type::Text(&token_hash)])?
+        .run()
+        .await
+        .is_err()
+    {
+        return api_error(
+            origin.as_deref(),
+            500,
+            "INTERNAL_SERVER_ERROR",
+            "serviço indisponível",
+        );
+    }
+    let mut response = Response::from_json(&SessionResponse {
+        account: None,
+        csrf_token: None,
+    })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().append(
+        "Set-Cookie",
+        &format!(
+            "{AUTH_COOKIE}=; HttpOnly; Secure; SameSite={}; Path=/; Max-Age=0",
+            session_cookie_same_site(env)
+        ),
+    )?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_cors_response(
+            Response::error("origin not allowed", 403)?,
+            origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "envie JSON",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para publicar",
+            );
+        }
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > MAX_FORUM_WRITE_BYTES {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "PAYLOAD_TOO_LARGE",
+            "publicação acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<CreatePostInput>(&body) {
+        Ok(input) => input,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_INPUT",
+                "dados da publicação inválidos",
+            );
+        }
+    };
+    use crate::forum_domain::{validate_markdown, validate_project_url, validate_title};
+    if validate_title(&input.title).is_err()
+        || validate_markdown(&input.body_markdown, 10_000).is_err()
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_CONTENT",
+            "título e texto são obrigatórios e têm limite de tamanho",
+        );
+    }
+    if input
+        .project_url
+        .as_deref()
+        .is_some_and(|url| validate_project_url(url).is_err())
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_PROJECT_URL",
+            "o link do projeto precisa usar HTTPS",
+        );
+    }
+    let database = match env.d1("DB") {
+        Ok(database) => database,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "serviço indisponível",
+            );
+        }
+    };
+    let media_ids = match crate::forum_media::media_ids_in_markdown(&input.body_markdown) {
+        Ok(ids) => ids,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_MEDIA_URL",
+                "o link de uma imagem do fórum é inválido",
+            );
+        }
+    };
+    for media_id in &media_ids {
+        let media = worker::D1Type::Text(media_id);
+        let owner = worker::D1Type::Text(&user.account.id);
+        let owned_media = database
+            .prepare("SELECT id FROM forum_media WHERE id = ?1 AND owner_account_id = ?2")
+            .bind_refs([&media, &owner])?
+            .first::<serde_json::Value>(None)
+            .await?;
+        if owned_media.is_none() {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "MEDIA_NOT_OWNED",
+                "selecione somente imagens da sua biblioteca",
+            );
+        }
+    }
+    let post_id = uuid::Uuid::new_v4().to_string();
+    let id = worker::D1Type::Text(&post_id);
+    let title = worker::D1Type::Text(input.title.trim());
+    let markdown = worker::D1Type::Text(&input.body_markdown);
+    let account_id = worker::D1Type::Text(&user.account.id);
+    let display_name = worker::D1Type::Text(&user.account.display_name);
+    let avatar_url = worker::D1Type::Text(user.account.avatar_url.as_deref().unwrap_or(""));
+    let project_url = worker::D1Type::Text(input.project_url.as_deref().unwrap_or(""));
+    let mut statements = vec![database
+        .prepare("INSERT INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, project_url, author_account_id, status, published_at) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), NULLIF(?6, ''), ?7, 'published', CURRENT_TIMESTAMP)")
+        .bind_refs([&id, &title, &markdown, &display_name, &avatar_url, &project_url, &account_id])?];
+    for media_id in &media_ids {
+        let media = worker::D1Type::Text(media_id);
+        statements.push(database
+            .prepare("UPDATE forum_media SET published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?1 AND owner_account_id = ?2")
+            .bind_refs([&media, &account_id])?);
+    }
+    let stored = database.batch(statements).await;
+    if stored.is_err() {
+        return api_error(
+            origin.as_deref(),
+            500,
+            "INTERNAL_SERVER_ERROR",
+            "não foi possível publicar agora",
+        );
+    }
+    let mut response = Response::from_json(&CreatedId { id: post_id })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_list_forum_media(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin.is_some() && !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para ver sua biblioteca",
+            );
+        }
+    };
+    let database = env.d1("DB")?;
+    let owner = worker::D1Type::Text(&user.account.id);
+    let rows = database
+        .prepare("SELECT id, original_name, content_type, byte_size, sha256, created_at FROM forum_media WHERE owner_account_id = ?1 ORDER BY created_at DESC, id DESC LIMIT 100")
+        .bind_refs([&owner])?
+        .all()
+        .await?
+        .results::<ForumMediaListRecord>()?;
+    let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
+    let media: Vec<ForumMediaRecord> = rows
+        .into_iter()
+        .map(|record| ForumMediaRecord {
+            url: format!("{api_base}{FORUM_MEDIA_PATH}/{}", record.id),
+            id: record.id,
+            original_name: record.original_name,
+            content_type: record.content_type,
+            byte_size: record.byte_size,
+            sha256: record.sha256,
+            created_at: record.created_at,
+        })
+        .collect();
+    let mut response = Response::from_json(&media)?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_upload_forum_media(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let content_length = request
+        .headers()
+        .get("Content-Length")?
+        .and_then(|value| value.parse::<usize>().ok());
+    let Some(content_length) = content_length else {
+        return api_error(
+            origin.as_deref(),
+            411,
+            "CONTENT_LENGTH_REQUIRED",
+            "o envio precisa informar o tamanho do arquivo",
+        );
+    };
+    if content_length > MAX_FORUM_MEDIA_BYTES + 64 * 1024 {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "MEDIA_TOO_LARGE",
+            "a imagem deve ter no máximo 5 MiB",
+        );
+    }
+    if !request.headers().get("Content-Type")?.is_some_and(|value| {
+        value
+            .to_ascii_lowercase()
+            .starts_with("multipart/form-data;")
+    }) {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "envie uma imagem pelo formulário",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para enviar uma imagem",
+            );
+        }
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let form = match request.form_data().await {
+        Ok(form) => form,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_MULTIPART",
+                "não foi possível ler o arquivo enviado",
+            );
+        }
+    };
+    let file = match form.get("file") {
+        Some(worker::FormEntry::File(file)) => file,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "MISSING_FILE",
+                "selecione uma imagem",
+            );
+        }
+    };
+    if file.size() == 0 || file.size() > MAX_FORUM_MEDIA_BYTES {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "MEDIA_TOO_LARGE",
+            "a imagem deve ter entre 1 byte e 5 MiB",
+        );
+    }
+    let declared_content_type = file.type_().to_ascii_lowercase();
+    let bytes = file.bytes().await?;
+    if bytes.is_empty() || bytes.len() > MAX_FORUM_MEDIA_BYTES {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "MEDIA_TOO_LARGE",
+            "a imagem deve ter entre 1 byte e 5 MiB",
+        );
+    }
+    let Some(format) = crate::forum_media::detect_image_format(&bytes) else {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "INVALID_IMAGE",
+            "use uma imagem PNG, JPEG, WebP ou AVIF válida",
+        );
+    };
+    if declared_content_type != format.content_type {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "IMAGE_TYPE_MISMATCH",
+            "o formato real da imagem não corresponde ao tipo declarado",
+        );
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let object_key = format!(
+        "forum-media/{}/{}.{}",
+        user.account.id, id, format.extension
+    );
+    let original_name = crate::forum_media::safe_original_name(&file.name());
+    let digest = Sha256::digest(&bytes);
+    let checksum = digest.to_vec();
+    let sha256 = crate::forum_media::sha256_hex(&bytes);
+    let byte_size_value = bytes.len();
+    let database = env.d1("DB")?;
+    let bucket = env.bucket("OBJECTS")?;
+    let stored_object = bucket
+        .put(&object_key, bytes)
+        .http_metadata(worker::HttpMetadata {
+            content_type: Some(format.content_type.to_owned()),
+            content_disposition: Some("inline".to_owned()),
+            cache_control: Some("private, no-store".to_owned()),
+            ..Default::default()
+        })
+        .sha256(checksum)
+        .execute()
+        .await;
+    if stored_object.is_err() {
+        return api_error(
+            origin.as_deref(),
+            503,
+            "MEDIA_STORAGE_UNAVAILABLE",
+            "não foi possível armazenar a imagem agora",
+        );
+    }
+    let media_id = worker::D1Type::Text(&id);
+    let owner = worker::D1Type::Text(&user.account.id);
+    let key = worker::D1Type::Text(&object_key);
+    let name = worker::D1Type::Text(&original_name);
+    let content_type = worker::D1Type::Text(format.content_type);
+    let byte_size = worker::D1Type::Integer(byte_size_value as i32);
+    let checksum = worker::D1Type::Text(&sha256);
+    let stored_record = async {
+        database
+            .prepare("INSERT INTO forum_media (id, owner_account_id, object_key, original_name, content_type, byte_size, sha256) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+            .bind_refs([&media_id, &owner, &key, &name, &content_type, &byte_size, &checksum])?
+            .run()
+            .await?;
+        Ok::<(), worker::Error>(())
+    }
+    .await;
+    if stored_record.is_err() {
+        let _ = bucket.delete(&object_key).await;
+        return api_error(
+            origin.as_deref(),
+            500,
+            "MEDIA_METADATA_UNAVAILABLE",
+            "não foi possível registrar a imagem agora",
+        );
+    }
+    let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
+    let mut response = Response::from_json(&ForumMediaUploadResponse {
+        id: id.clone(),
+        original_name,
+        content_type: format.content_type.to_owned(),
+        byte_size: byte_size_value,
+        sha256,
+        url: format!("{api_base}{FORUM_MEDIA_PATH}/{id}"),
+    })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_get_forum_media(request: Request, env: &Env, media_id: &str) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if request.method() == Method::Options {
+        if origin.is_some() && !request_origin_allowed(origin.as_deref(), env) {
+            return api_error(
+                origin.as_deref(),
+                403,
+                "ORIGIN_NOT_ALLOWED",
+                "origem não permitida",
+            );
+        }
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get || uuid::Uuid::parse_str(media_id).is_err() {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "MEDIA_NOT_FOUND",
+            "imagem não encontrada",
+        );
+    }
+    if origin.is_some() && !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    let database = env.d1("DB")?;
+    let id = worker::D1Type::Text(media_id);
+    let record = database.prepare("SELECT owner_account_id, object_key, content_type, sha256, published_at FROM forum_media WHERE id = ?1")
+        .bind_refs([&id])?.first::<ForumMediaObjectRecord>(None).await?;
+    let Some(record) = record else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "MEDIA_NOT_FOUND",
+            "imagem não encontrada",
+        );
+    };
+    let is_public = record.published_at.is_some();
+    if !is_public {
+        let owner = authenticated_user(&request, env).await.ok().flatten();
+        if !owner.is_some_and(|user| user.account.id == record.owner_account_id) {
+            return api_error(
+                origin.as_deref(),
+                404,
+                "MEDIA_NOT_FOUND",
+                "imagem não encontrada",
+            );
+        }
+    }
+    let bucket = env.bucket("OBJECTS")?;
+    let object = bucket.get(&record.object_key).execute().await?;
+    let Some(object) = object else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "MEDIA_NOT_FOUND",
+            "imagem não encontrada",
+        );
+    };
+    let Some(body) = object.body() else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "MEDIA_NOT_FOUND",
+            "imagem não encontrada",
+        );
+    };
+    let mut response = Response::from_body(body.response_body()?)?;
+    let headers = response.headers_mut();
+    headers.set("Content-Type", &record.content_type)?;
+    headers.set(
+        "Cache-Control",
+        if is_public {
+            "public, max-age=86400, immutable"
+        } else {
+            "private, no-store"
+        },
+    )?;
+    headers.set("Content-Disposition", "inline")?;
+    headers.set("X-Content-Type-Options", "nosniff")?;
+    headers.set("Cross-Origin-Resource-Policy", "cross-origin")?;
+    headers.set("ETag", &format!("\"{}\"", record.sha256))?;
+    if origin.is_some() {
+        api_cors_headers(&mut response, origin.as_deref())?;
+    }
+    Ok(response)
+}
+
+async fn handle_list_comments(request: Request, env: &Env, post_id: &str) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_cors_response(
+            Response::error("origin not allowed", 403)?,
+            origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let Some(posts) = load_forum_posts_by_id(env, post_id).await? else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "NOT_FOUND",
+            "publicação não encontrada",
+        );
+    };
+    let _ = posts;
+    let database = match env.d1("DB") {
+        Ok(database) => database,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "serviço indisponível",
+            );
+        }
+    };
+    let post = worker::D1Type::Text(post_id);
+    let status = worker::D1Type::Text("published");
+    let result = database
+        .prepare("SELECT c.id, c.post_id, c.body_markdown, a.display_name AS author_display_name, a.avatar_url AS author_avatar_url, c.created_at FROM forum_comments c JOIN forum_accounts a ON a.id = c.author_account_id WHERE c.post_id = ?1 AND c.status = ?2 ORDER BY c.created_at, c.id LIMIT 100")
+        .bind_refs([&post, &status])?
+        .all()
+        .await;
+    let comments = match result.and_then(|result| result.results::<ForumCommentRecord>()) {
+        Ok(comments) => comments,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "não foi possível carregar a conversa",
+            );
+        }
+    };
+    let mut response = Response::from_json(&comments)?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_cors_response(
+            Response::error("origin not allowed", 403)?,
+            origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "envie JSON",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para comentar",
+            );
+        }
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > MAX_FORUM_WRITE_BYTES {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "PAYLOAD_TOO_LARGE",
+            "comentário acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<CreateCommentInput>(&body) {
+        Ok(input) => input,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_INPUT",
+                "comentário inválido",
+            );
+        }
+    };
+    if crate::forum_domain::validate_markdown(&input.body_markdown, 5000).is_err() {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_CONTENT",
+            "comentário vazio ou acima do limite",
+        );
+    }
+    let Some(_) = load_forum_posts_by_id(env, post_id).await? else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "NOT_FOUND",
+            "publicação não encontrada",
+        );
+    };
+    let comment_id = uuid::Uuid::new_v4().to_string();
+    let database = match env.d1("DB") {
+        Ok(database) => database,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "serviço indisponível",
+            );
+        }
+    };
+    let id = worker::D1Type::Text(&comment_id);
+    let post = worker::D1Type::Text(post_id);
+    let account = worker::D1Type::Text(&user.account.id);
+    let markdown = worker::D1Type::Text(&input.body_markdown);
+    if database
+        .prepare("INSERT INTO forum_comments (id, post_id, author_account_id, body_markdown) VALUES (?1, ?2, ?3, ?4)")
+        .bind_refs([&id, &post, &account, &markdown])?
+        .run()
+        .await
+        .is_err()
+    {
+        return api_error(origin.as_deref(), 500, "INTERNAL_SERVER_ERROR", "não foi possível comentar agora");
+    }
+    let mut response = Response::from_json(&CreatedId { id: comment_id })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_create_report(mut request: Request, env: &Env, post_id: &str) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_cors_response(
+            Response::error("origin not allowed", 403)?,
+            origin.as_deref(),
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "envie JSON",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para denunciar",
+            );
+        }
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > 2048 {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "PAYLOAD_TOO_LARGE",
+            "denúncia acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<CreateReportInput>(&body) {
+        Ok(input) => input,
+        Err(_) => return api_error(origin.as_deref(), 400, "INVALID_INPUT", "denúncia inválida"),
+    };
+    if crate::forum_domain::validate_report_reason(&input.reason).is_err() {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_CONTENT",
+            "explique o motivo da denúncia em 5 a 1000 caracteres",
+        );
+    }
+    let Some(_) = load_forum_posts_by_id(env, post_id).await? else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "NOT_FOUND",
+            "publicação não encontrada",
+        );
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    let database = match env.d1("DB") {
+        Ok(database) => database,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "serviço indisponível",
+            );
+        }
+    };
+    let report = worker::D1Type::Text(&id);
+    let post = worker::D1Type::Text(post_id);
+    let account = worker::D1Type::Text(&user.account.id);
+    let reason = worker::D1Type::Text(input.reason.trim());
+    if database
+        .prepare("INSERT INTO forum_reports (id, post_id, reporter_account_id, reason) VALUES (?1, ?2, ?3, ?4)")
+        .bind_refs([&report, &post, &account, &reason])?
+        .run()
+        .await
+        .is_err()
+    {
+        return api_error(origin.as_deref(), 500, "INTERNAL_SERVER_ERROR", "não foi possível registrar a denúncia");
+    }
+    let mut response = Response::from_json(&CreatedId { id })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn load_forum_posts_by_id(env: &Env, post_id: &str) -> Result<Option<String>> {
+    let database = env.d1("DB")?;
+    let id = worker::D1Type::Text(post_id);
+    let status = worker::D1Type::Text("published");
+    database
+        .prepare("SELECT id FROM forum_posts WHERE id = ?1 AND status = ?2")
+        .bind_refs([&id, &status])?
+        .first::<String>(Some("id"))
+        .await
+}
+
+async fn create_session(
+    database: &worker::D1Database,
+    account_id: &str,
+    session_token: &str,
+    csrf_token: &str,
+) -> Result<()> {
+    let token_hash = hash_token(session_token);
+    let hash = worker::D1Type::Text(&token_hash);
+    let csrf = worker::D1Type::Text(csrf_token);
+    let account = worker::D1Type::Text(account_id);
+    database
+        .prepare("INSERT INTO forum_sessions (token_hash, csrf_token, account_id, expires_at) VALUES (?1, ?2, ?3, datetime('now', '+30 days'))")
+        .bind_refs([&hash, &csrf, &account])?
+        .run()
+        .await?;
+    Ok(())
+}
+
+async fn authenticated_user(request: &Request, env: &Env) -> Result<Option<AuthenticatedUser>> {
+    let Some(token) = cookie_value(request, AUTH_COOKIE)? else {
+        return Ok(None);
+    };
+    let database = env.d1("DB")?;
+    let token_hash = hash_token(&token);
+    let hash = worker::D1Type::Text(&token_hash);
+    let row = database
+        .prepare("SELECT a.id, a.display_name, a.avatar_url, s.csrf_token FROM forum_sessions s JOIN forum_accounts a ON a.id = s.account_id WHERE s.token_hash = ?1 AND s.expires_at > CURRENT_TIMESTAMP")
+        .bind_refs([&hash])?
+        .first::<AuthenticatedRow>(None)
+        .await?;
+    Ok(row.map(|row| AuthenticatedUser {
+        account: SessionAccount {
+            id: row.id,
+            display_name: row.display_name,
+            avatar_url: row.avatar_url,
+        },
+        csrf_token: row.csrf_token,
+    }))
+}
+
+#[derive(Deserialize)]
+struct AuthenticatedRow {
+    id: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    csrf_token: String,
+}
+
+fn cookie_value(request: &Request, name: &str) -> Result<Option<String>> {
+    let Some(cookie_header) = request.headers().get("Cookie")? else {
+        return Ok(None);
+    };
+    Ok(cookie_header
+        .split(';')
+        .filter_map(|item| item.trim().split_once('='))
+        .find_map(|(key, value)| (key == name && !value.is_empty()).then(|| value.to_owned())))
+}
+
+fn csrf_is_valid(request: &Request, user: &AuthenticatedUser) -> Result<bool> {
+    let Some(provided) = request.headers().get("X-CSRF-Token")? else {
+        return Ok(false);
+    };
+    Ok(constant_time_eq(
+        provided.as_bytes(),
+        user.csrf_token.as_bytes(),
+    ))
+}
+
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.iter()
+        .zip(right.iter())
+        .fold(0_u8, |difference, (a, b)| difference | (a ^ b))
+        == 0
+}
+
+fn request_origin_allowed(origin: Option<&str>, env: &Env) -> bool {
+    let allowlist = env
+        .var("ALLOWED_ORIGINS")
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    origin_is_allowed(origin, &allowlist)
+}
+
+fn is_json_request(request: &Request) -> Result<bool> {
+    Ok(request
+        .headers()
+        .get("Content-Type")?
+        .is_some_and(|content_type| {
+            content_type
+                .to_ascii_lowercase()
+                .starts_with("application/json")
+        }))
+}
+
+fn new_token() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+fn hash_token(value: &str) -> String {
+    let digest = Sha256::digest(value.as_bytes());
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn api_preflight(origin: Option<&str>, methods: &str) -> Result<Response> {
+    let mut response = Response::empty()?.with_status(204);
+    api_cors_headers(&mut response, origin)?;
+    response
+        .headers_mut()
+        .set("Access-Control-Allow-Methods", methods)?;
+    response
+        .headers_mut()
+        .set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token")?;
+    response
+        .headers_mut()
+        .set("Access-Control-Max-Age", "600")?;
+    Ok(response)
+}
+
+fn api_cors_response(mut response: Response, origin: Option<&str>) -> Result<Response> {
+    api_cors_headers(&mut response, origin)?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+fn api_cors_headers(response: &mut Response, origin: Option<&str>) -> Result<()> {
+    set_cors_headers(response, origin)?;
+    response
+        .headers_mut()
+        .set("Access-Control-Allow-Credentials", "true")?;
+    Ok(())
+}
+
+fn api_error(
+    origin: Option<&str>,
+    status: u16,
+    code: &'static str,
+    message: &'static str,
+) -> Result<Response> {
+    let mut response = Response::from_json(&ForumApiError {
+        error: message,
+        code,
+    })?
+    .with_status(status);
+    api_cors_headers(&mut response, origin)?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+enum ForumLoadError {
+    InvalidPagination,
+    Storage,
+}
+
+async fn load_forum_posts(
+    env: &Env,
+    query: ForumQuery,
+) -> std::result::Result<ForumPostsPage, ForumLoadError> {
+    use crate::forum_pagination::{ForumCursor, decode_cursor, encode_cursor, validate_page_size};
+    use worker::D1Type;
+
+    let first = validate_page_size(query.first).map_err(|_| ForumLoadError::InvalidPagination)?;
+    let cursor = match query.after.as_deref() {
+        Some(value) => Some(decode_cursor(value).ok_or(ForumLoadError::InvalidPagination)?),
+        None => None,
+    };
+    let search = match query.q {
+        Some(value) => {
+            let value = value.trim();
+            if value.chars().count() < 2
+                || value.chars().count() > 100
+                || value.chars().any(char::is_control)
+            {
+                return Err(ForumLoadError::InvalidPagination);
+            }
+            Some(format!(
+                "%{}%",
+                value
+                    .replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            ))
+        }
+        None => None,
+    };
+    let database = env.d1("DB").map_err(|_| ForumLoadError::Storage)?;
+    let limit = D1Type::Integer((first + 1) as i32);
+    let status = D1Type::Text("published");
+    let result = if let (Some(cursor), Some(search)) = (cursor.as_ref(), search.as_ref()) {
+        let published_at = D1Type::Text(&cursor.published_at);
+        let post_id = D1Type::Text(&cursor.post_id);
+        let search = D1Type::Text(search);
+        database
+            .prepare("SELECT id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (LOWER(title) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(body_markdown) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(author_display_name) LIKE LOWER(?2) ESCAPE '\\') AND (published_at < ?3 OR (published_at = ?3 AND id < ?4)) ORDER BY published_at DESC, id DESC LIMIT ?5")
+            .bind_refs([&status, &search, &published_at, &post_id, &limit])
+            .map_err(|_| ForumLoadError::Storage)?
+            .all()
+            .await
+            .map_err(|_| ForumLoadError::Storage)?
+    } else if let Some(search) = search.as_ref() {
+        let search = D1Type::Text(search);
+        database
+            .prepare("SELECT id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (LOWER(title) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(body_markdown) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(author_display_name) LIKE LOWER(?2) ESCAPE '\\') ORDER BY published_at DESC, id DESC LIMIT ?3")
+            .bind_refs([&status, &search, &limit])
+            .map_err(|_| ForumLoadError::Storage)?
+            .all()
+            .await
+            .map_err(|_| ForumLoadError::Storage)?
+    } else if let Some(cursor) = cursor.as_ref() {
+        let published_at = D1Type::Text(&cursor.published_at);
+        let post_id = D1Type::Text(&cursor.post_id);
+        database
+            .prepare("SELECT id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (published_at < ?2 OR (published_at = ?2 AND id < ?3)) ORDER BY published_at DESC, id DESC LIMIT ?4")
+            .bind_refs([&status, &published_at, &post_id, &limit])
+            .map_err(|_| ForumLoadError::Storage)?
+            .all()
+            .await
+            .map_err(|_| ForumLoadError::Storage)?
+    } else {
+        database
+            .prepare("SELECT id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 ORDER BY published_at DESC, id DESC LIMIT ?2")
+            .bind_refs([&status, &limit])
+            .map_err(|_| ForumLoadError::Storage)?
+            .all()
+            .await
+            .map_err(|_| ForumLoadError::Storage)?
+    };
+    let mut nodes = result
+        .results::<ForumPostRecord>()
+        .map_err(|_| ForumLoadError::Storage)?;
+    let has_next_page = nodes.len() > first;
+    nodes.truncate(first);
+    let end_cursor = nodes.last().map(|post| {
+        encode_cursor(&ForumCursor {
+            published_at: post.published_at.clone(),
+            post_id: post.id.clone(),
+        })
+    });
+    Ok(ForumPostsPage {
+        nodes,
+        page_info: ForumPageInfo {
+            has_next_page,
+            end_cursor,
+        },
+    })
+}
 fn is_local(env: &Env) -> bool {
     env.var("APP_ENV")
         .is_ok_and(|value| value.to_string() == "local")
@@ -188,6 +2666,12 @@ fn response_with_cors(mut response: Response, origin: Option<&str>) -> Result<Re
     Ok(response)
 }
 
+fn redirect_response(target: &worker::Url) -> Result<Response> {
+    let mut response = Response::empty()?.with_status(302);
+    response.headers_mut().set("Location", target.as_str())?;
+    Ok(response)
+}
+
 fn set_cors_headers(response: &mut Response, origin: Option<&str>) -> Result<()> {
     if let Some(origin) = origin {
         response
@@ -200,7 +2684,7 @@ fn set_cors_headers(response: &mut Response, origin: Option<&str>) -> Result<()>
 
 #[cfg(test)]
 mod tests {
-    use super::MAX_GRAPHQL_BODY_BYTES;
+    use super::{MAX_GRAPHQL_BODY_BYTES, normalize_display_name};
     use crate::origin_is_allowed;
 
     #[test]
@@ -217,6 +2701,20 @@ mod tests {
             allowlist
         ));
         assert!(origin_is_allowed(None, allowlist));
+    }
+
+    #[test]
+    fn cors_accepts_vercel_previews_but_rejects_suffix_spoofing() {
+        let allowlist = "https://*.vercel.app";
+        assert!(origin_is_allowed(
+            Some("https://bau-de-berries-git-feature-team.vercel.app"),
+            allowlist
+        ));
+        assert!(!origin_is_allowed(Some("https://vercel.app"), allowlist));
+        assert!(!origin_is_allowed(
+            Some("https://feature.vercel.app.attacker.example"),
+            allowlist
+        ));
     }
 
     #[test]

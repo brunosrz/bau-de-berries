@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <path fill="#09090b" d="M0 0h1200v630H0z"/>
+  <circle cx="1000" cy="100" r="320" fill="#38bdf8" opacity=".12"/>
+  <rect width="1056" height="486" x="72" y="72" fill="#101012" stroke="#fff" stroke-opacity=".12" rx="36"/>
+  <text x="132" y="210" fill="#7dd3fc" font-family="monospace" font-size="24" letter-spacing="8">BERRIES BOUNTY · COMMUNITY</text>
+  <text x="132" y="330" fill="#fff" font-family="sans-serif" font-size="78" font-weight="700">Terms of Use</text>
+  <text x="132" y="400" fill="#a1a1aa" font-family="sans-serif" font-size="30">Rules for joining the public forum.</text>
+  <text x="132" y="500" fill="#71717a" font-family="monospace" font-size="20">baudeberries.com/en/terms</text>
+</svg>

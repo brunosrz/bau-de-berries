@@ -1,7 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import process from 'node:process';
 
 const baseUrl = 'http://127.0.0.1:8787';
+const persistDirectory = await mkdtemp(join(tmpdir(), 'bau-forum-worker-'));
 const migration = spawnSync(
   process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
   [
@@ -14,11 +19,58 @@ const migration = spawnSync(
     '--local',
     '--env',
     'local',
+    '--persist-to',
+    persistDirectory,
   ],
   { stdio: 'inherit' },
 );
 if (migration.status !== 0) {
   throw new Error('Local D1 migrations failed');
+}
+const fixtures = spawnSync(
+  process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+  [
+    'exec',
+    'wrangler',
+    'd1',
+    'execute',
+    'DB',
+    '--local',
+    '--env',
+    'local',
+    '--persist-to',
+    persistDirectory,
+    '--command',
+    "INSERT OR REPLACE INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, project_url, status, published_at) VALUES ('00000000-0000-4000-8000-000000000001', 'Projeto de teste recente', '**Markdown** recente', 'Pessoa teste', 'https://avatars.example/test.png', 'https://example.com/recent', 'published', '2026-12-08 12:00:00'), ('00000000-0000-4000-8000-000000000002', 'Projeto de teste anterior', 'Conteúdo anterior', 'Pessoa teste', NULL, NULL, 'published', '2026-12-07 12:00:00'), ('00000000-0000-4000-8000-000000000003', 'Rascunho privado', 'Não deve aparecer', 'Pessoa teste', NULL, NULL, 'pending', NULL), ('00000000-0000-4000-8000-000000000004', 'Publicação oculta', 'Não deve aparecer', 'Pessoa teste', NULL, NULL, 'hidden', NULL) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body_markdown=excluded.body_markdown, author_display_name=excluded.author_display_name, author_avatar_url=excluded.author_avatar_url, project_url=excluded.project_url, status=excluded.status, published_at=excluded.published_at",
+  ],
+  { stdio: 'inherit' },
+);
+if (fixtures.status !== 0) {
+  throw new Error('Local D1 forum fixtures failed');
+}
+const expiredEmailTokenHash = createHash('sha256')
+  .update('expired-email-confirmation-token-for-regression')
+  .digest('hex');
+const expiredEmailToken = spawnSync(
+  process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+  [
+    'exec',
+    'wrangler',
+    'd1',
+    'execute',
+    'DB',
+    '--local',
+    '--env',
+    'local',
+    '--persist-to',
+    persistDirectory,
+    '--command',
+    `INSERT INTO forum_email_tokens (token_hash, email, display_name, expires_at) VALUES ('${expiredEmailTokenHash}', 'expired@example.com', 'Conta Expirada', datetime('now', '-1 minute'))`,
+  ],
+  { stdio: 'ignore' },
+);
+if (expiredEmailToken.status !== 0) {
+  throw new Error('Could not seed an expired email confirmation token');
 }
 const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 const worker = spawn(
@@ -33,6 +85,8 @@ const worker = spawn(
     '127.0.0.1',
     '--port',
     '8787',
+    '--persist-to',
+    persistDirectory,
     '--local',
   ],
   { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' },
@@ -61,6 +115,28 @@ async function getJson(path) {
     );
   }
   return body;
+}
+
+async function jsonRequest(path, body, { cookie, csrfToken } = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Origin: 'http://localhost:5173',
+  };
+  if (cookie) headers.Cookie = cookie;
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = { error: text };
+  }
+  return { response, body: parsed };
 }
 
 async function main() {
@@ -119,6 +195,654 @@ async function main() {
   const query = await queryResponse.json();
   if (query.data?.backendCapabilities?.api !== 'graphql') {
     throw new Error('GraphQL capability query failed');
+  }
+
+  const forumPageResponse = await fetch(`${baseUrl}/forum/posts?first=1`);
+  const forumPage = await forumPageResponse.json();
+  const forumFirst = forumPage;
+  if (
+    forumFirst?.nodes?.length !== 1 ||
+    forumFirst.nodes[0].id !== '00000000-0000-4000-8000-000000000001' ||
+    forumFirst.nodes[0].authorAvatarUrl !==
+      'https://avatars.example/test.png' ||
+    !forumFirst.pageInfo.hasNextPage ||
+    !forumFirst.pageInfo.endCursor
+  ) {
+    throw new Error(
+      `Public forum first page or profile fields failed: ${JSON.stringify(forumPage)}`,
+    );
+  }
+  const searchResponse = await fetch(
+    `${baseUrl}/forum/posts?q=${encodeURIComponent('recente')}`,
+  );
+  const searchPage = await searchResponse.json();
+  if (
+    searchResponse.status !== 200 ||
+    searchPage.nodes.length !== 1 ||
+    searchPage.nodes[0].id !== '00000000-0000-4000-8000-000000000001'
+  ) {
+    throw new Error(
+      `Forum search did not find a public title/body match: ${JSON.stringify(searchPage)}`,
+    );
+  }
+  const hiddenSearchResponse = await fetch(
+    `${baseUrl}/forum/posts?q=${encodeURIComponent('oculta')}`,
+  );
+  const hiddenSearchPage = await hiddenSearchResponse.json();
+  if (hiddenSearchPage.nodes.length !== 0) {
+    throw new Error('Forum search exposed a hidden post');
+  }
+  const tooShortSearch = await fetch(`${baseUrl}/forum/posts?q=x`);
+  if (tooShortSearch.status !== 400) {
+    throw new Error('Forum search accepted a one-character query');
+  }
+  const forumNextResponse = await fetch(
+    `${baseUrl}/forum/posts?first=1&after=${encodeURIComponent(forumFirst.pageInfo.endCursor)}`,
+  );
+  const forumNext = await forumNextResponse.json();
+  if (
+    forumNext?.nodes?.[0]?.id !== '00000000-0000-4000-8000-000000000002' ||
+    forumNext.pageInfo.hasNextPage
+  ) {
+    throw new Error('Public forum cursor continuation failed');
+  }
+  const invalidForumPage = await fetch(`${baseUrl}/forum/posts?first=0`);
+  const invalidForumPageBody = await invalidForumPage.json();
+  if (
+    invalidForumPage.status !== 400 ||
+    invalidForumPageBody.code !== 'INVALID_PAGINATION'
+  ) {
+    throw new Error('Forum accepted invalid page size');
+  }
+  const invalidForumCursor = await fetch(
+    `${baseUrl}/forum/posts?after=invalid`,
+  );
+  const invalidForumCursorBody = await invalidForumCursor.json();
+  if (
+    invalidForumCursor.status !== 400 ||
+    invalidForumCursorBody.code !== 'INVALID_PAGINATION'
+  ) {
+    throw new Error('Forum accepted invalid cursor');
+  }
+  const invalidOAuthCallback = await fetch(
+    `${baseUrl}/auth/google/callback?state=forged-state&code=unused-code`,
+    { redirect: 'manual' },
+  );
+  if (
+    invalidOAuthCallback.status !== 302 ||
+    !invalidOAuthCallback.headers.get('location')?.includes('auth=failed') ||
+    invalidOAuthCallback.headers.has('set-cookie')
+  ) {
+    throw new Error('OAuth callback accepted an unbound state value');
+  }
+  const oauthWithoutTerms = await fetch(
+    `${baseUrl}/auth/google/start?ageConfirmed=1`,
+    { redirect: 'manual' },
+  );
+  if (
+    oauthWithoutTerms.status !== 302 ||
+    !oauthWithoutTerms.headers.get('location')?.includes('auth=failed')
+  ) {
+    throw new Error('OAuth start skipped Terms of Use acceptance');
+  }
+  const oauthWithStaleTerms = await fetch(
+    `${baseUrl}/auth/google/start?ageConfirmed=1&termsVersion=outdated`,
+    { redirect: 'manual' },
+  );
+  if (
+    oauthWithStaleTerms.status !== 302 ||
+    !oauthWithStaleTerms.headers.get('location')?.includes('auth=failed')
+  ) {
+    throw new Error('OAuth start accepted an outdated Terms of Use version');
+  }
+  for (const path of ['/auth/email/register', '/auth/email/login']) {
+    const preflight = await fetch(`${baseUrl}${path}`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    });
+    if (
+      preflight.status !== 204 ||
+      preflight.headers.get('Access-Control-Allow-Origin') !==
+        'http://localhost:5173' ||
+      !preflight.headers
+        .get('Access-Control-Allow-Methods')
+        ?.includes('POST') ||
+      !preflight.headers
+        .get('Access-Control-Allow-Headers')
+        ?.toLowerCase()
+        .includes('content-type')
+    ) {
+      throw new Error(`Email auth CORS preflight failed for ${path}`);
+    }
+  }
+  const untrustedEmailAuthPreflight = await fetch(
+    `${baseUrl}/auth/email/login`,
+    {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://attacker.example',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    },
+  );
+  if (untrustedEmailAuthPreflight.status !== 403) {
+    throw new Error('Email auth CORS accepted an untrusted origin');
+  }
+  const expiredEmailConfirmation = await fetch(
+    `${baseUrl}/auth/email/verify?token=expired-email-confirmation-token-for-regression`,
+    { redirect: 'manual' },
+  );
+  if (
+    expiredEmailConfirmation.status !== 302 ||
+    !expiredEmailConfirmation.headers
+      .get('location')
+      ?.includes('auth=failed') ||
+    expiredEmailConfirmation.headers.has('set-cookie')
+  ) {
+    throw new Error('Expired email confirmation token was accepted');
+  }
+
+  const unauthenticatedPost = await jsonRequest('/forum/posts', {
+    title: 'Post sem sessão',
+    bodyMarkdown: 'Não deve publicar',
+  });
+  if (
+    unauthenticatedPost.response.status !== 401 ||
+    unauthenticatedPost.body.code !== 'UNAUTHENTICATED'
+  ) {
+    throw new Error('Forum allowed a post without an account');
+  }
+  const unauthenticatedComment = await jsonRequest(
+    '/forum/posts/00000000-0000-4000-8000-000000000001/comments',
+    { bodyMarkdown: 'Sem conta' },
+  );
+  const unauthenticatedReport = await jsonRequest(
+    '/forum/posts/00000000-0000-4000-8000-000000000001/report',
+    { reason: 'Denúncia sem conta' },
+  );
+  if (
+    unauthenticatedComment.response.status !== 401 ||
+    unauthenticatedReport.response.status !== 401
+  ) {
+    throw new Error('Forum allowed an unauthenticated conversation action');
+  }
+
+  const emailWithoutAge = await jsonRequest('/auth/email/register', {
+    email: 'member@example.com',
+    password: 'Correct Horse Battery Staple!',
+    displayName: 'Pessoa E-mail',
+    ageConfirmed: false,
+    confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (emailWithoutAge.response.status !== 400) {
+    throw new Error('Email registration skipped the age attestation');
+  }
+  const weakEmailPassword = await jsonRequest('/auth/email/register', {
+    email: 'member@example.com',
+    password: 'short',
+    displayName: 'Pessoa E-mail',
+    ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-08',
+    confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (weakEmailPassword.response.status !== 400) {
+    throw new Error('Email registration accepted a short password');
+  }
+  const emailRegistration = await jsonRequest('/auth/email/register', {
+    email: 'Member@Example.com',
+    password: 'Correct Horse Battery Staple!',
+    displayName: 'Pessoa E-mail',
+    ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-08',
+    confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (
+    emailRegistration.response.status !== 200 ||
+    typeof emailRegistration.body.localVerifyUrl !== 'string'
+  ) {
+    throw new Error(
+      'Email account registration or local verification link failed',
+    );
+  }
+  const registrationWithoutTerms = await jsonRequest('/auth/email/register', {
+    email: 'another@example.com',
+    password: 'Correct Horse Battery Staple!',
+    displayName: 'Sem Termos',
+    ageConfirmed: true,
+    confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (
+    registrationWithoutTerms.response.status !== 400 ||
+    registrationWithoutTerms.body.code !== 'TERMS_REQUIRED'
+  ) {
+    throw new Error('Email registration skipped Terms of Use acceptance');
+  }
+  const registrationWithStaleTerms = await jsonRequest('/auth/email/register', {
+    email: 'outdated@example.com',
+    password: 'Correct Horse Battery Staple!',
+    displayName: 'Termos Antigos',
+    ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: 'outdated',
+    confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (
+    registrationWithStaleTerms.response.status !== 400 ||
+    registrationWithStaleTerms.body.code !== 'TERMS_REQUIRED'
+  ) {
+    throw new Error('Email registration accepted an outdated Terms version');
+  }
+  const unverifiedLogin = await jsonRequest('/auth/email/login', {
+    email: 'member@example.com',
+    password: 'Correct Horse Battery Staple!',
+  });
+  if (unverifiedLogin.response.status !== 401) {
+    throw new Error('Unverified email account was allowed to sign in');
+  }
+  const emailVerification = await fetch(emailRegistration.body.localVerifyUrl, {
+    redirect: 'manual',
+  });
+  const emailVerificationBody = await emailVerification.text();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  if (
+    emailVerification.status !== 302 ||
+    !emailVerification.headers.get('location')?.includes('email=verified')
+  ) {
+    throw new Error(
+      `Email confirmation did not verify the registered address: ${emailVerification.status} ${emailVerification.headers.get('location')} ${emailVerificationBody}\n${workerOutput.slice(-3_000)}`,
+    );
+  }
+  const replayedVerification = await fetch(
+    emailRegistration.body.localVerifyUrl,
+    {
+      redirect: 'manual',
+    },
+  );
+  if (
+    replayedVerification.status !== 302 ||
+    !replayedVerification.headers.get('location')?.includes('auth=failed') ||
+    replayedVerification.headers.has('set-cookie')
+  ) {
+    throw new Error('Email verification token was reusable');
+  }
+  const wrongEmailPassword = await jsonRequest('/auth/email/login', {
+    email: 'member@example.com',
+    password: 'Wrong Password Here',
+  });
+  if (
+    wrongEmailPassword.response.status !== 401 ||
+    wrongEmailPassword.body.code !== 'INVALID_CREDENTIALS'
+  ) {
+    throw new Error('Email login accepted an incorrect password');
+  }
+  const unknownEmailLogin = await jsonRequest('/auth/email/login', {
+    email: 'missing@example.com',
+    password: 'Wrong Password Here',
+  });
+  if (
+    unknownEmailLogin.response.status !== wrongEmailPassword.response.status ||
+    unknownEmailLogin.body.code !== wrongEmailPassword.body.code
+  ) {
+    throw new Error('Email login reveals whether an account exists');
+  }
+  const emailLogin = await jsonRequest('/auth/email/login', {
+    email: 'member@example.com',
+    password: 'Correct Horse Battery Staple!',
+  });
+  const emailCookie = emailLogin.response.headers
+    .get('set-cookie')
+    ?.split(';', 1)[0];
+  if (
+    emailLogin.response.status !== 200 ||
+    emailLogin.body.account?.displayName !== 'Pessoa E-mail' ||
+    !emailLogin.body.csrfToken ||
+    !emailCookie?.startsWith('forum_session=')
+  ) {
+    throw new Error('Verified email/password login failed');
+  }
+  const emailPost = await jsonRequest(
+    '/forum/posts',
+    { title: 'Projeto da conta de e-mail', bodyMarkdown: 'Conta verificada.' },
+    { cookie: emailCookie, csrfToken: emailLogin.body.csrfToken },
+  );
+  if (emailPost.response.status !== 200 || !emailPost.body.id) {
+    throw new Error('Email account could not publish after confirmation');
+  }
+
+  const aliceLogin = await jsonRequest('/__local/test-session', {
+    account: 'alice',
+  });
+  const aliceCookieHeader = aliceLogin.response.headers.get('set-cookie');
+  const aliceCookie = aliceCookieHeader?.split(';', 1)[0];
+  const aliceSession = aliceLogin.body;
+  if (
+    aliceLogin.response.status !== 200 ||
+    aliceSession.account?.displayName !== 'Alice Teste' ||
+    !aliceSession.csrfToken ||
+    !aliceCookie?.startsWith('forum_session=')
+  ) {
+    throw new Error('Local Alice account session creation failed');
+  }
+
+  const mediaPreflight = await fetch(`${baseUrl}/forum/media`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'http://localhost:5173',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'x-csrf-token',
+    },
+  });
+  if (
+    mediaPreflight.status !== 204 ||
+    !mediaPreflight.headers
+      .get('Access-Control-Allow-Headers')
+      ?.includes('X-CSRF-Token')
+  ) {
+    throw new Error('Forum media upload CORS preflight failed');
+  }
+  const unauthenticatedMediaForm = new FormData();
+  unauthenticatedMediaForm.set(
+    'file',
+    new Blob(['x'], { type: 'image/png' }),
+    'x.png',
+  );
+  const unauthenticatedMedia = await fetch(`${baseUrl}/forum/media`, {
+    method: 'POST',
+    headers: { Origin: 'http://localhost:5173' },
+    body: unauthenticatedMediaForm,
+  });
+  if (unauthenticatedMedia.status !== 401) {
+    throw new Error('Forum accepted an image upload without an account');
+  }
+  const invalidImageForm = new FormData();
+  invalidImageForm.set(
+    'file',
+    new Blob(['not an image'], { type: 'image/png' }),
+    'spoof.png',
+  );
+  const invalidImage = await fetch(`${baseUrl}/forum/media`, {
+    method: 'POST',
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: aliceCookie,
+      'X-CSRF-Token': aliceSession.csrfToken,
+    },
+    body: invalidImageForm,
+  });
+  if (invalidImage.status !== 415) {
+    throw new Error('Forum accepted an image with a spoofed MIME signature');
+  }
+  const oversizedImageForm = new FormData();
+  const oversizedImageBytes = new Uint8Array(5 * 1024 * 1024 + 1);
+  oversizedImageBytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  oversizedImageForm.set(
+    'file',
+    new Blob([oversizedImageBytes], { type: 'image/png' }),
+    'too-large.png',
+  );
+  const oversizedImage = await fetch(`${baseUrl}/forum/media`, {
+    method: 'POST',
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: aliceCookie,
+      'X-CSRF-Token': aliceSession.csrfToken,
+    },
+    body: oversizedImageForm,
+  });
+  if (oversizedImage.status !== 413) {
+    throw new Error('Forum accepted an image above the 5 MiB limit');
+  }
+  const imageBytes = await readFile(
+    new URL('../../public/images/platform/forum-feedback.png', import.meta.url),
+  );
+  const validImageForm = new FormData();
+  validImageForm.set(
+    'file',
+    new Blob([imageBytes], { type: 'image/png' }),
+    '../../forum-feedback.png',
+  );
+  const validImageResponse = await fetch(`${baseUrl}/forum/media`, {
+    method: 'POST',
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: aliceCookie,
+      'X-CSRF-Token': aliceSession.csrfToken,
+    },
+    body: validImageForm,
+  });
+  const uploadedImage = await validImageResponse.json();
+  if (
+    validImageResponse.status !== 200 ||
+    uploadedImage.contentType !== 'image/png' ||
+    uploadedImage.byteSize !== imageBytes.byteLength ||
+    uploadedImage.originalName !== 'forum-feedback.png' ||
+    !uploadedImage.sha256 ||
+    !uploadedImage.url.includes('/forum/media/')
+  ) {
+    throw new Error(
+      `Forum did not store a validated image: ${JSON.stringify(uploadedImage)}`,
+    );
+  }
+  const privateImage = await fetch(
+    uploadedImage.url.replace('localhost', '127.0.0.1'),
+  );
+  if (privateImage.status !== 404) {
+    throw new Error(
+      `Unpublished forum media was available to anonymous visitors: ${privateImage.status} ${await privateImage.text()}\n${workerOutput}`,
+    );
+  }
+  const aliceMediaLibrary = await fetch(`${baseUrl}/forum/media`, {
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: aliceCookie,
+    },
+  });
+  const aliceMedia = await aliceMediaLibrary.json();
+  if (
+    aliceMediaLibrary.status !== 200 ||
+    aliceMedia.length !== 1 ||
+    aliceMedia[0].id !== uploadedImage.id
+  ) {
+    throw new Error('Uploaded media did not appear in the owner’s library');
+  }
+
+  const invalidCsrf = await jsonRequest(
+    '/forum/posts',
+    { title: 'Post CSRF', bodyMarkdown: 'Não deve publicar' },
+    { cookie: aliceCookie, csrfToken: 'wrong-token' },
+  );
+  if (
+    invalidCsrf.response.status !== 403 ||
+    invalidCsrf.body.code !== 'CSRF_INVALID'
+  ) {
+    throw new Error('Forum accepted a post without the session CSRF token');
+  }
+
+  const alicePost = await jsonRequest(
+    '/forum/posts',
+    {
+      title: 'Jogo da Alice',
+      bodyMarkdown: `## Protótipo\n\nProjeto **feito por Alice**.\n\n![Imagem enviada](${uploadedImage.url})`,
+      projectUrl: 'https://example.com/alice-game',
+    },
+    { cookie: aliceCookie, csrfToken: aliceSession.csrfToken },
+  );
+  if (alicePost.response.status !== 200 || !alicePost.body.id) {
+    throw new Error('Alice could not publish a valid project');
+  }
+  const publicImage = await fetch(
+    uploadedImage.url.replace('localhost', '127.0.0.1'),
+  );
+  const publicImageBytes = Buffer.from(await publicImage.arrayBuffer());
+  if (
+    publicImage.status !== 200 ||
+    publicImage.headers.get('Content-Type') !== 'image/png' ||
+    !publicImage.headers.get('Cache-Control')?.includes('public') ||
+    !publicImageBytes.equals(imageBytes)
+  ) {
+    throw new Error('Published forum image did not stream from the R2 binding');
+  }
+
+  const invalidProjectUrl = await jsonRequest(
+    '/forum/posts',
+    {
+      title: 'Projeto inválido',
+      bodyMarkdown: 'Descrição',
+      projectUrl: 'javascript:alert(1)',
+    },
+    { cookie: aliceCookie, csrfToken: aliceSession.csrfToken },
+  );
+  if (
+    invalidProjectUrl.response.status !== 400 ||
+    invalidProjectUrl.body.code !== 'INVALID_PROJECT_URL'
+  ) {
+    throw new Error('Forum accepted an unsafe project URL');
+  }
+
+  const bobLogin = await jsonRequest('/__local/test-session', {
+    account: 'bob',
+  });
+  const bobCookie = bobLogin.response.headers
+    .get('set-cookie')
+    ?.split(';', 1)[0];
+  const bobSession = bobLogin.body;
+  if (
+    bobLogin.response.status !== 200 ||
+    bobSession.account?.displayName !== 'Beto Teste' ||
+    !bobCookie?.startsWith('forum_session=') ||
+    bobCookie === aliceCookie
+  ) {
+    throw new Error('Local Bob account was not isolated from Alice');
+  }
+  const bobPost = await jsonRequest(
+    '/forum/posts',
+    {
+      title: 'Ferramenta do Beto',
+      bodyMarkdown: 'Compartilhando **uma ferramenta**.',
+    },
+    { cookie: bobCookie, csrfToken: bobSession.csrfToken },
+  );
+  if (bobPost.response.status !== 200 || !bobPost.body.id) {
+    throw new Error('Bob could not publish a project using his account');
+  }
+
+  const bobComment = await jsonRequest(
+    `/forum/posts/${alicePost.body.id}/comments`,
+    { bodyMarkdown: 'Belo protótipo, Alice!' },
+    { cookie: bobCookie, csrfToken: bobSession.csrfToken },
+  );
+  if (bobComment.response.status !== 200 || !bobComment.body.id) {
+    throw new Error('Bob could not comment on Alice’s post');
+  }
+  const aliceCommentsResponse = await fetch(
+    `${baseUrl}/forum/posts/${alicePost.body.id}/comments`,
+    { headers: { Origin: 'http://localhost:5173' } },
+  );
+  const aliceComments = await aliceCommentsResponse.json();
+  if (
+    aliceCommentsResponse.status !== 200 ||
+    aliceComments.length !== 1 ||
+    aliceComments[0].authorDisplayName !== 'Beto Teste'
+  ) {
+    throw new Error(
+      'Forum conversation did not show the other account’s comment',
+    );
+  }
+  const commentPreflight = await fetch(
+    `${baseUrl}/forum/posts/${alicePost.body.id}/comments`,
+    {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    },
+  );
+  const reportPreflight = await fetch(
+    `${baseUrl}/forum/posts/${alicePost.body.id}/report`,
+    {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    },
+  );
+  if (
+    commentPreflight.status !== 204 ||
+    reportPreflight.status !== 204 ||
+    commentPreflight.headers.get('Access-Control-Allow-Methods') !==
+      'POST, OPTIONS' ||
+    reportPreflight.headers.get('Access-Control-Allow-Methods') !==
+      'POST, OPTIONS'
+  ) {
+    throw new Error('Forum conversation CORS preflight failed');
+  }
+
+  const shortReport = await jsonRequest(
+    `/forum/posts/${alicePost.body.id}/report`,
+    { reason: 'x' },
+    { cookie: bobCookie, csrfToken: bobSession.csrfToken },
+  );
+  if (
+    shortReport.response.status !== 400 ||
+    shortReport.body.code !== 'INVALID_CONTENT'
+  ) {
+    throw new Error('Forum accepted an empty/too-short report');
+  }
+  const bobReport = await jsonRequest(
+    `/forum/posts/${alicePost.body.id}/report`,
+    { reason: 'Link suspeito no projeto' },
+    { cookie: bobCookie, csrfToken: bobSession.csrfToken },
+  );
+  if (bobReport.response.status !== 200 || !bobReport.body.id) {
+    throw new Error('Bob could not report a post from another account');
+  }
+
+  const logout = await fetch(`${baseUrl}/auth/logout`, {
+    method: 'POST',
+    headers: {
+      Origin: 'http://localhost:5173',
+      Cookie: bobCookie,
+      'X-CSRF-Token': bobSession.csrfToken,
+    },
+  });
+  if (logout.status !== 200) throw new Error('Bob logout failed');
+  const postAfterLogout = await jsonRequest(
+    '/forum/posts',
+    { title: 'Post após logout', bodyMarkdown: 'Não deve publicar' },
+    { cookie: bobCookie, csrfToken: bobSession.csrfToken },
+  );
+  if (postAfterLogout.response.status !== 401) {
+    throw new Error('A revoked forum session was still authorized');
+  }
+
+  const publishedPostsResponse = await fetch(`${baseUrl}/forum/posts?first=10`);
+  const publishedPosts = await publishedPostsResponse.json();
+  const publishedNames = publishedPosts.nodes.map((post) => post.title);
+  if (
+    !publishedNames.includes('Jogo da Alice') ||
+    !publishedNames.includes('Ferramenta do Beto') ||
+    publishedNames.includes('Rascunho privado') ||
+    publishedNames.includes('Publicação oculta')
+  ) {
+    throw new Error(
+      'Forum publication visibility or cross-account regression failed',
+    );
   }
 
   const mutationResponse = await fetch(`${baseUrl}/graphql`, {
@@ -299,4 +1023,14 @@ try {
   await main();
 } finally {
   stopWorker();
+  if (worker.exitCode === null && worker.signalCode === null) {
+    await new Promise((resolve) => {
+      const timeout = setTimeout(resolve, 5_000);
+      worker.once('close', () => {
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+  }
+  await rm(persistDirectory, { recursive: true, force: true });
 }

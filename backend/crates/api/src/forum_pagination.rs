@@ -1,0 +1,90 @@
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ForumCursor {
+    pub published_at: String,
+    pub post_id: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PaginationError {
+    InvalidPageSize,
+}
+
+pub fn validate_page_size(first: Option<i32>) -> Result<usize, PaginationError> {
+    let size = first.unwrap_or(5);
+    if !(1..=10).contains(&size) {
+        return Err(PaginationError::InvalidPageSize);
+    }
+    Ok(size as usize)
+}
+
+pub fn encode_cursor(cursor: &ForumCursor) -> String {
+    URL_SAFE_NO_PAD.encode(format!("v1|{}|{}", cursor.published_at, cursor.post_id))
+}
+
+pub fn decode_cursor(value: &str) -> Option<ForumCursor> {
+    let decoded = URL_SAFE_NO_PAD.decode(value).ok()?;
+    let decoded = std::str::from_utf8(&decoded).ok()?;
+    let payload = decoded.strip_prefix("v1|")?;
+    let (published_at, post_id) = payload.split_once('|')?;
+    if !valid_timestamp(published_at) {
+        return None;
+    }
+    Some(ForumCursor {
+        published_at: published_at.to_owned(),
+        post_id: post_id.to_owned(),
+    })
+}
+
+fn valid_timestamp(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 19
+        && bytes.iter().enumerate().all(|(index, byte)| {
+            matches!(index, 4 | 7) && *byte == b'-'
+                || matches!(index, 10) && *byte == b' '
+                || matches!(index, 13 | 16) && *byte == b':'
+                || !matches!(index, 4 | 7 | 10 | 13 | 16) && byte.is_ascii_digit()
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ForumCursor, decode_cursor, encode_cursor, validate_page_size};
+
+    #[test]
+    fn cursor_round_trip_keeps_timestamp_and_post_id() {
+        let cursor = ForumCursor {
+            published_at: "2026-12-08 11:30:00".to_owned(),
+            post_id: "5e8c6a51-0cb9-4f1f-8d66-4fba79398a76".to_owned(),
+        };
+        assert_eq!(decode_cursor(&encode_cursor(&cursor)), Some(cursor));
+    }
+
+    #[test]
+    fn cursor_rejects_malformed_or_unknown_versions() {
+        assert_eq!(decode_cursor("not-a-cursor"), None);
+        assert_eq!(decode_cursor("djI6YmFk"), None);
+        assert_eq!(
+            decode_cursor("djF8MjAyNi0xMi0wOCAxMTozMDowMHxub3QtYS11dWlk"),
+            Some(ForumCursor {
+                published_at: "2026-12-08 11:30:00".to_owned(),
+                post_id: "not-a-uuid".to_owned()
+            })
+        );
+        let cursor = ForumCursor {
+            published_at: "2026-12-08 11:30:00".to_owned(),
+            post_id: "legacy|id".to_owned(),
+        };
+        assert_eq!(decode_cursor(&encode_cursor(&cursor)), Some(cursor));
+    }
+
+    #[test]
+    fn page_size_has_default_and_rejects_out_of_bounds() {
+        assert_eq!(validate_page_size(None), Ok(5));
+        assert_eq!(validate_page_size(Some(1)), Ok(1));
+        assert_eq!(validate_page_size(Some(10)), Ok(10));
+        assert!(validate_page_size(Some(0)).is_err());
+        assert!(validate_page_size(Some(11)).is_err());
+    }
+}

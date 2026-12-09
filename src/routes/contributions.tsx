@@ -280,6 +280,12 @@ function SupportPage() {
           >
             {m.privacy_page_title()}
           </a>
+          <a
+            href={localizeHref('/terms')}
+            className="transition hover:text-emerald-200"
+          >
+            {m.terms_page_title()}
+          </a>
           <span>{m.contributions_footer()}</span>
         </div>
       </footer>

@@ -5,6 +5,139 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 
 pub mod d1_operations;
+pub mod forum_auth;
+pub mod forum_domain;
+pub mod forum_media;
+pub mod forum_pagination;
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn resend_confirmation_payload(
+    from: &str,
+    recipient: &str,
+    subject: &str,
+    text: &str,
+    html: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "from": from,
+        "to": [recipient],
+        "subject": subject,
+        "text": text,
+        "html": html,
+    })
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn confirmation_email_html(body_template: &str, verify_url: &str) -> String {
+    let body = escape_email_html(body_template);
+    let url = escape_email_html(verify_url);
+    let link = format!("<a href=\"{url}\">{url}</a>");
+    let body = body
+        .replace("{verificationUrl}", &link)
+        .replace('\n', "<br>");
+
+    format!(
+        "<!doctype html><html lang=\"pt-BR\"><body style=\"margin:0;background:#090909;color:#f5f5f5;font-family:Arial,sans-serif\"><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\"><tr><td align=\"center\" style=\"padding:32px 16px\"><table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"max-width:560px;background:#111;border:1px solid #292929;border-radius:16px\"><tr><td style=\"padding:28px\"><img src=\"https://www.baudeberries.com/favicon-192x192.png\" width=\"48\" height=\"48\" alt=\"Baú de Berries\" style=\"display:block;border:0;border-radius:12px\"><h1 style=\"font-size:22px;line-height:1.3;margin:20px 0 12px\">Baú de Berries</h1><p style=\"font-size:16px;line-height:1.7;margin:0\">{body}</p></td></tr></table></td></tr></table></body></html>"
+    )
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn escape_email_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn resend_request_succeeded(status: u16) -> bool {
+    (200..300).contains(&status)
+}
+
+#[cfg(test)]
+mod resend_tests {
+    use super::{confirmation_email_html, resend_confirmation_payload, resend_request_succeeded};
+
+    #[test]
+    fn confirmation_payload_targets_only_the_recipient_as_plain_text() {
+        let payload = resend_confirmation_payload(
+            "Baú de Berries <contato@baudeberries.com>",
+            "person@example.com",
+            "Confirme seu e-mail",
+            "Acesse https://example.com/verify?token=opaque",
+            "<p>Confirme: {verificationUrl}</p>",
+        );
+
+        assert_eq!(payload["from"], "Baú de Berries <contato@baudeberries.com>");
+        assert_eq!(payload["to"][0], "person@example.com");
+        assert_eq!(payload["subject"], "Confirme seu e-mail");
+        assert_eq!(
+            payload["text"],
+            "Acesse https://example.com/verify?token=opaque"
+        );
+        assert_eq!(payload["html"], "<p>Confirme: {verificationUrl}</p>");
+    }
+
+    #[test]
+    fn confirmation_email_html_brands_and_escapes_untrusted_content() {
+        let html = confirmation_email_html(
+            "Clique em {verificationUrl}\n<script>alert(1)</script>",
+            "https://api-preview.baudeberries.com/pr-28/auth/email/verify?token=a&b",
+        );
+
+        assert!(html.contains("https://www.baudeberries.com/favicon-192x192.png"));
+        assert!(html.contains("<a href=\"https://api-preview.baudeberries.com/pr-28/auth/email/verify?token=a&amp;b\">"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
+    }
+
+    #[test]
+    fn accepts_only_success_status_codes() {
+        assert!(resend_request_succeeded(200));
+        assert!(resend_request_succeeded(202));
+        assert!(!resend_request_succeeded(199));
+        assert!(!resend_request_succeeded(400));
+        assert!(!resend_request_succeeded(429));
+        assert!(!resend_request_succeeded(500));
+    }
+}
+
+pub fn normalize_preview_path<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    let id = prefix.strip_prefix("/pr-")?;
+    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let suffix = path.strip_prefix(prefix)?;
+    if !suffix.is_empty() && !suffix.starts_with('/') {
+        return None;
+    }
+    Some(if suffix.is_empty() { "/" } else { suffix })
+}
+
+#[cfg(test)]
+mod preview_path_tests {
+    use super::normalize_preview_path;
+
+    #[test]
+    fn strips_only_the_matching_preview_prefix() {
+        assert_eq!(
+            normalize_preview_path("/pr-42/forum/posts", "/pr-42"),
+            Some("/forum/posts")
+        );
+        assert_eq!(normalize_preview_path("/pr-42", "/pr-42"), Some("/"));
+        assert_eq!(
+            normalize_preview_path("/pr-420/forum/posts", "/pr-42"),
+            None
+        );
+        assert_eq!(normalize_preview_path("/pr-42/forum/posts", "/pr-43"), None);
+        assert_eq!(
+            normalize_preview_path("/preview/forum/posts", "/preview"),
+            None
+        );
+    }
+}
 
 pub type ApiSchema = Schema<QueryRoot, MutationRoot, EmptySubscription>;
 

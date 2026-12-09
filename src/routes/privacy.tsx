@@ -122,6 +122,7 @@ function PrivacyPage() {
         <PolicySection title={m.privacy_data_title()}>
           <p>{m.privacy_data_copy()}</p>
           <p>{m.privacy_data_contact_copy()}</p>
+          <p>{m.privacy_legal_basis_copy()}</p>
         </PolicySection>
         <PolicySection id="cookies" title={m.privacy_cookies_title()}>
           <p>{m.privacy_cookies_copy()}</p>
@@ -164,7 +165,13 @@ function PrivacyPage() {
         <a href={homeHref} className="transition hover:text-sky-300">
           {m.site_name()}
         </a>{' '}
-        · {m.privacy_updated()}
+        · {m.privacy_updated()} ·{' '}
+        <a
+          href={localizeHref('/terms')}
+          className="transition hover:text-sky-300"
+        >
+          {m.terms_page_title()}
+        </a>
       </footer>
     </main>
   );
