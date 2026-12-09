@@ -2,6 +2,5 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "tanstack-start",
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "pnpm build",
-  "outputDirectory": "apps/web/.vercel/output"
+  "buildCommand": "pnpm build && node scripts/prepare-vercel-output.mjs"
 }
