@@ -154,7 +154,7 @@ jobs:
         with:
           node-version: 26.13.1
       - name: Install Vercel CLI
-        run: npm install --global vercel@68.6.0
+        run: npm install --global vercel@68.7.0
       - name: Resolve paired site preview alias
         if: github.event_name == 'pull_request'
         id: site_preview
