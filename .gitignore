@@ -9,7 +9,6 @@ project.inlang/cache/
 __pycache__/
 *.py[cod]
 .venv/
-/.vercel/
 /backend/target/
 .dev.vars
 .dev.vars.*
@@ -17,3 +16,5 @@ __pycache__/
 backend/schema.graphql.tmp
 build/
 .wrangler/
+.turbo/
+.vercel/
