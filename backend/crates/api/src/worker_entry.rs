@@ -5,8 +5,8 @@ use crate::authorization::{
 use crate::forum_auth::{hash_password, normalize_email, verify_password};
 use crate::origin_is_allowed;
 use crate::{
-    confirmation_email_html, resend_confirmation_payload, resend_request_succeeded,
-    validate_site_return_origin,
+    confirmation_email_html, is_valid_oauth_return_path, resend_confirmation_payload,
+    resend_request_succeeded, validate_site_return_origin,
 };
 use async_graphql::Request as GraphqlRequest;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -44,6 +44,10 @@ struct ForumQuery {
     first: Option<i32>,
     after: Option<String>,
     q: Option<String>,
+    feed: Option<String>,
+    topic: Option<String>,
+    post_type: Option<String>,
+    filter: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -68,7 +72,7 @@ struct ForumPostsPage {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumPageInfo {
+struct ForumNotificationPageInfo {
     has_next_page: bool,
     end_cursor: Option<String>,
 }
@@ -77,6 +81,93 @@ struct ForumPageInfo {
 struct ForumPageError {
     error: &'static str,
     code: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumProfileRecord {
+    id: String,
+    handle: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    bio: String,
+    location: String,
+    website_url: Option<String>,
+    post_count: i64,
+    follower_count: i64,
+    following_count: i64,
+    followed_by_viewer: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumProfileResponse {
+    profile: ForumProfileRecord,
+    posts: ForumPostsPage,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumSocialAccountRecord {
+    id: String,
+    handle: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    followed_by_viewer: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumSearchResponse {
+    posts: ForumPostsPage,
+    people: Vec<ForumSocialAccountRecord>,
+}
+
+#[derive(Deserialize)]
+struct ForumReactionInput {
+    reaction: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumNotificationRecord {
+    id: String,
+    kind: String,
+    created_at: String,
+    read_at: Option<String>,
+    actor: Option<ForumSocialAccountRecord>,
+    post_id: Option<String>,
+    comment_id: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumNotificationsResponse {
+    nodes: Vec<ForumNotificationRecord>,
+    unread_count: i64,
+    page_info: ForumNotificationPageInfo,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumPageInfo {
+    has_next_page: bool,
+    end_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ForumNotificationReadInput {
+    read: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ForumNotificationPreferencesInput {
+    follows_enabled: bool,
+    comments_enabled: bool,
+    reactions_enabled: bool,
+    reposts_enabled: bool,
+    mentions_enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -95,6 +186,14 @@ struct EmailLoginInput {
 #[serde(rename_all = "camelCase")]
 struct UpdateAccountProfileInput {
     display_name: String,
+    #[serde(default)]
+    handle: Option<String>,
+    #[serde(default)]
+    bio: Option<String>,
+    #[serde(default)]
+    location: Option<String>,
+    #[serde(default)]
+    website_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +210,8 @@ struct EmailRegisterInput {
     terms_version: String,
     #[serde(rename = "ageConfirmed")]
     age_confirmed: bool,
+    #[serde(default)]
+    mobile: bool,
 }
 
 #[derive(Deserialize)]
@@ -121,9 +222,15 @@ struct EmailVerifyQuery {
 }
 
 #[derive(Deserialize)]
+struct MobileAuthExchangeInput {
+    code: String,
+}
+
+#[derive(Deserialize)]
 struct EmailVerificationRecord {
     email: String,
     return_origin: String,
+    client_type: String,
 }
 
 #[derive(Deserialize)]
@@ -274,6 +381,17 @@ struct CreatePostInput {
     title: String,
     body_markdown: String,
     project_url: Option<String>,
+    #[serde(default = "default_post_type")]
+    post_type: String,
+    #[serde(default = "default_post_topic")]
+    topic: String,
+}
+
+fn default_post_type() -> String {
+    "discussion".to_owned()
+}
+fn default_post_topic() -> String {
+    "games".to_owned()
 }
 
 #[derive(Deserialize)]
@@ -315,6 +433,16 @@ struct ForumMediaRecord {
     created_at: String,
 }
 
+#[derive(Deserialize)]
+struct ForumMediaListRecord {
+    id: String,
+    original_name: String,
+    content_type: String,
+    byte_size: i64,
+    sha256: String,
+    created_at: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ForumMediaUploadResponse {
@@ -336,13 +464,9 @@ struct ForumMediaObjectRecord {
 }
 
 #[derive(Deserialize)]
-struct ForumMediaListRecord {
+struct ForumExpiredMediaRecord {
     id: String,
-    original_name: String,
-    content_type: String,
-    byte_size: i64,
-    sha256: String,
-    created_at: String,
+    object_key: String,
 }
 
 #[derive(Serialize)]
@@ -390,6 +514,8 @@ struct OAuthStateRecord {
     code_verifier: String,
     terms_version: String,
     return_origin: String,
+    return_path: String,
+    client_type: String,
 }
 
 #[derive(Deserialize)]
@@ -473,6 +599,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/auth/email/verify" {
         return verify_email_login(request, &env).await;
     }
+    if path == "/auth/mobile/exchange" {
+        return handle_mobile_auth_exchange(request, &env).await;
+    }
     if path == AUTH_SESSION_PATH {
         return handle_auth_session(request, &env).await;
     }
@@ -499,6 +628,21 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == FORUM_POSTS_PATH && request.method() == Method::Post {
         return handle_create_post(request, &env).await;
+    }
+    if path == "/forum/search" {
+        return handle_forum_search(request, &env).await;
+    }
+    if let Some((handle, section)) = parse_forum_profile_path(&path) {
+        return handle_forum_profile(request, &env, &handle, section).await;
+    }
+    if path == "/forum/notifications" || path.starts_with("/forum/notifications/") {
+        return handle_forum_notifications(request, &env, &path).await;
+    }
+    if let Some((account_id, relationship)) = parse_forum_relationship_path(&path) {
+        return handle_forum_relationship(request, &env, &account_id, relationship).await;
+    }
+    if let Some((post_id, action)) = parse_forum_social_post_path(&path) {
+        return handle_forum_post_interaction(request, &env, &post_id, action).await;
     }
     if path == "/site/admin/accounts" || path.starts_with("/site/admin/accounts/") {
         return handle_site_admin_accounts(request, &env, &path).await;
@@ -572,7 +716,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
                 );
             }
         };
-        let mut response = match load_forum_posts(&env, query).await {
+        let viewer_id = authenticated_user(&request, &env)
+            .await
+            .ok()
+            .flatten()
+            .map(|user| user.account.id);
+        let mut response = match load_forum_posts(&env, query, viewer_id.as_deref()).await {
             Ok(page) => Response::from_json(&page)?,
             Err(ForumLoadError::InvalidPagination) => Response::from_json(&ForumPageError {
                 error: "parâmetros de paginação inválidos",
@@ -720,6 +869,61 @@ fn parse_forum_subresource_path(path: &str) -> Option<(String, &'static str)> {
     Some((id.to_owned(), action))
 }
 
+fn parse_forum_profile_path(path: &str) -> Option<(String, Option<&'static str>)> {
+    let tail = path.strip_prefix("/forum/profiles/")?;
+    let mut parts = tail.split('/');
+    let handle = parts.next()?;
+    if handle.is_empty()
+        || handle.len() > 32
+        || !handle
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    {
+        return None;
+    }
+    let section = match parts.next() {
+        None => None,
+        Some("followers") => Some("followers"),
+        Some("following") => Some("following"),
+        _ => return None,
+    };
+    parts.next().is_none().then(|| (handle.to_owned(), section))
+}
+
+fn parse_forum_relationship_path(path: &str) -> Option<(String, &'static str)> {
+    let tail = path.strip_prefix("/forum/accounts/")?;
+    let mut parts = tail.split('/');
+    let account_id = parts.next()?;
+    let relationship = parts.next()?;
+    if parts.next().is_some() || uuid::Uuid::parse_str(account_id).is_err() {
+        return None;
+    }
+    let relationship = match relationship {
+        "follow" => "follow",
+        "block" => "block",
+        "mute" => "mute",
+        _ => return None,
+    };
+    Some((account_id.to_owned(), relationship))
+}
+
+fn parse_forum_social_post_path(path: &str) -> Option<(String, &'static str)> {
+    let tail = path.strip_prefix("/forum/posts/")?;
+    let mut parts = tail.split('/');
+    let post_id = parts.next()?;
+    let action = parts.next()?;
+    if parts.next().is_some() || uuid::Uuid::parse_str(post_id).is_err() {
+        return None;
+    }
+    let action = match action {
+        "reaction" => "reaction",
+        "bookmark" => "bookmark",
+        "repost" => "repost",
+        _ => return None,
+    };
+    Some((post_id.to_owned(), action))
+}
+
 fn parse_forum_post_path(path: &str) -> Option<String> {
     let id = path.strip_prefix("/forum/posts/")?;
     (uuid::Uuid::parse_str(id).ok()?.to_string() == id).then(|| id.to_owned())
@@ -733,6 +937,9 @@ struct OAuthStartQuery {
     terms_version: Option<String>,
     #[serde(rename = "returnTo")]
     return_to: Option<String>,
+    #[serde(rename = "returnPath")]
+    return_path: Option<String>,
+    mobile: Option<String>,
 }
 
 async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Result<Response> {
@@ -743,14 +950,21 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
         return Response::error("limite de requisições excedido", 429);
     }
     let query = match request.query::<OAuthStartQuery>() {
-        Ok(query)
-            if query.age_confirmed.as_deref() == Some("1")
-                && query.terms_version.as_deref() == Some(CURRENT_TERMS_VERSION) =>
-        {
-            query
-        }
+        Ok(query) => query,
+        Err(_) => return oauth_failure_redirect(env, None),
+    };
+    let consent_version = match (
+        query.age_confirmed.as_deref(),
+        query.terms_version.as_deref(),
+    ) {
+        (None, None) => "",
+        (Some("1"), Some(version)) if version == CURRENT_TERMS_VERSION => version,
         _ => return oauth_failure_redirect(env, None),
     };
+    let return_path = query.return_path.as_deref().unwrap_or("/");
+    if !is_valid_oauth_return_path(return_path) {
+        return oauth_failure_redirect(env, None);
+    }
     let Some(return_origin) = site_return_origin(env, query.return_to.as_deref()) else {
         return oauth_failure_redirect(env, None);
     };
@@ -778,11 +992,17 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
     let code_verifier = worker::D1Type::Text(&verifier);
-    let terms_version = worker::D1Type::Text(CURRENT_TERMS_VERSION);
+    let terms_version = worker::D1Type::Text(consent_version);
     let return_origin_value = worker::D1Type::Text(&return_origin);
+    let return_path_value = worker::D1Type::Text(return_path);
+    let client_type = worker::D1Type::Text(if query.mobile.as_deref() == Some("1") {
+        "mobile"
+    } else {
+        "web"
+    });
     if database
-        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, return_origin, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, datetime('now', '+10 minutes'))")
-        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version, &return_origin_value])?
+        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, return_origin, return_path, expires_at, client_type) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now', '+10 minutes'), ?7)")
+        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version, &return_origin_value, &return_path_value, &client_type])?
         .run()
         .await
         .is_err()
@@ -850,11 +1070,15 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     let state_hash = hash_token(state);
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
-    let state_record = database
-        .prepare("SELECT provider, code_verifier, terms_version, return_origin FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
+    let state_record = match database
+        .prepare("SELECT provider, code_verifier, terms_version, return_origin, return_path, client_type FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash, &provider_name])?
         .first::<OAuthStateRecord>(None)
-        .await?;
+        .await
+    {
+        Ok(record) => record,
+        Err(_) => return oauth_failure_redirect(env, None),
+    };
     let Some(state_record) = state_record else {
         return oauth_failure_redirect(env, None);
     };
@@ -899,24 +1123,49 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
             Ok(id) => id,
             Err(_) => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
         };
-    let session_token = new_token();
-    let csrf_token = new_token();
-    if create_session(&database, &account_id, &session_token, &csrf_token)
-        .await
-        .is_err()
-    {
-        return oauth_failure_redirect(env, Some(&state_record.return_origin));
-    }
-    let mut redirect = match worker::Url::parse(&format!(
-        "{}/forum?auth=success",
-        state_record.return_origin
-    )) {
-        Ok(url) => url,
-        Err(_) => return Response::error("autenticação não configurada", 503),
+    let mut response = if state_record.client_type == "mobile" {
+        let code = new_token();
+        let code_hash = hash_token(&code);
+        let hash = worker::D1Type::Text(&code_hash);
+        let account = worker::D1Type::Text(&account_id);
+        if database
+            .prepare("INSERT INTO forum_mobile_auth_codes (code_hash, account_id, expires_at) VALUES (?1, ?2, datetime('now', '+2 minutes'))")
+            .bind_refs([&hash, &account])?
+            .run()
+            .await
+            .is_err()
+        {
+            return oauth_failure_redirect(env, Some(&state_record.return_origin));
+        }
+        let mut redirect =
+            match worker::Url::parse(&format!("baudeberries://auth/callback?code={code}")) {
+                Ok(url) => url,
+                Err(_) => return Response::error("autenticação móvel indisponível", 503),
+            };
+        redirect.set_fragment(None);
+        redirect_response(&redirect)?
+    } else {
+        let session_token = new_token();
+        let csrf_token = new_token();
+        if create_session(&database, &account_id, &session_token, &csrf_token)
+            .await
+            .is_err()
+        {
+            return oauth_failure_redirect(env, Some(&state_record.return_origin));
+        }
+        let mut redirect = match worker::Url::parse(&state_record.return_origin) {
+            Ok(mut url) => {
+                url.set_path(&state_record.return_path);
+                url.query_pairs_mut().append_pair("auth", "success");
+                url
+            }
+            Err(_) => return Response::error("autenticação não configurada", 503),
+        };
+        redirect.set_fragment(None);
+        let mut response = redirect_response(&redirect)?;
+        set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
+        response
     };
-    redirect.set_fragment(None);
-    let mut response = redirect_response(&redirect)?;
-    set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
     let oauth_cookie_path = oauth_cookie_path(env);
     response.headers_mut().append(
         "Set-Cookie",
@@ -925,6 +1174,106 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
             session_cookie_same_site(env),
         ),
     )?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_mobile_auth_exchange(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > 1024 {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_INPUT",
+            "código de autenticação inválido",
+        );
+    }
+    let input = match serde_json::from_slice::<MobileAuthExchangeInput>(&body) {
+        Ok(input) if (32..=128).contains(&input.code.len()) => input,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_INPUT",
+                "código de autenticação inválido",
+            );
+        }
+    };
+    let database = env.d1("DB")?;
+    let hashed_code = hash_token(&input.code);
+    let code_hash = worker::D1Type::Text(&hashed_code);
+    let account_id = database
+        .prepare("DELETE FROM forum_mobile_auth_codes WHERE code_hash = ?1 AND expires_at > CURRENT_TIMESTAMP RETURNING account_id")
+        .bind_refs([&code_hash])?
+        .first::<String>(Some("account_id"))
+        .await?;
+    let Some(account_id) = account_id else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "MOBILE_CODE_INVALID",
+            "código expirado ou já utilizado",
+        );
+    };
+    let account_param = worker::D1Type::Text(&account_id);
+    let Some(account) = database
+        .prepare("SELECT id, display_name, avatar_url, status FROM forum_accounts WHERE id = ?1")
+        .bind_refs([&account_param])?
+        .first::<MobileAccountRow>(None)
+        .await?
+        .filter(|account| account.status == "active")
+    else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "ACCOUNT_INACTIVE",
+            "conta indisponível",
+        );
+    };
+    let (roles, _) = account_roles_and_permissions(&database, &account.id).await?;
+    let session_token = new_token();
+    let csrf_token = new_token();
+    create_session(&database, &account.id, &session_token, &csrf_token).await?;
+    let mut response = Response::from_json(&SessionResponse {
+        account: Some(SessionAccount {
+            id: account.id,
+            display_name: account.display_name,
+            avatar_url: account.avatar_url,
+            active: true,
+            roles,
+        }),
+        csrf_token: Some(csrf_token),
+    })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -1035,7 +1384,7 @@ async fn persist_provider_account(
     let avatar = worker::D1Type::Text(avatar_url.as_deref().unwrap_or(""));
     let terms_version = worker::D1Type::Text(terms_version);
     database
-        .prepare("INSERT INTO forum_accounts (id, provider, provider_subject, display_name, avatar_url, age_attested_at, terms_version, terms_accepted_at) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), CURRENT_TIMESTAMP, ?6, CURRENT_TIMESTAMP) ON CONFLICT(provider, provider_subject) DO UPDATE SET display_name = excluded.display_name, avatar_url = excluded.avatar_url, terms_version = excluded.terms_version, terms_accepted_at = CURRENT_TIMESTAMP")
+        .prepare("INSERT INTO forum_accounts (id, provider, provider_subject, display_name, avatar_url, age_attested_at, terms_version, terms_accepted_at, handle) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), CURRENT_TIMESTAMP, ?6, CURRENT_TIMESTAMP, 'member-' || substr(replace(?1, '-', ''), -12)) ON CONFLICT(provider, provider_subject) DO UPDATE SET display_name = excluded.display_name, avatar_url = excluded.avatar_url, terms_version = excluded.terms_version, terms_accepted_at = CURRENT_TIMESTAMP")
         .bind_refs([&id, &provider_name, &provider_subject, &name, &avatar, &terms_version])?
         .run()
         .await?;
@@ -1117,6 +1466,9 @@ fn site_return_origin(env: &Env, raw_origin: Option<&str>) -> Option<String> {
 }
 
 fn session_cookie_same_site(env: &Env) -> &'static str {
+    if session_cookie_domain(env).is_some() {
+        return "None";
+    }
     if env
         .var("APP_ENV")
         .is_ok_and(|value| value.to_string() == "preview")
@@ -1213,7 +1565,7 @@ fn oauth_failure_redirect(env: &Env, return_origin: Option<&str>) -> Result<Resp
         Some(url) => url,
         None => return Response::error("autenticação indisponível", 503),
     };
-    let target = worker::Url::parse(&format!("{site_base}/forum?auth=failed"))
+    let target = worker::Url::parse(&format!("{site_base}/login?auth=failed"))
         .map_err(|_| worker::Error::RustError("OAuth redirect inválido".to_owned()))?;
     let mut response = redirect_response(&target)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
@@ -1229,12 +1581,6 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
             origin.as_deref(),
         );
     }
-    let Some(return_origin) = site_return_origin(env, origin.as_deref()) else {
-        return api_cors_response(
-            Response::error("site origin inválida", 400)?,
-            origin.as_deref(),
-        );
-    };
     if request.method() == Method::Options {
         return api_preflight(origin.as_deref(), "POST, OPTIONS");
     }
@@ -1264,6 +1610,17 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
         Err(_) => {
             return api_cors_response(Response::error("invalid request", 400)?, origin.as_deref());
         }
+    };
+    let return_origin = if input.mobile {
+        configured_base_url(env, "PUBLIC_SITE_URL").ok()
+    } else {
+        site_return_origin(env, origin.as_deref())
+    };
+    let Some(return_origin) = return_origin else {
+        return api_cors_response(
+            Response::error("site origin inválida", 400)?,
+            origin.as_deref(),
+        );
     };
     if !input.age_confirmed {
         return api_error(
@@ -1316,7 +1673,7 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
     let password_hash = hash_password(&input.password, &new_token());
     let encoded_hash = worker::D1Type::Text(&password_hash);
     let terms_version = worker::D1Type::Text(&input.terms_version);
-    let insert = database.prepare("INSERT INTO forum_accounts (id, provider, provider_subject, email, password_hash, email_verified_at, display_name, avatar_url, age_attested_at, terms_version, terms_accepted_at) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, NULL, CURRENT_TIMESTAMP, ?7, CURRENT_TIMESTAMP) ON CONFLICT(provider, provider_subject) DO UPDATE SET password_hash = excluded.password_hash, display_name = excluded.display_name, terms_version = excluded.terms_version, terms_accepted_at = CURRENT_TIMESTAMP WHERE forum_accounts.email_verified_at IS NULL")
+    let insert = database.prepare("INSERT INTO forum_accounts (id, provider, provider_subject, email, password_hash, email_verified_at, display_name, avatar_url, age_attested_at, terms_version, terms_accepted_at, handle) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, NULL, CURRENT_TIMESTAMP, ?7, CURRENT_TIMESTAMP, 'member-' || substr(replace(?1, '-', ''), -12)) ON CONFLICT(provider, provider_subject) DO UPDATE SET password_hash = excluded.password_hash, display_name = excluded.display_name, terms_version = excluded.terms_version, terms_accepted_at = CURRENT_TIMESTAMP WHERE forum_accounts.email_verified_at IS NULL")
         .bind_refs([&id, &provider, &subject, &public_email, &encoded_hash, &name, &terms_version])?;
     let insert_result = match insert.run().await {
         Ok(result) => result,
@@ -1354,8 +1711,9 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
         .run()
         .await?;
     let return_origin_value = worker::D1Type::Text(&return_origin);
-    database.prepare("INSERT INTO forum_email_tokens (token_hash, email, display_name, return_origin, expires_at) VALUES (?1, ?2, ?3, ?4, datetime('now', '+15 minutes'))")
-        .bind_refs([&hash, &address, &name, &return_origin_value])?.run().await?;
+    let client_type = worker::D1Type::Text(if input.mobile { "mobile" } else { "web" });
+    database.prepare("INSERT INTO forum_email_tokens (token_hash, email, display_name, return_origin, expires_at, client_type) VALUES (?1, ?2, ?3, ?4, datetime('now', '+15 minutes'), ?5)")
+        .bind_refs([&hash, &address, &name, &return_origin_value, &client_type])?.run().await?;
     let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
     let mut verify_url = worker::Url::parse(&format!("{api_base}/auth/email/verify"))
         .map_err(|_| worker::Error::RustError("URL de confirmação inválida".to_owned()))?;
@@ -1556,7 +1914,7 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
     let database = env.d1("DB")?;
     let token_hash = hash_token(&token);
     let hash = worker::D1Type::Text(&token_hash);
-    let verification = database.prepare("SELECT email, return_origin FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
+    let verification = database.prepare("SELECT email, return_origin, client_type FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash])?.first::<EmailVerificationRecord>(None).await?;
     let Some(verification) = verification else {
         return oauth_failure_redirect(env, requested_return_origin.as_deref());
@@ -1609,6 +1967,24 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
     {
         return oauth_failure_redirect(env, Some(&verification.return_origin));
     }
+    if verification.client_type == "mobile" {
+        let code = new_token();
+        let code_hash = hash_token(&code);
+        let account_id = worker::D1Type::Text(&account.id);
+        let hashed_code = worker::D1Type::Text(&code_hash);
+        if database.prepare("INSERT INTO forum_mobile_auth_codes (code_hash, account_id, expires_at) VALUES (?1, ?2, datetime('now', '+2 minutes'))")
+            .bind_refs([&hashed_code, &account_id])?.run().await.is_err()
+        {
+            return oauth_failure_redirect(env, Some(&verification.return_origin));
+        }
+        let target = worker::Url::parse(&format!("baudeberries://auth/callback?code={code}"))
+            .map_err(|_| {
+                worker::Error::RustError("URL de autenticação móvel inválida".to_owned())
+            })?;
+        let mut response = redirect_response(&target)?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        return Ok(response);
+    }
     let session_token = new_token();
     let csrf_token = new_token();
     if create_session(&database, &account.id, &session_token, &csrf_token)
@@ -1620,7 +1996,7 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
     let site_base = site_return_origin(env, Some(&verification.return_origin))
         .or_else(|| configured_base_url(env, "PUBLIC_SITE_URL").ok())
         .ok_or_else(|| worker::Error::RustError("URL de site inválida".to_owned()))?;
-    let target = worker::Url::parse(&format!("{site_base}/forum?email=verified"))
+    let target = worker::Url::parse(&format!("{site_base}/login?email=verified"))
         .map_err(|_| worker::Error::RustError("URL inválida".to_owned()))?;
     let mut response = redirect_response(&target)?;
     set_session_cookie(&mut response, env, &session_token, SESSION_SECONDS)?;
@@ -1730,7 +2106,7 @@ async fn handle_local_test_session(mut request: Request, env: &Env) -> Result<Re
         worker::D1Type::Text(display_name),
     ];
     let statement = database
-        .prepare("INSERT INTO forum_accounts (id, provider, provider_subject, display_name, age_attested_at) VALUES (?1, 'local', ?2, ?3, CURRENT_TIMESTAMP) ON CONFLICT(provider, provider_subject) DO UPDATE SET display_name = excluded.display_name")
+        .prepare("INSERT INTO forum_accounts (id, provider, provider_subject, display_name, age_attested_at, handle) VALUES (?1, 'local', ?2, ?3, CURRENT_TIMESTAMP, 'member-' || substr(replace(?1, '-', ''), -12)) ON CONFLICT(provider, provider_subject) DO UPDATE SET display_name = excluded.display_name")
         .bind_refs(values.iter());
     let Ok(statement) = statement else {
         return api_error(
@@ -2018,14 +2394,87 @@ async fn handle_update_account_profile(mut request: Request, env: &Env) -> Resul
             "informe um nome público válido",
         );
     };
+    let handle = match input.handle {
+        Some(value) => {
+            let value = value.trim().trim_start_matches('@').to_ascii_lowercase();
+            if !(3..=32).contains(&value.len())
+                || !value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+                || value.starts_with('-')
+                || value.ends_with('-')
+            {
+                return api_error(
+                    origin.as_deref(),
+                    400,
+                    "INVALID_HANDLE",
+                    "identificador inválido",
+                );
+            }
+            Some(value)
+        }
+        None => None,
+    };
+    let bio = input.bio.map(|value| value.trim().to_owned());
+    let location = input.location.map(|value| value.trim().to_owned());
+    if bio
+        .as_ref()
+        .is_some_and(|value| value.chars().count() > 500)
+        || location
+            .as_ref()
+            .is_some_and(|value| value.chars().count() > 120)
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "PROFILE_FIELD_TOO_LONG",
+            "campo do perfil acima do limite",
+        );
+    }
+    let website_url = match input.website_url {
+        Some(value) if value.trim().is_empty() => Some(None),
+        Some(value) => match crate::forum_domain::validate_project_url(value.trim()) {
+            Ok(()) => Some(Some(value.trim().to_owned())),
+            Err(_) => {
+                return api_error(
+                    origin.as_deref(),
+                    400,
+                    "INVALID_WEBSITE_URL",
+                    "o endereço do perfil precisa usar HTTPS",
+                );
+            }
+        },
+        None => None,
+    };
     let database = env.d1("DB")?;
     let id = worker::D1Type::Text(account_id);
     let name = worker::D1Type::Text(&display_name);
-    database
-        .prepare("UPDATE forum_accounts SET display_name = ?1 WHERE id = ?2 AND status = 'active'")
-        .bind_refs([&name, &id])?
+    let handle_value = handle.as_deref().unwrap_or("");
+    let handle_param = worker::D1Type::Text(handle_value);
+    let bio_value = bio.as_deref().unwrap_or("");
+    let bio_param = worker::D1Type::Text(bio_value);
+    let location_value = location.as_deref().unwrap_or("");
+    let location_param = worker::D1Type::Text(location_value);
+    let website_value = website_url
+        .as_ref()
+        .and_then(|value| value.as_deref())
+        .unwrap_or("");
+    let website_param = worker::D1Type::Text(website_value);
+    let handle_present = worker::D1Type::Integer(i32::from(handle.is_some()));
+    let bio_present = worker::D1Type::Integer(i32::from(bio.is_some()));
+    let location_present = worker::D1Type::Integer(i32::from(location.is_some()));
+    let website_present = worker::D1Type::Integer(i32::from(website_url.is_some()));
+    if let Err(error) = database
+        .prepare("UPDATE forum_accounts SET display_name = ?1, handle = CASE WHEN ?3 = 1 THEN ?4 ELSE handle END, bio = CASE WHEN ?5 = 1 THEN ?6 ELSE bio END, location = CASE WHEN ?7 = 1 THEN ?8 ELSE location END, website_url = CASE WHEN ?9 = 1 THEN NULLIF(?10, '') ELSE website_url END WHERE id = ?2 AND status = 'active'")
+        .bind_refs([&name, &id, &handle_present, &handle_param, &bio_present, &bio_param, &location_present, &location_param, &website_present, &website_param])?
         .run()
-        .await?;
+        .await
+    {
+        if handle.is_some() {
+            return api_error(origin.as_deref(), 409, "HANDLE_TAKEN", "esse identificador já está em uso");
+        }
+        return Err(error);
+    }
     let mut account = user.account;
     account.display_name = display_name;
     let mut response = Response::from_json(&SessionResponse {
@@ -2114,6 +2563,10 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
     use crate::forum_domain::{validate_markdown, validate_project_url, validate_title};
     if validate_title(&input.title).is_err()
         || validate_markdown(&input.body_markdown, 10_000).is_err()
+        || !["project", "insight", "question", "discussion"].contains(&input.post_type.as_str())
+        || input.topic.trim().is_empty()
+        || input.topic.trim().chars().count() > 40
+        || input.topic.chars().any(char::is_control)
     {
         return api_error(
             origin.as_deref(),
@@ -2181,9 +2634,11 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
     let display_name = worker::D1Type::Text(&user.account.display_name);
     let avatar_url = worker::D1Type::Text(user.account.avatar_url.as_deref().unwrap_or(""));
     let project_url = worker::D1Type::Text(input.project_url.as_deref().unwrap_or(""));
+    let post_type = worker::D1Type::Text(&input.post_type);
+    let topic = worker::D1Type::Text(input.topic.trim());
     let mut statements = vec![database
-        .prepare("INSERT INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, project_url, author_account_id, status, published_at) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), NULLIF(?6, ''), ?7, 'published', CURRENT_TIMESTAMP)")
-        .bind_refs([&id, &title, &markdown, &display_name, &avatar_url, &project_url, &account_id])?];
+        .prepare("INSERT INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, project_url, author_account_id, status, published_at, post_type, topic) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), NULLIF(?6, ''), ?7, 'published', CURRENT_TIMESTAMP, ?8, ?9)")
+        .bind_refs([&id, &title, &markdown, &display_name, &avatar_url, &project_url, &account_id, &post_type, &topic])?];
     for media_id in &media_ids {
         let media = worker::D1Type::Text(media_id);
         statements.push(database
@@ -3173,6 +3628,53 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
     {
         return api_error(origin.as_deref(), 500, "INTERNAL_SERVER_ERROR", "não foi possível comentar agora");
     }
+    let post_author = database
+        .prepare("SELECT COALESCE(author_account_id, '') AS author_account_id FROM forum_posts WHERE id = ?1")
+        .bind_refs([&post])?
+        .first::<String>(Some("author_account_id"))
+        .await?;
+    if let Some(recipient_id) = post_author.filter(|recipient_id| !recipient_id.is_empty()) {
+        create_social_notification(
+            &database,
+            &recipient_id,
+            &user.account.id,
+            "comment",
+            Some(&comment_id),
+        )
+        .await?;
+    }
+    let mut mentioned_handles = HashSet::new();
+    for token in input.body_markdown.split_whitespace() {
+        let mention = token
+            .trim_matches(|character: char| {
+                !character.is_ascii_alphanumeric()
+                    && character != '-'
+                    && character != '_'
+                    && character != '@'
+            })
+            .strip_prefix('@')
+            .map(str::to_ascii_lowercase)
+            .filter(|handle| !handle.is_empty() && handle.len() <= 32);
+        if let Some(handle) = mention.filter(|handle| mentioned_handles.insert(handle.clone())) {
+            let handle_param = worker::D1Type::Text(&handle);
+            if let Some(recipient_id) = database
+                .prepare("SELECT id FROM forum_accounts WHERE handle = ?1 AND status = 'active'")
+                .bind_refs([&handle_param])?
+                .first::<String>(Some("id"))
+                .await?
+                .filter(|recipient_id| recipient_id != &user.account.id)
+            {
+                create_social_notification(
+                    &database,
+                    &recipient_id,
+                    &user.account.id,
+                    "mention",
+                    Some(&comment_id),
+                )
+                .await?;
+            }
+        }
+    }
     let mut response = Response::from_json(&CreatedId { id: comment_id })?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
@@ -3356,6 +3858,14 @@ struct AuthenticatedRow {
     csrf_token: String,
 }
 
+#[derive(Deserialize)]
+struct MobileAccountRow {
+    id: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    status: String,
+}
+
 fn cookie_value(request: &Request, name: &str) -> Result<Option<String>> {
     let Some(cookie_header) = request.headers().get("Cookie")? else {
         return Ok(None);
@@ -3468,9 +3978,987 @@ enum ForumLoadError {
     Storage,
 }
 
+#[derive(Deserialize)]
+struct ForumProfileRow {
+    id: String,
+    handle: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    bio: String,
+    location: String,
+    website_url: Option<String>,
+    post_count: i64,
+    follower_count: i64,
+    following_count: i64,
+    followed_by_viewer: i64,
+}
+
+#[derive(Deserialize)]
+struct ForumSocialAccountRow {
+    id: String,
+    handle: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    followed_by_viewer: i64,
+}
+
+#[derive(Deserialize)]
+struct ForumNotificationRow {
+    id: String,
+    kind: String,
+    created_at: String,
+    read_at: Option<String>,
+    actor_id: Option<String>,
+    actor_handle: Option<String>,
+    actor_display_name: Option<String>,
+    actor_avatar_url: Option<String>,
+    post_id: Option<String>,
+    comment_id: Option<String>,
+}
+
+async fn handle_forum_search(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let query = match request.query::<ForumQuery>() {
+        Ok(query) => query,
+        Err(_) => return api_error(origin.as_deref(), 400, "INVALID_QUERY", "busca inválida"),
+    };
+    let term = query.q.as_deref().unwrap_or_default().trim();
+    if !(2..=100).contains(&term.chars().count()) || term.chars().any(char::is_control) {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_QUERY",
+            "use entre 2 e 100 caracteres",
+        );
+    }
+    let posts = match load_forum_posts(
+        env,
+        ForumQuery {
+            q: Some(term.to_owned()),
+            ..query
+        },
+        None,
+    )
+    .await
+    {
+        Ok(posts) => posts,
+        Err(ForumLoadError::InvalidPagination) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_QUERY",
+                "busca ou paginação inválida",
+            );
+        }
+        Err(ForumLoadError::Storage) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "não foi possível buscar agora",
+            );
+        }
+    };
+    let viewer = authenticated_user(&request, env).await.ok().flatten();
+    let viewer_id = viewer
+        .as_ref()
+        .map(|user| user.account.id.as_str())
+        .unwrap_or("");
+    let escaped = format!(
+        "%{}%",
+        term.replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    );
+    let database = env.d1("DB")?;
+    let pattern = worker::D1Type::Text(&escaped);
+    let viewer_id = worker::D1Type::Text(viewer_id);
+    let limit = worker::D1Type::Integer(query.first.unwrap_or(20).clamp(1, 50));
+    let people = database.prepare("SELECT a.id, a.handle, a.display_name, a.avatar_url, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?2 AND f.followed_account_id = a.id) AS followed_by_viewer FROM forum_accounts a WHERE a.status = 'active' AND (LOWER(a.handle) LIKE LOWER(?1) ESCAPE '\\' OR LOWER(a.display_name) LIKE LOWER(?1) ESCAPE '\\') AND a.id <> ?2 AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) ORDER BY a.display_name COLLATE NOCASE, a.id LIMIT ?3")
+        .bind_refs([&pattern, &viewer_id, &limit])?.all().await?.results::<ForumSocialAccountRow>()?
+        .into_iter().map(|row| ForumSocialAccountRecord { id: row.id, handle: row.handle, display_name: row.display_name, avatar_url: row.avatar_url, followed_by_viewer: row.followed_by_viewer > 0 }).collect();
+    let mut response = Response::from_json(&ForumSearchResponse { posts, people })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_forum_profile(
+    request: Request,
+    env: &Env,
+    handle: &str,
+    section: Option<&str>,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let viewer = authenticated_user(&request, env).await.ok().flatten();
+    let viewer_id = viewer
+        .as_ref()
+        .map(|user| user.account.id.as_str())
+        .unwrap_or("");
+    let database = env.d1("DB")?;
+    let handle_param = worker::D1Type::Text(handle);
+    let viewer_param = worker::D1Type::Text(viewer_id);
+    if let Some(section) = section {
+        let query = request.query::<ForumQuery>().unwrap_or(ForumQuery {
+            first: None,
+            after: None,
+            q: None,
+            feed: None,
+            topic: None,
+            post_type: None,
+            filter: None,
+        });
+        let first_size = query.first.unwrap_or(20).clamp(1, 50) as usize;
+        let offset = match query.after.as_deref() {
+            None | Some("") => 0,
+            Some(cursor) => match cursor.parse::<i32>() {
+                Ok(value) if value >= 0 => value,
+                _ => return api_error(origin.as_deref(), 400, "INVALID_CURSOR", "cursor inválido"),
+            },
+        };
+        let limit = worker::D1Type::Integer(first_size as i32 + 1);
+        let offset_param = worker::D1Type::Integer(offset);
+        let list_sql = if section == "followers" {
+            "SELECT a.id, a.handle, a.display_name, a.avatar_url, EXISTS(SELECT 1 FROM forum_follows v WHERE v.follower_account_id = ?2 AND v.followed_account_id = a.id) AS followed_by_viewer FROM forum_follows f JOIN forum_accounts target ON target.id = f.followed_account_id JOIN forum_accounts a ON a.id = f.follower_account_id WHERE target.handle = ?1 AND target.status = 'active' AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) ORDER BY f.created_at DESC, a.id LIMIT ?3 OFFSET ?4"
+        } else {
+            "SELECT a.id, a.handle, a.display_name, a.avatar_url, EXISTS(SELECT 1 FROM forum_follows v WHERE v.follower_account_id = ?2 AND v.followed_account_id = a.id) AS followed_by_viewer FROM forum_follows f JOIN forum_accounts follower ON follower.id = f.follower_account_id JOIN forum_accounts a ON a.id = f.followed_account_id WHERE follower.handle = ?1 AND follower.status = 'active' AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) ORDER BY f.created_at DESC, a.id LIMIT ?3 OFFSET ?4"
+        };
+        let mut records = database
+            .prepare(list_sql)
+            .bind_refs([&handle_param, &viewer_param, &limit, &offset_param])?
+            .all()
+            .await?
+            .results::<ForumSocialAccountRow>()?;
+        let has_next_page = records.len() > first_size;
+        records.truncate(first_size);
+        let page_len = records.len();
+        let people = records
+            .into_iter()
+            .map(|row| ForumSocialAccountRecord {
+                id: row.id,
+                handle: row.handle,
+                display_name: row.display_name,
+                avatar_url: row.avatar_url,
+                followed_by_viewer: row.followed_by_viewer > 0,
+            })
+            .collect::<Vec<_>>();
+        let mut response = Response::from_json(&serde_json::json!({
+            "nodes": people,
+            "pageInfo": {
+                "hasNextPage": has_next_page,
+                "endCursor": (offset + page_len as i32).to_string()
+            }
+        }))?;
+        api_cors_headers(&mut response, origin.as_deref())?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        return Ok(response);
+    }
+    let row = database.prepare("SELECT a.id, a.handle, a.display_name, a.avatar_url, a.bio, a.location, a.website_url, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS post_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS follower_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS following_count, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?2 AND f.followed_account_id = a.id) AS followed_by_viewer FROM forum_accounts a WHERE a.handle = ?1 AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2))")
+        .bind_refs([&handle_param, &viewer_param])?.first::<ForumProfileRow>(None).await?;
+    let Some(row) = row else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "PROFILE_NOT_FOUND",
+            "perfil não encontrado",
+        );
+    };
+    let profile = ForumProfileRecord {
+        id: row.id.clone(),
+        handle: row.handle,
+        display_name: row.display_name,
+        avatar_url: row.avatar_url,
+        bio: row.bio,
+        location: row.location,
+        website_url: row.website_url,
+        post_count: row.post_count,
+        follower_count: row.follower_count,
+        following_count: row.following_count,
+        followed_by_viewer: row.followed_by_viewer > 0,
+    };
+    let posts = match load_profile_posts(env, &row.id, 20).await {
+        Ok(posts) => posts,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "não foi possível carregar as publicações",
+            );
+        }
+    };
+    let mut response = Response::from_json(&ForumProfileResponse { profile, posts })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn load_profile_posts(
+    env: &Env,
+    account_id: &str,
+    first: i32,
+) -> std::result::Result<ForumPostsPage, ForumLoadError> {
+    let database = env.d1("DB").map_err(|_| ForumLoadError::Storage)?;
+    let author = worker::D1Type::Text(account_id);
+    let status = worker::D1Type::Text("published");
+    let limit = worker::D1Type::Integer(first + 1);
+    let mut nodes = database.prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE author_account_id = ?1 AND status = ?2 ORDER BY published_at DESC, id DESC LIMIT ?3").bind_refs([&author, &status, &limit]).map_err(|_| ForumLoadError::Storage)?.all().await.map_err(|_| ForumLoadError::Storage)?.results::<ForumPostRecord>().map_err(|_| ForumLoadError::Storage)?;
+    let has_next_page = nodes.len() > first as usize;
+    nodes.truncate(first as usize);
+    let end_cursor = nodes.last().map(|post| {
+        crate::forum_pagination::encode_cursor(&crate::forum_pagination::ForumCursor {
+            published_at: post.published_at.clone(),
+            post_id: post.id.clone(),
+        })
+    });
+    Ok(ForumPostsPage {
+        nodes,
+        page_info: ForumPageInfo {
+            has_next_page,
+            end_cursor,
+        },
+    })
+}
+
+async fn handle_forum_relationship(
+    request: Request,
+    env: &Env,
+    target_id: &str,
+    relationship: &str,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    let allowed_methods = if relationship == "follow" {
+        "POST, DELETE, OPTIONS"
+    } else {
+        "POST, DELETE, OPTIONS"
+    };
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), allowed_methods);
+    }
+    if !matches!(request.method(), Method::Post | Method::Delete) {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) if user.active => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para continuar",
+            );
+        }
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let action = if relationship == "follow" {
+        AuthorizationAction::ManageFollows
+    } else {
+        AuthorizationAction::ManageRelationships
+    };
+    if !authorize_user(&user, action, None, None) {
+        return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+    }
+    if target_id == user.account.id {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_TARGET",
+            "não é possível aplicar esta relação à própria conta",
+        );
+    }
+    let database = env.d1("DB")?;
+    let target = worker::D1Type::Text(target_id);
+    let active = worker::D1Type::Text("active");
+    let account_exists = database
+        .prepare("SELECT id FROM forum_accounts WHERE id = ?1 AND status = ?2")
+        .bind_refs([&target, &active])?
+        .first::<String>(Some("id"))
+        .await?;
+    if account_exists.is_none() {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "ACCOUNT_NOT_FOUND",
+            "conta não encontrada",
+        );
+    }
+    let actor_id = worker::D1Type::Text(&user.account.id);
+    let method = request.method();
+    let table = match relationship {
+        "follow" => "forum_follows",
+        "block" => "forum_blocks",
+        "mute" => "forum_mutes",
+        _ => return api_error(origin.as_deref(), 404, "NOT_FOUND", "relação inválida"),
+    };
+    if relationship == "follow" && method == Method::Post {
+        let blocked = database.prepare("SELECT 1 FROM forum_blocks WHERE (actor_account_id = ?1 AND target_account_id = ?2) OR (actor_account_id = ?2 AND target_account_id = ?1) LIMIT 1").bind_refs([&actor_id, &target])?.first::<i32>(None).await?.is_some();
+        if blocked {
+            return api_error(
+                origin.as_deref(),
+                403,
+                "RELATIONSHIP_BLOCKED",
+                "não é possível seguir esta conta",
+            );
+        }
+    }
+    let mutation = if method == Method::Post {
+        database
+            .prepare(&format!(
+                "INSERT OR IGNORE INTO {table} ({}account_id, {}account_id) VALUES (?1, ?2)",
+                if relationship == "follow" {
+                    "follower_"
+                } else {
+                    "actor_"
+                },
+                if relationship == "follow" {
+                    "followed_"
+                } else {
+                    "target_"
+                }
+            ))
+            .bind_refs([&actor_id, &target])?
+            .run()
+            .await
+    } else {
+        database
+            .prepare(&format!(
+                "DELETE FROM {table} WHERE {}account_id = ?1 AND {}account_id = ?2",
+                if relationship == "follow" {
+                    "follower_"
+                } else {
+                    "actor_"
+                },
+                if relationship == "follow" {
+                    "followed_"
+                } else {
+                    "target_"
+                }
+            ))
+            .bind_refs([&actor_id, &target])?
+            .run()
+            .await
+    };
+    let mutation = match mutation {
+        Ok(mutation) => mutation,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                500,
+                "INTERNAL_SERVER_ERROR",
+                "não foi possível atualizar a relação",
+            );
+        }
+    };
+    if method == Method::Post
+        && relationship == "follow"
+        && mutation.meta()?.and_then(|meta| meta.changes).unwrap_or(0) > 0
+    {
+        create_follow_notification(&database, target_id, &user.account.id).await?;
+    }
+    if relationship == "block" && method == Method::Post {
+        let _ = database.prepare("DELETE FROM forum_follows WHERE (follower_account_id = ?1 AND followed_account_id = ?2) OR (follower_account_id = ?2 AND followed_account_id = ?1)").bind_refs([&actor_id, &target])?.run().await;
+    }
+    let mut response = Response::from_json(&serde_json::json!({ "ok": true }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn create_follow_notification(
+    database: &worker::D1Database,
+    recipient_id: &str,
+    actor_id: &str,
+) -> Result<()> {
+    let id = worker::D1Type::Text(&uuid::Uuid::new_v4().to_string());
+    let recipient = worker::D1Type::Text(recipient_id);
+    let actor = worker::D1Type::Text(actor_id);
+    database.prepare("INSERT INTO forum_notifications (id, recipient_account_id, actor_account_id, kind) SELECT ?1, ?2, ?3, 'follow' WHERE COALESCE((SELECT follows_enabled FROM forum_notification_preferences WHERE account_id = ?2), 1) = 1 AND ?2 <> ?3")
+        .bind_refs([&id, &recipient, &actor])?.run().await?;
+    Ok(())
+}
+
+async fn handle_forum_post_interaction(
+    mut request: Request,
+    env: &Env,
+    post_id: &str,
+    interaction: &str,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, DELETE, OPTIONS");
+    }
+    if !matches!(request.method(), Method::Post | Method::Delete) {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) if user.active => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para continuar",
+            );
+        }
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let action = match interaction {
+        "reaction" => AuthorizationAction::ManageReactions,
+        "bookmark" => AuthorizationAction::ManageBookmarks,
+        "repost" => AuthorizationAction::ManageReposts,
+        _ => return api_error(origin.as_deref(), 404, "NOT_FOUND", "ação não encontrada"),
+    };
+    if !authorize_user(&user, action, None, None) {
+        return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+    }
+    let database = env.d1("DB")?;
+    let post = worker::D1Type::Text(post_id);
+    let status = worker::D1Type::Text("published");
+    let author = database.prepare("SELECT author_account_id FROM forum_posts WHERE id = ?1 AND status = ?2 AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?3 AND b.target_account_id = forum_posts.author_account_id) OR (b.actor_account_id = forum_posts.author_account_id AND b.target_account_id = ?3))")
+        .bind_refs([&post, &status, &worker::D1Type::Text(&user.account.id)])?.first::<Option<String>>(Some("author_account_id")).await?;
+    let Some(author_id) = author else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "NOT_FOUND",
+            "publicação não encontrada",
+        );
+    };
+    let actor = worker::D1Type::Text(&user.account.id);
+    let mutation = match (interaction, request.method()) {
+        ("reaction", Method::Post) => {
+            let body = request.bytes().await?;
+            if body.len() > 1024 {
+                return api_error(
+                    origin.as_deref(),
+                    413,
+                    "PAYLOAD_TOO_LARGE",
+                    "reação inválida",
+                );
+            }
+            let input = match serde_json::from_slice::<ForumReactionInput>(&body) {
+                Ok(input) if ["like", "love", "insightful"].contains(&input.reaction.as_str()) => {
+                    input
+                }
+                _ => return api_error(origin.as_deref(), 400, "INVALID_INPUT", "reação inválida"),
+            };
+            let reaction = worker::D1Type::Text(&input.reaction);
+            database.prepare("INSERT INTO forum_reactions (account_id, post_id, reaction) VALUES (?1, ?2, ?3) ON CONFLICT(account_id, post_id) DO UPDATE SET reaction = excluded.reaction WHERE forum_reactions.reaction <> excluded.reaction").bind_refs([&actor, &post, &reaction])?.run().await?
+        }
+        ("reaction", Method::Delete) => {
+            database
+                .prepare("DELETE FROM forum_reactions WHERE account_id = ?1 AND post_id = ?2")
+                .bind_refs([&actor, &post])?
+                .run()
+                .await?
+        }
+        ("bookmark", Method::Post) => {
+            database
+                .prepare(
+                    "INSERT OR IGNORE INTO forum_bookmarks (account_id, post_id) VALUES (?1, ?2)",
+                )
+                .bind_refs([&actor, &post])?
+                .run()
+                .await?
+        }
+        ("bookmark", Method::Delete) => {
+            database
+                .prepare("DELETE FROM forum_bookmarks WHERE account_id = ?1 AND post_id = ?2")
+                .bind_refs([&actor, &post])?
+                .run()
+                .await?
+        }
+        ("repost", Method::Post) => {
+            database
+                .prepare(
+                    "INSERT OR IGNORE INTO forum_reposts (account_id, post_id) VALUES (?1, ?2)",
+                )
+                .bind_refs([&actor, &post])?
+                .run()
+                .await?
+        }
+        ("repost", Method::Delete) => {
+            database
+                .prepare("DELETE FROM forum_reposts WHERE account_id = ?1 AND post_id = ?2")
+                .bind_refs([&actor, &post])?
+                .run()
+                .await?
+        }
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                405,
+                "METHOD_NOT_ALLOWED",
+                "método não permitido",
+            );
+        }
+    };
+    if request.method() == Method::Post
+        && mutation.meta()?.and_then(|meta| meta.changes).unwrap_or(0) > 0
+        && author_id.as_deref() != Some(&user.account.id)
+    {
+        let kind = match interaction {
+            "reaction" => "reaction",
+            "repost" => "repost",
+            _ => "",
+        };
+        if !kind.is_empty() {
+            if let Some(recipient_id) = author_id.as_deref() {
+                create_post_notification(&database, recipient_id, &user.account.id, post_id, kind)
+                    .await?;
+            }
+        }
+    }
+    let mut response = Response::from_json(&serde_json::json!({ "ok": true }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn create_post_notification(
+    database: &worker::D1Database,
+    recipient_id: &str,
+    actor_id: &str,
+    post_id: &str,
+    kind: &str,
+) -> Result<()> {
+    let id = worker::D1Type::Text(&uuid::Uuid::new_v4().to_string());
+    let recipient = worker::D1Type::Text(recipient_id);
+    let actor = worker::D1Type::Text(actor_id);
+    let post = worker::D1Type::Text(post_id);
+    let enabled_column = match kind {
+        "reaction" => "reactions_enabled",
+        "repost" => "reposts_enabled",
+        _ => return Ok(()),
+    };
+    database.prepare(&format!("INSERT INTO forum_notifications (id, recipient_account_id, actor_account_id, kind, post_id) SELECT ?1, ?2, ?3, ?4, ?5 WHERE COALESCE((SELECT {enabled_column} FROM forum_notification_preferences WHERE account_id = ?2), 1) = 1 AND ?2 <> ?3"))
+        .bind_refs([&id, &recipient, &actor, &worker::D1Type::Text(kind), &post])?.run().await?;
+    Ok(())
+}
+
+async fn create_social_notification(
+    database: &worker::D1Database,
+    recipient_id: &str,
+    actor_id: &str,
+    kind: &str,
+    comment_id: Option<&str>,
+) -> Result<()> {
+    let enabled_column = match kind {
+        "comment" => "comments_enabled",
+        "mention" => "mentions_enabled",
+        _ => return Ok(()),
+    };
+    let id = worker::D1Type::Text(&uuid::Uuid::new_v4().to_string());
+    let recipient = worker::D1Type::Text(recipient_id);
+    let actor = worker::D1Type::Text(actor_id);
+    let kind_value = worker::D1Type::Text(kind);
+    let comment = worker::D1Type::Text(comment_id.unwrap_or(""));
+    database.prepare(&format!("INSERT INTO forum_notifications (id, recipient_account_id, actor_account_id, kind, comment_id) SELECT ?1, ?2, ?3, ?4, NULLIF(?5, '') WHERE COALESCE((SELECT {enabled_column} FROM forum_notification_preferences WHERE account_id = ?2), 1) = 1 AND ?2 <> ?3"))
+        .bind_refs([&id, &recipient, &actor, &kind_value, &comment])?.run().await?;
+    Ok(())
+}
+
+async fn handle_forum_notifications(
+    mut request: Request,
+    env: &Env,
+    path: &str,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    let operation = path.strip_prefix("/forum/notifications").unwrap_or("");
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, POST, PATCH, OPTIONS");
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) if user.active => user,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para ver notificações",
+            );
+        }
+    };
+    let database = env.d1("DB")?;
+    let account = worker::D1Type::Text(&user.account.id);
+    if operation == "/preferences" {
+        match request.method() {
+            Method::Get => {
+                let row = database.prepare("SELECT follows_enabled, comments_enabled, reactions_enabled, reposts_enabled, mentions_enabled FROM forum_notification_preferences WHERE account_id = ?1")
+                    .bind_refs([&account])?.first::<ForumNotificationPreferencesInput>(None).await?;
+                let preferences = row.unwrap_or(ForumNotificationPreferencesInput {
+                    follows_enabled: true,
+                    comments_enabled: true,
+                    reactions_enabled: true,
+                    reposts_enabled: true,
+                    mentions_enabled: true,
+                });
+                let mut response = Response::from_json(&preferences)?;
+                api_cors_headers(&mut response, origin.as_deref())?;
+                response.headers_mut().set("Cache-Control", "no-store")?;
+                return Ok(response);
+            }
+            Method::Patch => {
+                if !csrf_is_valid(&request, &user)? {
+                    return api_error(
+                        origin.as_deref(),
+                        403,
+                        "CSRF_INVALID",
+                        "sessão inválida; atualize a página",
+                    );
+                }
+                if !authorize_user(
+                    &user,
+                    AuthorizationAction::ManageOwnNotifications,
+                    None,
+                    None,
+                ) {
+                    return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+                }
+                let body = request.bytes().await?;
+                let preferences =
+                    match serde_json::from_slice::<ForumNotificationPreferencesInput>(&body) {
+                        Ok(input) if body.len() <= 2048 => input,
+                        _ => {
+                            return api_error(
+                                origin.as_deref(),
+                                400,
+                                "INVALID_INPUT",
+                                "preferências inválidas",
+                            );
+                        }
+                    };
+                let follows = worker::D1Type::Integer(i32::from(preferences.follows_enabled));
+                let comments = worker::D1Type::Integer(i32::from(preferences.comments_enabled));
+                let reactions = worker::D1Type::Integer(i32::from(preferences.reactions_enabled));
+                let reposts = worker::D1Type::Integer(i32::from(preferences.reposts_enabled));
+                let mentions = worker::D1Type::Integer(i32::from(preferences.mentions_enabled));
+                database.prepare("INSERT INTO forum_notification_preferences (account_id, follows_enabled, comments_enabled, reactions_enabled, reposts_enabled, mentions_enabled, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, CURRENT_TIMESTAMP) ON CONFLICT(account_id) DO UPDATE SET follows_enabled = excluded.follows_enabled, comments_enabled = excluded.comments_enabled, reactions_enabled = excluded.reactions_enabled, reposts_enabled = excluded.reposts_enabled, mentions_enabled = excluded.mentions_enabled, updated_at = CURRENT_TIMESTAMP")
+                    .bind_refs([&account, &follows, &comments, &reactions, &reposts, &mentions])?.run().await?;
+                let mut response = Response::from_json(&preferences)?;
+                api_cors_headers(&mut response, origin.as_deref())?;
+                response.headers_mut().set("Cache-Control", "no-store")?;
+                return Ok(response);
+            }
+            _ => {
+                return api_error(
+                    origin.as_deref(),
+                    405,
+                    "METHOD_NOT_ALLOWED",
+                    "método não permitido",
+                );
+            }
+        }
+    }
+    if operation == "/read-all" {
+        if request.method() != Method::Post {
+            return api_error(
+                origin.as_deref(),
+                405,
+                "METHOD_NOT_ALLOWED",
+                "método não permitido",
+            );
+        }
+        if !csrf_is_valid(&request, &user)? {
+            return api_error(
+                origin.as_deref(),
+                403,
+                "CSRF_INVALID",
+                "sessão inválida; atualize a página",
+            );
+        }
+        if !authorize_user(
+            &user,
+            AuthorizationAction::ManageOwnNotifications,
+            None,
+            None,
+        ) {
+            return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+        }
+        database.prepare("UPDATE forum_notifications SET read_at = CURRENT_TIMESTAMP WHERE recipient_account_id = ?1 AND read_at IS NULL").bind_refs([&account])?.run().await?;
+        let mut response = Response::from_json(&serde_json::json!({"ok": true}))?;
+        api_cors_headers(&mut response, origin.as_deref())?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        return Ok(response);
+    }
+    if let Some(notification_path) = operation.strip_prefix('/') {
+        let Some(id) = notification_path.strip_suffix("/read") else {
+            return api_error(
+                origin.as_deref(),
+                404,
+                "NOT_FOUND",
+                "notificação não encontrada",
+            );
+        };
+        if uuid::Uuid::parse_str(id).is_err() || request.method() != Method::Patch {
+            return api_error(
+                origin.as_deref(),
+                404,
+                "NOT_FOUND",
+                "notificação não encontrada",
+            );
+        }
+        if !csrf_is_valid(&request, &user)? {
+            return api_error(
+                origin.as_deref(),
+                403,
+                "CSRF_INVALID",
+                "sessão inválida; atualize a página",
+            );
+        }
+        if !authorize_user(
+            &user,
+            AuthorizationAction::ManageOwnNotifications,
+            None,
+            None,
+        ) {
+            return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+        }
+        let body = request.bytes().await?;
+        let input = match serde_json::from_slice::<ForumNotificationReadInput>(&body) {
+            Ok(input) if body.len() <= 1024 => input,
+            _ => return api_error(origin.as_deref(), 400, "INVALID_INPUT", "estado inválido"),
+        };
+        let id = worker::D1Type::Text(id);
+        let changed = if input.read {
+            database.prepare("UPDATE forum_notifications SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP) WHERE id = ?1 AND recipient_account_id = ?2").bind_refs([&id, &account])?.run().await?
+        } else {
+            database.prepare("UPDATE forum_notifications SET read_at = NULL WHERE id = ?1 AND recipient_account_id = ?2").bind_refs([&id, &account])?.run().await?
+        };
+        if changed.meta()?.and_then(|meta| meta.changes).unwrap_or(0) == 0 {
+            return api_error(
+                origin.as_deref(),
+                404,
+                "NOT_FOUND",
+                "notificação não encontrada",
+            );
+        }
+        let mut response = Response::from_json(&serde_json::json!({"ok": true}))?;
+        api_cors_headers(&mut response, origin.as_deref())?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        return Ok(response);
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !authorize_user(&user, AuthorizationAction::ReadOwnNotifications, None, None) {
+        return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+    }
+    use crate::forum_pagination::{ForumCursor, decode_cursor, encode_cursor};
+    let query = request.query::<ForumQuery>().unwrap_or(ForumQuery {
+        first: None,
+        after: None,
+        q: None,
+        feed: None,
+        topic: None,
+        post_type: None,
+        filter: None,
+    });
+    let first = query.first.unwrap_or(20).clamp(1, 50) as usize;
+    let filter = query.filter.as_deref().unwrap_or("all");
+    if !["all", "unread", "history"].contains(&filter) {
+        return api_error(origin.as_deref(), 400, "INVALID_INPUT", "filtro inválido");
+    }
+    let cursor = match query.after.as_deref() {
+        Some(value) => match decode_cursor(value) {
+            Some(cursor) => Some(cursor),
+            None => {
+                return api_error(origin.as_deref(), 400, "INVALID_INPUT", "cursor inválido");
+            }
+        },
+        None => None,
+    };
+    let all_filter = worker::D1Type::Text(filter);
+    let cursor_timestamp = worker::D1Type::Text(
+        cursor
+            .as_ref()
+            .map(|cursor| cursor.published_at.as_str())
+            .unwrap_or(""),
+    );
+    let cursor_id = worker::D1Type::Text(
+        cursor
+            .as_ref()
+            .map(|cursor| cursor.post_id.as_str())
+            .unwrap_or(""),
+    );
+    let limit = worker::D1Type::Integer(first as i32 + 1);
+    let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, n.post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url FROM forum_notifications n LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
+        .bind_refs([&account, &all_filter, &cursor_timestamp, &cursor_id, &limit])?.all().await?.results::<ForumNotificationRow>()?;
+    let has_next_page = rows.len() > first;
+    let end_cursor = rows.get(first.saturating_sub(1)).map(|row| {
+        encode_cursor(&ForumCursor {
+            published_at: row.created_at.clone(),
+            post_id: row.id.clone(),
+        })
+    });
+    let nodes = rows
+        .into_iter()
+        .take(first)
+        .map(|row| {
+            let actor = row
+                .actor_id
+                .zip(row.actor_handle)
+                .zip(row.actor_display_name)
+                .map(|((id, handle), display_name)| ForumSocialAccountRecord {
+                    id,
+                    handle,
+                    display_name,
+                    avatar_url: row.actor_avatar_url,
+                    followed_by_viewer: false,
+                });
+            ForumNotificationRecord {
+                id: row.id,
+                kind: row.kind,
+                created_at: row.created_at,
+                read_at: row.read_at,
+                actor,
+                post_id: row.post_id,
+                comment_id: row.comment_id,
+            }
+        })
+        .collect::<Vec<_>>();
+    let unread_count = database.prepare("SELECT COUNT(*) AS unread_count FROM forum_notifications n WHERE n.recipient_account_id = ?1 AND n.read_at IS NULL AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = n.actor_account_id) OR (b.actor_account_id = n.actor_account_id AND b.target_account_id = ?1)))")
+        .bind_refs([&account])?.first::<i64>(Some("unread_count")).await?.unwrap_or(0);
+    let mut response = Response::from_json(&ForumNotificationsResponse {
+        nodes,
+        unread_count,
+        page_info: ForumNotificationPageInfo {
+            has_next_page,
+            end_cursor,
+        },
+    })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
 async fn load_forum_posts(
     env: &Env,
     query: ForumQuery,
+    viewer_id: Option<&str>,
 ) -> std::result::Result<ForumPostsPage, ForumLoadError> {
     use crate::forum_pagination::{ForumCursor, decode_cursor, encode_cursor, validate_page_size};
     use worker::D1Type;
@@ -3489,58 +4977,79 @@ async fn load_forum_posts(
             {
                 return Err(ForumLoadError::InvalidPagination);
             }
-            Some(format!(
-                "%{}%",
-                value
-                    .replace('\\', "\\\\")
-                    .replace('%', "\\%")
-                    .replace('_', "\\_")
-            ))
+            Some(value.to_owned())
         }
         None => None,
     };
+    let feed = query.feed.as_deref().unwrap_or("recent");
+    let post_type = query.post_type.as_deref();
+    if !["recent", "following", "hot"].contains(&feed)
+        || post_type
+            .is_some_and(|kind| !["project", "insight", "question", "discussion"].contains(&kind))
+        || query
+            .topic
+            .as_ref()
+            .is_some_and(|topic| topic.trim().is_empty() || topic.chars().count() > 40)
+        || (feed == "following" && viewer_id.is_none())
+    {
+        return Err(ForumLoadError::InvalidPagination);
+    }
     let database = env.d1("DB").map_err(|_| ForumLoadError::Storage)?;
-    let limit = D1Type::Integer((first + 1) as i32);
-    let status = D1Type::Text("published");
-    let result = if let (Some(cursor), Some(search)) = (cursor.as_ref(), search.as_ref()) {
-        let published_at = D1Type::Text(&cursor.published_at);
-        let post_id = D1Type::Text(&cursor.post_id);
-        let search = D1Type::Text(search);
-        database
-            .prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (LOWER(title) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(body_markdown) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(author_display_name) LIKE LOWER(?2) ESCAPE '\\') AND (published_at < ?3 OR (published_at = ?3 AND id < ?4)) ORDER BY published_at DESC, id DESC LIMIT ?5")
-            .bind_refs([&status, &search, &published_at, &post_id, &limit])
-            .map_err(|_| ForumLoadError::Storage)?
-            .all()
-            .await
-            .map_err(|_| ForumLoadError::Storage)?
-    } else if let Some(search) = search.as_ref() {
-        let search = D1Type::Text(search);
-        database
-            .prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (LOWER(title) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(body_markdown) LIKE LOWER(?2) ESCAPE '\\' OR LOWER(author_display_name) LIKE LOWER(?2) ESCAPE '\\') ORDER BY published_at DESC, id DESC LIMIT ?3")
-            .bind_refs([&status, &search, &limit])
-            .map_err(|_| ForumLoadError::Storage)?
-            .all()
-            .await
-            .map_err(|_| ForumLoadError::Storage)?
-    } else if let Some(cursor) = cursor.as_ref() {
-        let published_at = D1Type::Text(&cursor.published_at);
-        let post_id = D1Type::Text(&cursor.post_id);
-        database
-            .prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 AND (published_at < ?2 OR (published_at = ?2 AND id < ?3)) ORDER BY published_at DESC, id DESC LIMIT ?4")
-            .bind_refs([&status, &published_at, &post_id, &limit])
-            .map_err(|_| ForumLoadError::Storage)?
-            .all()
-            .await
-            .map_err(|_| ForumLoadError::Storage)?
-    } else {
-        database
-            .prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE status = ?1 ORDER BY published_at DESC, id DESC LIMIT ?2")
-            .bind_refs([&status, &limit])
-            .map_err(|_| ForumLoadError::Storage)?
-            .all()
-            .await
-            .map_err(|_| ForumLoadError::Storage)?
+    let mut where_clauses = vec!["p.status = 'published'".to_owned()];
+    let mut text_params: Vec<String> = Vec::new();
+    let mut bind_text = |value: &str| {
+        text_params.push(value.to_owned());
+        format!("?{}", text_params.len())
     };
+    if let Some(search) = search.as_deref() {
+        let p = bind_text(search);
+        where_clauses.push(format!("(instr(lower(p.title), lower({p})) > 0 OR instr(lower(p.body_markdown), lower({p})) > 0 OR instr(lower(p.author_display_name), lower({p})) > 0)"));
+    }
+    if let Some(topic) = query.topic.as_deref() {
+        let p = bind_text(topic.trim());
+        where_clauses.push(format!("LOWER(p.topic) = LOWER({p})"));
+    }
+    if let Some(kind) = post_type {
+        let p = bind_text(kind);
+        where_clauses.push(format!("p.post_type = {p}"));
+    }
+    if feed == "following" {
+        let viewer = bind_text(viewer_id.unwrap_or_default());
+        where_clauses.push(format!("EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = {viewer} AND f.followed_account_id = p.author_account_id)"));
+    }
+    if let Some(viewer_id) = viewer_id {
+        let viewer = bind_text(viewer_id);
+        where_clauses.push(format!("NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = {viewer} AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = {viewer}))"));
+        let viewer = bind_text(viewer_id);
+        where_clauses.push(format!("NOT EXISTS (SELECT 1 FROM forum_mutes m WHERE m.actor_account_id = {viewer} AND m.target_account_id = p.author_account_id)"));
+    }
+    if let Some(cursor) = cursor.as_ref() {
+        let published_at = bind_text(&cursor.published_at);
+        let post_id = bind_text(&cursor.post_id);
+        where_clauses.push(format!("(p.published_at < {published_at} OR (p.published_at = {published_at} AND p.id < {post_id}))"));
+    }
+    let mut params = text_params
+        .iter()
+        .map(|value| D1Type::Text(value))
+        .collect::<Vec<_>>();
+    params.push(D1Type::Integer((first + 1) as i32));
+    let where_sql = where_clauses.join(" AND ");
+    let order_sql = if feed == "hot" {
+        "(SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) + (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) DESC, p.published_at DESC, p.id DESC"
+    } else {
+        "p.published_at DESC, p.id DESC"
+    };
+    let sql = format!(
+        "SELECT p.id, p.author_account_id, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at FROM forum_posts p WHERE {where_sql} ORDER BY {order_sql} LIMIT ?{}",
+        params.len()
+    );
+    let result = database
+        .prepare(&sql)
+        .bind_refs(&params)
+        .map_err(|_| ForumLoadError::Storage)?
+        .all()
+        .await
+        .map_err(|_| ForumLoadError::Storage)?;
     let mut nodes = result
         .results::<ForumPostRecord>()
         .map_err(|_| ForumLoadError::Storage)?;

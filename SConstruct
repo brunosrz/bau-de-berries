@@ -1,8 +1,8 @@
-"""SCons workflows for the Baú de Berries site and Cloudflare API.
+"""SCons workflows for Baú de Berries apps and the Cloudflare API.
 
 Local commands (from the repository root):
-    scons preview                 deploy API + site to the fixed local preview ID 1212
-    scons prod                    deploy API + site to production
+    scons preview                 deploy API + web/forum apps to preview ID 1212
+    scons prod                    deploy API + web/forum apps to production
     scons env                     sync configured variables/secrets without building or deploying code
     scons lint                    run frontend and Rust lint checks
     scons tests                   run Rust, GraphQL and local Worker tests
@@ -59,9 +59,10 @@ DOTENV_VALUES = _dotenv_values(DOTENV)
 CONFIG = {**DOTENV_VALUES, **os.environ, **ARGUMENTS}
 PNPM = shutil.which("pnpm") or "pnpm"
 VERCEL = shutil.which("vercel") or "vercel"
+UV = shutil.which("uv") or "uv"
 
 
-def _run(command, *, input_text=None, env=None, unset_env=()):
+def _run(command, *, input_text=None, env=None, unset_env=(), cwd=ROOT):
     """Run a command without logging its input values."""
     merged_env = {**CONFIG, **(env or {})}
     for name in unset_env:
@@ -70,7 +71,7 @@ def _run(command, *, input_text=None, env=None, unset_env=()):
     try:
         result = subprocess.run(
             command,
-            cwd=ROOT,
+            cwd=cwd,
             env=merged_env,
             input=input_text,
             text=True,
@@ -100,20 +101,35 @@ def _action_help(target, source, env):
 Baú de Berries — SCons
 
   Deploy e configuração
-    scons preview                 API Cloudflare + site Vercel no ID fixo 1212
-    scons prod                    API Cloudflare + site Vercel em produção
+    scons preview                 API Cloudflare + site e fórum Vercel no ID 1212
+    scons prod                    API Cloudflare + site e fórum Vercel em produção
     scons env                     sincroniza variáveis/secrets sem publicar código
 
   Qualidade
     scons lint                    lint frontend e Rust
     scons tests                   testes Rust, GraphQL e Worker local
+    scons pitch                   gera o pitch deck editável em docs/
 
   Ambiente
     Valores do shell têm prioridade; valores ausentes podem vir de .env.
-    VITE_API_URL é calculada por apps/web/vite.config.ts para cada deployment.
+    VITE_API_URL é calculada pela configuração Vite de cada app.
     CLOUDFLARE_API_TOKEN, VERCEL_TOKEN e credenciais R2 de administração
     nunca são copiadas para os runtimes.
 """.strip()
+    )
+
+
+def _action_pitch(target, source, env):
+    _run(
+        [
+            UV,
+            "run",
+            "--no-project",
+            "--with-requirements",
+            "utils/requirements-pitch.txt",
+            "python",
+            "utils/generate_pitch_deck.py",
+        ]
     )
 
 
@@ -224,26 +240,30 @@ def _deploy_cloudflare_preview(preview_id):
 
 
 def _check_vercel():
-    _require(("VERCEL_ORG_ID", "VERCEL_PROJECT_ID"), "Vercel")
+    _require(
+        ("VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "VERCEL_FORUM_PROJECT_ID", "VERCEL_LOJA_PROJECT_ID"),
+        "Vercel (site, fórum e loja)",
+    )
     if not shutil.which(VERCEL):
         raise SystemExit(
             "Instale a Vercel CLI (`pnpm add --global vercel`) antes de continuar."
         )
 
 
-def _run_vercel(args, *, input_text=None, env=None):
+def _run_vercel(args, *, input_text=None, env=None, cwd=ROOT):
     """Use the local Vercel CLI login, ignoring any stale API token in .env."""
     _run(
         [VERCEL, *args],
         input_text=input_text,
         env=env,
         unset_env=("VERCEL_TOKEN",),
+        cwd=cwd,
     )
 
 
-def _link_vercel(environment):
+def _link_vercel(environment, project_id, cwd):
     linked = any(
-        (ROOT / ".vercel" / filename).is_file()
+        (cwd / ".vercel" / filename).is_file()
         for filename in ("project.json", "repo.json")
     )
     if not linked:
@@ -254,14 +274,15 @@ def _link_vercel(environment):
                 "--scope",
                 CONFIG["VERCEL_ORG_ID"],
                 "--project",
-                CONFIG["VERCEL_PROJECT_ID"],
-            ]
+                project_id,
+            ],
+            cwd=cwd,
         )
 
 
-def _sync_vercel_environment(environment):
+def _sync_vercel_environment(environment, project_id, cwd):
     _check_vercel()
-    _link_vercel(environment)
+    _link_vercel(environment, project_id, cwd)
     synced = []
     for name in VERCEL_BUILD_ENV:
         value = CONFIG.get(name, "").strip()
@@ -279,6 +300,7 @@ def _sync_vercel_environment(environment):
                 "--yes",
             ],
             input_text=value + "\n",
+            cwd=cwd,
         )
         synced.append(name)
     print(
@@ -295,9 +317,9 @@ def _selected_vercel_environments():
     return selected
 
 
-def _deploy_vercel_preview(preview_id):
+def _deploy_vercel_preview(preview_id, project_id, cwd):
     _check_vercel()
-    _sync_vercel_environment("preview")
+    _sync_vercel_environment("preview", project_id, cwd)
     _run_vercel(
         [
             "pull",
@@ -305,11 +327,15 @@ def _deploy_vercel_preview(preview_id):
             "--environment=preview",
         ],
         env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
+        cwd=cwd,
     )
-    _run_vercel(["build"], env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id})
+    _run_vercel(
+        ["build"], env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id}, cwd=cwd
+    )
     _run_vercel(
         ["deploy", "--prebuilt", "--yes"],
         env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
+        cwd=cwd,
     )
 
 
@@ -321,6 +347,8 @@ def _action_preview(target, source, env):
             "CLOUDFLARE_API_TOKEN",
             "VERCEL_ORG_ID",
             "VERCEL_PROJECT_ID",
+            "VERCEL_FORUM_PROJECT_ID",
+            "VERCEL_LOJA_PROJECT_ID",
         ),
         "Preview associado",
     )
@@ -328,29 +356,41 @@ def _action_preview(target, source, env):
     _check_vercel()
     _run_vercel(["whoami"])
     _deploy_cloudflare_preview(preview_id)
-    _deploy_vercel_preview(preview_id)
+    _deploy_vercel_preview(preview_id, CONFIG["VERCEL_PROJECT_ID"], ROOT)
+    _deploy_vercel_preview(
+        preview_id,
+        CONFIG["VERCEL_FORUM_PROJECT_ID"],
+        ROOT / "apps" / "forum",
+    )
+    _deploy_vercel_preview(
+        preview_id,
+        CONFIG["VERCEL_LOJA_PROJECT_ID"],
+        ROOT / "apps" / "loja",
+    )
 
 
-def _deploy_vercel_prod():
+def _deploy_vercel_prod(project_id, cwd):
     _check_vercel()
-    _link_vercel("production")
-    _sync_vercel_environment("preview")
-    _sync_vercel_environment("production")
+    _link_vercel("production", project_id, cwd)
+    _sync_vercel_environment("preview", project_id, cwd)
+    _sync_vercel_environment("production", project_id, cwd)
     _run_vercel(
         [
             "pull",
             "--yes",
             "--environment=production",
-        ]
+        ],
+        cwd=cwd,
     )
-    _run_vercel(["build", "--prod"])
+    _run_vercel(["build", "--prod"], cwd=cwd)
     _run_vercel(
         [
             "deploy",
             "--prebuilt",
             "--prod",
             "--yes",
-        ]
+        ],
+        cwd=cwd,
     )
 
 
@@ -361,6 +401,8 @@ def _action_prod(target, source, env):
             "CLOUDFLARE_API_TOKEN",
             "VERCEL_ORG_ID",
             "VERCEL_PROJECT_ID",
+            "VERCEL_FORUM_PROJECT_ID",
+            "VERCEL_LOJA_PROJECT_ID",
         ),
         "Deploy de produção",
     )
@@ -368,14 +410,32 @@ def _action_prod(target, source, env):
     _check_vercel()
     _run_vercel(["whoami"])
     _deploy_cloudflare_prod()
-    _deploy_vercel_prod()
+    _deploy_vercel_prod(CONFIG["VERCEL_PROJECT_ID"], ROOT)
+    _deploy_vercel_prod(
+        CONFIG["VERCEL_FORUM_PROJECT_ID"], ROOT / "apps" / "forum"
+    )
+    _deploy_vercel_prod(
+        CONFIG["VERCEL_LOJA_PROJECT_ID"], ROOT / "apps" / "loja"
+    )
 
 
 def _action_env(target, source, env):
     _check_cloudflare()
     _check_vercel()
     for environment in _selected_vercel_environments():
-        _sync_vercel_environment(environment)
+        _sync_vercel_environment(
+            environment, CONFIG["VERCEL_PROJECT_ID"], ROOT
+        )
+        _sync_vercel_environment(
+            environment,
+            CONFIG["VERCEL_FORUM_PROJECT_ID"],
+            ROOT / "apps" / "forum",
+        )
+        _sync_vercel_environment(
+            environment,
+            CONFIG["VERCEL_LOJA_PROJECT_ID"],
+            ROOT / "apps" / "loja",
+        )
     _sync_cloudflare_secrets()
     _sync_cloudflare_secrets("bau-de-berries-api-pr-1212")
 
@@ -386,6 +446,7 @@ targets = [
     help_target,
     Alias("lint", [], _action_lint),
     Alias("tests", [], _action_tests),
+    Alias("pitch", [], _action_pitch),
     Alias("preview", [], _action_preview),
     Alias("prod", [], _action_prod),
     Alias("env", [], _action_env),

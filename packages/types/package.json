@@ -10,7 +10,7 @@
     "graphql:check": "pnpm codegen && git diff --exit-code -- src/graphql/generated.ts",
     "build": "tsc --noEmit -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "oxlint --deny-warnings src",
+    "lint": "oxlint --deny-warnings --no-ignore src codegen.ts",
     "check": "prettier --check src codegen.ts tsconfig.json package.json"
   },
   "devDependencies": {

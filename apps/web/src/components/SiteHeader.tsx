@@ -3,7 +3,8 @@ import { Menu, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
-import { getForumSession } from '../lib/graphql/operations.js';
+import { getForumSession } from '@baudeberries/api-client/graphql';
+import { getForumAppOrigin } from '../lib/app-origins.js';
 
 type SitePath =
   | '/'
@@ -17,22 +18,21 @@ type SitePath =
   | '/contributions'
   | '/privacy'
   | '/terms'
-  | '/dashboard';
+  | '/dashboard'
+  | '/login'
+  | '/register';
 
 type SiteHeaderProps = {
   activePath: SitePath;
-  onForumLoginClick?: () => void;
-  onForumRegisterClick?: () => void;
 };
 
-export function SiteHeader({
-  activePath,
-  onForumLoginClick,
-  onForumRegisterClick,
-}: SiteHeaderProps) {
+export function SiteHeader({ activePath }: SiteHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const locale = getLocale();
   const nextLocale = locale === 'pt' ? 'en' : 'pt';
+  const forumHomeUrl = `${getForumAppOrigin()}${locale === 'en' ? '/en/' : '/'}`;
+  const loginHref = `${localizeHref('/login')}?returnTo=${encodeURIComponent(forumHomeUrl)}`;
+  const registerHref = `${localizeHref('/register')}?returnTo=${encodeURIComponent(forumHomeUrl)}`;
   const session = useQuery({
     queryKey: ['forum-session'],
     queryFn: getForumSession,
@@ -83,7 +83,9 @@ export function SiteHeader({
         {links.map((link) => (
           <a
             key={link.path}
-            href={localizeHref(link.path)}
+            href={
+              link.path === '/forum' ? forumHomeUrl : localizeHref(link.path)
+            }
             aria-current={activePath === link.path ? 'page' : undefined}
             className={`text-sm whitespace-nowrap transition ${
               activePath === link.path
@@ -110,17 +112,13 @@ export function SiteHeader({
         ) : sessionResolved ? (
           <div className="flex items-center gap-2">
             <a
-              href={`${localizeHref('/forum')}#forum-auth`}
-              onClick={activePath === '/forum' ? onForumLoginClick : undefined}
+              href={loginHref}
               className="rounded-full border border-white/20 px-3 py-2 text-sm text-white/80 hover:border-sky-300 hover:text-white"
             >
               {m.forum_header_login()}
             </a>
             <a
-              href={`${localizeHref('/forum')}?signup=1#forum-auth`}
-              onClick={
-                activePath === '/forum' ? onForumRegisterClick : undefined
-              }
+              href={registerHref}
               className="rounded-full bg-white px-3 py-2 text-sm font-semibold text-zinc-950"
             >
               {m.forum_header_register()}
@@ -156,7 +154,9 @@ export function SiteHeader({
         {links.map((link) => (
           <a
             key={link.path}
-            href={localizeHref(link.path)}
+            href={
+              link.path === '/forum' ? forumHomeUrl : localizeHref(link.path)
+            }
             aria-current={activePath === link.path ? 'page' : undefined}
             onClick={() => setMenuOpen(false)}
             className={`rounded-xl px-4 py-3 text-sm transition ${
@@ -180,21 +180,15 @@ export function SiteHeader({
         ) : sessionResolved ? (
           <div className="grid grid-cols-2 gap-2 border-t border-white/10 pt-2">
             <a
-              href={`${localizeHref('/forum')}#forum-auth`}
-              onClick={() => {
-                if (activePath === '/forum') onForumLoginClick?.();
-                setMenuOpen(false);
-              }}
+              href={loginHref}
+              onClick={() => setMenuOpen(false)}
               className="rounded-xl border border-white/15 px-4 py-3 text-center text-sm text-white"
             >
               {m.forum_header_login()}
             </a>
             <a
-              href={`${localizeHref('/forum')}?signup=1#forum-auth`}
-              onClick={() => {
-                if (activePath === '/forum') onForumRegisterClick?.();
-                setMenuOpen(false);
-              }}
+              href={registerHref}
+              onClick={() => setMenuOpen(false)}
               className="rounded-xl bg-white px-4 py-3 text-center text-sm font-semibold text-zinc-950"
             >
               {m.forum_header_register()}

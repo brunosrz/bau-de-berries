@@ -113,7 +113,7 @@ const config = {
     APP_ENV: 'preview',
     PREVIEW_PATH_PREFIX: previewPrefix,
     ALLOWED_ORIGINS:
-      'https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app',
+      'https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app,https://bau-de-berries-forum-*-brunos-projects-3974b54d.vercel.app,capacitor://localhost,https://localhost',
     AUTH_COOKIE_DOMAIN: 'baudeberries.com',
     PUBLIC_API_URL: apiBaseUrl,
     PUBLIC_SITE_URL: 'https://www.baudeberries.com',

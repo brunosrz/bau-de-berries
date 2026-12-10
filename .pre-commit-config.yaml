@@ -33,13 +33,13 @@ repos:
         entry: pnpm exec prettier --write
         language: system
         files: \.(ts|tsx|js|jsx|mjs|json|md|yaml|yml|css)$
-        exclude: ^(apps/web/src/paraglide/|pnpm-lock\.yaml$|packages/i18n/project\.inlang/cache/)
+        exclude: ^(apps/(web|forum)/src/paraglide/|pnpm-lock\.yaml$|packages/i18n/project\.inlang/cache/)
       - id: oxlint
         name: Oxlint
         entry: pnpm exec oxlint --deny-warnings
         language: system
         files: \.(ts|tsx|js|jsx)$
-        exclude: ^(apps/web/src/paraglide/|apps/web/src/routeTree\.gen\.ts$)
+        exclude: ^(apps/(web|forum)/src/paraglide/|apps/(web|forum)/src/routeTree\.gen\.ts$)
       - id: typecheck
         name: TypeScript typecheck
         entry: pnpm run typecheck
@@ -52,9 +52,9 @@ repos:
     hooks:
       - id: ruff
         args: [--fix, --ignore=EXE001]
-        files: ^utils/(generate_community_banners|generate_seo_assets|i18n)\.py$
+        files: ^utils/(generate_community_banners|generate_pitch_deck|generate_seo_assets|i18n)\.py$
       - id: ruff-format
-        files: ^utils/(generate_community_banners|generate_seo_assets|i18n)\.py$
+        files: ^utils/(generate_community_banners|generate_pitch_deck|generate_seo_assets|i18n)\.py$
 
   - repo: local
     hooks:

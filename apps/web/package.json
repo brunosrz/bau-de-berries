@@ -14,6 +14,7 @@
     "graphql:schema:check": "cargo run --manifest-path ../../backend/Cargo.toml -p api --bin export_schema | pnpm exec prettier --parser graphql | diff -u ../../backend/schema.graphql -"
   },
   "dependencies": {
+    "@baudeberries/api-client": "workspace:*",
     "@baudeberries/i18n": "workspace:*",
     "@baudeberries/types": "workspace:*",
     "@baudeberries/ui": "workspace:*",

@@ -117,6 +117,31 @@ pub fn normalize_preview_path<'a>(path: &'a str, prefix: &str) -> Option<&'a str
     Some(if suffix.is_empty() { "/" } else { suffix })
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn is_valid_oauth_return_path(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.starts_with("//")
+        && !path.contains(['\\', '?', '#'])
+        && !path.chars().any(char::is_control)
+}
+
+#[cfg(test)]
+mod oauth_return_path_tests {
+    use super::is_valid_oauth_return_path;
+
+    #[test]
+    fn allows_only_local_path_only_redirect_targets() {
+        assert!(is_valid_oauth_return_path("/login"));
+        assert!(is_valid_oauth_return_path("/en/login"));
+        assert!(!is_valid_oauth_return_path("https://attacker.example"));
+        assert!(!is_valid_oauth_return_path("//attacker.example"));
+        assert!(!is_valid_oauth_return_path(
+            "/login?next=https://attacker.example"
+        ));
+        assert!(!is_valid_oauth_return_path("/\\\\attacker.example"));
+    }
+}
+
 #[cfg(test)]
 mod preview_path_tests {
     use super::normalize_preview_path;
@@ -437,7 +462,7 @@ mod tests {
 
     #[test]
     fn preview_return_origin_accepts_allowed_vercel_preview_only() {
-        let allowlist = "https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app";
+        let allowlist = "https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app,https://bau-de-berries-forum-*-brunos-projects-3974b54d.vercel.app";
         assert_eq!(
             validate_site_return_origin(
                 "https://bau-de-berries-git-feat-forum-i-c1f5ff-brunos-projects-3974b54d.vercel.app",
@@ -446,6 +471,15 @@ mod tests {
                 "https://www.baudeberries.com",
             ),
             Some("https://bau-de-berries-git-feat-forum-i-c1f5ff-brunos-projects-3974b54d.vercel.app".to_owned())
+        );
+        assert_eq!(
+            validate_site_return_origin(
+                "https://bau-de-berries-forum-git-feat-forum-app-extraction-brunos-projects-3974b54d.vercel.app",
+                allowlist,
+                "preview",
+                "https://www.baudeberries.com",
+            ),
+            Some("https://bau-de-berries-forum-git-feat-forum-app-extraction-brunos-projects-3974b54d.vercel.app".to_owned())
         );
         assert_eq!(
             validate_site_return_origin(
@@ -459,6 +493,15 @@ mod tests {
         assert_eq!(
             validate_site_return_origin(
                 "https://evil.example",
+                allowlist,
+                "preview",
+                "https://www.baudeberries.com",
+            ),
+            None
+        );
+        assert_eq!(
+            validate_site_return_origin(
+                "https://bau-de-berries-forum-git-feature-evil.vercel.app",
                 allowlist,
                 "preview",
                 "https://www.baudeberries.com",

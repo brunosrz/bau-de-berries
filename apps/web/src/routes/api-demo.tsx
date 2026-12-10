@@ -6,7 +6,7 @@ import {
   echoValue,
   getBackendModules,
   getBackendCapabilities,
-} from '../lib/graphql/operations.js';
+} from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
 

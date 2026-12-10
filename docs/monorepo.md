@@ -1,33 +1,29 @@
 # Monorepo web
 
-O repositório usa pnpm workspaces para agrupar aplicações e pacotes compartilhados, com Turborepo para coordenar build, lint, typecheck, formatação e testes.
+O repositório usa pnpm workspaces para aplicações e pacotes compartilhados, com Turborepo coordenando build, lint, typecheck, formatação e testes.
 
 ## Estrutura
 
-- `apps/web`: site atual inteiro. O fórum continua dentro dele nesta etapa.
-- `packages/types`: contratos TypeScript gerados usando o schema GraphQL publicado pela API Rust.
-- `packages/ui`: componentes React reutilizáveis, com primitivas Radix e utilitários Tailwind.
-- `packages/i18n`: projeto Paraglide e fontes de tradução pt/en compartilhados.
-- `backend`: API Rust, schema GraphQL e migrations D1; segue como serviço comum.
+- `apps/web`: site institucional e painel da conta.
+- `apps/forum`: rede social pública, publicada em `social.baudeberries.com`.
+- `apps/loja`: app independente publicado em `loja.baudeberries.com`.
+- `apps/mobile`: app Android/iOS local com CapacitorJS, integrado à API compartilhada.
+- `packages/api-client`: cliente GraphQL/REST comum aos apps web e fórum.
+- `packages/types`: contratos TypeScript gerados a partir do schema GraphQL da API Rust.
+- `packages/ui`: componentes React com Radix e Tailwind.
+- `packages/i18n`: fontes Paraglide e traduções pt/en compartilhadas.
+- `backend`: API Rust, schema GraphQL e migrations D1 compartilhados.
 
 ## Comandos
 
-Execute na raiz:
+Na raiz, `pnpm dev` inicia o site, `pnpm dev:forum` o fórum, `pnpm dev:store` a loja e `pnpm dev:mobile` o app móvel. `pnpm build`, `pnpm check`, `pnpm lint`, `pnpm typecheck` e `pnpm test:frontend` operam em todos os workspaces. Cada app gera localmente seus artefatos Paraglide a partir de `packages/i18n`; os arquivos gerados não são versionados.
 
-```bash
-pnpm install
-pnpm dev
-pnpm check
-pnpm lint
-pnpm typecheck
-pnpm test:frontend
-pnpm build
-```
+## Vercel e preview
 
-Para executar uma tarefa diretamente em um pacote, use `pnpm --filter @baudeberries/web <comando>`, `pnpm --filter @baudeberries/types <comando>` ou o nome do workspace desejado. A geração de traduções acontece no app consumidor, enquanto a fonte comum permanece em `packages/i18n`.
+Configure três projetos Vercel no mesmo time e conecte-os ao repositório: site (`/`), fórum (`apps/forum`) e loja (`apps/loja`). Configure no `.env` local os IDs `VERCEL_PROJECT_ID`, `VERCEL_FORUM_PROJECT_ID` e `VERCEL_LOJA_PROJECT_ID` para uso manual pelo SCons. A Vercel publica automaticamente os projetos conectados a cada push/PR; o projeto do fórum usa `apps/forum` como raiz, `main` como branch de produção e `social.baudeberries.com` como domínio. O preview pode ser criado da branch do PR antes de `apps/forum` existir em `main`; a produção começa após o merge.
 
-O root mantém SCons, Wrangler, os workflows e as ferramentas da API. `scons preview`, `scons prod`, `scons env`, `scons lint` e `scons tests` continuam sendo os comandos de operação. A integração Git da Vercel executa o build configurado em `vercel.json`, com saída em `apps/web/.vercel/output`; o build usa as variáveis do ID do PR para selecionar a API correspondente.
+`SCons` publica os apps web e a API no mesmo comando. Em previews, site, fórum e loja usam o mesmo ID numérico; os builds do fórum usam `api-preview.baudeberries.com/pr-<id>`. Em produção, fórum e loja usam seus subdomínios e a API Rust compartilhada.
 
-## Migração em etapas
+## CapacitorJS
 
-Este PR estabelece a estrutura sem extrair o fórum. A futura etapa do app social poderá mover `/forum` para `apps/forum` e compartilhar contratos, UI e traduções sem duplicar a API Rust ou o conteúdo de idioma.
+`apps/mobile` contém os projetos nativos Android e iOS, gerados e sincronizados com Capacitor 9. Execute `pnpm mobile:sync` para compilar os assets locais e sincronizá-los com os dois projetos; `pnpm --filter @baudeberries/mobile cap:android` e `cap:ios` abrem os projetos nas ferramentas nativas. Node 24+ é necessário; Android requer Android Studio/SDK e iOS requer macOS com Xcode. O app carrega o bundle compilado localmente, não o site remoto de produção.

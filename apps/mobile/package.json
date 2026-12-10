@@ -1,0 +1,50 @@
+{
+  "name": "@baudeberries/mobile",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5175",
+    "build": "vite build",
+    "typecheck": "pnpm i18n:compile && tsc --noEmit",
+    "lint": "oxlint --deny-warnings src vite.config.ts",
+    "check": "prettier --check src vite.config.ts tsconfig.json package.json index.html capacitor.config.ts --ignore-path ../../.prettierignore",
+    "i18n:compile": "paraglide-js compile --project ../../packages/i18n/project.inlang --outdir src/paraglide --emit-ts-declarations",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "assets:generate": "capacitor-assets generate --ios --android --iosProject ios/App --androidProject android --iconBackgroundColor '#09090b' --iconBackgroundColorDark '#09090b' --splashBackgroundColor '#09090b' --splashBackgroundColorDark '#09090b' --logoSplashScale 0.5",
+    "cap:sync": "cap sync",
+    "cap:android": "cap open android",
+    "cap:ios": "cap open ios"
+  },
+  "dependencies": {
+    "@baudeberries/api-client": "workspace:*",
+    "@baudeberries/i18n": "workspace:*",
+    "@baudeberries/types": "workspace:*",
+    "@baudeberries/ui": "workspace:*",
+    "@tailwindcss/vite": "^4.3.5",
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/browser": "^9.0.2",
+    "@capacitor/camera": "^9.0.0",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.1",
+    "@inlang/paraglide-js": "^3.2.2",
+    "@tanstack/react-query": "^5.108.6",
+    "lucide-react": "^1.86.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.1"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.1.1",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.96.0",
+    "prettier": "^3.10.1",
+    "typescript": "^7.0.2"
+  }
+}

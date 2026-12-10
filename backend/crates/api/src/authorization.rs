@@ -40,6 +40,14 @@ pub enum Permission {
     ForumReportManage,
     ForumMediaUpload,
     ForumMediaReadOwn,
+    ForumProfileUpdateOwn,
+    ForumFollowsManage,
+    ForumReactionsManage,
+    ForumBookmarksManage,
+    ForumRepostsManage,
+    ForumRelationshipsManage,
+    ForumNotificationsReadOwn,
+    ForumNotificationsManageOwn,
     SiteAccountsRead,
     SiteAccountsDelete,
     SiteRolesManage,
@@ -57,6 +65,14 @@ impl Permission {
             "forum.reports.manage" => Some(Self::ForumReportManage),
             "forum.media.upload" => Some(Self::ForumMediaUpload),
             "forum.media.read.own" => Some(Self::ForumMediaReadOwn),
+            "forum.profile.update.own" => Some(Self::ForumProfileUpdateOwn),
+            "forum.follows.manage" => Some(Self::ForumFollowsManage),
+            "forum.reactions.manage" => Some(Self::ForumReactionsManage),
+            "forum.bookmarks.manage" => Some(Self::ForumBookmarksManage),
+            "forum.reposts.manage" => Some(Self::ForumRepostsManage),
+            "forum.relationships.manage" => Some(Self::ForumRelationshipsManage),
+            "forum.notifications.read.own" => Some(Self::ForumNotificationsReadOwn),
+            "forum.notifications.manage.own" => Some(Self::ForumNotificationsManageOwn),
             "site.accounts.read" => Some(Self::SiteAccountsRead),
             "site.accounts.delete" => Some(Self::SiteAccountsDelete),
             "site.roles.manage" => Some(Self::SiteRolesManage),
@@ -104,6 +120,14 @@ pub enum Action {
     DeleteAccount,
     ManageRoles,
     ReadMedia,
+    UpdateOwnProfile,
+    ManageFollows,
+    ManageReactions,
+    ManageBookmarks,
+    ManageReposts,
+    ManageRelationships,
+    ReadOwnNotifications,
+    ManageOwnNotifications,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -163,6 +187,37 @@ pub fn authorize(
             } else {
                 Decision::deny(DecisionReason::MissingPermission)
             }
+        }
+        Action::UpdateOwnProfile => {
+            let Some(account) = account else {
+                return Decision::deny(DecisionReason::UnsupportedContext);
+            };
+            if account.account_id == subject.account_id && has(Permission::ForumProfileUpdateOwn) {
+                Decision::allow(DecisionReason::AllowedByOwnership)
+            } else {
+                Decision::deny(DecisionReason::MissingPermission)
+            }
+        }
+        Action::ManageFollows if has(Permission::ForumFollowsManage) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ManageReactions if has(Permission::ForumReactionsManage) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ManageBookmarks if has(Permission::ForumBookmarksManage) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ManageReposts if has(Permission::ForumRepostsManage) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ManageRelationships if has(Permission::ForumRelationshipsManage) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ReadOwnNotifications if has(Permission::ForumNotificationsReadOwn) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ManageOwnNotifications if has(Permission::ForumNotificationsManageOwn) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
         }
         Action::CreatePost if has(Permission::ForumPostCreate) => {
             Decision::allow(DecisionReason::AllowedByPermission)

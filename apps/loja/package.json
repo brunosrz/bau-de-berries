@@ -1,0 +1,36 @@
+{
+  "name": "@baudeberries/store",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5176",
+    "build": "vite build",
+    "typecheck": "pnpm i18n:compile && tsc --noEmit",
+    "lint": "oxlint --deny-warnings src vite.config.ts",
+    "check": "prettier --check src vite.config.ts tsconfig.json package.json index.html --ignore-path ../../.prettierignore",
+    "i18n:compile": "paraglide-js compile --project ../../packages/i18n/project.inlang --outdir src/paraglide --emit-ts-declarations",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@baudeberries/api-client": "workspace:*",
+    "@baudeberries/i18n": "workspace:*",
+    "@baudeberries/types": "workspace:*",
+    "@baudeberries/ui": "workspace:*",
+    "@inlang/paraglide-js": "^3.2.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.1",
+    "lucide-react": "^1.86.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.1"
+  },
+  "devDependencies": {
+    "oxlint": "^1.96.0",
+    "prettier": "^3.10.1",
+    "prettier-plugin-tailwindcss": "^0.8.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -4,6 +4,12 @@ dist/
 .output/
 .tanstack/
 apps/web/src/paraglide/
+apps/forum/src/paraglide/
+apps/web/.vercel/
+apps/forum/.vercel/
+**/routeTree.gen.ts
+!apps/forum/src/routeTree.gen.ts
+apps/forum/src/src/
 packages/i18n/project.inlang/cache/
 packages/i18n/project.inlang/.lix/
 packages/i18n/project.inlang/.meta.json
@@ -13,6 +19,7 @@ packages/i18n/project.inlang/.meta.json
 __pycache__/
 *.py[cod]
 .venv/
+apps/mobile/icons/
 /.vercel/
 apps/web/.vercel/
 /backend/target/

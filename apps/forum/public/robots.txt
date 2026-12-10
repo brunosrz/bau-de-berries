@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://social.baudeberries.com/sitemap.xml

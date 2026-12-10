@@ -8,7 +8,6 @@
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "oxlint --deny-warnings src",
     "check": "prettier --check src package.json tsconfig.json"
   },
   "devDependencies": {

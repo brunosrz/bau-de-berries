@@ -488,7 +488,7 @@ async function main() {
     !emailVerification.headers.get('location')?.includes('email=verified') ||
     !emailVerification.headers
       .get('location')
-      ?.startsWith('http://localhost:5173/forum?email=verified')
+      ?.startsWith('http://localhost:5173/login?email=verified')
   ) {
     throw new Error(
       `Email confirmation did not verify the registered address: ${emailVerification.status} ${emailVerification.headers.get('location')} ${emailVerificationBody}\n${workerOutput.slice(-3_000)}`,
@@ -538,6 +538,66 @@ async function main() {
     replayedVerification.headers.has('set-cookie')
   ) {
     throw new Error('Email verification token was reusable');
+  }
+  const mobileRegistration = await jsonRequest('/auth/email/register', {
+    email: 'mobile@example.com',
+    password: 'Another Correct Horse Battery!',
+    displayName: 'Conta Móvel',
+    ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-08',
+    confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+    mobile: true,
+  });
+  if (
+    mobileRegistration.response.status !== 200 ||
+    typeof mobileRegistration.body.localVerifyUrl !== 'string'
+  ) {
+    throw new Error(
+      'Mobile email registration did not issue a confirmation link',
+    );
+  }
+  const mobileVerification = await fetch(
+    mobileRegistration.body.localVerifyUrl,
+    {
+      redirect: 'manual',
+    },
+  );
+  const mobileCallback = mobileVerification.headers.get('location');
+  const mobileCode = mobileCallback
+    ? new URL(mobileCallback).searchParams.get('code')
+    : null;
+  if (
+    mobileVerification.status !== 302 ||
+    !mobileCallback?.startsWith('baudeberries://auth/callback?') ||
+    !mobileCode
+  ) {
+    throw new Error(
+      'Mobile email verification did not return the native app callback',
+    );
+  }
+  const mobileExchange = await jsonRequest('/auth/mobile/exchange', {
+    code: mobileCode,
+  });
+  const mobileCookie = mobileExchange.response.headers
+    .get('set-cookie')
+    ?.split(';', 1)[0];
+  if (
+    mobileExchange.response.status !== 200 ||
+    mobileExchange.body.account?.displayName !== 'Conta Móvel' ||
+    !mobileExchange.body.csrfToken ||
+    !mobileCookie?.startsWith('forum_session=')
+  ) {
+    throw new Error(
+      'Mobile email confirmation code did not exchange for a session',
+    );
+  }
+  const replayedMobileExchange = await jsonRequest('/auth/mobile/exchange', {
+    code: mobileCode,
+  });
+  if (replayedMobileExchange.response.status !== 401) {
+    throw new Error('A native mobile authentication code was reusable');
   }
   const primaryAdminRegistration = await jsonRequest('/auth/email/register', {
     email: 'admin@example.test',
@@ -827,7 +887,9 @@ async function main() {
     !bobCookie?.startsWith('forum_session=') ||
     bobCookie === aliceCookie
   ) {
-    throw new Error('Local Bob account was not isolated from Alice');
+    throw new Error(
+      `Local Bob account was not isolated from Alice: status=${bobLogin.response.status}, displayName=${bobSession.account?.displayName ?? 'missing'}, cookieSet=${Boolean(bobCookie?.startsWith('forum_session='))}, distinctCookie=${bobCookie !== aliceCookie}`,
+    );
   }
   const bobPost = await jsonRequest(
     '/forum/posts',
@@ -839,6 +901,194 @@ async function main() {
   );
   if (bobPost.response.status !== 200 || !bobPost.body.id) {
     throw new Error('Bob could not publish a project using his account');
+  }
+  const aliceFollowsBob = await accountRequest(
+    `/forum/accounts/${bobSession.account.id}/follow`,
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+    },
+  );
+  if (aliceFollowsBob.response.status !== 200) {
+    throw new Error('Alice could not follow Bob without an approval step');
+  }
+  const bobHandle = `member-${bobSession.account.id.replaceAll('-', '').slice(-12)}`;
+  const bobPublicProfile = await accountRequest(
+    `/forum/profiles/${bobHandle}`,
+    { cookie: aliceCookie },
+  );
+  if (
+    bobPublicProfile.response.status !== 200 ||
+    bobPublicProfile.body.profile?.handle !== bobHandle ||
+    bobPublicProfile.body.profile?.followerCount !== 1 ||
+    !bobPublicProfile.body.posts?.nodes?.some(
+      (post) => post.id === bobPost.body.id,
+    )
+  ) {
+    throw new Error(
+      'Public profile did not include the account and published post',
+    );
+  }
+  const bobFollowers = await getJson(
+    `/forum/profiles/${bobHandle}/followers?first=1`,
+  );
+  if (
+    bobFollowers.nodes.length !== 1 ||
+    bobFollowers.nodes[0].id !== aliceSession.account.id ||
+    bobFollowers.pageInfo.hasNextPage
+  ) {
+    throw new Error('Public profile follower list did not show Alice');
+  }
+  const invalidFollowerCursor = await accountRequest(
+    `/forum/profiles/${bobHandle}/followers?first=1&after=invalid`,
+  );
+  if (
+    invalidFollowerCursor.response.status !== 400 ||
+    invalidFollowerCursor.body.code !== 'INVALID_CURSOR'
+  ) {
+    throw new Error('Follower pagination accepted a malformed cursor');
+  }
+  const aliceFollowingFeed = await accountRequest(
+    '/forum/posts?first=10&feed=following',
+    { cookie: aliceCookie },
+  );
+  if (
+    aliceFollowingFeed.response.status !== 200 ||
+    !aliceFollowingFeed.body.nodes.some((post) => post.id === bobPost.body.id)
+  ) {
+    throw new Error('Following feed did not include the followed account post');
+  }
+  const bobNotificationPreferences = await accountRequest(
+    '/forum/notifications/preferences',
+    { cookie: bobCookie },
+  );
+  const mobileFollow = await accountRequest(
+    `/forum/accounts/${bobSession.account.id}/follow`,
+    {
+      method: 'POST',
+      cookie: mobileCookie,
+      csrfToken: mobileExchange.body.csrfToken,
+    },
+  );
+  const bobNotifications = await accountRequest(
+    '/forum/notifications?first=1',
+    {
+      cookie: bobCookie,
+    },
+  );
+  if (
+    bobNotifications.body.unreadCount < 1 ||
+    !bobNotifications.body.pageInfo?.hasNextPage ||
+    !bobNotifications.body.pageInfo?.endCursor
+  ) {
+    throw new Error('Following did not create an unread notification for Bob');
+  }
+  const bobNotificationPageTwo = await accountRequest(
+    `/forum/notifications?first=1&after=${encodeURIComponent(bobNotifications.body.pageInfo.endCursor)}`,
+    { cookie: bobCookie },
+  );
+  const followNotice = [
+    ...(bobNotifications.body.nodes ?? []),
+    ...(bobNotificationPageTwo.body.nodes ?? []),
+  ].find(
+    (notice) =>
+      notice.kind === 'follow' && notice.actor?.id === aliceSession.account.id,
+  );
+  const savedNotificationPreferences = await accountRequest(
+    '/forum/notifications/preferences',
+    {
+      method: 'PATCH',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+      payload: {
+        followsEnabled: false,
+        commentsEnabled: true,
+        reactionsEnabled: true,
+        repostsEnabled: true,
+        mentionsEnabled: true,
+      },
+    },
+  );
+  const mobileUnfollow = await accountRequest(
+    `/forum/accounts/${bobSession.account.id}/follow`,
+    {
+      method: 'DELETE',
+      cookie: mobileCookie,
+      csrfToken: mobileExchange.body.csrfToken,
+    },
+  );
+  const mutedFollow = await accountRequest(
+    `/forum/accounts/${bobSession.account.id}/follow`,
+    {
+      method: 'POST',
+      cookie: mobileCookie,
+      csrfToken: mobileExchange.body.csrfToken,
+    },
+  );
+  const bobUnreadNotifications = await accountRequest(
+    '/forum/notifications?filter=unread',
+    { cookie: bobCookie },
+  );
+  const bobHistoryNotifications = await accountRequest(
+    '/forum/notifications?filter=history',
+    { cookie: bobCookie },
+  );
+  const invalidNotificationCursor = await accountRequest(
+    '/forum/notifications?after=invalid',
+    { cookie: bobCookie },
+  );
+  const invalidNotificationFilter = await accountRequest(
+    '/forum/notifications?filter=private',
+    { cookie: bobCookie },
+  );
+  if (
+    bobNotificationPageTwo.response.status !== 200 ||
+    bobNotificationPageTwo.body.nodes?.length !== 1 ||
+    !followNotice ||
+    bobNotificationPreferences.body.followsEnabled !== true ||
+    savedNotificationPreferences.response.status !== 200 ||
+    savedNotificationPreferences.body.followsEnabled !== false ||
+    mobileFollow.response.status !== 200 ||
+    mobileUnfollow.response.status !== 200 ||
+    mutedFollow.response.status !== 200 ||
+    bobUnreadNotifications.body.nodes?.length !== 2 ||
+    bobHistoryNotifications.body.nodes?.length !== 0 ||
+    invalidNotificationCursor.response.status !== 400 ||
+    invalidNotificationFilter.response.status !== 400
+  ) {
+    throw new Error('Notification pagination, filters, or preferences failed');
+  }
+  const markedNotifications = await Promise.all(
+    [
+      ...(bobNotifications.body.nodes ?? []),
+      ...(bobNotificationPageTwo.body.nodes ?? []),
+    ].map((notice) =>
+      accountRequest(`/forum/notifications/${notice.id}/read`, {
+        method: 'PATCH',
+        cookie: bobCookie,
+        csrfToken: bobSession.csrfToken,
+        payload: { read: true },
+      }),
+    ),
+  );
+  const readNotifications = await accountRequest(
+    '/forum/notifications?filter=unread',
+    {
+      cookie: bobCookie,
+    },
+  );
+  const bobReadHistory = await accountRequest(
+    '/forum/notifications?filter=history',
+    { cookie: bobCookie },
+  );
+  if (
+    markedNotifications.some((result) => result.response.status !== 200) ||
+    readNotifications.body.unreadCount !== 0 ||
+    readNotifications.body.nodes?.length !== 0 ||
+    !bobReadHistory.body.nodes?.some((notice) => notice.id === followNotice.id)
+  ) {
+    throw new Error('Notification read state did not update for Bob');
   }
   const adminLogin = await jsonRequest('/__local/test-session', {
     account: 'admin',
@@ -970,7 +1220,9 @@ async function main() {
 
   const bobComment = await jsonRequest(
     `/forum/posts/${alicePost.body.id}/comments`,
-    { bodyMarkdown: 'Belo protótipo, Alice!' },
+    {
+      bodyMarkdown: `Belo protótipo, @member-${aliceSession.account.id.replaceAll('-', '').slice(-12)}!`,
+    },
     { cookie: bobCookie, csrfToken: bobSession.csrfToken },
   );
   if (bobComment.response.status !== 200 || !bobComment.body.id) {
@@ -989,6 +1241,20 @@ async function main() {
     throw new Error(
       'Forum conversation did not show the other account’s comment',
     );
+  }
+  const aliceNotifications = await accountRequest('/forum/notifications', {
+    cookie: aliceCookie,
+  });
+  const bobCommentNotice = aliceNotifications.body.nodes?.find(
+    (notice) =>
+      notice.kind === 'comment' && notice.actor?.id === bobSession.account.id,
+  );
+  const bobMentionNotice = aliceNotifications.body.nodes?.find(
+    (notice) =>
+      notice.kind === 'mention' && notice.actor?.id === bobSession.account.id,
+  );
+  if (!bobCommentNotice || !bobMentionNotice) {
+    throw new Error('Comment and mention did not create social notifications');
   }
   const commentPreflight = await fetch(
     `${baseUrl}/forum/posts/${alicePost.body.id}/comments`,

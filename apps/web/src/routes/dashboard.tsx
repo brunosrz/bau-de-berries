@@ -12,7 +12,7 @@ import {
   updateSiteAccountRoles,
   type ForumSession,
   type SiteRole,
-} from '../lib/graphql/operations.js';
+} from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
 import { getLocale, setLocale } from '../paraglide/runtime.js';
 
@@ -24,7 +24,8 @@ export const Route = createFileRoute('/dashboard')({
     // The API still authorizes every protected operation independently.
     if (typeof window === 'undefined') return;
     const session = await getForumSession().catch(() => null);
-    if (!session?.account?.active) throw redirect({ to: '/forum' });
+    if (!session?.account?.active)
+      throw redirect({ to: '/login', search: { returnTo: '/dashboard' } });
   },
   head: () => ({
     meta: [{ name: 'robots', content: 'noindex, nofollow' }],
@@ -79,7 +80,7 @@ function DashboardPage() {
   });
   const updateProfile = useMutation({
     mutationFn: ({ name, token }: { name: string; token: string }) =>
-      updateForumProfile(name, token),
+      updateForumProfile({ displayName: name }, token),
     onSuccess: (value) => {
       queryClient.setQueryData(['forum-session'], value);
     },
@@ -215,7 +216,7 @@ function DashboardPage() {
             <div className="mt-8 rounded-2xl border border-white/10 p-5 text-sm text-white/70">
               <p>{m.dashboard_login_required()}</p>
               <Link
-                to="/forum"
+                to="/login"
                 className="mt-4 inline-flex rounded-full bg-white px-4 py-2 font-semibold text-zinc-950"
               >
                 {m.forum_header_login()}
