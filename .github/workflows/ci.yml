@@ -128,11 +128,85 @@ jobs:
       - name: Build iOS simulator app
         run: xcodebuild -project apps/mobile/ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
 
-  deploy_forum_vercel:
-    name: Deploy forum to Vercel
+  deploy_site_vercel:
+    name: Deploy site to Vercel
     needs: quality
     if: >-
       needs.quality.result == 'success' &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: vercel-site-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.13.1
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.1.0
+        with:
+          version: 11.5.0
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Vercel CLI
+        run: pnpm add --global vercel@68.7.0
+      - name: Validate site project configuration
+        run: |
+          if [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "Configure VERCEL_ORG_ID e VERCEL_PROJECT_ID como Actions Secrets." >&2
+            exit 1
+          fi
+      - name: Link site project
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel link --yes --scope "$VERCEL_ORG_ID" --project "$VERCEL_PROJECT_ID"
+      - name: Pull site preview configuration
+        if: github.event_name == 'pull_request'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_GIT_PULL_REQUEST_ID: ${{ github.event.pull_request.number }}
+        run: vercel pull --yes --environment=preview
+      - name: Build site preview
+        if: github.event_name == 'pull_request'
+        env:
+          VERCEL_GIT_PULL_REQUEST_ID: ${{ github.event.pull_request.number }}
+        run: vercel build
+      - name: Deploy site preview
+        if: github.event_name == 'pull_request'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --prebuilt --yes
+      - name: Pull site production configuration
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=production
+      - name: Build site production
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: vercel build --prod
+      - name: Deploy site production
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel deploy --prebuilt --prod --yes
+
+  deploy_forum_vercel:
+    name: Deploy forum to Vercel
+    needs: [quality, deploy_site_vercel]
+    if: >-
+      needs.quality.result == 'success' &&
+      needs.deploy_site_vercel.result == 'success' &&
       ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
@@ -167,6 +241,11 @@ jobs:
             echo "Configure VERCEL_ORG_ID como secret e VERCEL_FORUM_PROJECT_ID como repository variable." >&2
             exit 1
           fi
+      - name: Link forum project
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        working-directory: apps/forum
+        run: vercel link --yes --scope "$VERCEL_ORG_ID" --project "$VERCEL_PROJECT_ID"
       - name: Pull forum preview configuration
         if: github.event_name == 'pull_request'
         env:
