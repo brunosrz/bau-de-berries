@@ -78,7 +78,7 @@ Use `skills/rust-backend/SKILL.md` para todo backend Rust; `skills/marketplace/S
 
 ## CI e deploy
 
-O workflow de CI valida pull requests e pushes para `main`/`master`. O deploy de produção na Vercel e da API Cloudflare roda em push para `main`, depois dos checks de qualidade. O repositório precisa estar associado ao projeto Vercel correto e ter o secret `VERCEL_TOKEN`; o deploy da API usa `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` e `RESEND_API_KEY` nas GitHub Actions.
+O workflow de CI valida pull requests e pushes para `main`/`master`. A integração Git da Vercel publica os projetos site/fórum/loja automaticamente a partir das raízes configuradas; não duplique esses deploys no workflow. O deploy da API Cloudflare roda em push para `main`, depois dos checks de qualidade, e usa `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` e `RESEND_API_KEY` nas GitHub Actions.
 
 Não configure infraestrutura ou provedores de deploy adicionais sem solicitação explícita.
 

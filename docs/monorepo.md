@@ -20,7 +20,7 @@ Na raiz, `pnpm dev` inicia o site, `pnpm dev:forum` o fórum, `pnpm dev:store` a
 
 ## Vercel e preview
 
-Configure três projetos Vercel no mesmo time: site (`/`), fórum (`apps/forum`) e loja (`apps/loja`). Configure no `.env` local os IDs `VERCEL_PROJECT_ID`, `VERCEL_FORUM_PROJECT_ID` e `VERCEL_LOJA_PROJECT_ID`. O projeto do site continua conectado à integração Git; os deploys do fórum são feitos pelo GitHub Actions com `VERCEL_TOKEN` e `VERCEL_ORG_ID` como secrets e `VERCEL_FORUM_PROJECT_ID` como repository variable. O domínio de produção do fórum é `social.baudeberries.com`.
+Configure três projetos Vercel no mesmo time e conecte-os ao repositório: site (`/`), fórum (`apps/forum`) e loja (`apps/loja`). Configure no `.env` local os IDs `VERCEL_PROJECT_ID`, `VERCEL_FORUM_PROJECT_ID` e `VERCEL_LOJA_PROJECT_ID` para uso manual pelo SCons. A Vercel publica automaticamente os projetos conectados a cada push/PR; o projeto do fórum usa `apps/forum` como raiz, `main` como branch de produção e `social.baudeberries.com` como domínio. O preview pode ser criado da branch do PR antes de `apps/forum` existir em `main`; a produção começa após o merge.
 
 `SCons` publica os apps web e a API no mesmo comando. Em previews, site, fórum e loja usam o mesmo ID numérico; os builds do fórum usam `api-preview.baudeberries.com/pr-<id>`. Em produção, fórum e loja usam seus subdomínios e a API Rust compartilhada.
 
