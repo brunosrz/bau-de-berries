@@ -8,7 +8,8 @@
     "pnpm": "11.5.0"
   },
   "scripts": {
-    "dev": "turbo run dev --filter=@baudeberries/web",
+    "dev": "turbo run dev",
+    "dev:api": "pnpm --filter @baudeberries/api dev",
     "dev:forum": "pnpm --filter @baudeberries/forum dev",
     "dev:mobile": "pnpm --filter @baudeberries/mobile dev",
     "dev:store": "pnpm --filter @baudeberries/store dev",

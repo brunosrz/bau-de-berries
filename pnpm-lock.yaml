@@ -373,6 +373,12 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  backend:
+    devDependencies:
+      wrangler:
+        specifier: 4.173.1
+        version: 4.173.1
+
   packages/api-client:
     dependencies:
       '@baudeberries/types':

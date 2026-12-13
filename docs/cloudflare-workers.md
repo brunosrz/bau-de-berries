@@ -33,10 +33,7 @@ A API é compilada de Rust para WebAssembly com `worker-build` e publicada pelo 
 
 ## Desenvolvimento e publicação
 
-```bash
-pnpm cf:d1:migrate:local
-pnpm cf:dev
-```
+`pnpm dev` inicia a API junto com todos os apps web pelo Turborepo. Para iniciar somente o Worker, use `pnpm dev:api` (equivalente direto: `pnpm cf:dev`). O D1 local usa migrations no armazenamento simulado; `pnpm cf:d1:migrate:local` continua disponível para aplicar ou conferir migrations manualmente.
 
 O endpoint GraphQL local fica em `http://localhost:8787/graphql`. `pnpm cf:test:local` inicia o Worker local e verifica bindings D1/R2, rollback de batch, idempotência, transições e operações GraphQL automaticamente.
 
