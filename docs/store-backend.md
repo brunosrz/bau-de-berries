@@ -8,23 +8,23 @@ O projeto de referência é uma API Spring Boot 3 / Java 17 com MySQL 8, migraç
 
 ## Mapeamento de rotas
 
-| API original | Decisão no Baú de Berries |
-| --- | --- |
-| `POST /api/v2/auth/register`, `POST /api/v2/auth/authenticate` | Não duplicadas. A loja usa a sessão/cookie compartilhado do site e o mesmo cadastro e login dos outros apps. |
-| `GET /api/v2/games/all` | `GET /games/all`: catálogo público paginado, busca, filtro de gêneros e ordenação validada. Aceita `genre` como texto separado por vírgulas ou lista. |
-| `GET /api/v2/games/find/{id}` | `GET /games/find/{id}`: detalhe público de jogo publicado; itens arquivados não vazam. |
-| `POST /api/v2/games/add` | `POST /games/add`: criação protegida por sessão, CSRF e role global de administrador do site. |
-| `PUT /api/v2/games/{id}` | `PUT /games/{id}`: atualização protegida; valida campos e evita duplicidade de título sem diferenciar caixa. |
-| `DELETE /api/v2/games/{id}` | `DELETE /games/{id}`: arquivamento lógico para manter referências de pedidos e biblioteca. |
-| `POST /api/v2/games/sync/rawg` | `POST /games/sync/rawg`: role e CSRF são exigidos; retorna `501 RAWG_SYNC_NOT_CONFIGURED` até uma integração real ser configurada. |
-| `GET /api/v2/users/me`, `PUT /api/v2/users/me`, `PUT /api/v2/users/me/password` | Não duplicadas. Perfil, senha, avatar e conta pertencem à identidade compartilhada e suas rotas comuns. |
-| `GET/POST/PUT/DELETE /api/v2/users` | Não duplicadas. Administração de contas e roles usa o painel global e RBAC/ABAC existente; a loja não cria um segundo painel de usuários. |
-| `GET /api/v2/wishlist/me`, `POST/DELETE /api/v2/wishlist/{gameId}` | `GET /wishlist/me`, `POST/DELETE /wishlist/{id}`: vinculado à conta autenticada; restrições e chaves impedem duplicidade. |
-| `POST /api/v2/orders/checkout` | `POST /orders/checkout`: pedido, itens históricos, propriedade e lançamentos de pontos são gravados em batch D1. Requer `Idempotency-Key` para retries seguros. |
-| `GET /api/v2/orders/me`, `GET /api/v2/orders/{id}` | `GET /orders/me`, `GET /orders/{id}`: usuário só consulta pedidos da própria conta. IDs opacos não substituem a checagem de propriedade. |
-| `POST /api/v2/purchases` | Intencionalmente removida: concederia jogo fora de um pedido, sem recibo ou trilha financeira. A propriedade nasce do checkout. |
-| `GET /api/v2/purchases/me` | `GET /purchases/me`: biblioteca da conta, derivada das compras concluídas. |
-| `GET /api/v2/rewards/me` | `GET /rewards/me`: saldo e lançamentos da loja; não usa `points` do perfil global. |
+| API original                                                                    | Decisão no Baú de Berries                                                                                                                                       |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/v2/auth/register`, `POST /api/v2/auth/authenticate`                  | Não duplicadas. A loja usa a sessão/cookie compartilhado do site e o mesmo cadastro e login dos outros apps.                                                    |
+| `GET /api/v2/games/all`                                                         | `GET /games/all`: catálogo público paginado, busca, filtro de gêneros e ordenação validada. Aceita `genre` como texto separado por vírgulas ou lista.           |
+| `GET /api/v2/games/find/{id}`                                                   | `GET /games/find/{id}`: detalhe público de jogo publicado; itens arquivados não vazam.                                                                          |
+| `POST /api/v2/games/add`                                                        | `POST /games/add`: criação protegida por sessão, CSRF e role global de administrador do site.                                                                   |
+| `PUT /api/v2/games/{id}`                                                        | `PUT /games/{id}`: atualização protegida; valida campos e evita duplicidade de título sem diferenciar caixa.                                                    |
+| `DELETE /api/v2/games/{id}`                                                     | `DELETE /games/{id}`: arquivamento lógico para manter referências de pedidos e biblioteca.                                                                      |
+| `POST /api/v2/games/sync/rawg`                                                  | `POST /games/sync/rawg`: role e CSRF são exigidos; retorna `501 RAWG_SYNC_NOT_CONFIGURED` até uma integração real ser configurada.                              |
+| `GET /api/v2/users/me`, `PUT /api/v2/users/me`, `PUT /api/v2/users/me/password` | Não duplicadas. Perfil, senha, avatar e conta pertencem à identidade compartilhada e suas rotas comuns.                                                         |
+| `GET/POST/PUT/DELETE /api/v2/users`                                             | Não duplicadas. Administração de contas e roles usa o painel global e RBAC/ABAC existente; a loja não cria um segundo painel de usuários.                       |
+| `GET /api/v2/wishlist/me`, `POST/DELETE /api/v2/wishlist/{gameId}`              | `GET /wishlist/me`, `POST/DELETE /wishlist/{id}`: vinculado à conta autenticada; restrições e chaves impedem duplicidade.                                       |
+| `POST /api/v2/orders/checkout`                                                  | `POST /orders/checkout`: pedido, itens históricos, propriedade e lançamentos de pontos são gravados em batch D1. Requer `Idempotency-Key` para retries seguros. |
+| `GET /api/v2/orders/me`, `GET /api/v2/orders/{id}`                              | `GET /orders/me`, `GET /orders/{id}`: usuário só consulta pedidos da própria conta. IDs opacos não substituem a checagem de propriedade.                        |
+| `POST /api/v2/purchases`                                                        | Intencionalmente removida: concederia jogo fora de um pedido, sem recibo ou trilha financeira. A propriedade nasce do checkout.                                 |
+| `GET /api/v2/purchases/me`                                                      | `GET /purchases/me`: biblioteca da conta, derivada das compras concluídas.                                                                                      |
+| `GET /api/v2/rewards/me`                                                        | `GET /rewards/me`: saldo e lançamentos da loja; não usa `points` do perfil global.                                                                              |
 
 ## Regras de domínio preservadas
 
