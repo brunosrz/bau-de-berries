@@ -1,37 +1,44 @@
-import { execFileSync, spawn } from "node:child_process";
-import { realpathSync, readlinkSync } from "node:fs";
-import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+import { execFileSync, spawn } from 'node:child_process';
+import { realpathSync, readlinkSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
-const repoRoot = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."));
+const repoRoot = realpathSync(
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
+);
 
 function processSnapshot() {
-  const output = execFileSync("ps", ["-eo", "pid=,ppid=,args="], { encoding: "utf8" });
-  return output
-    .split("\n")
-    .flatMap((line) => {
-      const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
-      if (!match) return [];
-      const pid = Number(match[1]);
-      try {
-        const cwd = process.platform === "linux"
+  const output = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], {
+    encoding: 'utf8',
+  });
+  return output.split('\n').flatMap((line) => {
+    const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
+    if (!match) return [];
+    const pid = Number(match[1]);
+    try {
+      const cwd =
+        process.platform === 'linux'
           ? realpathSync(readlinkSync(`/proc/${pid}/cwd`))
           : cwdOnMac(pid);
-        if (!cwd) return [];
-        return [{ pid, ppid: Number(match[2]), command: match[3], cwd }];
-      } catch {
-        return [];
-      }
-    });
+      if (!cwd) return [];
+      return [{ pid, ppid: Number(match[2]), command: match[3], cwd }];
+    } catch {
+      return [];
+    }
+  });
 }
 
 function cwdOnMac(pid) {
-  const output = execFileSync("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const cwd = output.split("\n").find((line) => line.startsWith("n/"));
+  const output = execFileSync(
+    'lsof',
+    ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    },
+  );
+  const cwd = output.split('\n').find((line) => line.startsWith('n/'));
   return cwd ? realpathSync(cwd.slice(1)) : null;
 }
 
@@ -67,7 +74,9 @@ function descendantsOf(rootPids, processes) {
 }
 
 function ancestorsOfCurrentProcess(processes) {
-  const byPid = new Map(processes.map((processInfo) => [processInfo.pid, processInfo]));
+  const byPid = new Map(
+    processes.map((processInfo) => [processInfo.pid, processInfo]),
+  );
   const ancestors = new Set([process.pid]);
   let current = byPid.get(process.pid);
   while (current && current.ppid !== 0 && !ancestors.has(current.ppid)) {
@@ -78,25 +87,31 @@ function ancestorsOfCurrentProcess(processes) {
 }
 
 async function stopPreviousDevelopmentServers() {
-  if (process.platform !== "linux" && process.platform !== "darwin") {
-    console.warn("A limpeza automática antes do Turbo é suportada no Linux e macOS.");
+  if (process.platform !== 'linux' && process.platform !== 'darwin') {
+    console.warn(
+      'A limpeza automática antes do Turbo é suportada no Linux e macOS.',
+    );
     return;
   }
   const processes = processSnapshot();
   const currentAncestors = ancestorsOfCurrentProcess(processes);
   const roots = processes
-    .filter((processInfo) => !currentAncestors.has(processInfo.pid) && isDevelopmentRoot(processInfo))
+    .filter(
+      (processInfo) =>
+        !currentAncestors.has(processInfo.pid) &&
+        isDevelopmentRoot(processInfo),
+    )
     .map(({ pid }) => pid);
   if (roots.length === 0) return;
 
   const selected = descendantsOf(roots, processes);
   const pids = [...selected].filter((pid) => pid !== process.pid).reverse();
-  console.log("Encerrando processos dev anteriores deste repositório…");
+  console.log('Encerrando processos dev anteriores deste repositório…');
   for (const pid of pids) {
     try {
-      process.kill(pid, "SIGTERM");
+      process.kill(pid, 'SIGTERM');
     } catch (error) {
-      if (error.code !== "ESRCH") throw error;
+      if (error.code !== 'ESRCH') throw error;
     }
   }
 
@@ -116,31 +131,31 @@ async function stopPreviousDevelopmentServers() {
 
   for (const pid of pids) {
     try {
-      process.kill(pid, "SIGKILL");
+      process.kill(pid, 'SIGKILL');
     } catch (error) {
-      if (error.code !== "ESRCH") throw error;
+      if (error.code !== 'ESRCH') throw error;
     }
   }
 }
 
 await stopPreviousDevelopmentServers();
 
-const turbo = spawn("pnpm", ["exec", "turbo", "run", "dev"], {
+const turbo = spawn('pnpm', ['exec', 'turbo', 'run', 'dev'], {
   cwd: repoRoot,
-  stdio: "inherit",
+  stdio: 'inherit',
   env: process.env,
 });
 
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => {
     if (!turbo.killed) turbo.kill(signal);
   });
 }
 
-turbo.on("error", (error) => {
+turbo.on('error', (error) => {
   console.error(`Não foi possível iniciar o Turbo: ${error.message}`);
   process.exitCode = 1;
 });
-turbo.on("exit", (code, signal) => {
+turbo.on('exit', (code, signal) => {
   process.exitCode = signal ? 1 : (code ?? 1);
 });

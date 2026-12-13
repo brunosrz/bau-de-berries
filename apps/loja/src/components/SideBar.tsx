@@ -1,10 +1,19 @@
 import { m } from "../paraglide/messages";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Gamepad2, Heart, House, Search } from "lucide-react";
+import {
+  BookOpen,
+  Gamepad2,
+  Heart,
+  House,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+} from "lucide-react";
 import { NavLink, Link, useNavigate } from "../router/compat.tsx";
 import type { CSSProperties } from "react";
 import { useAuth } from "../hooks/useAuth";
 import { useQuickLaunch } from "../hooks/useQuickLaunch";
+import StoreBrand from "./StoreBrand";
 
 interface SideBarProps {
   isOpen: boolean;
@@ -35,7 +44,7 @@ export default function SideBar({ isOpen, onToggle }: SideBarProps) {
   // strip was offering games the user hadn't bought.
   const { library, activeId, cycle, cycleMs } = useQuickLaunch();
 
-  // When a turn ends, the row that was filling flashes gold at the same
+  // When a turn ends, the row that was filling flashes blue at the same
   // instant the hero starts its swap — the eye is led from row to stage.
   const [handoffId, setHandoffId] = useState<number | null>(null);
   const lastActiveId = useRef(activeId);
@@ -51,11 +60,7 @@ export default function SideBar({ isOpen, onToggle }: SideBarProps) {
   return (
     <aside className={`sidebar ${isOpen ? "" : "collapsed"}`}>
       <div className="sidebar-header">
-        {isOpen && (
-          <span className="sidebar-brand">
-            Baú<span className="accent"> de Berries</span>
-          </span>
-        )}
+        {isOpen && <StoreBrand />}
         <button
           className="sidebar-toggle"
           type="button"
@@ -63,7 +68,7 @@ export default function SideBar({ isOpen, onToggle }: SideBarProps) {
           aria-label={isOpen ? m.store_collapse_sidebar() : m.store_expand_sidebar()}
           aria-expanded={isOpen}
         >
-          ☰
+          {isOpen ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftOpen aria-hidden="true" />}
         </button>
       </div>
 

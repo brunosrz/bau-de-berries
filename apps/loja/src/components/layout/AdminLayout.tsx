@@ -1,10 +1,11 @@
 import { m } from "../../paraglide/messages";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { ChartNoAxesCombined, Gamepad2, Store } from "lucide-react";
+import { ChartNoAxesCombined, Gamepad2, PanelLeftClose, PanelLeftOpen, Store } from "lucide-react";
 import { NavLink, Link } from "../../router/compat.tsx";
 import Navbar from "../Navbar";
 import PageTransition from "./PageTransition";
+import StoreBrand from "../StoreBrand";
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -19,10 +20,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       <aside className={`sidebar ${isSidebarOpen ? "" : "collapsed"}`}>
         <div className="sidebar-header">
           {isSidebarOpen && (
-            <span className="sidebar-brand">
-              Baú<span className="accent"> de Berries</span>
+            <div className="sidebar-admin-brand">
+              <StoreBrand />
               <span className="admin-badge">{m.store_admin_badge()}</span>
-            </span>
+            </div>
           )}
           <button
             className="sidebar-toggle"
@@ -31,7 +32,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             aria-label={isSidebarOpen ? m.store_collapse_sidebar() : m.store_expand_sidebar()}
             aria-expanded={isSidebarOpen}
           >
-            ☰
+            {isSidebarOpen ? (
+              <PanelLeftClose aria-hidden="true" />
+            ) : (
+              <PanelLeftOpen aria-hidden="true" />
+            )}
           </button>
         </div>
 

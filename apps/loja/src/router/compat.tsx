@@ -106,7 +106,7 @@ export function NavLink({ to, end = false, className, ...props }: NavLinkProps) 
       {...props}
       to={to}
       aria-current={active ? "page" : undefined}
-      className={`${className ?? ""}${active ? "active" : ""}`.trim()}
+      className={`${className ?? ""} ${active ? "active" : ""}`.trim()}
     />
   );
 }

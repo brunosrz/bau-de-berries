@@ -23,26 +23,26 @@
   --space-2xl: 48px;
 
   /* Surfaces */
-  --bg-primary: #121212;
-  --bg-raised: #1a1a1a;
-  --bg-card-hover: #1e1e1e;
-  --bg-sidebar: #0f0f0f;
+  --bg-primary: #101012;
+  --bg-raised: #1a1a1e;
+  --bg-card-hover: #232329;
+  --bg-sidebar: #101012;
   /* Idle-carousel fill. One step above the hover tone (--bg-raised) so the
      sweep still reads while the pointer is resting on the row it's filling. */
-  --bg-sidebar-fill: #232323;
-  --border-subtle: #1e1e1e;
-  --border-medium: #2a2a2a;
-  --border-strong: #333;
+  --bg-sidebar-fill: #292930;
+  --border-subtle: #202024;
+  --border-medium: #303036;
+  --border-strong: #414149;
 
   /* Text */
-  --text-primary: #e8e8e8;
-  --text-secondary: #aaa;
-  --text-muted: #666;
-  --text-faint: #555;
+  --text-primary: #faf9f6;
+  --text-secondary: #aaa9ad;
+  --text-muted: #77767d;
+  --text-faint: #5b5a60;
 
   /* Accent — one color, one job */
-  --accent: #f5c518;
-  --accent-hover: #e0b200;
+  --accent: #7dd3fc;
+  --accent-hover: #bae6fd;
 
   /* Layout */
   --sidebar-width: 260px;
@@ -75,9 +75,9 @@
   --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.6);
 
   /* The accent wash family and the one focus ring */
-  --accent-wash: rgba(245, 197, 24, 0.08);
-  --accent-wash-border: rgba(245, 197, 24, 0.3);
-  --focus-ring: 0 0 0 3px rgba(245, 197, 24, 0.35);
+  --accent-wash: rgba(125, 211, 252, 0.08);
+  --accent-wash-border: rgba(125, 211, 252, 0.3);
+  --focus-ring: 0 0 0 3px rgba(125, 211, 252, 0.35);
   --danger: #ff6b6b;
   --danger-wash: rgba(255, 107, 107, 0.08);
   --danger-wash-border: rgba(255, 107, 107, 0.2);
@@ -116,7 +116,7 @@ body {
 }
 
 ::selection {
-  background: rgba(245, 197, 24, 0.3);
+  background: rgba(125, 211, 252, 0.3);
   color: #fff;
 }
 
@@ -167,10 +167,10 @@ textarea {
   justify-content: space-between;
   gap: var(--space-2xl);
   padding: var(--space-2xl);
-  /* A warm gold spotlight from the upper-left, over near-black. */
+  /* A cool blue spotlight from the upper-left, over near-black. */
   background:
-    radial-gradient(115% 75% at 12% 8%, rgba(245, 197, 24, 0.16), transparent 55%),
-    radial-gradient(80% 60% at 90% 100%, rgba(245, 197, 24, 0.05), transparent 60%),
+    radial-gradient(115% 75% at 12% 8%, rgba(125, 211, 252, 0.16), transparent 55%),
+    radial-gradient(80% 60% at 90% 100%, rgba(125, 211, 252, 0.05), transparent 60%),
     var(--bg-sidebar);
   border-right: 1px solid var(--border-subtle);
 }
@@ -199,7 +199,7 @@ textarea {
 
 /* A few posters catch the marquee light — the single-accent wash, again. */
 .auth-poster.lit {
-  box-shadow: inset 0 0 0 1px rgba(245, 197, 24, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.18);
 }
 
 .auth-stage-content {
@@ -349,7 +349,7 @@ textarea {
 
 .auth-password-control:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(245, 197, 24, 0.12);
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.12);
 }
 
 .auth-password-control input {
@@ -438,7 +438,7 @@ textarea {
 .auth-form input:focus {
   border-color: var(--accent);
   background: #161616;
-  box-shadow: 0 0 0 3px rgba(245, 197, 24, 0.12);
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.12);
 }
 
 .auth-form .btn-primary {
@@ -534,7 +534,7 @@ textarea {
   background: #161616;
   box-shadow:
     var(--focus-ring),
-    0 10px 28px rgba(245, 197, 24, 0.12);
+    0 10px 28px rgba(125, 211, 252, 0.12);
 }
 
 .navbar .search-bar .search-icon {
@@ -766,10 +766,10 @@ textarea {
   outline: none;
   box-shadow:
     0 0 0 2px var(--bg-primary),
-    0 0 0 4px rgba(245, 197, 24, 0.55);
+    0 0 0 4px rgba(125, 211, 252, 0.55);
 }
 
-/* Count badge: a gold pill pinned to the icon's top-right, ringed in the page
+/* Count badge: an accent pill pinned to the icon's top-right, ringed in the page
    ground so it separates cleanly from the glyph. Tabular numerals keep the
    cluster from jittering as the count crosses from one digit to two. */
 .nav-cart-badge {
@@ -832,21 +832,21 @@ textarea {
     box-shadow 0.2s ease;
 }
 
-/* Flat at rest, alive on interaction: the marquee bulb warms into a gold
+/* Flat at rest, alive on interaction: the marquee bulb brightens into blue
    halo on hover and while its menu is open. */
 .user-avatar:hover,
 .user-avatar[aria-expanded="true"] {
   transform: scale(1.06);
-  box-shadow: 0 0 0 4px rgba(245, 197, 24, 0.15);
+  box-shadow: 0 0 0 4px rgba(125, 211, 252, 0.15);
 }
 
-/* Keyboard focus gets a haloed ring (dark gap + gold) so it reads clearly
-   against the gold fill. */
+/* Keyboard focus gets a haloed ring (dark gap + blue) so it reads clearly
+   against the accent fill. */
 .user-avatar:focus-visible {
   outline: none;
   box-shadow:
     0 0 0 2px var(--bg-primary),
-    0 0 0 4px rgba(245, 197, 24, 0.55);
+    0 0 0 4px rgba(125, 211, 252, 0.55);
 }
 
 .avatar-menu {
@@ -965,7 +965,9 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 20px 16px;
+  gap: 10px;
+  min-height: 72px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -975,33 +977,76 @@ textarea {
 }
 
 .sidebar-brand {
-  font-size: var(--text-lg);
-  font-weight: 700;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
   color: var(--text-primary);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: 700;
   font-family: var(--font-display);
   letter-spacing: -0.02em;
 }
 
-.sidebar-brand .accent {
-  color: var(--accent);
+.sidebar-brand-logo {
+  display: block;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+}
+
+.sidebar-brand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-admin-brand {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sidebar-admin-brand .sidebar-brand {
+  flex: 0 1 auto;
+}
+
+.sidebar-admin-brand .admin-badge {
+  margin-left: 0;
 }
 
 .sidebar-toggle {
-  background: none;
-  border: none;
+  display: grid;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  background: transparent;
+  border: 1px solid transparent;
   color: var(--text-muted);
-  font-size: 1.2rem;
   cursor: pointer;
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: 4px;
-  transition: color 0.2s ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  padding: 0;
+  border-radius: var(--radius-md);
+  transition:
+    color var(--duration-fast) ease,
+    background var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+
+.sidebar-toggle svg {
+  width: 18px;
+  height: 18px;
 }
 
 .sidebar-toggle:hover {
   color: var(--text-primary);
+  background: var(--bg-raised);
+  border-color: var(--border-medium);
 }
 
 .sidebar-nav {
@@ -1012,8 +1057,11 @@ textarea {
 
 .sidebar-nav-item {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 14px;
+  width: 100%;
+  min-width: 0;
   padding: 10px 20px;
   color: var(--text-muted);
   cursor: pointer;
@@ -1022,6 +1070,13 @@ textarea {
     color 0.15s ease;
   font-size: var(--text-sm);
   text-decoration: none;
+  white-space: nowrap;
+}
+
+.sidebar-nav-item > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sidebar.collapsed .sidebar-nav-item {
@@ -1035,11 +1090,11 @@ textarea {
 }
 
 .sidebar-nav-item .nav-icon {
-  font-size: var(--text-lg);
-  color: var(--accent);
-  flex-shrink: 0;
+  display: block;
+  flex: 0 0 24px;
   width: 24px;
-  text-align: center;
+  height: 24px;
+  color: var(--accent);
 }
 
 .quick-launch {
@@ -1083,7 +1138,7 @@ textarea {
     border-color var(--duration-slow) var(--ease-out);
 }
 
-/* The turn just ended here: a gold flash hands the spotlight to the hero. */
+/* The turn just ended here: a blue flash hands the spotlight to the hero. */
 .quick-launch-item.is-handoff {
   border-color: var(--accent);
 }
@@ -1338,8 +1393,8 @@ textarea {
 
 /* ============================================
   KEYBOARD FOCUS
-  One ring for every control: the same gold wash the inputs already use.
-  Gold-filled controls get a dark gap first so the ring separates from the fill.
+  One ring for every control: the same blue wash the inputs already use.
+  Accent-filled controls get a dark gap first so the ring separates from the fill.
   ============================================ */
 .btn-outline:focus-visible,
 .btn-danger:focus-visible,
@@ -1373,7 +1428,7 @@ textarea {
 .sidebar-nav-item:focus-visible,
 .sidebar-switch:focus-visible,
 .quick-launch-item:focus-visible {
-  box-shadow: inset 0 0 0 2px rgba(245, 197, 24, 0.5);
+  box-shadow: inset 0 0 0 2px rgba(125, 211, 252, 0.5);
 }
 
 /* ============================================
@@ -1445,7 +1500,7 @@ textarea {
 
 .game-card.selected {
   background: var(--border-medium);
-  border-color: rgba(245, 197, 24, 0.3);
+  border-color: rgba(125, 211, 252, 0.3);
 }
 
 @keyframes fadeSlideUp {
@@ -1756,7 +1811,7 @@ textarea {
 }
 
 .admin-login-card {
-  border-color: rgba(245, 197, 24, 0.15);
+  border-color: rgba(125, 211, 252, 0.15);
 }
 
 .admin-login-icon {
@@ -1766,8 +1821,8 @@ textarea {
   width: 56px;
   height: 56px;
   margin: 0 auto var(--space-md);
-  background: rgba(245, 197, 24, 0.1);
-  border: 1px solid rgba(245, 197, 24, 0.25);
+  background: rgba(125, 211, 252, 0.1);
+  border: 1px solid rgba(125, 211, 252, 0.25);
   border-radius: 14px;
   color: var(--accent);
   font-size: 1.5rem;
@@ -1780,8 +1835,8 @@ textarea {
   display: inline-block;
   margin-left: 8px;
   padding: 2px 7px;
-  background: rgba(245, 197, 24, 0.12);
-  border: 1px solid rgba(245, 197, 24, 0.3);
+  background: rgba(125, 211, 252, 0.12);
+  border: 1px solid rgba(125, 211, 252, 0.3);
   border-radius: 4px;
   font-size: 0.65rem;
   font-weight: 700;
@@ -1792,7 +1847,7 @@ textarea {
 }
 
 .sidebar-nav-item.active {
-  background: var(--bg-raised);
+  background: var(--accent-wash);
   color: var(--text-primary);
 }
 
@@ -2018,8 +2073,8 @@ textarea {
 }
 
 .role-badge.admin {
-  background: rgba(245, 197, 24, 0.12);
-  border: 1px solid rgba(245, 197, 24, 0.3);
+  background: rgba(125, 211, 252, 0.12);
+  border: 1px solid rgba(125, 211, 252, 0.3);
   color: var(--accent);
 }
 
@@ -2199,7 +2254,7 @@ textarea {
 .form-field select:focus,
 .form-field textarea:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(245, 197, 24, 0.1);
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.1);
 }
 
 .form-field select option {
@@ -2305,9 +2360,9 @@ textarea {
 
 .game-details-genres .hero-genre {
   padding: 3px 10px;
-  border: 1px solid rgba(245, 197, 24, 0.35);
+  border: 1px solid rgba(125, 211, 252, 0.35);
   border-radius: 999px;
-  background: rgba(245, 197, 24, 0.08);
+  background: rgba(125, 211, 252, 0.08);
 }
 
 .game-details-missing {
@@ -2413,7 +2468,7 @@ a.btn-outline {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: rgba(245, 197, 24, 0.1);
+  background: rgba(125, 211, 252, 0.1);
   color: var(--accent);
   font-size: var(--text-xl);
   margin-bottom: var(--space-xs, 4px);
@@ -2767,8 +2822,8 @@ a.btn-outline {
 .settings-ok {
   font-size: var(--text-sm);
   color: var(--accent);
-  background: rgba(245, 197, 24, 0.08);
-  border: 1px solid rgba(245, 197, 24, 0.3);
+  background: rgba(125, 211, 252, 0.08);
+  border: 1px solid rgba(125, 211, 252, 0.3);
   border-radius: 8px;
   padding: 8px 12px;
   margin: 0;
@@ -2826,18 +2881,18 @@ a.btn-outline {
   transform: translateY(-2px);
 }
 
-/* Selected is the one place a resting element wears gold — the accent wash,
+/* Selected is the one place a resting element wears the accent — the accent wash,
    not a fill, per the Accent Wash Rule. */
 .avatar-option.is-selected {
-  background: rgba(245, 197, 24, 0.08);
-  border-color: rgba(245, 197, 24, 0.35);
+  background: rgba(125, 211, 252, 0.08);
+  border-color: rgba(125, 211, 252, 0.35);
 }
 
 /* Keyboard focus lands on the hidden radio, so the ring has to be drawn on
    its label. */
 .avatar-option:has(input:focus-visible) {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(245, 197, 24, 0.12);
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.12);
 }
 
 .avatar-picker:disabled .avatar-option {
@@ -3020,7 +3075,7 @@ a.btn-outline {
 
 /* ============================================
   WISHLIST HEART
-  Off: a muted outline. On: the bulb lights — solid gold with a pop and a
+  Off: a muted outline. On: the bulb lights — solid accent with a pop and a
   wash ring that expands and fades. The only accent a card carries at rest.
   ============================================ */
 .wishlist-btn {
