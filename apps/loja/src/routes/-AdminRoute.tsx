@@ -1,13 +1,19 @@
 import { Navigate, Outlet } from "../router/compat";
 import { useAuth } from "../hooks/useAuth";
 import LoadingScreen from "../components/LoadingScreen";
+import AuthSessionProblem from "../components/AuthSessionProblem";
 import type { ReactNode } from "react";
 
 export default function AdminRoute({ children }: { children?: ReactNode }) {
-  const { isAuthenticated, isAdmin, isLoading } = useAuth();
+  const { isAuthenticated, isAdmin, isLoading, isSessionUnavailable, refreshCurrentUser } =
+    useAuth();
 
   if (isLoading) {
     return <LoadingScreen />;
+  }
+
+  if (isSessionUnavailable) {
+    return <AuthSessionProblem onRetry={refreshCurrentUser} />;
   }
 
   if (!isAuthenticated) {

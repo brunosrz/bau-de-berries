@@ -1,5 +1,6 @@
 import { m } from "../paraglide/messages";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { CircleAlert, UserRound } from "lucide-react";
 import { useNavigate } from "../router/compat";
 import { useAuth } from "../hooks/useAuth";
 import { accountAppUrl, currentStoreReturnTarget } from "../lib/account";
@@ -7,12 +8,33 @@ import { displayNameOf } from "../types/user";
 import AvatarMark from "./account/AvatarMark";
 
 export default function UserAvatar() {
-  const { currentUser, isAuthenticated, isAdmin, logout } = useAuth();
+  const {
+    currentUser,
+    isAuthenticated,
+    isAdmin,
+    isSessionUnavailable,
+    logout,
+    refreshCurrentUser,
+  } = useAuth();
   const navigate = useNavigate();
   const displayName = currentUser ? displayNameOf(currentUser) : "";
 
   function openLogin() {
     navigate(`/login?returnTo=${encodeURIComponent(currentStoreReturnTarget())}`);
+  }
+
+  if (isSessionUnavailable) {
+    return (
+      <button
+        className="user-avatar user-avatar-session-error"
+        type="button"
+        onClick={() => void refreshCurrentUser().catch(() => {})}
+        aria-label={m.store_session_retry()}
+        title={m.store_session_problem()}
+      >
+        <CircleAlert aria-hidden="true" />
+      </button>
+    );
   }
 
   async function signOut() {
@@ -27,13 +49,13 @@ export default function UserAvatar() {
   if (!isAuthenticated || !currentUser) {
     return (
       <button
-        className="user-avatar"
+        className="user-avatar user-avatar-guest"
         type="button"
         onClick={openLogin}
         aria-label={m.store_sign_in_account()}
         title={m.store_sign_in()}
       >
-        <AvatarMark avatarKey={null} name="Baú" size="100%" />
+        <UserRound aria-hidden="true" />
       </button>
     );
   }

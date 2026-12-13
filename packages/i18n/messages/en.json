@@ -692,6 +692,8 @@
   "store_search_no_match": "No games match “{query}”",
   "store_search_result_count": "{count} results for “{query}”",
   "store_searching": "Searching…",
+  "store_session_problem": "We could not verify your session. Check that the API is available and try again. You have not been signed out.",
+  "store_session_retry": "Try again",
   "store_sign_in": "Sign in",
   "store_sign_in_account": "Sign in to your Baú de Berries account",
   "store_sign_out": "Sign out",

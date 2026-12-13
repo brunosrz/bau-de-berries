@@ -692,6 +692,8 @@
   "store_search_no_match": "Nenhum jogo corresponde a “{query}”",
   "store_search_result_count": "{count} resultados para “{query}”",
   "store_searching": "Buscando…",
+  "store_session_problem": "Não foi possível verificar sua sessão. Confira se a API está ativa e tente novamente. Você não foi desconectado.",
+  "store_session_retry": "Tentar novamente",
   "store_sign_in": "Entrar",
   "store_sign_in_account": "Entrar na conta Baú de Berries",
   "store_sign_out": "Sair",

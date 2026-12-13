@@ -11,6 +11,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isAdmin: boolean;
   isLoading: boolean;
+  isSessionUnavailable: boolean;
   logout: () => Promise<void>;
   refreshCurrentUser: () => Promise<void>;
 }
@@ -34,20 +35,30 @@ function toStoreUser(session: ForumSession): User | null {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<ForumSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSessionUnavailable, setIsSessionUnavailable] = useState(false);
 
   const refreshCurrentUser = useCallback(async () => {
-    const nextSession = await getForumSession();
-    setSession(nextSession);
+    try {
+      const nextSession = await getForumSession();
+      setSession(nextSession);
+      setIsSessionUnavailable(false);
+    } catch (error) {
+      setIsSessionUnavailable(true);
+      throw error;
+    }
   }, []);
 
   useEffect(() => {
     let active = true;
     getForumSession()
       .then((value) => {
-        if (active) setSession(value);
+        if (active) {
+          setSession(value);
+          setIsSessionUnavailable(false);
+        }
       })
       .catch(() => {
-        if (active) setSession({ account: null, csrfToken: null });
+        if (active) setIsSessionUnavailable(true);
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -60,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     if (session?.csrfToken) await logoutForumSession(session.csrfToken);
     setSession({ account: null, csrfToken: null });
+    setIsSessionUnavailable(false);
   }, [session?.csrfToken]);
 
   const user = useMemo(() => (session ? toStoreUser(session) : null), [session]);
@@ -76,6 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAuthenticated: Boolean(user),
     isAdmin: session?.account?.roles.includes("site_admin") ?? false,
     isLoading,
+    isSessionUnavailable,
     logout,
     refreshCurrentUser,
   };

@@ -1792,6 +1792,42 @@ textarea {
   text-align: center;
 }
 
+.session-problem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin: var(--space-lg) 0;
+}
+
+.session-problem > svg {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+
+.session-problem p {
+  flex: 1;
+  margin: 0;
+}
+
+.session-problem .btn-outline {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 640px) {
+  .session-problem {
+    flex-wrap: wrap;
+  }
+
+  .session-problem p {
+    flex-basis: calc(100% - 34px);
+  }
+
+  .session-problem .btn-outline {
+    margin-left: 34px;
+  }
+}
+
 @keyframes alertIn {
   from {
     opacity: 0;
@@ -2570,6 +2606,23 @@ a.btn-outline {
   background: none;
   padding: 0;
   overflow: hidden;
+}
+
+.user-avatar-guest,
+.user-avatar-session-error {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-medium);
+  color: var(--text-secondary);
+}
+
+.user-avatar-session-error {
+  color: var(--danger);
+}
+
+.user-avatar-guest svg,
+.user-avatar-session-error svg {
+  width: 19px;
+  height: 19px;
 }
 
 /* ── Profile header ── */
