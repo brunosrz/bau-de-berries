@@ -33,7 +33,7 @@ export default function AvatarPicker({
 
       <div className="avatar-picker-grid">
         <label
-          className={`avatar-option${value === null ? " is-selected" : ""}`}
+          className={`avatar-option${value === null ? "is-selected" : ""}`}
           title="Your initial"
         >
           <input
@@ -50,7 +50,7 @@ export default function AvatarPicker({
         {AVATAR_PRESETS.map((preset) => (
           <label
             key={preset.id}
-            className={`avatar-option${value === preset.id ? " is-selected" : ""}`}
+            className={`avatar-option${value === preset.id ? "is-selected" : ""}`}
             title={preset.label}
           >
             <input

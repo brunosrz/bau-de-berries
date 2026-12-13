@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Link, useNavigate } from "react-router-dom";
+import { BookOpen, Gamepad2, Heart, House, Search } from "lucide-react";
+import { NavLink, Link, useNavigate } from "../router/compat.tsx";
 import type { CSSProperties } from "react";
 import { useAuth } from "../hooks/useAuth";
 import { useQuickLaunch } from "../hooks/useQuickLaunch";
@@ -14,10 +15,10 @@ interface SideBarProps {
 // Cart deliberately isn't here: it's a user-scoped action, not a place, so it
 // lives in the navbar action cluster where it survives a collapsed sidebar.
 const navItems = [
-  { icon: "fa-solid fa-house", label: "Home", to: "/" },
-  { icon: "fa-solid fa-bullseye", label: "Browse", to: "/browse" },
-  { icon: "fa-solid fa-book", label: "Library", to: "/library" },
-  { icon: "fa-solid fa-heart", label: "Wishlist", to: "/wishlist" },
+  { icon: House, label: "Home", to: "/" },
+  { icon: Search, label: "Browse", to: "/browse" },
+  { icon: BookOpen, label: "Library", to: "/library" },
+  { icon: Heart, label: "Wishlist", to: "/wishlist" },
 ];
 
 // How long the finishing Quick Launch row glows as it hands the spotlight to the hero.
@@ -51,7 +52,7 @@ export default function SideBar({ isOpen, onToggle }: SideBarProps) {
       <div className="sidebar-header">
         {isOpen && (
           <span className="sidebar-brand">
-            Game<span className="accent">Store</span>
+            Baú<span className="accent"> de Berries</span>
           </span>
         )}
         <button className="sidebar-toggle" onClick={onToggle}>
@@ -65,7 +66,7 @@ export default function SideBar({ isOpen, onToggle }: SideBarProps) {
             {/* NavLink, not <a href> — a plain anchor triggers a full page
                 reload, which remounts the app and throws away auth state. */}
             <NavLink to={item.to} className="sidebar-nav-item" end>
-              <i className={`${item.icon} nav-icon`} />
+              <item.icon className="nav-icon" aria-hidden="true" />
               {isOpen && <span>{item.label}</span>}
             </NavLink>
           </li>
@@ -113,12 +114,8 @@ export default function SideBar({ isOpen, onToggle }: SideBarProps) {
           surface", not another store destination. */}
       {isAdmin && (
         <div className="sidebar-footer">
-          <Link
-            to="/admin"
-            className="sidebar-switch"
-            title="Switch to the admin console"
-          >
-            <i className="fa-solid fa-gauge-high nav-icon" />
+          <Link to="/admin" className="sidebar-switch" title="Switch to the admin console">
+            <Gamepad2 className="nav-icon" aria-hidden="true" />
             {isOpen && <span>Admin console</span>}
           </Link>
         </div>

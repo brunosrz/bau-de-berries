@@ -508,6 +508,8 @@
   "site_role_admin": "Site administrator",
   "site_role_member": "Member",
   "site_role_moderator": "Moderator",
+  "store_catalog_unavailable": "The storefront catalog is not connected yet. Catalog, orders, and checkout require the Rust store API.",
+  "store_description": "Discover independent games and community projects from Baú de Berries.",
   "team_kicker": "The people keeping the chat alive",
   "team_title": "One team, hundreds of projects, and a community in motion.",
   "terms_acceptance_copy": "By creating an account or using the forum, you accept these Terms of Use. The Privacy Notice is a separate document explaining how data is processed.",

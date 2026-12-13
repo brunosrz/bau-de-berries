@@ -1,16 +1,64 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import { fileURLToPath } from "node:url";
+import { defineConfig, loadEnv } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { paraglideVitePlugin } from "@inlang/paraglide-js";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { nitro } from "nitro/vite";
+import { resolveForumApiUrl } from "@baudeberries/api-client/deployment";
 
-// https://vite.dev/config/
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    // The backend's CorsConfig allowlists exactly one origin,
-    // http://localhost:5173. Vite's default behaviour on a busy port is to
-    // quietly move to 5174, which still loads the app but makes every API call
-    // fail CORS — and the browser reports that as an unreachable server, not as
-    // the port problem it is. strictPort turns that into a loud startup failure.
-    port: 5173,
-    strictPort: true,
-  },
-})
+export default defineConfig(({ mode }) => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const env = loadEnv(mode, root, "");
+  const vercelEnvironment = process.env.VERCEL_ENV ?? env.VERCEL_ENV;
+  const pullRequestId = process.env.VERCEL_GIT_PULL_REQUEST_ID ?? env.VERCEL_GIT_PULL_REQUEST_ID;
+  const apiUrl = resolveForumApiUrl({
+    vercelEnvironment,
+    pullRequestId,
+    configuredApiUrl: env.VITE_API_URL,
+  });
+  const branchHost = getVercelBranchHost(process.env.VERCEL_BRANCH_URL ?? env.VERCEL_BRANCH_URL);
+
+  return {
+    envDir: root,
+    define: {
+      "import.meta.env.VITE_API_URL": JSON.stringify(apiUrl),
+      "import.meta.env.VITE_ACCOUNT_APP_ORIGIN": JSON.stringify(
+        branchHost ? pairSitePreviewHost(branchHost) : undefined
+      ),
+    },
+    plugins: [
+      paraglideVitePlugin({
+        project: fileURLToPath(new URL("../../packages/i18n/project.inlang", import.meta.url)),
+        outdir: "./src/paraglide",
+        strategy: ["url", "cookie", "baseLocale"],
+      }),
+      tanstackStart({ srcDirectory: "src" }),
+      nitro({ preset: "vercel" }),
+      tailwindcss(),
+      react(),
+    ],
+    server: { port: 5176, strictPort: true },
+  };
+});
+
+function getVercelBranchHost(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value.startsWith("http") ? value : `https://${value}`).hostname;
+  } catch {
+    return null;
+  }
+}
+
+function pairSitePreviewHost(host: string): string | undefined {
+  const suffix = "-brunos-projects-3974b54d.vercel.app";
+  if (!host.endsWith(suffix)) return undefined;
+  if (host.startsWith("bau-de-berries-git-")) return `https://${host}`;
+  for (const prefix of ["bau-de-berries-store-git-", "bau-de-berries-loja-git-"]) {
+    if (host.startsWith(prefix)) {
+      return `https://${host.replace(prefix, "bau-de-berries-git-")}`;
+    }
+  }
+  return undefined;
+}

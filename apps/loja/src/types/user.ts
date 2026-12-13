@@ -9,13 +9,14 @@ export type Role = "USER" | "ADMIN";
 // createdAt is the exception — it is NOT NULL server-side, because "member
 // since" has nothing to fall back to.
 export interface User {
-  id: number;
+  id: number | string;
   userName: string;
   email: string;
   points: number;
   role: Role;
   displayName: string | null;
   avatarKey: string | null;
+  avatarUrl?: string | null;
   bio: string | null;
   /** ISO 3166-1 alpha-2. Render the name with Intl.DisplayNames, don't store one. */
   country: string | null;

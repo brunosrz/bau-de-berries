@@ -1,8 +1,9 @@
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation } from "../router/compat.tsx";
+import { ShoppingCart } from "lucide-react";
 import UserAvatar from "./UserAvatar";
 import SearchBar from "./search/SearchBar";
 import { useCart } from "../hooks/useCart";
-import { isSearchableRoute } from "../routes/searchableRoutes";
+import { isSearchableRoute } from "../routes/-searchableRoutes";
 
 interface NavBarProps {
   // The cart is a customer-store affordance. AppLayout leaves this default;
@@ -32,7 +33,7 @@ export default function NavBar({ showCart = true }: NavBarProps) {
             className="nav-cart"
             aria-label={count > 0 ? `Cart, ${count} items` : "Cart"}
           >
-            <i className="fa-solid fa-cart-shopping" />
+            <ShoppingCart aria-hidden="true" />
             {count > 0 && (
               <span className="nav-cart-badge" aria-hidden="true">
                 {count > 99 ? "99+" : count}

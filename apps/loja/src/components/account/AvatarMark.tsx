@@ -21,12 +21,7 @@ interface AvatarMarkProps {
  * Rendered as inline SVG so the marks inherit the theme's CSS custom properties
  * rather than baking hex values into an asset.
  */
-export default function AvatarMark({
-  avatarKey,
-  name,
-  size = "34px",
-  className,
-}: AvatarMarkProps) {
+export default function AvatarMark({ avatarKey, name, size = "34px", className }: AvatarMarkProps) {
   const preset = findPreset(avatarKey);
   const initial = name ? name.charAt(0).toUpperCase() : "?";
 
@@ -45,9 +40,7 @@ export default function AvatarMark({
   return (
     <svg
       className={
-        className
-          ? `avatar-mark avatar-mark-preset ${className}`
-          : "avatar-mark avatar-mark-preset"
+        className ? `avatar-mark avatar-mark-preset ${className}` : "avatar-mark avatar-mark-preset"
       }
       style={{ width: size, height: size }}
       viewBox="0 0 32 32"

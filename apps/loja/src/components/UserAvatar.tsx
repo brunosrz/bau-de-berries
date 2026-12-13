@@ -1,104 +1,88 @@
-import { useState, useRef, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { useNavigate } from "../router/compat";
 import { useAuth } from "../hooks/useAuth";
+import { accountAppUrl, currentStoreReturnTarget } from "../lib/account";
 import { displayNameOf } from "../types/user";
 import AvatarMark from "./account/AvatarMark";
 
 export default function UserAvatar() {
-  const { userEmail, currentUser, userRole, logout } = useAuth();
+  const { currentUser, isAuthenticated, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const wrapperRef = useRef<HTMLDivElement>(null);
+  const displayName = currentUser ? displayNameOf(currentUser) : "";
 
-  // Prefer the chosen display name, then the handle, then the JWT email
-  // (available synchronously) so the button never briefly renders "?".
-  const displayName = currentUser ? displayNameOf(currentUser) : (userEmail ?? "");
+  function openLogin() {
+    navigate(`/login?returnTo=${encodeURIComponent(currentStoreReturnTarget())}`);
+  }
 
-  // Close on click outside or Escape; Escape hands focus back to the button.
-  useEffect(() => {
-    if (!open) return;
-
-    function handleClickOutside(e: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+  async function signOut() {
+    try {
+      await logout();
+      navigate("/");
+    } catch {
+      // Keep the session visible if the server did not clear its shared cookie.
     }
-    function handleEscape(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
-      setOpen(false);
-      wrapperRef.current?.querySelector<HTMLElement>(".user-avatar")?.focus();
-    }
+  }
 
-    document.addEventListener("mousedown", handleClickOutside);
-    document.addEventListener("keydown", handleEscape);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, [open]);
-
-  const go = (path: string) => {
-    setOpen(false);
-    navigate(path);
-  };
-
-  const handleLogout = () => {
-    logout();
-    navigate("/login");
-  };
-
-  return (
-    <div className="avatar-wrapper" ref={wrapperRef}>
+  if (!isAuthenticated || !currentUser) {
+    return (
       <button
         className="user-avatar"
-        id="userAvatar"
         type="button"
-        onClick={() => setOpen(!open)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={displayName ? `Account menu for ${displayName}` : "Account menu"}
-        title={displayName}
+        onClick={openLogin}
+        aria-label="Sign in to your Baú de Berries account"
+        title="Sign in"
       >
-        <AvatarMark avatarKey={currentUser?.avatarKey} name={displayName} size="100%" />
+        <AvatarMark avatarKey={null} name="Baú" size="100%" />
       </button>
+    );
+  }
 
-      {open && (
-        <div className="avatar-menu" role="menu">
-          {/* Identity header — name + role live here now that the navbar no
-              longer carries a standalone welcome text or role badge. */}
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button
+          className="user-avatar"
+          id="userAvatar"
+          type="button"
+          aria-label={`Account menu for ${displayName}`}
+          title={displayName}
+        >
+          {currentUser.avatarUrl ? (
+            <img src={currentUser.avatarUrl} alt="" />
+          ) : (
+            <AvatarMark avatarKey={currentUser.avatarKey} name={displayName} size="100%" />
+          )}
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="avatar-menu" align="end" sideOffset={8}>
           <div className="avatar-menu-identity">
-            <span className="avatar-menu-name">{displayName || "Account"}</span>
-            {userRole && (
-              <span className={`role-badge ${userRole.toLowerCase()}`}>
-                {userRole}
-              </span>
-            )}
+            <span className="avatar-menu-name">{displayName}</span>
+            {isAdmin ? <span className="role-badge admin">Site administrator</span> : null}
           </div>
-          <div className="avatar-menu-separator" />
-          <button
+          <DropdownMenu.Separator className="avatar-menu-separator" />
+          <DropdownMenu.Item className="avatar-menu-item" onSelect={() => navigate("/profile")}>
+            Store dashboard
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
             className="avatar-menu-item"
-            role="menuitem"
-            onClick={() => go("/profile")}
+            onSelect={() =>
+              window.location.assign(accountAppUrl("/dashboard", currentStoreReturnTarget()))
+            }
           >
-            Profile
-          </button>
-          <button
-            className="avatar-menu-item"
-            role="menuitem"
-            onClick={() => go("/settings")}
-          >
-            Settings
-          </button>
-          <div className="avatar-menu-separator" />
-          <button
-            className="avatar-menu-item"
-            role="menuitem"
-            onClick={handleLogout}
-          >
-            Log out
-          </button>
-        </div>
-      )}
-    </div>
+            Account settings
+          </DropdownMenu.Item>
+          {isAdmin ? (
+            <DropdownMenu.Item className="avatar-menu-item" onSelect={() => navigate("/admin")}>
+              Administration
+            </DropdownMenu.Item>
+          ) : null}
+          <DropdownMenu.Separator className="avatar-menu-separator" />
+          <DropdownMenu.Item className="avatar-menu-item" onSelect={() => void signOut()}>
+            Sign out
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Heart } from "lucide-react";
 import type { Game } from "../types/game";
 import { useWishlist } from "../hooks/useWishlist";
 
@@ -39,7 +40,7 @@ export default function WishlistButton({ game, variant = "labelled" }: WishlistB
       aria-label={variant === "icon" ? label : undefined}
       title={variant === "icon" ? label : undefined}
     >
-      <i className={`${wished ? "fa-solid" : "fa-regular"} fa-heart`} aria-hidden="true" />
+      <Heart aria-hidden="true" fill={wished ? "currentColor" : "none"} />
       {variant === "labelled" && <span>{wished ? "Wishlisted" : "Wishlist"}</span>}
     </button>
   );

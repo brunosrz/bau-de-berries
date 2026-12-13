@@ -1,37 +1,59 @@
-import axios from "axios";
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8787/graphql";
 
-// Vite inlines this at BUILD time, not runtime — a deployed bundle has the
-// value baked in, so it must be set before `npm run build`, not on the host.
-const API_BASE_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8181";
+type ApiResponse<T> = { data: T };
+type RequestConfig = { params?: Record<string, string | number> };
 
-const api = axios.create({
-  baseURL: API_BASE_URL,
-  headers: { "Content-Type": "application/json" },
-});
-
-
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+export class StoreApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly data: unknown
+  ) {
+    super(`Store API request failed with status ${status}`);
+    this.name = "StoreApiError";
   }
-  return config;
-});
+}
 
+function apiBase(): string {
+  const url = new URL(API_URL);
+  const path = url.pathname.replace(/\/$/, "").replace(/\/graphql$/, "");
+  return `${url.origin}${path}`;
+}
 
-api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      const url = error.config?.url ?? "";
-      
-      if (!url.includes("/auth/")) {
-        localStorage.removeItem("token");
-        window.location.href = "/login";
-      }
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  config?: RequestConfig
+): Promise<ApiResponse<T>> {
+  const url = new URL(`${apiBase()}${path}`);
+  for (const [key, value] of Object.entries(config?.params ?? {})) {
+    url.searchParams.set(key, String(value));
+  }
+
+  const response = await fetch(url, {
+    method,
+    credentials: "include",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text) as unknown;
+    } catch {
+      data = { message: "The API returned an invalid response." };
     }
-    return Promise.reject(error);
   }
-);
+  if (!response.ok) throw new StoreApiError(response.status, data);
+  return { data: data as T };
+}
+
+const api = {
+  get: <T>(path: string, config?: RequestConfig) => request<T>("GET", path, undefined, config),
+  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
+  put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
+  delete: <T = void>(path: string) => request<T>("DELETE", path),
+};
 
 export default api;

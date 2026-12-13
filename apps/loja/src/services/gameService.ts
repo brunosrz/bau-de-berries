@@ -79,7 +79,7 @@ export const gameService = {
   getPage: async (query: GameQuery = {}): Promise<Page<Game>> => {
     const params = toParams(query);
     const key = new URLSearchParams(
-      Object.entries(params).map(([k, v]) => [k, String(v)]),
+      Object.entries(params).map(([k, v]) => [k, String(v)])
     ).toString();
     const cacheable = !params.q;
 

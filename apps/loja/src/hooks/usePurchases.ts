@@ -30,7 +30,7 @@ export function usePurchases() {
 
   const owns = useCallback(
     (gameId: number) => purchases.some((p) => p.game.id === gameId),
-    [purchases],
+    [purchases]
   );
 
   return { purchases, owns, isLoading, error };

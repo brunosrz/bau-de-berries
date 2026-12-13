@@ -41,7 +41,7 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
 
   const has = useCallback(
     (gameId: number) => items.some((item) => item.game.id === gameId),
-    [items],
+    [items]
   );
 
   // Optimistic: the heart lights up immediately and is put back if the
@@ -54,7 +54,7 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
       const wasWished = items.some((item) => item.game.id === game.id);
       const optimistic: WishlistItem = { id: -game.id, addedAt: new Date().toISOString(), game };
       setItems((prev) =>
-        wasWished ? prev.filter((item) => item.game.id !== game.id) : [optimistic, ...prev],
+        wasWished ? prev.filter((item) => item.game.id !== game.id) : [optimistic, ...prev]
       );
 
       try {
@@ -67,19 +67,19 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
         return true;
       } catch {
         setItems((prev) =>
-          wasWished ? [optimistic, ...prev] : prev.filter((item) => item.game.id !== game.id),
+          wasWished ? [optimistic, ...prev] : prev.filter((item) => item.game.id !== game.id)
         );
         return false;
       } finally {
         pending.current.delete(game.id);
       }
     },
-    [items],
+    [items]
   );
 
   const value = useMemo<WishlistValue>(
     () => ({ items, isLoading, has, toggle }),
-    [items, isLoading, has, toggle],
+    [items, isLoading, has, toggle]
   );
 
   return <WishlistContext.Provider value={value}>{children}</WishlistContext.Provider>;

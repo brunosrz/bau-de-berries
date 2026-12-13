@@ -50,6 +50,4 @@ export interface QuickLaunchValue {
   cycleMs: number;
 }
 
-export const QuickLaunchContext = createContext<QuickLaunchValue | undefined>(
-  undefined,
-);
+export const QuickLaunchContext = createContext<QuickLaunchValue | undefined>(undefined);

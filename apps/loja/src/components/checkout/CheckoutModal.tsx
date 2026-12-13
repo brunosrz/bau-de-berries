@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Coins, ExternalLink, FlaskConical, LockKeyhole, Star } from "lucide-react";
 import Modal from "../Modal";
 import { useAuth } from "../../hooks/useAuth";
 import { orderService } from "../../services/orderService";
@@ -145,7 +146,7 @@ export default function CheckoutModal({ open, items, onClose, onSuccess }: Check
               <li>Done</li>
             </ol>
             <span className="checkout-demo-badge">
-              <i className="fa-solid fa-flask" aria-hidden="true" />
+              <FlaskConical aria-hidden="true" />
               Demo checkout, no money moves
             </span>
           </div>
@@ -187,14 +188,16 @@ export default function CheckoutModal({ open, items, onClose, onSuccess }: Check
         {step === "processing" && (
           <div className="checkout-processing" role="status" aria-live="polite">
             <div className="checkout-processing-icon">
-              <i className="fa-solid fa-lock" aria-hidden="true" />
+              <LockKeyhole aria-hidden="true" />
             </div>
             <p className="checkout-processing-text">Contacting {BRAND[method]}…</p>
             <div className="checkout-shimmer" aria-hidden="true" />
           </div>
         )}
 
-        {step === "success" && order && <SuccessStep order={order} onDone={() => onSuccess(order)} />}
+        {step === "success" && order && (
+          <SuccessStep order={order} onDone={() => onSuccess(order)} />
+        )}
       </div>
     </Modal>
   );
@@ -214,7 +217,8 @@ interface ReviewStepProps {
 }
 
 function ReviewStep(props: ReviewStepProps) {
-  const { items, balance, redeem, redeemable, onToggleRedeem, subtotal, discount, total, earn } = props;
+  const { items, balance, redeem, redeemable, onToggleRedeem, subtotal, discount, total, earn } =
+    props;
   const potentialDiscount = discountFor(balance, subtotal);
 
   return (
@@ -238,7 +242,7 @@ function ReviewStep(props: ReviewStepProps) {
         onClick={onToggleRedeem}
       >
         <span className="rewards-toggle-icon">
-          <i className="fa-solid fa-coins" aria-hidden="true" />
+          <Coins aria-hidden="true" />
         </span>
         <span className="rewards-toggle-text">
           {redeemable ? (
@@ -249,7 +253,9 @@ function ReviewStep(props: ReviewStepProps) {
                 <span className="visually-hidden">for </span>
                 {formatRand(potentialDiscount)} off
               </strong>
-              <small>You have {formatPoints(balance)} points worth {formatRand(randsFor(balance))}</small>
+              <small>
+                You have {formatPoints(balance)} points worth {formatRand(randsFor(balance))}
+              </small>
             </>
           ) : (
             <>
@@ -282,7 +288,7 @@ function ReviewStep(props: ReviewStepProps) {
 
       <div className="checkout-earn">
         <span className="points-chip">
-          <i className="fa-solid fa-star" aria-hidden="true" />+{formatPoints(earn)} pts
+          <Star aria-hidden="true" />+{formatPoints(earn)} pts
         </span>
         <span>You'll earn these on this order</span>
       </div>
@@ -355,7 +361,7 @@ function PayStep({ method, onMethod, card, onCard, total, onBack, onPay }: PaySt
         <CardForm card={card} onCard={onCard} />
       ) : (
         <p className="pay-redirect-note">
-          <i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />
+          <ExternalLink aria-hidden="true" />
           You'd be redirected to {BRAND[method]} to finish paying. This demo completes it for you.
           {method === "PAYFLEX" && " Four interest-free instalments, first one today."}
         </p>
@@ -366,7 +372,7 @@ function PayStep({ method, onMethod, card, onCard, total, onBack, onPay }: PaySt
           Back
         </button>
         <button type="button" className="btn-primary pay-button" onClick={onPay}>
-          <i className="fa-solid fa-lock" aria-hidden="true" />
+          <LockKeyhole aria-hidden="true" />
           Pay {formatRand(total)}
         </button>
       </div>
@@ -436,7 +442,9 @@ function CardForm({ card, onCard }: { card: CardDetails; onCard: (c: CardDetails
               autoComplete="off"
               placeholder="123"
               value={card.cvc}
-              onChange={(e) => onCard({ ...card, cvc: e.target.value.replace(/\D/g, "").slice(0, 3) })}
+              onChange={(e) =>
+                onCard({ ...card, cvc: e.target.value.replace(/\D/g, "").slice(0, 3) })
+              }
             />
           </div>
         </div>
@@ -461,7 +469,7 @@ function SuccessStep({ order, onDone }: { order: Order; onDone: () => void }) {
         <span className="reference-chip">{order.paymentReference}</span>
         {order.pointsEarned > 0 && (
           <span className="points-chip">
-            <i className="fa-solid fa-star" aria-hidden="true" />+{formatPoints(order.pointsEarned)} pts
+            <Star aria-hidden="true" />+{formatPoints(order.pointsEarned)} pts
           </span>
         )}
       </div>

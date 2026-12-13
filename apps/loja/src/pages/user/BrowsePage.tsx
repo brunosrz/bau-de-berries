@@ -1,20 +1,19 @@
 import { useState, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams } from "../../router/compat.tsx";
 import type { Game } from "../../types/game";
 import type { Page } from "../../types/pagination";
 import { emptyPage } from "../../types/pagination";
 import { gameService } from "../../services/gameService";
-import { useAuth } from "../../hooks/useAuth";
 import { useQuickLaunch } from "../../hooks/useQuickLaunch";
 import GameGrid from "../../components/game/GameGrid";
 import GameGridSkeleton from "../../components/game/GameGridSkeleton";
 import HeroSection from "../../components/game/HeroSection";
 import Pagination from "../../components/Pagination";
+import { m } from "../../paraglide/messages";
 
 const BROWSE_PAGE_SIZE = 12;
 
 export default function BrowsePage() {
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { spotlight, interrupt } = useQuickLaunch();
 
   // The URL is the source of truth for the search term AND the page, so a
@@ -37,8 +36,6 @@ export default function BrowsePage() {
   // query, so this page no longer pulls the whole catalogue down to filter it
   // in the browser.
   useEffect(() => {
-    if (authLoading || !isAuthenticated) return;
-
     let cancelled = false;
 
     setIsLoading(true);
@@ -51,7 +48,7 @@ export default function BrowsePage() {
       })
       .catch(() => {
         if (!cancelled) {
-          setError("Failed to load games. Please try again.");
+          setError(m.store_catalog_unavailable());
           setResult(emptyPage(BROWSE_PAGE_SIZE));
         }
       })
@@ -62,7 +59,7 @@ export default function BrowsePage() {
     return () => {
       cancelled = true;
     };
-  }, [urlQuery, urlPage, authLoading, isAuthenticated]);
+  }, [urlQuery, urlPage]);
 
   // Precedence, highest first: the carousel while it's running, then whatever
   // the user last clicked (which is what halted it), then the first result so

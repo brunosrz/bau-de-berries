@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../../router/compat.tsx";
 import type { Game } from "../../types/game";
 import { useCart } from "../../hooks/useCart";
 import { usePurchases } from "../../hooks/usePurchases";

@@ -5,8 +5,8 @@
   The variable builds expose the same axes as the previous CSS request.
   ============================================ */
 :root {
-  --font-body: 'DM Sans Variable', 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-display: 'Sora Variable', 'Sora', 'DM Sans Variable', sans-serif;
+  --font-body: "DM Sans Variable", "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Sora Variable", "Sora", "DM Sans Variable", sans-serif;
   --text-xs: 0.7rem;
   --text-sm: 0.85rem;
   --text-base: 0.95rem;
@@ -41,7 +41,7 @@
   --text-faint: #555;
 
   /* Accent — one color, one job */
-  --accent: #F5C518;
+  --accent: #f5c518;
   --accent-hover: #e0b200;
 
   /* Layout */
@@ -50,10 +50,10 @@
   --content-max-width: 1400px;
 
   /* Motion — durations express distance, easings express intent */
-  --duration-fast: 120ms;   /* press, focus, small state */
-  --duration-base: 200ms;   /* hover, reveal, page enter */
-  --duration-slow: 350ms;   /* layout, overlay */
-  --duration-focal: 500ms;  /* the hero spotlight swap */
+  --duration-fast: 120ms; /* press, focus, small state */
+  --duration-base: 200ms; /* hover, reveal, page enter */
+  --duration-slow: 350ms; /* layout, overlay */
+  --duration-focal: 500ms; /* the hero spotlight swap */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-pop: cubic-bezier(0.22, 1, 0.36, 1);
@@ -83,9 +83,6 @@
   --danger-wash-border: rgba(255, 107, 107, 0.2);
 }
 
-
-
-
 /* ============================================
   RESET & BASE
   ============================================ */
@@ -101,7 +98,7 @@ html {
   font-size: var(--text-base);
   height: 100%;
   background: var(--bg-primary);
-  scrollbar-width: none;  
+  scrollbar-width: none;
 }
 
 body {
@@ -111,11 +108,11 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   height: 100%;
-  scrollbar-width: none;  
+  scrollbar-width: none;
 }
 
 ::-webkit-scrollbar {
-  display: none;                 
+  display: none;
 }
 
 ::selection {
@@ -326,7 +323,10 @@ textarea {
   font-family: var(--font-body);
   font-size: var(--text-base);
   outline: none;
-  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .auth-form input:focus {
@@ -413,7 +413,8 @@ textarea {
   background: var(--bg-raised);
   border: 1px solid var(--border-medium);
   border-radius: var(--radius-pill);
-  transition: border-color var(--duration-base) var(--ease-standard),
+  transition:
+    border-color var(--duration-base) var(--ease-standard),
     background var(--duration-base) var(--ease-standard),
     box-shadow var(--duration-slow) var(--ease-out);
 }
@@ -425,13 +426,16 @@ textarea {
 .navbar .search-bar:focus-within {
   border-color: var(--accent);
   background: #161616;
-  box-shadow: var(--focus-ring), 0 10px 28px rgba(245, 197, 24, 0.12);
+  box-shadow:
+    var(--focus-ring),
+    0 10px 28px rgba(245, 197, 24, 0.12);
 }
 
 .navbar .search-bar .search-icon {
   color: var(--text-faint);
   font-size: var(--text-sm);
-  transition: color var(--duration-fast) var(--ease-standard),
+  transition:
+    color var(--duration-fast) var(--ease-standard),
     transform var(--duration-slow) var(--ease-pop);
 }
 
@@ -488,7 +492,8 @@ textarea {
   color: var(--text-secondary);
   font-size: var(--text-xs);
   cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard),
+  transition:
+    background var(--duration-fast) var(--ease-standard),
     color var(--duration-fast) var(--ease-standard);
 }
 
@@ -517,7 +522,8 @@ textarea {
   opacity: 0;
   transform: translateY(-6px) scale(0.98);
   visibility: hidden;
-  transition: opacity var(--duration-fast) var(--ease-standard),
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
     transform var(--duration-fast) var(--ease-standard),
     visibility 0s linear var(--duration-fast);
 }
@@ -526,7 +532,8 @@ textarea {
   opacity: 1;
   transform: none;
   visibility: visible;
-  transition: opacity var(--duration-base) var(--ease-out),
+  transition:
+    opacity var(--duration-base) var(--ease-out),
     transform var(--duration-base) var(--ease-out),
     visibility 0s;
 }
@@ -629,7 +636,10 @@ textarea {
   color: var(--text-secondary);
   font-size: var(--text-lg);
   text-decoration: none;
-  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .nav-cart:hover {
@@ -711,7 +721,9 @@ textarea {
   font-weight: 700;
   color: #000;
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 /* Flat at rest, alive on interaction: the marquee bulb warms into a gold
@@ -821,7 +833,6 @@ textarea {
   }
 }
 
-
 /* ============================================
   SIDEBAR
   ============================================ */
@@ -843,7 +854,6 @@ textarea {
 .sidebar.collapsed {
   width: var(--sidebar-collapsed);
 }
-
 
 .sidebar-header {
   display: flex;
@@ -888,7 +898,6 @@ textarea {
   color: var(--text-primary);
 }
 
-
 .sidebar-nav {
   padding: 12px 0;
   flex: 1;
@@ -902,7 +911,9 @@ textarea {
   padding: 10px 20px;
   color: var(--text-muted);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
   font-size: var(--text-sm);
   text-decoration: none;
 }
@@ -919,12 +930,11 @@ textarea {
 
 .sidebar-nav-item .nav-icon {
   font-size: var(--text-lg);
-  color:var(--accent);
+  color: var(--accent);
   flex-shrink: 0;
   width: 24px;
   text-align: center;
 }
-
 
 .quick-launch {
   border-top: 1px solid var(--border-subtle);
@@ -962,7 +972,8 @@ textarea {
   /* background-color, not the `background` shorthand: the idle carousel paints
      its fill into background-image, and transitioning the shorthand would drag
      that layer into the hover transition. */
-  transition: background-color var(--duration-fast) var(--ease-standard),
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
     border-color var(--duration-slow) var(--ease-out);
 }
 
@@ -988,10 +999,7 @@ textarea {
    library the class never moves to a different row, so a single keyframe would
    play once and freeze full. */
 .quick-launch-item.is-filling {
-  background-image: linear-gradient(
-    to right,
-    var(--bg-sidebar-fill) 0 100%
-  );
+  background-image: linear-gradient(to right, var(--bg-sidebar-fill) 0 100%);
   background-repeat: no-repeat;
   background-size: 0% 100%;
   animation-duration: var(--ql-cycle, 8000ms);
@@ -1008,13 +1016,21 @@ textarea {
 }
 
 @keyframes ql-fill-a {
-  from { background-size: 0% 100%; }
-  to   { background-size: 100% 100%; }
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
 }
 
 @keyframes ql-fill-b {
-  from { background-size: 0% 100%; }
-  to   { background-size: 100% 100%; }
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
 }
 
 /* Reduced motion still needs to answer "which one is playing?" — keep the
@@ -1052,7 +1068,9 @@ textarea {
   color: var(--text-secondary);
   font-size: var(--text-sm);
   text-decoration: none;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
 }
 
 .sidebar-switch:hover {
@@ -1072,7 +1090,6 @@ textarea {
   justify-content: center;
   padding: 10px 0;
 }
-
 
 /* ============================================
   HERO SECTION
@@ -1098,7 +1115,8 @@ textarea {
   display: block;
   opacity: 0;
   transform: scale(1.04);
-  transition: opacity var(--duration-focal) var(--ease-out),
+  transition:
+    opacity var(--duration-focal) var(--ease-out),
     transform var(--duration-focal) var(--ease-out);
 }
 
@@ -1173,7 +1191,8 @@ textarea {
   cursor: pointer;
   font-family: var(--font-body);
   letter-spacing: 0.02em;
-  transition: background var(--duration-base) var(--ease-standard),
+  transition:
+    background var(--duration-base) var(--ease-standard),
     transform var(--duration-fast) var(--ease-standard);
 }
 
@@ -1191,7 +1210,8 @@ textarea {
   font-weight: 500;
   cursor: pointer;
   font-family: var(--font-body);
-  transition: border-color var(--duration-base) var(--ease-standard),
+  transition:
+    border-color var(--duration-base) var(--ease-standard),
     color var(--duration-base) var(--ease-standard),
     transform var(--duration-fast) var(--ease-standard);
 }
@@ -1209,7 +1229,6 @@ textarea {
 .game-details-back:active {
   transform: translateY(1px) scale(0.98);
 }
-
 
 /* ============================================
   KEYBOARD FOCUS
@@ -1239,7 +1258,9 @@ textarea {
 
 .btn-primary:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--bg-primary), var(--focus-ring);
+  box-shadow:
+    0 0 0 2px var(--bg-primary),
+    var(--focus-ring);
 }
 
 /* Full-width rows sit flush with the sidebar edges, so the ring draws inside. */
@@ -1248,7 +1269,6 @@ textarea {
 .quick-launch-item:focus-visible {
   box-shadow: inset 0 0 0 2px rgba(245, 197, 24, 0.5);
 }
-
 
 /* ============================================
   GAME GRID
@@ -1290,7 +1310,6 @@ textarea {
   font-size: var(--text-base);
 }
 
-
 /* ============================================
   GAME CARD
   ============================================ */
@@ -1300,7 +1319,8 @@ textarea {
   background: transparent;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: background var(--duration-base) var(--ease-standard),
+  transition:
+    background var(--duration-base) var(--ease-standard),
     border-color var(--duration-base) var(--ease-standard),
     transform var(--duration-base) var(--ease-standard),
     box-shadow var(--duration-base) var(--ease-standard);
@@ -1321,7 +1341,6 @@ textarea {
   background: var(--border-medium);
   border-color: rgba(245, 197, 24, 0.3);
 }
-
 
 @keyframes fadeSlideUp {
   from {
@@ -1357,7 +1376,7 @@ textarea {
 }
 
 .game-card-image-wrapper::after {
-  content: '';
+  content: "";
   position: absolute;
   bottom: 0;
   left: 0;
@@ -1366,7 +1385,6 @@ textarea {
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.4));
   pointer-events: none;
 }
-
 
 .game-card-info {
   padding: 12px 10px 14px;
@@ -1397,7 +1415,6 @@ textarea {
   font-weight: 700;
   color: var(--text-primary);
 }
-
 
 /* ============================================
   GAME CARD — LOADING SKELETON
@@ -1454,10 +1471,14 @@ textarea {
 }
 
 @keyframes skeletonPulse {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
 }
-
 
 /* ============================================
   STAR RATING
@@ -1478,7 +1499,6 @@ textarea {
   font-weight: 600;
   color: var(--text-secondary);
 }
-
 
 /* ============================================
   LOADING SCREEN
@@ -1509,14 +1529,25 @@ textarea {
   animation: loadingDot 1.2s ease-in-out infinite;
 }
 
-.loading-dots span:nth-child(2) { animation-delay: 0.15s; }
-.loading-dots span:nth-child(3) { animation-delay: 0.3s; }
-
-@keyframes loadingDot {
-  0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
-  40% { opacity: 1; transform: scale(1); }
+.loading-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.loading-dots span:nth-child(3) {
+  animation-delay: 0.3s;
 }
 
+@keyframes loadingDot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
 
 /* ============================================
   BROWSE PAGE
@@ -1554,8 +1585,6 @@ textarea {
   font-weight: 600;
 }
 
-
-
 /* ============================================
   ALERTS
   One family for every inline message. The older class names stay as aliases
@@ -1591,10 +1620,16 @@ textarea {
   border-color: var(--accent-wash-border);
 }
 
-.browse-error { margin-bottom: var(--space-lg); }
+.browse-error {
+  margin-bottom: var(--space-lg);
+}
 .page-error,
-.error-state { margin-bottom: var(--space-md); }
-.auth-error { text-align: center; }
+.error-state {
+  margin-bottom: var(--space-md);
+}
+.auth-error {
+  text-align: center;
+}
 
 @keyframes alertIn {
   from {
@@ -1606,7 +1641,6 @@ textarea {
     transform: translateY(0);
   }
 }
-
 
 /* ============================================
   ADMIN LOGIN PAGE
@@ -1632,7 +1666,6 @@ textarea {
   color: var(--accent);
   font-size: 1.5rem;
 }
-
 
 /* ============================================
   ADMIN BADGE (sidebar)
@@ -1661,7 +1694,6 @@ textarea {
   color: var(--accent);
 }
 
-
 /* ============================================
   ADMIN PAGE STRUCTURE
   ============================================ */
@@ -1687,7 +1719,6 @@ textarea {
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
-
 
 /* ============================================
   ADMIN TABLE
@@ -1738,7 +1769,6 @@ textarea {
   color: var(--text-muted);
 }
 
-
 /* ============================================
   PAGINATION
   ============================================ */
@@ -1780,7 +1810,6 @@ textarea {
   text-align: center;
 }
 
-
 /* ============================================
   BUTTONS
   ============================================ */
@@ -1794,7 +1823,8 @@ textarea {
   font-weight: 500;
   cursor: pointer;
   font-family: var(--font-body);
-  transition: background var(--duration-base) var(--ease-standard),
+  transition:
+    background var(--duration-base) var(--ease-standard),
     border-color var(--duration-base) var(--ease-standard),
     transform var(--duration-fast) var(--ease-standard);
 }
@@ -1815,7 +1845,6 @@ textarea {
   opacity: 0.5;
   cursor: not-allowed;
 }
-
 
 /* ============================================
   ADMIN DASHBOARD STATS
@@ -1869,7 +1898,6 @@ textarea {
   color: var(--text-primary);
 }
 
-
 /* ============================================
   ROLE BADGE
   ============================================ */
@@ -1895,7 +1923,6 @@ textarea {
   color: var(--text-muted);
 }
 
-
 /* ============================================
   MODAL
   ============================================ */
@@ -1920,13 +1947,21 @@ textarea {
 }
 
 @keyframes modalOverlayIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes modalOverlayOut {
-  from { opacity: 1; }
-  to { opacity: 0; }
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes modalBoxIn {
@@ -2003,7 +2038,6 @@ textarea {
   border-top: 1px solid var(--border-subtle);
 }
 
-
 /* ============================================
   FORM FIELDS (modal forms)
   ============================================ */
@@ -2044,7 +2078,9 @@ textarea {
   font-size: var(--text-sm);
   font-family: var(--font-body);
   outline: none;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
   width: 100%;
 }
 
@@ -2081,7 +2117,9 @@ textarea {
   letter-spacing: 0.04em;
   cursor: pointer;
   opacity: 0;
-  transition: opacity var(--transition-smooth), border-color 0.2s ease,
+  transition:
+    opacity var(--transition-smooth),
+    border-color 0.2s ease,
     color 0.2s ease;
 }
 
@@ -2101,7 +2139,6 @@ textarea {
     opacity: 1;
   }
 }
-
 
 /* ============================================
   GAME DETAILS PAGE
@@ -2143,7 +2180,9 @@ textarea {
   font-family: var(--font-body);
   font-size: var(--text-sm);
   cursor: pointer;
-  transition: border-color 0.2s ease, color 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease;
 }
 
 .game-details-back:hover {
@@ -2179,7 +2218,6 @@ textarea {
   font-size: var(--text-base);
 }
 
-
 /* ============================================
   BROWSE STATUS
   ============================================ */
@@ -2190,7 +2228,6 @@ textarea {
   font-size: var(--text-base);
 }
 
-
 /* ============================================
   ADMIN STAT NOTE
   ============================================ */
@@ -2200,7 +2237,6 @@ textarea {
   color: var(--text-faint);
   line-height: 1.4;
 }
-
 
 /* ============================================
   404 PAGE
@@ -2241,7 +2277,6 @@ textarea {
   line-height: 1.6;
 }
 
-
 /* Links styled as buttons (404 page, details fallback) need the inline-block
    box and underline reset that <button> gets for free. */
 a.btn-primary,
@@ -2250,7 +2285,6 @@ a.btn-outline {
   text-decoration: none;
   width: fit-content;
 }
-
 
 /* ============================================
   EMPTY STATES — shared by cart, library, wishlist and home
@@ -2467,7 +2501,6 @@ a.btn-outline {
   margin-top: 2px;
 }
 
-
 /* ── Profile sections: rewards ledger and recent orders ── */
 
 .profile-section {
@@ -2668,7 +2701,10 @@ a.btn-outline {
   border: 1px solid transparent;
   border-radius: 10px;
   cursor: pointer;
-  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    transform 0.2s ease;
 }
 
 /* The radio itself carries the semantics; the label carries the pixels. */
@@ -2745,7 +2781,8 @@ a.btn-outline {
   gap: var(--space-md);
   padding: var(--space-md);
   border-bottom: 1px solid var(--border-subtle);
-  transition: background var(--duration-base) var(--ease-standard),
+  transition:
+    background var(--duration-base) var(--ease-standard),
     opacity var(--duration-fast) var(--ease-standard),
     transform var(--duration-fast) var(--ease-standard);
 }
@@ -2817,7 +2854,6 @@ a.btn-outline {
   color: var(--accent);
 }
 
-
 /* ============================================
   ADMIN SECTIONS
   ============================================ */
@@ -2849,7 +2885,6 @@ a.btn-outline {
   color: var(--text-secondary);
 }
 
-
 /* ============================================
   SKELETON SHAPES
   ============================================ */
@@ -2877,7 +2912,6 @@ a.btn-outline {
   width: 60%;
 }
 
-
 /* ============================================
   WISHLIST HEART
   Off: a muted outline. On: the bulb lights — solid gold with a pop and a
@@ -2891,7 +2925,8 @@ a.btn-outline {
   gap: 8px;
   cursor: pointer;
   font-family: var(--font-body);
-  transition: color var(--duration-fast) var(--ease-standard),
+  transition:
+    color var(--duration-fast) var(--ease-standard),
     border-color var(--duration-base) var(--ease-standard),
     background var(--duration-base) var(--ease-standard),
     transform var(--duration-fast) var(--ease-standard);
@@ -2986,16 +3021,27 @@ a.btn-outline {
 }
 
 @keyframes heartPop {
-  0% { transform: scale(1); }
-  40% { transform: scale(1.3); }
-  100% { transform: scale(1); }
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.3);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 @keyframes heartRing {
-  from { box-shadow: 0 0 0 0 var(--accent-wash-border); opacity: 1; }
-  to { box-shadow: 0 0 0 10px transparent; opacity: 0; }
+  from {
+    box-shadow: 0 0 0 0 var(--accent-wash-border);
+    opacity: 1;
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+    opacity: 0;
+  }
 }
-
 
 /* ============================================
   PAGE ENTER
@@ -3017,7 +3063,6 @@ a.btn-outline {
     transform: translateY(0);
   }
 }
-
 
 /* ============================================
   REDUCED MOTION

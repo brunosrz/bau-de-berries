@@ -1,15 +1,10 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "../router/compat.tsx";
 import type { Game } from "../types/game";
 import { purchaseService } from "../services/purchaseService";
 import { useAuth } from "../hooks/useAuth";
-import {
-  QuickLaunchContext,
-  CYCLE_MS,
-  IDLE_MS,
-  QUICK_LAUNCH_LIMIT,
-} from "./quickLaunch";
+import { QuickLaunchContext, CYCLE_MS, IDLE_MS, QUICK_LAUNCH_LIMIT } from "./quickLaunch";
 import type { QuickLaunchValue } from "./quickLaunch";
 
 /** The carousel is a Browse-page behaviour; nowhere else runs it. */
@@ -21,10 +16,7 @@ interface QuickLaunchProviderProps {
   children: ReactNode;
 }
 
-export function QuickLaunchProvider({
-  isSidebarOpen,
-  children,
-}: QuickLaunchProviderProps) {
+export function QuickLaunchProvider({ isSidebarOpen, children }: QuickLaunchProviderProps) {
   const { isAuthenticated } = useAuth();
   const { pathname } = useLocation();
 
@@ -81,10 +73,7 @@ export function QuickLaunchProvider({
   // whole thing down through the effects' cleanups — there is no separate
   // "stop" path that could miss a timer.
   const isRunning =
-    pathname === BROWSE_PATH &&
-    isSidebarOpen &&
-    library.length > 0 &&
-    override === null;
+    pathname === BROWSE_PATH && isSidebarOpen && library.length > 0 && override === null;
 
   // ── The 8s turn ──
   // One setTimeout per turn rather than a setInterval. An interval keeps its own
@@ -129,26 +118,20 @@ export function QuickLaunchProvider({
     setOverride({ game });
   }, []);
 
-  const spotlight = isRunning
-    ? library[index] ?? null
-    : override?.game ?? null;
+  const spotlight = isRunning ? (library[index] ?? null) : (override?.game ?? null);
 
   const value = useMemo<QuickLaunchValue>(
     () => ({
       library,
       spotlight,
-      activeId: isRunning ? library[index]?.id ?? null : null,
+      activeId: isRunning ? (library[index]?.id ?? null) : null,
       cycle,
       isRunning,
       interrupt,
       cycleMs: CYCLE_MS,
     }),
-    [library, spotlight, isRunning, index, cycle, interrupt],
+    [library, spotlight, isRunning, index, cycle, interrupt]
   );
 
-  return (
-    <QuickLaunchContext.Provider value={value}>
-      {children}
-    </QuickLaunchContext.Provider>
-  );
+  return <QuickLaunchContext.Provider value={value}>{children}</QuickLaunchContext.Provider>;
 }

@@ -84,7 +84,7 @@ export default function ManageGamesPage() {
     const { name, value } = e.target;
     if (name === "price" || name === "rating") {
       setForm((prev) => ({ ...prev, [name]: Number(value) }));
-    }else {
+    } else {
       setForm((prev) => ({ ...prev, [name]: value }));
     }
   }
@@ -136,7 +136,9 @@ export default function ManageGamesPage() {
     <div className="manage-games-page">
       <div className="page-header">
         <h2 className="page-title">Manage Games</h2>
-        <button className="btn-primary" onClick={openAdd}>+ Add Game</button>
+        <button className="btn-primary" onClick={openAdd}>
+          + Add Game
+        </button>
       </div>
 
       {error && <p className="page-error">{error}</p>}
@@ -159,7 +161,9 @@ export default function ManageGamesPage() {
             <tbody>
               {games.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="table-empty">No games found.</td>
+                  <td colSpan={6} className="table-empty">
+                    No games found.
+                  </td>
                 </tr>
               ) : (
                 games.map((game) => (
@@ -173,13 +177,27 @@ export default function ManageGamesPage() {
                       {deleteId === game.id ? (
                         <span className="confirm-delete">
                           <span className="confirm-label">Confirm?</span>
-                          <button className="btn-danger btn-sm" onClick={() => handleDelete(game.id)}>Yes</button>
-                          <button className="btn-outline btn-sm" onClick={() => setDeleteId(null)}>No</button>
+                          <button
+                            className="btn-danger btn-sm"
+                            onClick={() => handleDelete(game.id)}
+                          >
+                            Yes
+                          </button>
+                          <button className="btn-outline btn-sm" onClick={() => setDeleteId(null)}>
+                            No
+                          </button>
                         </span>
                       ) : (
                         <>
-                          <button className="btn-outline btn-sm" onClick={() => openEdit(game)}>Edit</button>
-                          <button className="btn-danger btn-sm" onClick={() => setDeleteId(game.id)}>Delete</button>
+                          <button className="btn-outline btn-sm" onClick={() => openEdit(game)}>
+                            Edit
+                          </button>
+                          <button
+                            className="btn-danger btn-sm"
+                            onClick={() => setDeleteId(game.id)}
+                          >
+                            Delete
+                          </button>
                         </>
                       )}
                     </td>
@@ -198,55 +216,79 @@ export default function ManageGamesPage() {
         title={modalMode === "add" ? "Add Game" : "Edit Game"}
         onClose={closeModal}
       >
-            <form className="form-grid" onSubmit={handleSubmit}>
-              <div className="form-field">
-                <label>Title</label>
-                <input name="title" value={form.title} onChange={handleChange} required />
-              </div>
+        <form className="form-grid" onSubmit={handleSubmit}>
+          <div className="form-field">
+            <label>Title</label>
+            <input name="title" value={form.title} onChange={handleChange} required />
+          </div>
 
-              <div className="form-field">
-                <label>Genres (comma-separated)</label>
-                <input
-                  name="genre"
-                  value={form.genre}
-                  onChange={handleChange}
-                  placeholder="Action, RPG, Adventure"
-                />
-              </div>
+          <div className="form-field">
+            <label>Genres (comma-separated)</label>
+            <input
+              name="genre"
+              value={form.genre}
+              onChange={handleChange}
+              placeholder="Action, RPG, Adventure"
+            />
+          </div>
 
-              <div className="form-row">
-                <div className="form-field">
-                  <label>Price (R)</label>
-                  <input name="price" type="number" min="0.01" step="0.01" value={form.price} onChange={handleChange} required />
-                </div>
-                <div className="form-field">
-                  <label>Rating (0–5)</label>
-                  <input name="rating" type="number" min="0" max="5" step="0.1" value={form.rating} onChange={handleChange} required />
-                </div>
-              </div>
+          <div className="form-row">
+            <div className="form-field">
+              <label>Price (R)</label>
+              <input
+                name="price"
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={form.price}
+                onChange={handleChange}
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label>Rating (0–5)</label>
+              <input
+                name="rating"
+                type="number"
+                min="0"
+                max="5"
+                step="0.1"
+                value={form.rating}
+                onChange={handleChange}
+                required
+              />
+            </div>
+          </div>
 
-              <div className="form-field">
-                <label>Description</label>
-                <textarea name="description" value={form.description} onChange={handleChange} rows={3} />
-              </div>
+          <div className="form-field">
+            <label>Description</label>
+            <textarea
+              name="description"
+              value={form.description}
+              onChange={handleChange}
+              rows={3}
+            />
+          </div>
 
-              <div className="form-field">
-                <label>Cover Image URL</label>
-                <input name="imageUrl" value={form.imageUrl} onChange={handleChange} />
-              </div>
+          <div className="form-field">
+            <label>Cover Image URL</label>
+            <input name="imageUrl" value={form.imageUrl} onChange={handleChange} />
+          </div>
 
-              <div className="form-field">
-                <label>Hero Image URL</label>
-                <input name="heroImage" value={form.heroImage} onChange={handleChange} />
-              </div>
+          <div className="form-field">
+            <label>Hero Image URL</label>
+            <input name="heroImage" value={form.heroImage} onChange={handleChange} />
+          </div>
 
-              <div className="modal-footer">
-                <button type="button" className="btn-outline" onClick={closeModal}>Cancel</button>
-                <button type="submit" className="btn-primary" disabled={isSubmitting}>
-                  {isSubmitting ? "Saving…" : modalMode === "add" ? "Add Game" : "Save Changes"}
-                </button>
-              </div>
-            </form>
+          <div className="modal-footer">
+            <button type="button" className="btn-outline" onClick={closeModal}>
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary" disabled={isSubmitting}>
+              {isSubmitting ? "Saving…" : modalMode === "add" ? "Add Game" : "Save Changes"}
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

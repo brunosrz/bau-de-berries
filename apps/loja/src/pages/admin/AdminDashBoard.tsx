@@ -1,15 +1,14 @@
 import { useState, useEffect } from "react";
-import axios from "axios";
+import { Coins, Gamepad2, Star } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { StoreApiError } from "../../services/api";
 import { gameService } from "../../services/gameService";
-import { userService } from "../../services/userService";
 
 type SyncStatus =
-  | { kind: "idle" }
-  | { kind: "loading" }
-  | { kind: "result"; status: number; message: string };
+  { kind: "idle" } | { kind: "loading" } | { kind: "result"; status: number; message: string };
 
 interface Stat {
-  icon: string;
+  icon: LucideIcon;
   label: string;
   value: string;
   /** Set when the number can't be produced yet, so the card can explain itself. */
@@ -21,9 +20,9 @@ interface Stat {
 // downloading the entire table, which is what pagination just fixed.
 const SAMPLE_SIZE = 200;
 
-const CURRENCY = new Intl.NumberFormat("en-ZA", {
+const CURRENCY = new Intl.NumberFormat("pt-BR", {
   style: "currency",
-  currency: "ZAR",
+  currency: "BRL",
   maximumFractionDigits: 0,
 });
 
@@ -41,12 +40,16 @@ export default function AdminDashboard() {
     } catch (err) {
       // 501 is the expected response today; surface whatever the backend sent
       // so the demo shows the real status/message, not a generic error string.
-      if (axios.isAxiosError(err) && err.response) {
-        const body = err.response.data as { message?: string } | undefined;
+      if (err instanceof StoreApiError) {
+        const body = err.data;
+        const message =
+          body && typeof body === "object" && "message" in body && typeof body.message === "string"
+            ? body.message
+            : undefined;
         setSync({
           kind: "result",
-          status: err.response.status,
-          message: body?.message ?? err.response.statusText,
+          status: err.status,
+          message: message ?? `Request failed with status ${err.status}`,
         });
       } else {
         setSync({ kind: "result", status: 0, message: "Network error" });
@@ -65,61 +68,49 @@ export default function AdminDashboard() {
     // came back. The two derived numbers can only see the rows in hand, so this
     // asks for one oversized page and says so on the card when the catalogue
     // outgrows it. Better a labelled sample than a confidently wrong average.
-    Promise.allSettled([
-      gameService.getPage({ size: SAMPLE_SIZE }),
-      userService.getPage({ size: 1 }),
-    ]).then(([gamesResult, usersResult]) => {
-        if (cancelled) return;
+    Promise.allSettled([gameService.getPage({ size: SAMPLE_SIZE })]).then(([gamesResult]) => {
+      if (cancelled) return;
 
-        const gamesFailed = gamesResult.status === "rejected";
-        const usersFailed = usersResult.status === "rejected";
+      const gamesFailed = gamesResult.status === "rejected";
 
-        const gamesPage = gamesResult.status === "fulfilled" ? gamesResult.value : null;
-        const games = gamesPage?.content ?? [];
-        const totalGames = gamesPage?.totalElements ?? 0;
-        const partial = totalGames > games.length;
-        const sampleNote = partial
-          ? `across the first ${games.length} of ${totalGames}`
-          : undefined;
+      const gamesPage = gamesResult.status === "fulfilled" ? gamesResult.value : null;
+      const games = gamesPage?.content ?? [];
+      const totalGames = gamesPage?.totalElements ?? 0;
+      const partial = totalGames > games.length;
+      const sampleNote = partial ? `across the first ${games.length} of ${totalGames}` : undefined;
 
-        const catalogueValue = games.reduce((sum, g) => sum + (g.price ?? 0), 0);
-        const rated = games.filter((g) => typeof g.rating === "number");
-        const avgRating = rated.length
-          ? rated.reduce((sum, g) => sum + g.rating, 0) / rated.length
-          : 0;
+      const catalogueValue = games.reduce((sum, g) => sum + (g.price ?? 0), 0);
+      const rated = games.filter((g) => typeof g.rating === "number");
+      const avgRating = rated.length
+        ? rated.reduce((sum, g) => sum + g.rating, 0) / rated.length
+        : 0;
 
-        setStats([
-          {
-            icon: "fa-solid fa-gamepad",
-            label: "Total Games",
-            value: gamesFailed ? "—" : String(totalGames),
-            note: gamesFailed ? "Couldn't reach /games/all" : undefined,
-          },
-          {
-            icon: "fa-solid fa-users",
-            label: "Total Users",
-            value: usersFailed ? "—" : String(usersResult.value.totalElements),
-            note: usersFailed ? "Couldn't reach /users/all" : undefined,
-          },
-          // "Orders Today" and "Revenue" both need purchase data, and no
-          // purchase endpoint exists yet. These two are derived from the
-          // catalogue instead — swap them back once purchases are wired up.
-          {
-            icon: "fa-solid fa-star",
-            label: "Avg. Rating",
-            value: gamesFailed || !rated.length ? "—" : avgRating.toFixed(1),
-            note: gamesFailed ? undefined : sampleNote,
-          },
-          {
-            icon: "fa-solid fa-coins",
-            label: "Catalogue Value",
-            value: gamesFailed ? "—" : CURRENCY.format(catalogueValue),
-            note: gamesFailed ? undefined : sampleNote,
-          },
-        ]);
+      setStats([
+        {
+          icon: Gamepad2,
+          label: "Total Games",
+          value: gamesFailed ? "—" : String(totalGames),
+          note: gamesFailed ? "Couldn't reach /games/all" : undefined,
+        },
+        // "Orders Today" and "Revenue" both need purchase data, and no
+        // purchase endpoint exists yet. These two are derived from the
+        // catalogue instead — swap them back once purchases are wired up.
+        {
+          icon: Star,
+          label: "Avg. Rating",
+          value: gamesFailed || !rated.length ? "—" : avgRating.toFixed(1),
+          note: gamesFailed ? undefined : sampleNote,
+        },
+        {
+          icon: Coins,
+          label: "Catalogue Value",
+          value: gamesFailed ? "—" : CURRENCY.format(catalogueValue),
+          note: gamesFailed ? undefined : sampleNote,
+        },
+      ]);
 
-        setIsLoading(false);
-      });
+      setIsLoading(false);
+    });
 
     return () => {
       cancelled = true;
@@ -140,7 +131,7 @@ export default function AdminDashboard() {
         <div className="stats-grid">
           {stats.map((stat) => (
             <div key={stat.label} className="stat-card">
-              <i className={`${stat.icon} stat-icon`} />
+              <stat.icon className="stat-icon" aria-hidden="true" />
               <div className="stat-info">
                 <span className="stat-label">{stat.label}</span>
                 <span className="stat-value">{stat.value}</span>
@@ -154,8 +145,8 @@ export default function AdminDashboard() {
       <section className="admin-section">
         <h3 className="section-title">Catalogue Sync</h3>
         <p className="section-subtitle">
-          Pull the game catalogue from RAWG. Currently a stub — the endpoint
-          returns HTTP 501 until the integration is wired up.
+          Pull the game catalogue from RAWG. Currently a stub — the endpoint returns HTTP 501 until
+          the integration is wired up.
         </p>
         <button
           type="button"

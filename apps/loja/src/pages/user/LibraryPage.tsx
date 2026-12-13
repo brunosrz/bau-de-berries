@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "../../router/compat.tsx";
+import { Gamepad2 } from "lucide-react";
 import type { Game } from "../../types/game";
 import { usePurchases } from "../../hooks/usePurchases";
 import GameGrid from "../../components/game/GameGrid";
@@ -28,7 +29,7 @@ export default function LibraryPage() {
 
       {!error && games.length === 0 ? (
         <div className="empty-state">
-          <i className="fa-solid fa-gamepad empty-state-icon" aria-hidden="true" />
+          <Gamepad2 className="empty-state-icon" aria-hidden="true" />
           <h3 className="empty-state-title">Your library is empty</h3>
           <p className="empty-state-text">
             Games you buy will show up here. Find your next one in the store.

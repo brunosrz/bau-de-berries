@@ -1,15 +1,16 @@
 import { useState } from "react";
-import { NavLink, Link } from "react-router-dom";
+import type { ReactNode } from "react";
+import { ChartNoAxesCombined, Gamepad2, Store } from "lucide-react";
+import { NavLink, Link } from "../../router/compat.tsx";
 import Navbar from "../Navbar";
 import PageTransition from "./PageTransition";
 
-export default function AdminLayout() {
+export default function AdminLayout({ children }: { children: ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   const adminNavItems = [
-    { icon: "fa-solid fa-chart-line", label: "Dashboard", to: "/admin" },
-    { icon: "fa-solid fa-gamepad", label: "Manage Games", to: "/admin/games" },
-    { icon: "fa-solid fa-user-tie", label: "Manage Employees", to: "/admin/users" },
+    { icon: ChartNoAxesCombined, label: "Dashboard", to: "/admin" },
+    { icon: Gamepad2, label: "Manage Games", to: "/admin/games" },
   ];
 
   return (
@@ -18,14 +19,11 @@ export default function AdminLayout() {
         <div className="sidebar-header">
           {isSidebarOpen && (
             <span className="sidebar-brand">
-              Game<span className="accent">Store</span>
+              Baú<span className="accent"> de Berries</span>
               <span className="admin-badge">Admin</span>
             </span>
           )}
-          <button
-            className="sidebar-toggle"
-            onClick={() => setIsSidebarOpen((prev) => !prev)}
-          >
+          <button className="sidebar-toggle" onClick={() => setIsSidebarOpen((prev) => !prev)}>
             ☰
           </button>
         </div>
@@ -34,7 +32,7 @@ export default function AdminLayout() {
           {adminNavItems.map((item) => (
             <li key={item.label}>
               <NavLink to={item.to} className="sidebar-nav-item" end>
-                <i className={`${item.icon} nav-icon`} />
+                <item.icon className="nav-icon" aria-hidden="true" />
                 {isSidebarOpen && <span>{item.label}</span>}
               </NavLink>
             </li>
@@ -44,12 +42,8 @@ export default function AdminLayout() {
         {/* Surface switch — the return trip to the customer store, mirroring
             the "Admin console" link the store sidebar shows admins. */}
         <div className="sidebar-footer">
-          <Link
-            to="/"
-            className="sidebar-switch"
-            title="Switch to the customer store"
-          >
-            <i className="fa-solid fa-store nav-icon" />
+          <Link to="/" className="sidebar-switch" title="Switch to the customer store">
+            <Store className="nav-icon" aria-hidden="true" />
             {isSidebarOpen && <span>Back to store</span>}
           </Link>
         </div>
@@ -57,7 +51,7 @@ export default function AdminLayout() {
 
       <main className="content">
         <Navbar showCart={false} />
-        <PageTransition />
+        <PageTransition>{children}</PageTransition>
       </main>
     </div>
   );

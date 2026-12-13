@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /** Base URL of the Spring Boot API. Baked in at build time. */
+  /** Shared Rust API URL, injected in the store's deployment build. */
   readonly VITE_API_URL?: string;
 }
 

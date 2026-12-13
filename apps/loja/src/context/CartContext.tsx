@@ -14,9 +14,7 @@ interface CartContextType {
   has: (gameId: number) => boolean;
 }
 
-export const CartContext = createContext<CartContextType | undefined>(
-  undefined,
-);
+export const CartContext = createContext<CartContextType | undefined>(undefined);
 
 // Namespace the cart per user, so logging out and back in as someone else can
 // never inherit the previous account's cart. Anonymous sessions get their own
@@ -57,9 +55,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const add = useCallback((game: Game) => {
     // Idempotent: a game already in the cart is never added twice.
-    setItems((prev) =>
-      prev.some((g) => g.id === game.id) ? prev : [...prev, game],
-    );
+    setItems((prev) => (prev.some((g) => g.id === game.id) ? prev : [...prev, game]));
   }, []);
 
   const remove = useCallback((gameId: number) => {
@@ -68,10 +64,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clear = useCallback(() => setItems([]), []);
 
-  const has = useCallback(
-    (gameId: number) => items.some((g) => g.id === gameId),
-    [items],
-  );
+  const has = useCallback((gameId: number) => items.some((g) => g.id === gameId), [items]);
 
   const total = items.reduce((sum, g) => sum + g.price, 0);
 

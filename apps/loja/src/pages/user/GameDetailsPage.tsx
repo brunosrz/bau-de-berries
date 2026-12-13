@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, Link } from "../../router/compat.tsx";
 import StarRating from "../../components/StarRating.tsx";
 import WishlistButton from "../../components/WishlistButton";
 import { gameService } from "../../services/gameService";
@@ -71,9 +71,7 @@ export default function GameDetailsPage() {
     return (
       <div className="game-details-missing">
         <h2 className="page-title">Game unavailable</h2>
-        <p className="game-details-missing-text">
-          {error ?? "We couldn't load this game."}
-        </p>
+        <p className="game-details-missing-text">{error ?? "We couldn't load this game."}</p>
         <Link to="/browse" className="btn-primary">
           Back to Browse
         </Link>

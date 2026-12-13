@@ -508,6 +508,8 @@
   "site_role_admin": "Administrador do site",
   "site_role_member": "Participante",
   "site_role_moderator": "Moderador",
+  "store_catalog_unavailable": "O catálogo da loja ainda não está conectado. Catálogo, pedidos e checkout dependem da API Rust da loja.",
+  "store_description": "Descubra jogos independentes e projetos da comunidade Baú de Berries.",
   "team_kicker": "As pessoas que seguram a resenha",
   "team_title": "Uma equipe, centenas de projetos e uma comunidade em movimento.",
   "terms_acceptance_copy": "Ao criar conta ou usar o fórum, você aceita estes Termos de Uso. O Aviso de Privacidade é um documento separado e informa como os dados são tratados.",

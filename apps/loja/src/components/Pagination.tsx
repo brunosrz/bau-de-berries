@@ -33,8 +33,8 @@ export default function Pagination({
   return (
     <nav className="pagination" aria-label={`${label} pagination`}>
       <p className="pagination-caption" aria-live="polite">
-        Showing <strong>{from}</strong>–<strong>{to}</strong> of{" "}
-        <strong>{totalElements}</strong> {label}
+        Showing <strong>{from}</strong>–<strong>{to}</strong> of <strong>{totalElements}</strong>{" "}
+        {label}
       </p>
 
       {totalPages > 1 && (

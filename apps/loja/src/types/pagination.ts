@@ -1,15 +1,11 @@
 /**
- * Mirrors the backend `PagedResponse<T>` record (dto/PagedResponse.java) — the
- * envelope every list endpoint now returns instead of a bare JSON array.
+ * Shared list response used by the storefront service layer.
  *
- * It is deliberately NOT Spring Data's Page/PageImpl shape (no `pageable`,
- * `sort`, `numberOfElements`, `first`/`last`): Spring Boot 3.3 warns that
- * PageImpl's JSON isn't a stable contract, so the backend wraps it in a record
- * it owns. These five fields are the entire contract — don't reach for others.
+ * This is the UI contract expected from the future Rust commerce API.
  */
 export interface Page<T> {
   content: T[];
-  /** Zero-based, like Spring's `page` request param. */
+  /** Zero-based page index. */
   page: number;
   size: number;
   totalElements: number;
@@ -17,8 +13,7 @@ export interface Page<T> {
 }
 
 /**
- * The standard Spring Data paging params. `sort` is "field,dir" — e.g.
- * "title,asc". Axios leaves the comma unescaped, so it arrives intact.
+ * Standard storefront paging and sort parameters.
  */
 export interface PageParams {
   page?: number;
@@ -26,7 +21,7 @@ export interface PageParams {
   sort?: string;
 }
 
-/** Matches @PageableDefault(size = 20) on both paginated controllers. */
+/** Default page size used by storefront lists. */
 export const DEFAULT_PAGE_SIZE = 20;
 
 export function emptyPage<T>(size: number = DEFAULT_PAGE_SIZE): Page<T> {

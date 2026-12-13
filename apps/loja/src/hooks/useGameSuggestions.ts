@@ -35,7 +35,7 @@ const IDLE: SuggestionsState = {
  */
 export function useGameSuggestions(
   query: string,
-  { limit = 6, delayMs = 300 }: Options = {},
+  { limit = 6, delayMs = 300 }: Options = {}
 ): SuggestionsState {
   const q = query.trim();
   const [state, setState] = useState<SuggestionsState>(IDLE);

@@ -3,8 +3,9 @@ import Navbar from "../Navbar";
 import SideBar from "../SideBar";
 import { QuickLaunchProvider } from "../../context/QuickLaunchProvider";
 import PageTransition from "./PageTransition";
+import type { ReactNode } from "react";
 
-export default function AppLayout() {
+export default function AppLayout({ children }: { children?: ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   // The provider sits here, not in App.tsx, for two reasons: it needs the
@@ -14,13 +15,10 @@ export default function AppLayout() {
   return (
     <QuickLaunchProvider isSidebarOpen={isSidebarOpen}>
       <div className="app-layout">
-        <SideBar
-          isOpen={isSidebarOpen}
-          onToggle={() => setIsSidebarOpen((prev) => !prev)}
-        />
+        <SideBar isOpen={isSidebarOpen} onToggle={() => setIsSidebarOpen((prev) => !prev)} />
         <main className="content">
           <Navbar />
-          <PageTransition />
+          <PageTransition>{children}</PageTransition>
         </main>
       </div>
     </QuickLaunchProvider>

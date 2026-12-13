@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../router/compat.tsx";
 import type { CSSProperties } from "react";
 import type { Game } from "../types/game";
 import { parseGenres } from "../utils/genre";
@@ -13,12 +13,7 @@ interface GameCardProps {
   onSelect: (game: Game) => void;
 }
 
-export default function GameCard({
-  game,
-  index = 0,
-  isSelected,
-  onSelect,
-}: GameCardProps) {
+export default function GameCard({ game, index = 0, isSelected, onSelect }: GameCardProps) {
   const navigate = useNavigate();
   const genres = parseGenres(game.genre);
 

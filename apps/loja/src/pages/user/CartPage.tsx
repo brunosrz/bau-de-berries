@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "../../router/compat.tsx";
+import { ShoppingCart } from "lucide-react";
 import { useCart } from "../../hooks/useCart";
 import { useAuth } from "../../hooks/useAuth";
 import CheckoutModal from "../../components/checkout/CheckoutModal";
@@ -37,11 +38,9 @@ export default function CartPage() {
       <div className="cart-page">
         <h2 className="page-title">Your Cart</h2>
         <div className="empty-state">
-          <i className="fa-solid fa-cart-shopping empty-state-icon" aria-hidden="true" />
+          <ShoppingCart className="empty-state-icon" aria-hidden="true" />
           <h3 className="empty-state-title">Your cart is empty</h3>
-          <p className="empty-state-text">
-            Games you add will show up here, ready for checkout.
-          </p>
+          <p className="empty-state-text">Games you add will show up here, ready for checkout.</p>
           <Link to="/browse" className="btn-primary">
             Browse the store
           </Link>
@@ -58,10 +57,7 @@ export default function CartPage() {
 
       <ul className="cart-list">
         {items.map((game) => (
-          <li
-            key={game.id}
-            className={`cart-item ${removingId === game.id ? "is-removing" : ""}`}
-          >
+          <li key={game.id} className={`cart-item ${removingId === game.id ? "is-removing" : ""}`}>
             <img className="cart-item-thumb" src={game.imageUrl} alt="" />
             <Link to={`/games/${game.id}`} className="cart-item-title">
               {game.title}
@@ -80,11 +76,13 @@ export default function CartPage() {
 
       <p className="cart-rewards-hint">
         <span>
-          Earn <span className="accent">+{formatPoints(pointsEarned(total))} pts</span> on this order
+          Earn <span className="accent">+{formatPoints(pointsEarned(total))} pts</span> on this
+          order
         </span>
         {canRedeem(balance) && (
           <span>
-            You have <span className="accent">{formatRand(randsFor(balance))}</span> in rewards to spend
+            You have <span className="accent">{formatRand(randsFor(balance))}</span> in rewards to
+            spend
           </span>
         )}
       </p>

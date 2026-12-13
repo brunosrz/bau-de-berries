@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
+import { Search, X } from "lucide-react";
+import { useNavigate, useLocation, useSearchParams } from "../../router/compat.tsx";
 import type { Game } from "../../types/game";
 import { useGameSuggestions } from "../../hooks/useGameSuggestions";
 import SearchSuggestions from "./SearchSuggestions";
@@ -129,7 +130,7 @@ export default function SearchBar() {
       onBlur={handleBlur}
       role="search"
     >
-      <i className="fa-solid fa-magnifying-glass search-icon" aria-hidden="true" />
+      <Search className="search-icon" aria-hidden="true" />
       <input
         ref={inputRef}
         type="search"
@@ -147,7 +148,7 @@ export default function SearchBar() {
       />
       {query ? (
         <button type="button" className="search-clear" onClick={clear} aria-label="Clear search">
-          <i className="fa-solid fa-xmark" aria-hidden="true" />
+          <X aria-hidden="true" />
         </button>
       ) : (
         <kbd className="search-kbd" aria-hidden="true">
