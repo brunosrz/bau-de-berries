@@ -647,6 +647,7 @@
   "store_home_empty_title": "Nenhum jogo disponível",
   "store_in_cart_view": "No carrinho — ver carrinho",
   "store_in_library": "Na biblioteca",
+  "store_library_available": "Seus jogos comprados ficam disponíveis na biblioteca.",
   "store_library_empty": "Sua biblioteca está vazia",
   "store_library_empty_description": "Os jogos que você comprar aparecerão aqui. Encontre seu próximo jogo na loja.",
   "store_library_load_failed": "Não foi possível carregar sua biblioteca.",

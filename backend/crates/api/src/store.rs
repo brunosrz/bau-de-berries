@@ -29,6 +29,34 @@ struct CheckoutInput {
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum GenreInput {
+    Text(String),
+    List(Vec<String>),
+}
+
+impl GenreInput {
+    fn normalize(self) -> String {
+        let entries = match self {
+            Self::Text(value) => value.split(',').map(str::to_owned).collect(),
+            Self::List(values) => values,
+        };
+        let mut normalized = Vec::<String>::new();
+        for entry in entries {
+            let entry = entry.trim();
+            if !entry.is_empty()
+                && !normalized
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(entry))
+            {
+                normalized.push(entry.to_owned());
+            }
+        }
+        normalized.join(", ")
+    }
+}
+
+#[derive(Deserialize)]
 struct GameRow {
     id: i32,
     title: String,
@@ -120,6 +148,7 @@ pub(super) async fn handle(
 
     let result = match (kind, id, request.method()) {
         ("games", None, Method::Get) => list_games(&request, env).await,
+        ("game-sync", None, Method::Post) => sync_rawg(&request, env).await,
         ("game", Some(id), Method::Get) => get_game(&request, env, id).await,
         ("game-add", None, Method::Post) => write_game(request, env, None).await,
         ("game", Some(id), Method::Put) => write_game(request, env, Some(id)).await,
@@ -156,6 +185,9 @@ fn route(path: &str) -> Option<(&'static str, Option<i32>, Option<String>)> {
     }
     if path == "/games/add" {
         return Some(("game-add", None, None));
+    }
+    if path == "/games/sync/rawg" {
+        return Some(("game-sync", None, None));
     }
     if path == "/wishlist/me" {
         return Some(("wishlist", None, None));
@@ -300,9 +332,9 @@ async fn get_game(request: &Request, env: &Env, id: i32) -> Result<Response> {
 #[serde(rename_all = "camelCase")]
 struct GameInput {
     title: String,
-    genre: String,
+    genre: GenreInput,
     price: serde_json::Number,
-    rating: serde_json::Number,
+    rating: Option<serde_json::Number>,
     description: String,
     image_url: String,
     hero_image: String,
@@ -353,12 +385,17 @@ async fn write_game(request: &mut Request, env: &Env, id: Option<i32>) -> Result
         }
     };
     let title = input.title.trim();
-    let genre = input.genre.trim();
+    let genre = input.genre.normalize();
     let description = input.description.trim();
     let Some(price_minor) = decimal_minor(&input.price, 10_000_000) else {
         return error_response(origin.as_deref(), 400, "INVALID_PRICE", "preço inválido");
     };
-    let Some(rating_centi) = decimal_minor(&input.rating, 500) else {
+    let Some(rating_centi) = input
+        .rating
+        .as_ref()
+        .map(|rating| decimal_minor(rating, 500))
+        .unwrap_or(Some(0))
+    else {
         return error_response(
             origin.as_deref(),
             400,
@@ -381,17 +418,52 @@ async fn write_game(request: &mut Request, env: &Env, id: Option<i32>) -> Result
         );
     }
     let title_bind = D1Type::Text(title);
-    let genre_bind = D1Type::Text(genre);
+    let title_key = title.to_lowercase();
+    let title_key_bind = D1Type::Text(&title_key);
+    let genre_bind = D1Type::Text(&genre);
     let price_bind = D1Type::Integer(price_minor);
     let rating_bind = D1Type::Integer(rating_centi);
     let description_bind = D1Type::Text(description);
     let image_bind = D1Type::Text(input.image_url.trim());
     let hero_bind = D1Type::Text(input.hero_image.trim());
     let database = env.d1("DB")?;
+    let title_conflict = if let Some(id) = id {
+        let excluded_id = D1Type::Integer(id);
+        database.prepare("SELECT id FROM store_games WHERE status = 'published' AND title_key = ?1 AND id <> ?2 LIMIT 1")
+            .bind_refs([&title_key_bind, &excluded_id])?.first::<i32>(Some("id")).await?.is_some()
+    } else {
+        database
+            .prepare(
+                "SELECT id FROM store_games WHERE status = 'published' AND title_key = ?1 LIMIT 1",
+            )
+            .bind_refs([&title_key_bind])?
+            .first::<i32>(Some("id"))
+            .await?
+            .is_some()
+    };
+    if title_conflict {
+        return error_response(
+            origin.as_deref(),
+            409,
+            "DUPLICATE_GAME_TITLE",
+            "já existe um jogo publicado com esse título",
+        );
+    }
     if let Some(id) = id {
         let id_bind = D1Type::Integer(id);
-        database.prepare("UPDATE store_games SET title = ?1, genre = ?2, price_minor = ?3, rating_centi = ?4, description = ?5, image_url = ?6, hero_image = ?7, updated_at = CURRENT_TIMESTAMP WHERE id = ?8 AND status = 'published'")
-            .bind_refs([&title_bind, &genre_bind, &price_bind, &rating_bind, &description_bind, &image_bind, &hero_bind, &id_bind])?.run().await?;
+        let update_result = database.prepare("UPDATE store_games SET title = ?1, title_key = ?2, genre = ?3, price_minor = ?4, rating_centi = ?5, description = ?6, image_url = ?7, hero_image = ?8, updated_at = CURRENT_TIMESTAMP WHERE id = ?9 AND status = 'published'")
+            .bind_refs([&title_bind, &title_key_bind, &genre_bind, &price_bind, &rating_bind, &description_bind, &image_bind, &hero_bind, &id_bind])?.run().await;
+        if let Err(error) = update_result {
+            if is_duplicate_title_error(&error.to_string()) {
+                return error_response(
+                    origin.as_deref(),
+                    409,
+                    "DUPLICATE_GAME_TITLE",
+                    "já existe um jogo publicado com esse título",
+                );
+            }
+            return Err(error);
+        }
         let game = database.prepare("SELECT id, title, genre, price_minor, rating_centi, description, image_url, hero_image FROM store_games WHERE id = ?1 AND status = 'published'")
             .bind_refs([&id_bind])?.first::<GameRow>(None).await?;
         return match game {
@@ -404,9 +476,15 @@ async fn write_game(request: &mut Request, env: &Env, id: Option<i32>) -> Result
             ),
         };
     }
-    let inserted = database.prepare("INSERT INTO store_games (title, genre, price_minor, rating_centi, description, image_url, hero_image) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id")
-        .bind_refs([&title_bind, &genre_bind, &price_bind, &rating_bind, &description_bind, &image_bind, &hero_bind])?
-        .first::<i32>(Some("id")).await?;
+    let inserted = match database.prepare("INSERT INTO store_games (title, title_key, genre, price_minor, rating_centi, description, image_url, hero_image) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id")
+        .bind_refs([&title_bind, &title_key_bind, &genre_bind, &price_bind, &rating_bind, &description_bind, &image_bind, &hero_bind])?
+        .first::<i32>(Some("id")).await {
+        Ok(inserted) => inserted,
+        Err(error) if is_duplicate_title_error(&error.to_string()) => {
+            return error_response(origin.as_deref(), 409, "DUPLICATE_GAME_TITLE", "já existe um jogo publicado com esse título");
+        }
+        Err(error) => return Err(error),
+    };
     let Some(inserted) = inserted else {
         return error_response(
             origin.as_deref(),
@@ -427,6 +505,41 @@ async fn write_game(request: &mut Request, env: &Env, id: Option<i32>) -> Result
             "não foi possível salvar o jogo",
         ),
     }
+}
+
+fn is_duplicate_title_error(message: &str) -> bool {
+    message.contains("store_games_published_title")
+        || message.contains("store_games.title")
+        || message.contains("UNIQUE constraint failed")
+}
+
+async fn sync_rawg(request: &Request, env: &Env) -> Result<Response> {
+    let origin = origin(request)?;
+    let Some(user) = super::authenticated_user(request, env).await? else {
+        return error_response(
+            origin.as_deref(),
+            401,
+            "AUTH_REQUIRED",
+            "entre para continuar",
+        );
+    };
+    if !user.active || !user.account.roles.contains(&SiteRole::SiteAdmin) {
+        return error_response(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
+    }
+    if !super::csrf_is_valid(request, &user)? {
+        return error_response(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    error_response(
+        origin.as_deref(),
+        501,
+        "RAWG_SYNC_NOT_CONFIGURED",
+        "a importação RAWG ainda não está configurada",
+    )
 }
 
 #[derive(Deserialize)]
@@ -751,11 +864,51 @@ async fn checkout(request: &mut Request, env: &Env) -> Result<Response> {
             "dados da compra inválidos",
         );
     }
+    let provided_idempotency_key = request.headers().get("Idempotency-Key")?;
+    if provided_idempotency_key.as_deref().is_some_and(|key| {
+        !(8..=128).contains(&key.len())
+            || !key
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
+    }) {
+        return error_response(
+            origin.as_deref(),
+            400,
+            "INVALID_IDEMPOTENCY_KEY",
+            "chave de repetição inválida",
+        );
+    }
     let mut game_ids = input.game_ids;
     game_ids.sort_unstable();
     game_ids.dedup();
+    let request_fingerprint = format!(
+        "{}|{}|{}",
+        game_ids
+            .iter()
+            .map(i32::to_string)
+            .collect::<Vec<_>>()
+            .join(","),
+        input.payment_method,
+        input.redeem_points
+    );
+    let idempotency_key = provided_idempotency_key
+        .clone()
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let account_id = D1Type::Text(&user.account.id);
     let database = env.d1("DB")?;
+    if provided_idempotency_key.is_some() {
+        if let Some(response) = replay_checkout(
+            &database,
+            &user.account.id,
+            &idempotency_key,
+            &request_fingerprint,
+            origin.as_deref(),
+        )
+        .await?
+        {
+            return Ok(response);
+        }
+    }
     let mut new_games = Vec::new();
     let mut already_owned = Vec::new();
     for game_id in game_ids {
@@ -826,12 +979,14 @@ async fn checkout(request: &mut Request, env: &Env) -> Result<Response> {
     let method = D1Type::Text(&input.payment_method);
     let reference = D1Type::Text(&payment_reference);
     let account = D1Type::Text(&user.account.id);
+    let idempotency = D1Type::Text(&idempotency_key);
+    let fingerprint = D1Type::Text(&request_fingerprint);
     let already_owned_json =
         serde_json::to_string(&already_owned).unwrap_or_else(|_| "[]".to_owned());
     let owned_json = D1Type::Text(&already_owned_json);
     let balance_after = D1Type::Integer(points_balance);
-    let mut statements = vec![database.prepare("INSERT INTO store_orders (id, account_id, subtotal_minor, points_redeemed, discount_minor, total_minor, points_earned, points_balance, payment_method, payment_reference, status, already_owned_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'PAID', ?11)")
-        .bind_refs([&id, &account, &subtotal, &redeemed, &discount, &total, &earned, &balance_after, &method, &reference, &owned_json])?];
+    let mut statements = vec![database.prepare("INSERT INTO store_orders (id, account_id, subtotal_minor, points_redeemed, discount_minor, total_minor, points_earned, points_balance, payment_method, payment_reference, status, already_owned_json, idempotency_key, request_fingerprint) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'PAID', ?11, ?12, ?13)")
+        .bind_refs([&id, &account, &subtotal, &redeemed, &discount, &total, &earned, &balance_after, &method, &reference, &owned_json, &idempotency, &fingerprint])?];
     for game in &new_games {
         let game_id = D1Type::Integer(game.id);
         let title = D1Type::Text(&game.title);
@@ -860,7 +1015,23 @@ async fn checkout(request: &mut Request, env: &Env) -> Result<Response> {
         statements.push(database.prepare("INSERT INTO store_reward_transactions (id, account_id, delta, balance_after, reason, order_id) VALUES (?1, ?2, ?3, ?4, 'EARN', ?5)")
             .bind_refs([&reward_id, &account, &delta, &balance, &id])?);
     }
-    if database.batch(statements).await.is_err() {
+    if let Err(error) = database.batch(statements).await {
+        if provided_idempotency_key.is_some() {
+            if let Some(response) = replay_checkout(
+                &database,
+                &user.account.id,
+                &idempotency_key,
+                &request_fingerprint,
+                origin.as_deref(),
+            )
+            .await?
+            {
+                return Ok(response);
+            }
+        }
+        if !is_checkout_conflict_error(&error.to_string()) {
+            return Err(error);
+        }
         return error_response(
             origin.as_deref(),
             409,
@@ -878,6 +1049,53 @@ async fn checkout(request: &mut Request, env: &Env) -> Result<Response> {
             "a compra foi registrada, mas o recibo não pôde ser carregado",
         ),
     }
+}
+
+#[derive(Deserialize)]
+struct IdempotencyRow {
+    id: String,
+    request_fingerprint: Option<String>,
+}
+
+async fn replay_checkout(
+    database: &D1Database,
+    account_id: &str,
+    idempotency_key: &str,
+    request_fingerprint: &str,
+    origin: Option<&str>,
+) -> Result<Option<Response>> {
+    let account = D1Type::Text(account_id);
+    let key = D1Type::Text(idempotency_key);
+    let record = database.prepare("SELECT id, request_fingerprint FROM store_orders WHERE account_id = ?1 AND idempotency_key = ?2")
+        .bind_refs([&account, &key])?.first::<IdempotencyRow>(None).await?;
+    let Some(record) = record else {
+        return Ok(None);
+    };
+    if record.request_fingerprint.as_deref() != Some(request_fingerprint) {
+        return error_response(
+            origin,
+            409,
+            "IDEMPOTENCY_KEY_REUSED",
+            "a chave já foi usada para outra compra",
+        )
+        .map(Some);
+    }
+    match load_order(database, account_id, &record.id).await? {
+        Some(order) => json_response(origin, 200, &order).map(Some),
+        None => error_response(
+            origin,
+            500,
+            "ORDER_READ_FAILED",
+            "o recibo da compra não pôde ser carregado",
+        )
+        .map(Some),
+    }
+}
+
+fn is_checkout_conflict_error(message: &str) -> bool {
+    message.contains("UNIQUE constraint failed")
+        || message.contains("store_reward_balance_")
+        || message.contains("store_reward_transactions.account_id")
 }
 
 #[derive(Deserialize)]

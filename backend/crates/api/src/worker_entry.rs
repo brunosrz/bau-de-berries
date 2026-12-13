@@ -3943,9 +3943,10 @@ pub(super) fn api_preflight(origin: Option<&str>, methods: &str) -> Result<Respo
     response
         .headers_mut()
         .set("Access-Control-Allow-Methods", methods)?;
-    response
-        .headers_mut()
-        .set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token")?;
+    response.headers_mut().set(
+        "Access-Control-Allow-Headers",
+        "Content-Type, X-CSRF-Token, Idempotency-Key",
+    )?;
     response
         .headers_mut()
         .set("Access-Control-Max-Age", "600")?;

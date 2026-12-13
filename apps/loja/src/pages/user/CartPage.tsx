@@ -4,6 +4,7 @@ import { Link, useNavigate } from "../../router/compat.tsx";
 import { ShoppingCart } from "lucide-react";
 import { useCart } from "../../hooks/useCart";
 import { useAuth } from "../../hooks/useAuth";
+import { useRewards } from "../../hooks/useRewards";
 import CheckoutModal from "../../components/checkout/CheckoutModal";
 import { canRedeem, formatPoints, formatBRL, pointsEarned, randsFor } from "../../utils/rewards";
 import type { Order } from "../../types/order";
@@ -12,7 +13,13 @@ const REMOVE_MS = 150;
 
 export default function CartPage() {
   const { items, total, remove, clear } = useCart();
-  const { currentUser, refreshCurrentUser } = useAuth();
+  const { isAuthenticated } = useAuth();
+  const {
+    rewards,
+    isLoading: rewardsLoading,
+    error: rewardsError,
+    reload: reloadRewards,
+  } = useRewards(isAuthenticated);
   const navigate = useNavigate();
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -30,7 +37,7 @@ export default function CartPage() {
   async function handleSuccess(order: Order) {
     setCheckoutOpen(false);
     clear();
-    await refreshCurrentUser();
+    await reloadRewards();
     navigate("/library", { state: { orderRef: order.paymentReference } });
   }
 
@@ -50,11 +57,17 @@ export default function CartPage() {
     );
   }
 
-  const balance = currentUser?.points ?? 0;
+  const balance = rewards?.balance ?? 0;
 
   return (
     <div className="cart-page">
       <h2 className="page-title">{m.store_cart_title()}</h2>
+
+      {rewardsError && (
+        <p className="alert alert-error" role="status">
+          {rewardsError}
+        </p>
+      )}
 
       <ul className="cart-list">
         {items.map((game) => (
@@ -94,6 +107,8 @@ export default function CartPage() {
       <CheckoutModal
         open={checkoutOpen}
         items={items}
+        rewardBalance={balance}
+        rewardsLoading={rewardsLoading}
         onClose={() => setCheckoutOpen(false)}
         onSuccess={handleSuccess}
       />

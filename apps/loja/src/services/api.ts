@@ -3,7 +3,10 @@ import { getForumSession } from "@baudeberries/api-client/graphql";
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8787/graphql";
 
 type ApiResponse<T> = { data: T };
-type RequestConfig = { params?: Record<string, string | number> };
+type RequestConfig = {
+  params?: Record<string, string | number>;
+  headers?: Record<string, string>;
+};
 
 export class StoreApiError extends Error {
   constructor(
@@ -34,6 +37,9 @@ async function request<T>(
 
   const headers = new Headers({ Accept: "application/json" });
   if (body !== undefined) headers.set("Content-Type", "application/json");
+  for (const [key, value] of Object.entries(config?.headers ?? {})) {
+    headers.set(key, value);
+  }
   if (method !== "GET") {
     const session = await getForumSession();
     if (session.csrfToken) headers.set("X-CSRF-Token", session.csrfToken);
@@ -60,7 +66,8 @@ async function request<T>(
 
 const api = {
   get: <T>(path: string, config?: RequestConfig) => request<T>("GET", path, undefined, config),
-  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
+  post: <T>(path: string, body?: unknown, config?: RequestConfig) =>
+    request<T>("POST", path, body, config),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
   delete: <T = void>(path: string) => request<T>("DELETE", path),
 };

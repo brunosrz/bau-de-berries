@@ -45,7 +45,7 @@ const fixtures = spawnSync(
     '--persist-to',
     persistDirectory,
     '--command',
-    "INSERT OR REPLACE INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, project_url, status, published_at) VALUES ('00000000-0000-4000-8000-000000000001', 'Projeto de teste recente', '**Markdown** recente', 'Pessoa teste', 'https://avatars.example/test.png', 'https://example.com/recent', 'published', '2026-12-08 12:00:00'), ('00000000-0000-4000-8000-000000000002', 'Projeto de teste anterior', 'Conteúdo anterior', 'Pessoa teste', NULL, NULL, 'published', '2026-12-07 12:00:00'), ('00000000-0000-4000-8000-000000000003', 'Rascunho privado', 'Não deve aparecer', 'Pessoa teste', NULL, NULL, 'pending', NULL), ('00000000-0000-4000-8000-000000000004', 'Publicação oculta', 'Não deve aparecer', 'Pessoa teste', NULL, NULL, 'hidden', NULL) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body_markdown=excluded.body_markdown, author_display_name=excluded.author_display_name, author_avatar_url=excluded.author_avatar_url, project_url=excluded.project_url, status=excluded.status, published_at=excluded.published_at; INSERT OR REPLACE INTO store_games (id, title, genre, price_minor, rating_centi, description, image_url, hero_image, status) VALUES (99001, 'Jogo de teste da loja', 'Aventura, Indie', 1299, 450, 'Jogo de teste para validar a API da loja.', 'https://example.test/game.png', 'https://example.test/hero.png', 'published')",
+    "INSERT OR REPLACE INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, project_url, status, published_at) VALUES ('00000000-0000-4000-8000-000000000001', 'Projeto de teste recente', '**Markdown** recente', 'Pessoa teste', 'https://avatars.example/test.png', 'https://example.com/recent', 'published', '2026-12-08 12:00:00'), ('00000000-0000-4000-8000-000000000002', 'Projeto de teste anterior', 'Conteúdo anterior', 'Pessoa teste', NULL, NULL, 'published', '2026-12-07 12:00:00'), ('00000000-0000-4000-8000-000000000003', 'Rascunho privado', 'Não deve aparecer', 'Pessoa teste', NULL, NULL, 'pending', NULL), ('00000000-0000-4000-8000-000000000004', 'Publicação oculta', 'Não deve aparecer', 'Pessoa teste', NULL, NULL, 'hidden', NULL) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body_markdown=excluded.body_markdown, author_display_name=excluded.author_display_name, author_avatar_url=excluded.author_avatar_url, project_url=excluded.project_url, status=excluded.status, published_at=excluded.published_at; INSERT OR REPLACE INTO store_games (id, title, title_key, genre, price_minor, rating_centi, description, image_url, hero_image, status) VALUES (99001, 'Jogo de teste da loja', 'jogo de teste da loja', 'Aventura, Indie', 1299, 450, 'Jogo de teste para validar a API da loja.', 'https://example.test/game.png', 'https://example.test/hero.png', 'published'), (99002, 'Jogo concorrente A', 'jogo concorrente a', 'Aventura', 199, 400, 'Teste de concorrência.', 'https://example.test/a.png', 'https://example.test/a-hero.png', 'published'), (99003, 'Jogo concorrente B', 'jogo concorrente b', 'Aventura', 199, 400, 'Teste de concorrência.', 'https://example.test/b.png', 'https://example.test/b-hero.png', 'published')",
   ],
   { stdio: 'inherit' },
 );
@@ -176,7 +176,14 @@ async function accountRequest(
 
 async function storeRequest(
   path,
-  { method = 'GET', cookie, csrfToken, payload, csrf = true } = {},
+  {
+    method = 'GET',
+    cookie,
+    csrfToken,
+    payload,
+    csrf = true,
+    idempotencyKey,
+  } = {},
 ) {
   const headers = {
     Origin: 'http://localhost:5176',
@@ -185,6 +192,7 @@ async function storeRequest(
   if (payload !== undefined) headers['Content-Type'] = 'application/json';
   if (cookie) headers.Cookie = cookie;
   if (csrf && csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers,
@@ -735,6 +743,15 @@ async function main() {
   );
   const publicStoreGame = await storeRequest('/games/find/99001');
   const invalidStorePage = await storeRequest('/games/all?page=-1');
+  const storeCheckoutPreflight = await fetch(`${baseUrl}/orders/checkout`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'http://localhost:5176',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers':
+        'content-type,x-csrf-token,idempotency-key',
+    },
+  });
   if (
     publicStoreCatalog.response.status !== 200 ||
     publicStoreCatalog.body.totalElements !== 1 ||
@@ -742,7 +759,12 @@ async function main() {
     publicStoreGame.response.status !== 200 ||
     publicStoreGame.body.price !== 12.99 ||
     invalidStorePage.response.status !== 400 ||
-    invalidStorePage.body.code !== 'INVALID_PAGINATION'
+    invalidStorePage.body.code !== 'INVALID_PAGINATION' ||
+    storeCheckoutPreflight.status !== 204 ||
+    !storeCheckoutPreflight.headers
+      .get('Access-Control-Allow-Headers')
+      ?.toLowerCase()
+      .includes('idempotency-key')
   ) {
     throw new Error('Public store catalog/search/details or validation failed');
   }
@@ -785,7 +807,29 @@ async function main() {
     method: 'POST',
     cookie: aliceCookie,
     csrfToken: aliceSession.csrfToken,
+    idempotencyKey: 'checkout-alice-first-purchase-0001',
     payload: { gameIds: [99001], paymentMethod: 'CARD', redeemPoints: false },
+  });
+  const checkoutReplay = await storeRequest('/orders/checkout', {
+    method: 'POST',
+    cookie: aliceCookie,
+    csrfToken: aliceSession.csrfToken,
+    idempotencyKey: 'checkout-alice-first-purchase-0001',
+    payload: { gameIds: [99001], paymentMethod: 'CARD', redeemPoints: false },
+  });
+  const checkoutKeyPayloadMismatch = await storeRequest('/orders/checkout', {
+    method: 'POST',
+    cookie: aliceCookie,
+    csrfToken: aliceSession.csrfToken,
+    idempotencyKey: 'checkout-alice-first-purchase-0001',
+    payload: { gameIds: [99001], paymentMethod: 'STRIPE', redeemPoints: false },
+  });
+  const invalidIdempotencyKey = await storeRequest('/orders/checkout', {
+    method: 'POST',
+    cookie: aliceCookie,
+    csrfToken: aliceSession.csrfToken,
+    idempotencyKey: 'bad key',
+    payload: { gameIds: [99002], paymentMethod: 'CARD', redeemPoints: false },
   });
   const duplicateCheckout = await storeRequest('/orders/checkout', {
     method: 'POST',
@@ -804,6 +848,12 @@ async function main() {
     aliceCheckout.response.status !== 201 ||
     aliceCheckout.body.total !== 12.99 ||
     !aliceCheckout.body.paymentReference?.startsWith('DEMO-') ||
+    checkoutReplay.response.status !== 200 ||
+    checkoutReplay.body.id !== aliceCheckout.body.id ||
+    checkoutKeyPayloadMismatch.response.status !== 409 ||
+    checkoutKeyPayloadMismatch.body.code !== 'IDEMPOTENCY_KEY_REUSED' ||
+    invalidIdempotencyKey.response.status !== 400 ||
+    invalidIdempotencyKey.body.code !== 'INVALID_IDEMPOTENCY_KEY' ||
     duplicateCheckout.response.status !== 409 ||
     duplicateCheckout.body.code !== 'ALREADY_OWNED' ||
     alicePurchases.response.status !== 200 ||
@@ -814,6 +864,41 @@ async function main() {
     aliceRewards.body.balance !== 129
   ) {
     throw new Error('Store checkout receipt/library/rewards regression failed');
+  }
+  const concurrentCheckouts = await Promise.all(
+    [99002, 99003].map((gameId, index) =>
+      storeRequest('/orders/checkout', {
+        method: 'POST',
+        cookie: aliceCookie,
+        csrfToken: aliceSession.csrfToken,
+        idempotencyKey: `checkout-alice-concurrent-${index}-0001`,
+        payload: {
+          gameIds: [gameId],
+          paymentMethod: 'CARD',
+          redeemPoints: true,
+        },
+      }),
+    ),
+  );
+  const rewardsAfterConcurrentCheckouts = await storeRequest('/rewards/me', {
+    cookie: aliceCookie,
+  });
+  const successfulConcurrentCheckouts = concurrentCheckouts.filter(
+    ({ response }) => response.status === 201,
+  );
+  if (
+    successfulConcurrentCheckouts.length < 1 ||
+    concurrentCheckouts.some(
+      ({ response }) => ![201, 409].includes(response.status),
+    ) ||
+    successfulConcurrentCheckouts.filter(({ body }) => body.pointsRedeemed > 0)
+      .length > 1 ||
+    rewardsAfterConcurrentCheckouts.response.status !== 200 ||
+    rewardsAfterConcurrentCheckouts.body.balance < 0
+  ) {
+    throw new Error(
+      `Concurrent store checkouts violated reward balance invariants: ${JSON.stringify({ concurrentCheckouts, rewards: rewardsAfterConcurrentCheckouts.body })}`,
+    );
   }
   const mediaPreflight = await fetch(`${baseUrl}/forum/media`, {
     method: 'OPTIONS',
@@ -1237,13 +1322,27 @@ async function main() {
   }
   const newStoreGame = {
     title: 'Jogo de administração',
-    genre: 'Aventura',
+    genre: ['Aventura', 'Indie'],
     price: 19.99,
     rating: 4.75,
     description: 'Cadastro de catálogo exclusivo para administradores.',
     imageUrl: 'https://example.test/store-admin.png',
     heroImage: 'https://example.test/store-admin-hero.png',
   };
+  const memberRawgSync = await storeRequest('/games/sync/rawg', {
+    method: 'POST',
+    cookie: aliceCookie,
+    csrfToken: aliceSession.csrfToken,
+  });
+  const adminRawgSyncWithoutCsrf = await storeRequest('/games/sync/rawg', {
+    method: 'POST',
+    cookie: adminCookie,
+  });
+  const adminRawgSync = await storeRequest('/games/sync/rawg', {
+    method: 'POST',
+    cookie: adminCookie,
+    csrfToken: adminSession.csrfToken,
+  });
   const memberStoreWrite = await storeRequest('/games/add', {
     method: 'POST',
     cookie: aliceCookie,
@@ -1263,6 +1362,10 @@ async function main() {
   });
   if (
     memberStoreWrite.response.status !== 403 ||
+    memberRawgSync.response.status !== 403 ||
+    adminRawgSyncWithoutCsrf.response.status !== 403 ||
+    adminRawgSync.response.status !== 501 ||
+    adminRawgSync.body.code !== 'RAWG_SYNC_NOT_CONFIGURED' ||
     adminStoreWriteWithoutCsrf.response.status !== 403 ||
     adminStoreWriteWithoutCsrf.body.code !== 'CSRF_INVALID' ||
     adminStoreWrite.response.status !== 201 ||
@@ -1281,6 +1384,12 @@ async function main() {
       payload: { ...newStoreGame, title: 'Jogo atualizado pela administração' },
     },
   );
+  const duplicateStoreGame = await storeRequest('/games/add', {
+    method: 'POST',
+    cookie: adminCookie,
+    csrfToken: adminSession.csrfToken,
+    payload: { ...newStoreGame, title: 'jogo ATUALIZADO PELA ADMINISTRAÇÃO' },
+  });
   const archivedStoreGame = await storeRequest(
     `/games/${adminStoreWrite.body.id}`,
     {
@@ -1295,10 +1404,14 @@ async function main() {
   if (
     editedStoreGame.response.status !== 200 ||
     editedStoreGame.body.title !== 'Jogo atualizado pela administração' ||
+    duplicateStoreGame.response.status !== 409 ||
+    duplicateStoreGame.body.code !== 'DUPLICATE_GAME_TITLE' ||
     archivedStoreGame.response.status !== 200 ||
     archivedStoreGameDetails.response.status !== 404
   ) {
-    throw new Error('Store admin edit/archive catalog operations failed');
+    throw new Error(
+      `Store admin edit/archive catalog operations failed: ${JSON.stringify({ edited: { status: editedStoreGame.response.status, body: editedStoreGame.body }, duplicate: { status: duplicateStoreGame.response.status, body: duplicateStoreGame.body }, archived: archivedStoreGame.response.status, details: archivedStoreGameDetails.response.status })}`,
+    );
   }
   const primaryAdminCleanup = await accountRequest(
     `/site/admin/accounts/${primaryAdminLogin.body.account.id}`,

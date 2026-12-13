@@ -32,16 +32,9 @@ export default function ProfilePage() {
 
         <div className="profile-identity">
           <h3 className="profile-name">{name}</h3>
-          {/* The handle is shown separately because displayName can be
-              anything — without this there'd be no way to see the unique
-              name the account is actually keyed on. */}
-          <p className="profile-handle">@{currentUser.userName}</p>
 
           <div className="profile-meta">
             {userRole && <span className={`role-badge ${userRole.toLowerCase()}`}>{userRole}</span>}
-            {currentUser.email ? (
-              <span className="profile-meta-item">{currentUser.email}</span>
-            ) : null}
           </div>
         </div>
 
@@ -50,23 +43,9 @@ export default function ProfilePage() {
         </Link>
       </section>
 
-      {currentUser.bio ? (
-        <p className="profile-bio">{currentUser.bio}</p>
-      ) : (
-        <p className="profile-bio is-empty">
-          No bio yet.{" "}
-          <Link to="/settings" className="accent">
-            Add one
-          </Link>
-          .
-        </p>
-      )}
-
       <section className="profile-section">
         <h3 className="profile-section-title">{m.store_library_section()}</h3>
-        <p className="profile-empty">
-          Os jogos comprados aparecerão aqui quando a API de loja estiver disponível.
-        </p>
+        <p className="profile-empty">{m.store_library_available()}</p>
         <Link to="/library" className="accent">
           Abrir biblioteca
         </Link>

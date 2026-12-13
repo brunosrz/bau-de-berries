@@ -2,12 +2,12 @@
 export type RewardReason = "EARN" | "REDEEM" | "ADJUST";
 
 export interface RewardTransaction {
-  id: number;
+  id: string;
   // Positive for EARN, negative for REDEEM.
   delta: number;
   balanceAfter: number;
   reason: RewardReason;
-  orderId: number | null;
+  orderId: string | null;
   createdAt: string;
 }
 

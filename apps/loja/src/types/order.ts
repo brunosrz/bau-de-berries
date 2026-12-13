@@ -11,7 +11,7 @@ export interface OrderItem {
 }
 
 export interface Order {
-  id: number;
+  id: string;
   subtotal: number;
   pointsRedeemed: number;
   discount: number;

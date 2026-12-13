@@ -647,6 +647,7 @@
   "store_home_empty_title": "No games available",
   "store_in_cart_view": "In Cart — View Cart",
   "store_in_library": "In Library",
+  "store_library_available": "Your purchased games are available in your library.",
   "store_library_empty": "Your library is empty",
   "store_library_empty_description": "Games you buy will show up here. Find your next one in the store.",
   "store_library_load_failed": "Failed to load your library.",

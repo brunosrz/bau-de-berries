@@ -21,19 +21,13 @@ function toStoreUser(session: ForumSession): User | null {
   const account = session.account;
   if (!account?.active) return null;
   const isAdmin = account.roles.includes("site_admin");
-  const now = new Date().toISOString();
   return {
     id: account.id,
     userName: account.displayName,
-    email: "",
-    points: 0,
     role: isAdmin ? "ADMIN" : "USER",
     displayName: account.displayName,
     avatarKey: null,
     avatarUrl: account.avatarUrl,
-    bio: null,
-    country: null,
-    createdAt: now,
   };
 }
 

@@ -23,11 +23,13 @@ A loja abre em `http://localhost:5176`. Os comandos de `build`, `typecheck`, `li
 
 ## Conta compartilhada
 
-Login, criação de conta, perfil, preferências e administração de contas pertencem ao site principal. A loja consulta a sessão compartilhada pelo cookie seguro do domínio `baudeberries.com` e encaminha visitantes para `www.baudeberries.com/login` ou `/register`, preservando o retorno ao endereço atual. A API continua sendo a API Rust compartilhada configurada pelo monorepo.
+Login, criação de conta, perfil, preferências e administração de contas pertencem ao site principal. A loja usa sua própria rota e tela de login, mas consulta a sessão compartilhada pelo cookie seguro do domínio `baudeberries.com`; a autenticação ocorre sem sair da loja. O backend da loja usa o identificador da conta compartilhada e as roles globais existentes. Não cria tabela de usuários, senha, JWT nem cópia do sistema de RBAC.
 
-## Limite da integração comercial
+## Backend Rust da loja
 
-Este PR migra e adapta o frontend. O backend Rust atual ainda não oferece catálogo de jogos, lista de desejos, biblioteca, pedidos ou checkout; esses serviços precisam de schema e autorização próprios antes de as operações comerciais poderem funcionar em produção. Não há cobrança real nesta aplicação e o checkout de demonstração do projeto de origem não é um provedor de pagamento.
+Catálogo, lista de desejos, biblioteca, pedidos e saldo de recompensas têm tabelas próprias no D1 e rotas implementadas no Worker Rust. A sessão e a autorização são compartilhadas com o restante do ecossistema. O mapeamento da API Spring original, as diferenças de comportamento e a auditoria crítica estão em [`docs/store-backend.md`](../../docs/store-backend.md).
+
+O checkout continua sendo uma simulação, como no frontend de origem: ele não cobra cartões, Stripe ou Payflex. A sincronização RAWG também retorna `501` até que uma integração real, com chave configurada como segredo e regras de importação, seja implementada. Esses limites são explícitos na API para não sugerir que pagamentos ou importações externas já funcionam.
 
 ## Atribuição
 

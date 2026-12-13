@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Coins, ExternalLink, FlaskConical, LockKeyhole, Star } from "lucide-react";
 import Modal from "../Modal";
-import { useAuth } from "../../hooks/useAuth";
 import { orderService } from "../../services/orderService";
 import { getApiErrorMessage } from "../../utils/apiError";
 import {
@@ -21,6 +20,8 @@ import { m } from "../../paraglide/messages";
 interface CheckoutModalProps {
   open: boolean;
   items: Game[];
+  rewardBalance: number;
+  rewardsLoading: boolean;
   onClose: () => void;
   onSuccess: (order: Order) => void;
 }
@@ -67,9 +68,14 @@ function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export default function CheckoutModal({ open, items, onClose, onSuccess }: CheckoutModalProps) {
-  const { currentUser } = useAuth();
-
+export default function CheckoutModal({
+  open,
+  items,
+  rewardBalance,
+  rewardsLoading,
+  onClose,
+  onSuccess,
+}: CheckoutModalProps) {
   const [step, setStep] = useState<Step>("review");
   const [method, setMethod] = useState<PaymentMethod>("CARD");
   const [redeem, setRedeem] = useState(false);
@@ -88,12 +94,12 @@ export default function CheckoutModal({ open, items, onClose, onSuccess }: Check
     setOrder(null);
   }, [open]);
 
-  const balance = currentUser?.points ?? 0;
+  const balance = rewardBalance;
   const subtotal = items.reduce((sum, game) => sum + game.price, 0);
   const discount = redeem ? discountFor(balance, subtotal) : 0;
   const total = subtotal - discount;
   const earn = pointsEarned(total);
-  const redeemable = canRedeem(balance) && subtotal > 0;
+  const redeemable = !rewardsLoading && canRedeem(balance) && subtotal > 0;
 
   function handleClose() {
     if (step === "processing") return;
