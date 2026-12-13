@@ -4,6 +4,8 @@ import type { Game } from "../../types/game";
 import { useCart } from "../../hooks/useCart";
 import { usePurchases } from "../../hooks/usePurchases";
 import WishlistButton from "../WishlistButton";
+import { m } from "../../paraglide/messages";
+import { formatBRL } from "../../utils/rewards";
 
 interface HeroSectionProps {
   item: Game;
@@ -80,15 +82,15 @@ export default function HeroSection({ item }: HeroSectionProps) {
         <div className="hero-actions">
           {owns(current.id) ? (
             <button className="btn-primary" disabled>
-              ✓ In Library
+              ✓ {m.store_in_library()}
             </button>
           ) : inCart(current.id) ? (
             <button className="btn-primary" onClick={() => navigate("/cart")}>
-              In Cart — View Cart
+              {m.store_in_cart_view()}
             </button>
           ) : (
             <button className="btn-primary" onClick={() => add(current)}>
-              Add to Cart — R {current.price.toFixed(2)}
+              {m.store_add_to_cart({ amount: formatBRL(current.price) })}
             </button>
           )}
           <WishlistButton game={current} />

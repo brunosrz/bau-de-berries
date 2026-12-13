@@ -1,3 +1,4 @@
+import { m } from "../paraglide/messages";
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, Gamepad2, Heart, House, Search } from "lucide-react";
 import { NavLink, Link, useNavigate } from "../router/compat.tsx";
@@ -15,10 +16,10 @@ interface SideBarProps {
 // Cart deliberately isn't here: it's a user-scoped action, not a place, so it
 // lives in the navbar action cluster where it survives a collapsed sidebar.
 const navItems = [
-  { icon: House, label: "Home", to: "/" },
-  { icon: Search, label: "Browse", to: "/browse" },
-  { icon: BookOpen, label: "Library", to: "/library" },
-  { icon: Heart, label: "Wishlist", to: "/wishlist" },
+  { icon: House, label: m.store_nav_home(), to: "/" },
+  { icon: Search, label: m.store_nav_browse(), to: "/browse" },
+  { icon: BookOpen, label: m.store_nav_library(), to: "/library" },
+  { icon: Heart, label: m.store_nav_wishlist(), to: "/wishlist" },
 ];
 
 // How long the finishing Quick Launch row glows as it hands the spotlight to the hero.
@@ -55,7 +56,13 @@ export default function SideBar({ isOpen, onToggle }: SideBarProps) {
             Baú<span className="accent"> de Berries</span>
           </span>
         )}
-        <button className="sidebar-toggle" onClick={onToggle}>
+        <button
+          className="sidebar-toggle"
+          type="button"
+          onClick={onToggle}
+          aria-label={isOpen ? m.store_collapse_sidebar() : m.store_expand_sidebar()}
+          aria-expanded={isOpen}
+        >
           ☰
         </button>
       </div>
@@ -75,7 +82,7 @@ export default function SideBar({ isOpen, onToggle }: SideBarProps) {
 
       {isOpen && library.length > 0 && (
         <div className="quick-launch">
-          <span className="quick-launch-label">Quick Launch</span>
+          <span className="quick-launch-label">{m.store_quick_launch()}</span>
           <div className="quick-launch-list">
             {library.map((game) => {
               const isFilling = game.id === activeId;
@@ -114,9 +121,9 @@ export default function SideBar({ isOpen, onToggle }: SideBarProps) {
           surface", not another store destination. */}
       {isAdmin && (
         <div className="sidebar-footer">
-          <Link to="/admin" className="sidebar-switch" title="Switch to the admin console">
+          <Link to="/admin" className="sidebar-switch" title={m.store_admin_console()}>
             <Gamepad2 className="nav-icon" aria-hidden="true" />
-            {isOpen && <span>Admin console</span>}
+            {isOpen && <span>{m.store_admin_console()}</span>}
           </Link>
         </div>
       )}

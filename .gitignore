@@ -9,6 +9,7 @@ apps/web/.vercel/
 apps/forum/.vercel/
 **/routeTree.gen.ts
 !apps/forum/src/routeTree.gen.ts
+!apps/loja/src/routeTree.gen.ts
 apps/forum/src/src/
 packages/i18n/project.inlang/cache/
 packages/i18n/project.inlang/.lix/

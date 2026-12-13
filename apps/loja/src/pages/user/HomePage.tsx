@@ -38,8 +38,8 @@ export default function HomePage() {
     return (
       <div className="empty-state">
         <Gamepad2 className="empty-state-icon" aria-hidden="true" />
-        <h3 className="empty-state-title">No games available</h3>
-        <p className="empty-state-text">The catalogue is empty right now. Check back soon.</p>
+        <h3 className="empty-state-title">{m.store_home_empty_title()}</h3>
+        <p className="empty-state-text">{m.store_home_empty_description()}</p>
       </div>
     );
   }
@@ -49,7 +49,7 @@ export default function HomePage() {
       <HeroSection item={selectedGame} />
       <GameGrid
         items={games}
-        heading="Available Games"
+        heading={m.store_available_games()}
         selectedGame={selectedGame}
         onSelectItem={setSelectedGame}
         // Only offer "View All" when there is genuinely more behind it.

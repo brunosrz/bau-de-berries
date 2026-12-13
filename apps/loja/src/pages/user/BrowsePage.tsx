@@ -92,11 +92,13 @@ export default function BrowsePage() {
       {!isSearching && heroGame && <HeroSection item={heroGame} />}
 
       <div className="browse-header">
-        <h2 className="browse-title">Browse Games</h2>
+        <h2 className="browse-title">{m.store_browse_title()}</h2>
         {isSearching && (
           <p className="browse-caption" aria-live="polite">
-            {result.totalElements} {result.totalElements === 1 ? "result" : "results"} for{" "}
-            <strong>“{urlQuery}”</strong>
+            {m.store_search_result_count({
+              count: String(result.totalElements),
+              query: urlQuery,
+            })}
           </p>
         )}
       </div>
@@ -116,7 +118,7 @@ export default function BrowsePage() {
             selectedGame={heroGame}
             onSelectItem={handleSelect}
           />
-          <Pagination page={result} onPageChange={goToPage} label="games" />
+          <Pagination page={result} onPageChange={goToPage} label={m.store_game_plural()} />
         </>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import { useEffect, useId, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { useNavigate, useLocation, useSearchParams } from "../../router/compat.tsx";
@@ -134,11 +135,11 @@ export default function SearchBar() {
       <input
         ref={inputRef}
         type="search"
-        placeholder="Search games"
+        placeholder={m.store_search_games()}
         value={query}
         onChange={(e) => handleChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        aria-label="Search games"
+        aria-label={m.store_search_games()}
         role="combobox"
         aria-expanded={showPanel}
         aria-controls={listboxId}
@@ -147,7 +148,12 @@ export default function SearchBar() {
         autoComplete="off"
       />
       {query ? (
-        <button type="button" className="search-clear" onClick={clear} aria-label="Clear search">
+        <button
+          type="button"
+          className="search-clear"
+          onClick={clear}
+          aria-label={m.store_clear_search()}
+        >
           <X aria-hidden="true" />
         </button>
       ) : (

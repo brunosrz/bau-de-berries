@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { ChartNoAxesCombined, Gamepad2, Store } from "lucide-react";
@@ -9,8 +10,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   const adminNavItems = [
-    { icon: ChartNoAxesCombined, label: "Dashboard", to: "/admin" },
-    { icon: Gamepad2, label: "Manage Games", to: "/admin/games" },
+    { icon: ChartNoAxesCombined, label: m.store_admin_dashboard(), to: "/admin" },
+    { icon: Gamepad2, label: m.store_admin_games(), to: "/admin/games" },
   ];
 
   return (
@@ -20,10 +21,16 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           {isSidebarOpen && (
             <span className="sidebar-brand">
               Baú<span className="accent"> de Berries</span>
-              <span className="admin-badge">Admin</span>
+              <span className="admin-badge">{m.store_admin_badge()}</span>
             </span>
           )}
-          <button className="sidebar-toggle" onClick={() => setIsSidebarOpen((prev) => !prev)}>
+          <button
+            className="sidebar-toggle"
+            type="button"
+            onClick={() => setIsSidebarOpen((prev) => !prev)}
+            aria-label={isSidebarOpen ? m.store_collapse_sidebar() : m.store_expand_sidebar()}
+            aria-expanded={isSidebarOpen}
+          >
             ☰
           </button>
         </div>
@@ -42,9 +49,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         {/* Surface switch — the return trip to the customer store, mirroring
             the "Admin console" link the store sidebar shows admins. */}
         <div className="sidebar-footer">
-          <Link to="/" className="sidebar-switch" title="Switch to the customer store">
+          <Link to="/" className="sidebar-switch" title={m.store_admin_open_store()}>
             <Store className="nav-icon" aria-hidden="true" />
-            {isSidebarOpen && <span>Back to store</span>}
+            {isSidebarOpen && <span>{m.store_back_to_store()}</span>}
           </Link>
         </div>
       </aside>

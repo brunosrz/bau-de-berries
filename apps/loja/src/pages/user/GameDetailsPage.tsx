@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "../../router/compat.tsx";
 import StarRating from "../../components/StarRating.tsx";
@@ -7,6 +8,7 @@ import { useCart } from "../../hooks/useCart";
 import { usePurchases } from "../../hooks/usePurchases";
 import { parseGenres } from "../../utils/genre";
 import type { Game } from "../../types/game";
+import { formatBRL } from "../../utils/rewards";
 
 export default function GameDetailsPage() {
   const { id } = useParams<{ id: string }>();
@@ -22,7 +24,7 @@ export default function GameDetailsPage() {
     const gameId = Number(id);
 
     if (!id || Number.isNaN(gameId)) {
-      setError("That game link doesn't look right.");
+      setError(m.store_game_link_invalid());
       setIsLoading(false);
       return;
     }
@@ -43,7 +45,7 @@ export default function GameDetailsPage() {
         // The backend throws RuntimeException for a missing id, which its
         // GlobalExceptionHandler turns into a 500 — so a deleted game and a
         // genuinely broken server are indistinguishable from here.
-        if (!cancelled) setError("We couldn't load this game.");
+        if (!cancelled) setError(m.store_game_load_failed());
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -56,7 +58,7 @@ export default function GameDetailsPage() {
 
   if (isLoading) {
     return (
-      <div className="game-details-page" role="status" aria-label="Loading game">
+      <div className="game-details-page" role="status" aria-label={m.store_loading_game()}>
         <div className="skeleton skeleton-hero" />
         <div className="game-details-content">
           <div className="skeleton skeleton-line skeleton-title" />
@@ -70,10 +72,10 @@ export default function GameDetailsPage() {
   if (error || !game) {
     return (
       <div className="game-details-missing">
-        <h2 className="page-title">Game unavailable</h2>
-        <p className="game-details-missing-text">{error ?? "We couldn't load this game."}</p>
+        <h2 className="page-title">{m.store_game_unavailable()}</h2>
+        <p className="game-details-missing-text">{error ?? m.store_game_load_failed()}</p>
         <Link to="/browse" className="btn-primary">
-          Back to Browse
+          {m.store_back_to_browse()}
         </Link>
       </div>
     );
@@ -94,7 +96,7 @@ export default function GameDetailsPage() {
 
       <div className="game-details-content">
         <button className="game-details-back" onClick={() => navigate(-1)}>
-          ← Back
+          ← {m.store_back()}
         </button>
 
         {genres.length > 0 && (
@@ -114,15 +116,15 @@ export default function GameDetailsPage() {
         <div className="hero-actions">
           {owns(game.id) ? (
             <button className="btn-primary" disabled>
-              ✓ In Library
+              ✓ {m.store_in_library()}
             </button>
           ) : inCart(game.id) ? (
             <button className="btn-primary" onClick={() => navigate("/cart")}>
-              In Cart — View Cart
+              {m.store_in_cart_view()}
             </button>
           ) : (
             <button className="btn-primary" onClick={() => add(game)}>
-              Add to Cart — R {game.price.toFixed(2)}
+              {m.store_add_to_cart({ amount: formatBRL(game.price) })}
             </button>
           )}
           <WishlistButton game={game} />

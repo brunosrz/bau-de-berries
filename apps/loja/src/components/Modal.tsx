@@ -1,3 +1,4 @@
+import { m } from "../paraglide/messages";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
@@ -19,7 +20,7 @@ export default function Modal({ open, title, onClose, children, size = "default"
             <div className="modal-header">
               <Dialog.Title className="modal-title">{title}</Dialog.Title>
               <Dialog.Close asChild>
-                <button type="button" className="modal-close" aria-label="Close">
+                <button type="button" className="modal-close" aria-label={m.store_close()}>
                   <X aria-hidden="true" size={18} />
                 </button>
               </Dialog.Close>

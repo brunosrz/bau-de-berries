@@ -26,3 +26,15 @@ test("rejects an external return target and avoids account-page redirect loops",
     "https://loja.baudeberries.com/"
   );
 });
+
+test("rejects unsafe schemes, protocol-relative hosts, and embedded credentials", () => {
+  const origin = "https://loja.baudeberries.com";
+  for (const target of [
+    "javascript:alert(1)",
+    "//attacker.invalid/collect",
+    "https://attacker@loja.baudeberries.com/",
+    "https://user:secret@loja.baudeberries.com/",
+  ]) {
+    assert.equal(normalizeStoreReturnTarget(target, origin), `${origin}/`, target);
+  }
+});

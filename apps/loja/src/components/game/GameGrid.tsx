@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import type { Game } from "../../types/game";
 import GameCard from "../GameCard";
 
@@ -20,7 +21,7 @@ export default function GameGrid({
     return (
       <section>
         {heading && <h2 className="game-grid-title">{heading}</h2>}
-        <p className="game-grid-empty">No games found.</p>
+        <p className="game-grid-empty">{m.store_no_games_found()}</p>
       </section>
     );
   }

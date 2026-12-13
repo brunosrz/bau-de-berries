@@ -1,3 +1,6 @@
+import { getLocale } from "../paraglide/runtime";
+import { m } from "../paraglide/messages";
+
 // Mirrors RewardsService.java so the checkout preview shows the same numbers
 // the server will return. The server always recomputes; this is display only.
 export const POINTS_PER_RAND_EARNED = 10;
@@ -28,10 +31,14 @@ export function canRedeem(balance: number): boolean {
   return balance >= POINTS_PER_RAND_OFF;
 }
 
-export function formatRand(value: number): string {
-  return `R ${value.toFixed(2)}`;
+export function formatBRL(value: number): string {
+  const locale = getLocale() === "pt" ? "pt-BR" : "en-US";
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "BRL",
+  }).format(value);
 }
 
 export function formatPoints(points: number): string {
-  return points.toLocaleString();
+  return `${new Intl.NumberFormat(getLocale() === "pt" ? "pt-BR" : "en-US").format(points)} ${m.store_points_abbreviation()}`;
 }

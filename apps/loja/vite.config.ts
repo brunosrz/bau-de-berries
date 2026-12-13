@@ -33,7 +33,7 @@ export default defineConfig(({ mode }) => {
         outdir: "./src/paraglide",
         strategy: ["url", "cookie", "baseLocale"],
       }),
-      tanstackStart({ srcDirectory: "src" }),
+      tanstackStart({ srcDirectory: "src", router: { generatedRouteTree: "routeTree.gen.ts" } }),
       nitro({ preset: "vercel" }),
       tailwindcss(),
       react(),

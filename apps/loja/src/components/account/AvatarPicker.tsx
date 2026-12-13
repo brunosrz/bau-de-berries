@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import { AVATAR_PRESETS } from "./avatarPresets";
 import AvatarMark from "./AvatarMark";
 
@@ -8,6 +9,37 @@ interface AvatarPickerProps {
   /** Used to render the "no preset" option's initial. */
   name: string;
   disabled?: boolean;
+}
+
+function avatarLabel(id: string): string {
+  switch (id) {
+    case "marquee-01":
+      return m.store_avatar_solid();
+    case "marquee-02":
+      return m.store_avatar_ring();
+    case "marquee-03":
+      return m.store_avatar_half();
+    case "marquee-04":
+      return m.store_avatar_bulb();
+    case "marquee-05":
+      return m.store_avatar_bars();
+    case "marquee-06":
+      return m.store_avatar_corner();
+    case "marquee-07":
+      return m.store_avatar_diamond();
+    case "marquee-08":
+      return m.store_avatar_slash();
+    case "marquee-09":
+      return m.store_avatar_eclipse();
+    case "marquee-10":
+      return m.store_avatar_grid();
+    case "marquee-11":
+      return m.store_avatar_arc();
+    case "marquee-12":
+      return m.store_avatar_pillar();
+    default:
+      return m.store_avatar();
+  }
 }
 
 /**
@@ -29,12 +61,12 @@ export default function AvatarPicker({
 }: AvatarPickerProps) {
   return (
     <fieldset className="avatar-picker" disabled={disabled}>
-      <legend className="form-label">Avatar</legend>
+      <legend className="form-label">{m.store_avatar()}</legend>
 
       <div className="avatar-picker-grid">
         <label
           className={`avatar-option${value === null ? "is-selected" : ""}`}
-          title="Your initial"
+          title={m.store_avatar_initial()}
         >
           <input
             type="radio"
@@ -44,14 +76,14 @@ export default function AvatarPicker({
             onChange={() => onChange(null)}
           />
           <AvatarMark avatarKey={null} name={name} size="44px" />
-          <span className="sr-only">Your initial</span>
+          <span className="sr-only">{m.store_avatar_initial()}</span>
         </label>
 
         {AVATAR_PRESETS.map((preset) => (
           <label
             key={preset.id}
             className={`avatar-option${value === preset.id ? "is-selected" : ""}`}
-            title={preset.label}
+            title={avatarLabel(preset.id)}
           >
             <input
               type="radio"
@@ -61,7 +93,7 @@ export default function AvatarPicker({
               onChange={() => onChange(preset.id)}
             />
             <AvatarMark avatarKey={preset.id} name={name} size="44px" />
-            <span className="sr-only">{preset.label}</span>
+            <span className="sr-only">{avatarLabel(preset.id)}</span>
           </label>
         ))}
       </div>

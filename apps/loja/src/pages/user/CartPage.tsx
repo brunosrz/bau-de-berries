@@ -1,10 +1,11 @@
+import { m } from "../../paraglide/messages";
 import { useState } from "react";
 import { Link, useNavigate } from "../../router/compat.tsx";
 import { ShoppingCart } from "lucide-react";
 import { useCart } from "../../hooks/useCart";
 import { useAuth } from "../../hooks/useAuth";
 import CheckoutModal from "../../components/checkout/CheckoutModal";
-import { canRedeem, formatPoints, formatRand, pointsEarned, randsFor } from "../../utils/rewards";
+import { canRedeem, formatPoints, formatBRL, pointsEarned, randsFor } from "../../utils/rewards";
 import type { Order } from "../../types/order";
 
 const REMOVE_MS = 150;
@@ -36,13 +37,13 @@ export default function CartPage() {
   if (items.length === 0) {
     return (
       <div className="cart-page">
-        <h2 className="page-title">Your Cart</h2>
+        <h2 className="page-title">{m.store_cart_title()}</h2>
         <div className="empty-state">
           <ShoppingCart className="empty-state-icon" aria-hidden="true" />
-          <h3 className="empty-state-title">Your cart is empty</h3>
-          <p className="empty-state-text">Games you add will show up here, ready for checkout.</p>
+          <h3 className="empty-state-title">{m.store_cart_empty()}</h3>
+          <p className="empty-state-text">{m.store_cart_empty_description()}</p>
           <Link to="/browse" className="btn-primary">
-            Browse the store
+            {m.store_browse_store()}
           </Link>
         </div>
       </div>
@@ -53,7 +54,7 @@ export default function CartPage() {
 
   return (
     <div className="cart-page">
-      <h2 className="page-title">Your Cart</h2>
+      <h2 className="page-title">{m.store_cart_title()}</h2>
 
       <ul className="cart-list">
         {items.map((game) => (
@@ -62,37 +63,31 @@ export default function CartPage() {
             <Link to={`/games/${game.id}`} className="cart-item-title">
               {game.title}
             </Link>
-            <span className="cart-item-price">{formatRand(game.price)}</span>
+            <span className="cart-item-price">{formatBRL(game.price)}</span>
             <button
               className="btn-outline btn-sm"
               onClick={() => handleRemove(game.id)}
-              aria-label={`Remove ${game.title}`}
+              aria-label={m.store_remove_game({ title: game.title })}
             >
-              Remove
+              {m.store_cart_remove()}
             </button>
           </li>
         ))}
       </ul>
 
       <p className="cart-rewards-hint">
-        <span>
-          Earn <span className="accent">+{formatPoints(pointsEarned(total))} pts</span> on this
-          order
-        </span>
+        <span>{m.store_earned_points({ points: formatPoints(pointsEarned(total)) })}</span>
         {canRedeem(balance) && (
-          <span>
-            You have <span className="accent">{formatRand(randsFor(balance))}</span> in rewards to
-            spend
-          </span>
+          <span>{m.store_points_available({ amount: formatBRL(randsFor(balance)) })}</span>
         )}
       </p>
 
       <div className="cart-summary">
         <span className="cart-total">
-          Total <strong>{formatRand(total)}</strong>
+          {m.store_total()} <strong>{formatBRL(total)}</strong>
         </span>
         <button className="btn-primary" onClick={() => setCheckoutOpen(true)}>
-          Checkout
+          {m.store_checkout()}
         </button>
       </div>
 

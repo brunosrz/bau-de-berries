@@ -1,3 +1,4 @@
+import { m } from "../paraglide/messages";
 import type { Page } from "../types/pagination";
 
 interface PaginationProps {
@@ -31,10 +32,14 @@ export default function Pagination({
   const hasNext = current + 1 < totalPages;
 
   return (
-    <nav className="pagination" aria-label={`${label} pagination`}>
+    <nav className="pagination" aria-label={m.store_pagination_aria({ label })}>
       <p className="pagination-caption" aria-live="polite">
-        Showing <strong>{from}</strong>–<strong>{to}</strong> of <strong>{totalElements}</strong>{" "}
-        {label}
+        {m.store_pagination_range({
+          from: String(from),
+          to: String(to),
+          total: String(totalElements),
+          label,
+        })}
       </p>
 
       {totalPages > 1 && (
@@ -45,11 +50,14 @@ export default function Pagination({
             onClick={() => onPageChange(current - 1)}
             disabled={disabled || !hasPrev}
           >
-            ← Prev
+            {m.store_pagination_prev()}
           </button>
 
           <span className="pagination-position">
-            Page {current + 1} of {totalPages}
+            {m.store_pagination_position({
+              current: String(current + 1),
+              total: String(totalPages),
+            })}
           </span>
 
           <button
@@ -58,7 +66,7 @@ export default function Pagination({
             onClick={() => onPageChange(current + 1)}
             disabled={disabled || !hasNext}
           >
-            Next →
+            {m.store_pagination_next()}
           </button>
         </div>
       )}

@@ -1,4 +1,5 @@
 import { StoreApiError } from "../services/api";
+import { m } from "../paraglide/messages";
 
 function errorObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
@@ -30,7 +31,7 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
     return fallback;
   }
   if (error instanceof TypeError) {
-    return "Couldn't reach the Baú de Berries API. Check your connection and try again.";
+    return m.store_api_connection_failed();
   }
   if (error instanceof Error && error.message) return error.message;
   return fallback;

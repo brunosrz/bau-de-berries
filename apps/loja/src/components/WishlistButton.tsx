@@ -1,3 +1,4 @@
+import { m } from "../paraglide/messages";
 import { useState } from "react";
 import { Heart } from "lucide-react";
 import type { Game } from "../types/game";
@@ -27,7 +28,7 @@ export default function WishlistButton({ game, variant = "labelled" }: WishlistB
     await toggle(game);
   }
 
-  const label = wished ? "Remove from wishlist" : "Add to wishlist";
+  const label = wished ? m.store_remove_wishlist() : m.store_add_wishlist();
 
   return (
     <button
@@ -41,7 +42,9 @@ export default function WishlistButton({ game, variant = "labelled" }: WishlistB
       title={variant === "icon" ? label : undefined}
     >
       <Heart aria-hidden="true" fill={wished ? "currentColor" : "none"} />
-      {variant === "labelled" && <span>{wished ? "Wishlisted" : "Wishlist"}</span>}
+      {variant === "labelled" && (
+        <span>{wished ? m.store_wishlisted() : m.store_wishlist_short()}</span>
+      )}
     </button>
   );
 }

@@ -8,7 +8,7 @@ import {
   canRedeem,
   discountFor,
   formatPoints,
-  formatRand,
+  formatBRL,
   pointsEarned,
   pointsToRedeem,
   randsFor,
@@ -16,6 +16,7 @@ import {
 import type { Game } from "../../types/game";
 import type { Order, PaymentMethod } from "../../types/order";
 import { MastercardMark, PayflexMark, StripeMark, VisaMark } from "../payment/PaymentMarks";
+import { m } from "../../paraglide/messages";
 
 interface CheckoutModalProps {
   open: boolean;
@@ -39,18 +40,18 @@ const PROCESSING_MS = 1200;
 // request, so the failure path can be exercised in the demo.
 const DECLINE_SUFFIX = "0002";
 
-const TITLES: Record<Step, string> = {
-  review: "Review order",
-  pay: "Payment",
-  processing: "Processing",
-  success: "You're all set",
-};
-
-const BRAND: Record<PaymentMethod, string> = {
-  CARD: "your bank",
-  STRIPE: "Stripe",
-  PAYFLEX: "Payflex",
-};
+function checkoutTitle(step: Step): string {
+  switch (step) {
+    case "review":
+      return m.store_checkout_review();
+    case "pay":
+      return m.store_checkout_payment();
+    case "processing":
+      return m.store_checkout_processing();
+    case "success":
+      return m.store_checkout_success_title();
+  }
+}
 
 function formatCardNumber(raw: string): string {
   const digits = raw.replace(/\D/g, "").slice(0, 16);
@@ -107,11 +108,11 @@ export default function CheckoutModal({ open, items, onClose, onSuccess }: Check
     if (method === "CARD") {
       const digits = card.number.replace(/\D/g, "");
       if (digits.length < 16 || card.expiry.length < 5 || card.cvc.length < 3) {
-        setError("Complete your card details to continue.");
+        setError(m.store_checkout_complete_card());
         return;
       }
       if (digits.endsWith(DECLINE_SUFFIX)) {
-        setError("Card declined (demo). Try any other number.");
+        setError(m.store_checkout_declined());
         return;
       }
     }
@@ -130,24 +131,28 @@ export default function CheckoutModal({ open, items, onClose, onSuccess }: Check
       setOrder(result);
       setStep("success");
     } catch (err) {
-      setError(getApiErrorMessage(err, "Payment failed. Please try again."));
+      setError(getApiErrorMessage(err, m.store_checkout_failed()));
       setStep("pay");
     }
   }
 
   return (
-    <Modal open={open} title={TITLES[step]} onClose={handleClose} size="wide">
+    <Modal open={open} title={checkoutTitle(step)} onClose={handleClose} size="wide">
       <div className="checkout" data-step={step}>
         {step !== "success" && (
           <div className="checkout-top">
-            <ol className="checkout-steps" aria-label="Checkout progress">
-              <li className={step === "review" ? "is-current" : "is-done"}>Review</li>
-              <li className={step === "pay" || step === "processing" ? "is-current" : ""}>Pay</li>
-              <li>Done</li>
+            <ol className="checkout-steps" aria-label={m.store_checkout_progress()}>
+              <li className={step === "review" ? "is-current" : "is-done"}>
+                {m.store_checkout_step_review()}
+              </li>
+              <li className={step === "pay" || step === "processing" ? "is-current" : ""}>
+                {m.store_checkout_step_pay()}
+              </li>
+              <li>{m.store_checkout_step_done()}</li>
             </ol>
             <span className="checkout-demo-badge">
               <FlaskConical aria-hidden="true" />
-              Demo checkout, no money moves
+              {m.store_checkout_demo()}
             </span>
           </div>
         )}
@@ -190,7 +195,12 @@ export default function CheckoutModal({ open, items, onClose, onSuccess }: Check
             <div className="checkout-processing-icon">
               <LockKeyhole aria-hidden="true" />
             </div>
-            <p className="checkout-processing-text">Contacting {BRAND[method]}…</p>
+            <p className="checkout-processing-text">
+              {m.store_checkout_contacting_bank({
+                provider:
+                  method === "CARD" ? m.store_bank() : method === "STRIPE" ? "Stripe" : "Payflex",
+              })}
+            </p>
             <div className="checkout-shimmer" aria-hidden="true" />
           </div>
         )}
@@ -228,7 +238,7 @@ function ReviewStep(props: ReviewStepProps) {
           <li key={game.id}>
             <img src={game.imageUrl} alt="" />
             <span className="checkout-line-title">{game.title}</span>
-            <span className="checkout-line-price">{formatRand(game.price)}</span>
+            <span className="checkout-line-price">{formatBRL(game.price)}</span>
           </li>
         ))}
       </ul>
@@ -248,19 +258,22 @@ function ReviewStep(props: ReviewStepProps) {
           {redeemable ? (
             <>
               <strong>
-                Use {formatPoints(pointsToRedeem(potentialDiscount))} points
-                <span aria-hidden="true"> → </span>
-                <span className="visually-hidden">for </span>
-                {formatRand(potentialDiscount)} off
+                {m.store_checkout_use_points({
+                  points: formatPoints(pointsToRedeem(potentialDiscount)),
+                  amount: formatBRL(potentialDiscount),
+                })}
               </strong>
               <small>
-                You have {formatPoints(balance)} points worth {formatRand(randsFor(balance))}
+                {m.store_points_balance_value({
+                  points: formatPoints(balance),
+                  amount: formatBRL(randsFor(balance)),
+                })}
               </small>
             </>
           ) : (
             <>
-              <strong>Rewards locked</strong>
-              <small>Earn 100 points to unlock R 1.00 off. You have {formatPoints(balance)}.</small>
+              <strong>{m.store_checkout_rewards_locked()}</strong>
+              <small>{m.store_cart_rewards_unlock({ balance: formatPoints(balance) })}</small>
             </>
           )}
         </span>
@@ -271,18 +284,18 @@ function ReviewStep(props: ReviewStepProps) {
 
       <dl className="checkout-totals">
         <div>
-          <dt>Subtotal</dt>
-          <dd>{formatRand(subtotal)}</dd>
+          <dt>{m.store_cart_subtotal()}</dt>
+          <dd>{formatBRL(subtotal)}</dd>
         </div>
         {discount > 0 && (
           <div className="is-discount">
-            <dt>Rewards discount</dt>
-            <dd>− {formatRand(discount)}</dd>
+            <dt>{m.store_cart_discount()}</dt>
+            <dd>− {formatBRL(discount)}</dd>
           </div>
         )}
         <div className="is-total">
-          <dt>Total</dt>
-          <dd>{formatRand(total)}</dd>
+          <dt>{m.store_total()}</dt>
+          <dd>{formatBRL(total)}</dd>
         </div>
       </dl>
 
@@ -290,12 +303,12 @@ function ReviewStep(props: ReviewStepProps) {
         <span className="points-chip">
           <Star aria-hidden="true" />+{formatPoints(earn)} pts
         </span>
-        <span>You'll earn these on this order</span>
+        <span>{m.store_cart_order_points()}</span>
       </div>
 
       <div className="modal-footer">
         <button type="button" className="btn-primary" onClick={props.onContinue}>
-          Continue to payment
+          {m.store_checkout_continue()}
         </button>
       </div>
     </>
@@ -317,7 +330,7 @@ function PayStep({ method, onMethod, card, onCard, total, onBack, onPay }: PaySt
 
   return (
     <>
-      <div className="pay-methods" role="radiogroup" aria-label="Payment method">
+      <div className="pay-methods" role="radiogroup" aria-label={m.store_checkout_payment_method()}>
         <button
           type="button"
           role="radio"
@@ -329,7 +342,7 @@ function PayStep({ method, onMethod, card, onCard, total, onBack, onPay }: PaySt
             <VisaMark />
             <MastercardMark />
           </span>
-          <span className="pay-method-label">Card</span>
+          <span className="pay-method-label">{m.store_checkout_card()}</span>
         </button>
         <button
           type="button"
@@ -353,7 +366,7 @@ function PayStep({ method, onMethod, card, onCard, total, onBack, onPay }: PaySt
           <span className="pay-method-marks">
             <PayflexMark />
           </span>
-          <span className="pay-method-label">4 × {formatRand(instalment)}</span>
+          <span className="pay-method-label">4 × {formatBRL(instalment)}</span>
         </button>
       </div>
 
@@ -362,18 +375,20 @@ function PayStep({ method, onMethod, card, onCard, total, onBack, onPay }: PaySt
       ) : (
         <p className="pay-redirect-note">
           <ExternalLink aria-hidden="true" />
-          You'd be redirected to {BRAND[method]} to finish paying. This demo completes it for you.
-          {method === "PAYFLEX" && " Four interest-free instalments, first one today."}
+          {m.store_checkout_redirect_note({
+            provider: method === "STRIPE" ? "Stripe" : "Payflex",
+          })}
+          {method === "PAYFLEX" && ` ${m.store_checkout_payflex_terms()}`}
         </p>
       )}
 
       <div className="modal-footer">
         <button type="button" className="btn-outline" onClick={onBack}>
-          Back
+          {m.store_back()}
         </button>
         <button type="button" className="btn-primary pay-button" onClick={onPay}>
           <LockKeyhole aria-hidden="true" />
-          Pay {formatRand(total)}
+          {m.store_checkout_pay({ amount: formatBRL(total) })}
         </button>
       </div>
     </>
@@ -395,36 +410,36 @@ function CardForm({ card, onCard }: { card: CardDetails; onCard: (c: CardDetails
         </div>
         <div className="pay-card-number">{preview}</div>
         <div className="pay-card-preview-bottom">
-          <span>{card.name.trim() ? card.name.toUpperCase() : "YOUR NAME"}</span>
+          <span>{card.name.trim() ? card.name.toUpperCase() : m.store_checkout_card_name()}</span>
           <span>{card.expiry || "MM/YY"}</span>
         </div>
       </div>
 
       <div className="form-grid pay-form">
         <div className="form-field">
-          <label htmlFor="card-number">Card number</label>
+          <label htmlFor="card-number">{m.store_checkout_card_number()}</label>
           <input
             id="card-number"
             inputMode="numeric"
             autoComplete="off"
-            placeholder="4242 4242 4242 4242"
+            placeholder={m.store_checkout_card_number_placeholder()}
             value={card.number}
             onChange={(e) => onCard({ ...card, number: formatCardNumber(e.target.value) })}
           />
         </div>
         <div className="form-field">
-          <label htmlFor="card-name">Name on card</label>
+          <label htmlFor="card-name">{m.store_checkout_name_on_card()}</label>
           <input
             id="card-name"
             autoComplete="off"
-            placeholder="A. Gamer"
+            placeholder={m.store_checkout_card_name_placeholder()}
             value={card.name}
             onChange={(e) => onCard({ ...card, name: e.target.value })}
           />
         </div>
         <div className="form-row">
           <div className="form-field">
-            <label htmlFor="card-expiry">Expiry</label>
+            <label htmlFor="card-expiry">{m.store_checkout_expiry()}</label>
             <input
               id="card-expiry"
               inputMode="numeric"
@@ -435,7 +450,7 @@ function CardForm({ card, onCard }: { card: CardDetails; onCard: (c: CardDetails
             />
           </div>
           <div className="form-field">
-            <label htmlFor="card-cvc">CVC</label>
+            <label htmlFor="card-cvc">{m.store_checkout_cvc()}</label>
             <input
               id="card-cvc"
               inputMode="numeric"
@@ -460,9 +475,9 @@ function SuccessStep({ order, onDone }: { order: Order; onDone: () => void }) {
         <circle cx="26" cy="26" r="24" />
         <path d="M14 27l8 8 16-16" />
       </svg>
-      <h4 className="checkout-success-title">Payment complete</h4>
+      <h4 className="checkout-success-title">{m.store_checkout_payment_complete()}</h4>
       <p className="checkout-success-text">
-        {order.items.length} {order.items.length === 1 ? "game" : "games"} added to your library.
+        {m.store_checkout_games_added({ count: String(order.items.length) })}
       </p>
 
       <div className="checkout-success-chips">
@@ -477,23 +492,23 @@ function SuccessStep({ order, onDone }: { order: Order; onDone: () => void }) {
       <dl className="checkout-totals">
         {order.discount > 0 && (
           <div className="is-discount">
-            <dt>Rewards used</dt>
-            <dd>− {formatRand(order.discount)}</dd>
+            <dt>{m.store_checkout_rewards_used()}</dt>
+            <dd>− {formatBRL(order.discount)}</dd>
           </div>
         )}
         <div className="is-total">
-          <dt>Paid</dt>
-          <dd>{formatRand(order.total)}</dd>
+          <dt>{m.store_checkout_paid()}</dt>
+          <dd>{formatBRL(order.total)}</dd>
         </div>
         <div>
-          <dt>Points balance</dt>
+          <dt>{m.store_checkout_points_balance()}</dt>
           <dd>{formatPoints(order.pointsBalance)}</dd>
         </div>
       </dl>
 
       <div className="modal-footer">
         <button type="button" className="btn-primary" onClick={onDone}>
-          Go to library
+          {m.store_go_library()}
         </button>
       </div>
     </div>

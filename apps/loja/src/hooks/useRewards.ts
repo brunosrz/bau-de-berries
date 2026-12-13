@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { rewardsService } from "../services/rewardsService";
+import { m } from "../paraglide/messages";
 import type { RewardsSummary } from "../types/rewards";
 
 /** The signed-in user's points balance and recent ledger. */
@@ -13,7 +14,7 @@ export function useRewards() {
       setRewards(await rewardsService.getMine());
       setError(null);
     } catch {
-      setError("Failed to load your rewards.");
+      setError(m.store_rewards_load_failed());
     } finally {
       setIsLoading(false);
     }

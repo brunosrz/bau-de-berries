@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import { Link } from "../../router/compat.tsx";
 import { useAuth } from "../../hooks/useAuth";
 import { displayNameOf } from "../../types/user";
@@ -9,13 +10,13 @@ export default function ProfilePage() {
   // ProtectedRoute has already established there's a session; this covers the
   // frame where /users/me is still in flight.
   if (!currentUser) {
-    return <div className="loading-screen">Loading profile…</div>;
+    return <div className="loading-screen">{m.store_loading_profile()}</div>;
   }
 
   const name = displayNameOf(currentUser);
   return (
     <div className="account-page">
-      <h2 className="page-title">Profile</h2>
+      <h2 className="page-title">{m.store_profile_title()}</h2>
 
       <section className="profile-header">
         {currentUser.avatarUrl ? (
@@ -62,7 +63,7 @@ export default function ProfilePage() {
       )}
 
       <section className="profile-section">
-        <h3 className="profile-section-title">Sua biblioteca</h3>
+        <h3 className="profile-section-title">{m.store_library_section()}</h3>
         <p className="profile-empty">
           Os jogos comprados aparecerão aqui quando a API de loja estiver disponível.
         </p>

@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import { useState } from "react";
 import { Link, useNavigate } from "../../router/compat.tsx";
 import { Heart } from "lucide-react";
@@ -14,17 +15,17 @@ export default function WishlistPage() {
 
   return (
     <div className="wishlist-page">
-      <h2 className="page-title">My Wishlist</h2>
+      <h2 className="page-title">{m.store_wishlist_title()}</h2>
 
       {isLoading ? (
         <GameGridSkeleton count={8} />
       ) : games.length === 0 ? (
         <div className="empty-state">
           <Heart className="empty-state-icon" aria-hidden="true" />
-          <h3 className="empty-state-title">Nothing wishlisted yet</h3>
-          <p className="empty-state-text">Tap the heart on any game to save it here for later.</p>
+          <h3 className="empty-state-title">{m.store_wishlist_empty()}</h3>
+          <p className="empty-state-text">{m.store_wishlist_empty_description()}</p>
           <Link to="/browse" className="btn-primary">
-            Browse the store
+            {m.store_browse_store()}
           </Link>
         </div>
       ) : (

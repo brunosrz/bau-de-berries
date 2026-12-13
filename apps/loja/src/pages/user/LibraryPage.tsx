@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import { useState } from "react";
 import { Link, useNavigate } from "../../router/compat.tsx";
 import { Gamepad2 } from "lucide-react";
@@ -15,7 +16,7 @@ export default function LibraryPage() {
   if (isLoading) {
     return (
       <div className="library-page">
-        <h2 className="page-title">My Library</h2>
+        <h2 className="page-title">{m.store_library_title()}</h2>
         <GameGridSkeleton count={8} />
       </div>
     );
@@ -23,19 +24,17 @@ export default function LibraryPage() {
 
   return (
     <div className="library-page">
-      <h2 className="page-title">My Library</h2>
+      <h2 className="page-title">{m.store_library_title()}</h2>
 
       {error && <p className="alert alert-error">{error}</p>}
 
       {!error && games.length === 0 ? (
         <div className="empty-state">
           <Gamepad2 className="empty-state-icon" aria-hidden="true" />
-          <h3 className="empty-state-title">Your library is empty</h3>
-          <p className="empty-state-text">
-            Games you buy will show up here. Find your next one in the store.
-          </p>
+          <h3 className="empty-state-title">{m.store_library_empty()}</h3>
+          <p className="empty-state-text">{m.store_library_empty_description()}</p>
           <Link to="/browse" className="btn-primary">
-            Browse the store
+            {m.store_browse_store()}
           </Link>
         </div>
       ) : (

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { purchaseService } from "../services/purchaseService";
 import type { Purchase } from "../types/purchase";
+import { m } from "../paraglide/messages";
 
 /** The signed-in user's library, loaded once per mount. */
 export function usePurchases() {
@@ -17,7 +18,7 @@ export function usePurchases() {
         if (!cancelled) setPurchases(data);
       })
       .catch(() => {
-        if (!cancelled) setError("Failed to load your library.");
+        if (!cancelled) setError(m.store_library_load_failed());
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);

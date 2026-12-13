@@ -5,7 +5,13 @@ export function normalizeStoreReturnTarget(value: string, storeOrigin: string): 
   try {
     const url = new URL(value, storeOrigin);
     const base = new URL(storeOrigin);
-    if (url.origin !== base.origin || !["http:", "https:"].includes(url.protocol)) return fallback;
+    if (
+      url.origin !== base.origin ||
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    )
+      return fallback;
     if (AUTH_PATHS.has(url.pathname)) return fallback;
     return url.toString();
   } catch {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { orderService } from "../services/orderService";
+import { m } from "../paraglide/messages";
 import type { Order } from "../types/order";
 
 /** The signed-in user's order history, newest first, loaded once per mount. */
@@ -17,7 +18,7 @@ export function useOrders() {
         if (!cancelled) setOrders(data);
       })
       .catch(() => {
-        if (!cancelled) setError("Failed to load your orders.");
+        if (!cancelled) setError(m.store_orders_load_failed());
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);

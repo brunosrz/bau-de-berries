@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import { useRef } from "react";
 import type { Game } from "../../types/game";
 import { parseGenres } from "../../utils/genre";
@@ -44,7 +45,12 @@ export default function SearchSuggestions({
       className={`search-suggestions ${isOpen ? "is-open" : ""}`}
       onMouseDown={(e) => e.preventDefault()}
     >
-      <ul id={id} role="listbox" aria-label="Game suggestions" aria-busy={shown.isLoading}>
+      <ul
+        id={id}
+        role="listbox"
+        aria-label={m.store_game_suggestions()}
+        aria-busy={shown.isLoading}
+      >
         {shown.suggestions.map((game, index) => (
           <li
             key={game.id}
@@ -57,20 +63,16 @@ export default function SearchSuggestions({
             <img className="search-suggestion-thumb" src={game.imageUrl} alt="" />
             <span className="search-suggestion-title">{game.title}</span>
             <span className="search-suggestion-meta">
-              {parseGenres(game.genre).slice(0, 2).join(" · ") || "Uncategorised"}
+              {parseGenres(game.genre).slice(0, 2).join(" · ") || m.store_uncategorized()}
             </span>
           </li>
         ))}
       </ul>
 
       <div className="search-suggestions-status" role="status">
-        {shown.isLoading && shown.suggestions.length === 0 && "Searching…"}
-        {shown.error && "Couldn't load suggestions"}
-        {isEmpty && (
-          <>
-            No games match <strong>“{shown.resolvedQuery}”</strong>
-          </>
-        )}
+        {shown.isLoading && shown.suggestions.length === 0 && m.store_searching()}
+        {shown.error && m.store_search_failed()}
+        {isEmpty && <>{m.store_search_no_match({ query: shown.resolvedQuery })}</>}
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { m } from "../../paraglide/messages";
 import { useState, useEffect, useCallback } from "react";
 import { gameService } from "../../services/gameService";
 import type { Game, GameInput } from "../../types/game";
@@ -6,6 +7,7 @@ import { emptyPage } from "../../types/pagination";
 import { getApiErrorMessage } from "../../utils/apiError";
 import Pagination from "../../components/Pagination";
 import Modal from "../../components/Modal";
+import { formatBRL } from "../../utils/rewards";
 
 const PAGE_SIZE = 20;
 
@@ -43,7 +45,7 @@ export default function ManageGamesPage() {
     try {
       setResult(await gameService.getPage({ page, size: PAGE_SIZE }));
     } catch (err) {
-      setError(getApiErrorMessage(err, "Failed to load games."));
+      setError(getApiErrorMessage(err, m.store_failed_load_games()));
       setResult(emptyPage(PAGE_SIZE));
     } finally {
       setIsLoading(false);
@@ -113,7 +115,7 @@ export default function ManageGamesPage() {
 
       closeModal();
     } catch (err) {
-      setError(getApiErrorMessage(err, "Failed to save game."));
+      setError(getApiErrorMessage(err, m.store_failed_save_game()));
     } finally {
       setIsSubmitting(false);
     }
@@ -128,41 +130,41 @@ export default function ManageGamesPage() {
       if (games.length === 1 && pageIndex > 0) setPageIndex(pageIndex - 1);
       else await load(pageIndex);
     } catch (err) {
-      setError(getApiErrorMessage(err, "Failed to delete game."));
+      setError(getApiErrorMessage(err, m.store_failed_delete_game()));
     }
   }
 
   return (
     <div className="manage-games-page">
       <div className="page-header">
-        <h2 className="page-title">Manage Games</h2>
+        <h2 className="page-title">{m.store_admin_games()}</h2>
         <button className="btn-primary" onClick={openAdd}>
-          + Add Game
+          {`+ ${m.store_admin_add_game()}`}
         </button>
       </div>
 
       {error && <p className="page-error">{error}</p>}
 
       {isLoading ? (
-        <p className="table-loading">Loading games…</p>
+        <p className="table-loading">{m.store_admin_loading_games()}</p>
       ) : (
         <>
           <table className="admin-table">
             <thead>
               <tr>
-                <th>ID</th>
-                <th>Title</th>
-                <th>Genre</th>
-                <th>Price</th>
-                <th>Rating</th>
-                <th>Actions</th>
+                <th>{m.store_admin_table_id()}</th>
+                <th>{m.store_admin_table_title()}</th>
+                <th>{m.store_admin_table_genre()}</th>
+                <th>{m.store_admin_table_price()}</th>
+                <th>{m.store_admin_table_rating()}</th>
+                <th>{m.store_admin_table_actions()}</th>
               </tr>
             </thead>
             <tbody>
               {games.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="table-empty">
-                    No games found.
+                    {m.store_no_games_found()}
                   </td>
                 </tr>
               ) : (
@@ -171,32 +173,32 @@ export default function ManageGamesPage() {
                     <td>{game.id}</td>
                     <td>{game.title}</td>
                     <td>{game.genre}</td>
-                    <td>R {game.price.toFixed(2)}</td>
+                    <td>{formatBRL(game.price)}</td>
                     <td>{game.rating}</td>
                     <td className="table-actions">
                       {deleteId === game.id ? (
                         <span className="confirm-delete">
-                          <span className="confirm-label">Confirm?</span>
+                          <span className="confirm-label">{m.store_admin_confirm()}</span>
                           <button
                             className="btn-danger btn-sm"
                             onClick={() => handleDelete(game.id)}
                           >
-                            Yes
+                            {m.store_yes()}
                           </button>
                           <button className="btn-outline btn-sm" onClick={() => setDeleteId(null)}>
-                            No
+                            {m.store_no()}
                           </button>
                         </span>
                       ) : (
                         <>
                           <button className="btn-outline btn-sm" onClick={() => openEdit(game)}>
-                            Edit
+                            {m.store_edit()}
                           </button>
                           <button
                             className="btn-danger btn-sm"
                             onClick={() => setDeleteId(game.id)}
                           >
-                            Delete
+                            {m.store_delete()}
                           </button>
                         </>
                       )}
@@ -207,34 +209,34 @@ export default function ManageGamesPage() {
             </tbody>
           </table>
 
-          <Pagination page={result} onPageChange={setPageIndex} label="games" />
+          <Pagination page={result} onPageChange={setPageIndex} label={m.store_game_plural()} />
         </>
       )}
 
       <Modal
         open={modalMode !== null}
-        title={modalMode === "add" ? "Add Game" : "Edit Game"}
+        title={modalMode === "add" ? m.store_admin_add_game() : m.store_admin_edit_game()}
         onClose={closeModal}
       >
         <form className="form-grid" onSubmit={handleSubmit}>
           <div className="form-field">
-            <label>Title</label>
+            <label>{m.store_admin_title_label()}</label>
             <input name="title" value={form.title} onChange={handleChange} required />
           </div>
 
           <div className="form-field">
-            <label>Genres (comma-separated)</label>
+            <label>{m.store_admin_genres_label()}</label>
             <input
               name="genre"
               value={form.genre}
               onChange={handleChange}
-              placeholder="Action, RPG, Adventure"
+              placeholder={m.store_admin_genres_placeholder()}
             />
           </div>
 
           <div className="form-row">
             <div className="form-field">
-              <label>Price (R)</label>
+              <label>{m.store_admin_price_label()}</label>
               <input
                 name="price"
                 type="number"
@@ -246,7 +248,7 @@ export default function ManageGamesPage() {
               />
             </div>
             <div className="form-field">
-              <label>Rating (0–5)</label>
+              <label>{m.store_admin_rating_label()}</label>
               <input
                 name="rating"
                 type="number"
@@ -261,7 +263,7 @@ export default function ManageGamesPage() {
           </div>
 
           <div className="form-field">
-            <label>Description</label>
+            <label>{m.store_admin_description_label()}</label>
             <textarea
               name="description"
               value={form.description}
@@ -271,21 +273,25 @@ export default function ManageGamesPage() {
           </div>
 
           <div className="form-field">
-            <label>Cover Image URL</label>
+            <label>{m.store_admin_cover_url()}</label>
             <input name="imageUrl" value={form.imageUrl} onChange={handleChange} />
           </div>
 
           <div className="form-field">
-            <label>Hero Image URL</label>
+            <label>{m.store_admin_hero_url()}</label>
             <input name="heroImage" value={form.heroImage} onChange={handleChange} />
           </div>
 
           <div className="modal-footer">
             <button type="button" className="btn-outline" onClick={closeModal}>
-              Cancel
+              {m.store_cancel()}
             </button>
             <button type="submit" className="btn-primary" disabled={isSubmitting}>
-              {isSubmitting ? "Saving…" : modalMode === "add" ? "Add Game" : "Save Changes"}
+              {isSubmitting
+                ? m.store_saving()
+                : modalMode === "add"
+                  ? m.store_admin_add_game()
+                  : m.store_save_changes()}
             </button>
           </div>
         </form>

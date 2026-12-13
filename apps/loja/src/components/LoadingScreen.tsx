@@ -1,4 +1,6 @@
-export default function LoadingScreen({ label = "Loading" }: { label?: string }) {
+import { m } from "../paraglide/messages";
+
+export default function LoadingScreen({ label = m.store_loading() }: { label?: string }) {
   return (
     <div className="loading-screen" role="status">
       {label}

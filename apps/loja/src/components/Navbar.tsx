@@ -1,3 +1,4 @@
+import { m } from "../paraglide/messages";
 import { NavLink, useLocation } from "../router/compat.tsx";
 import { ShoppingCart } from "lucide-react";
 import UserAvatar from "./UserAvatar";
@@ -31,7 +32,9 @@ export default function NavBar({ showCart = true }: NavBarProps) {
           <NavLink
             to="/cart"
             className="nav-cart"
-            aria-label={count > 0 ? `Cart, ${count} items` : "Cart"}
+            aria-label={
+              count > 0 ? m.store_cart_count({ count: String(count) }) : m.store_cart_title()
+            }
           >
             <ShoppingCart aria-hidden="true" />
             {count > 0 && (

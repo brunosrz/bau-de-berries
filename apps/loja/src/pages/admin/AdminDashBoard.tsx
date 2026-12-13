@@ -1,8 +1,10 @@
+import { m } from "../../paraglide/messages";
 import { useState, useEffect } from "react";
 import { Coins, Gamepad2, Star } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { StoreApiError } from "../../services/api";
 import { gameService } from "../../services/gameService";
+import { formatBRL } from "../../utils/rewards";
 
 type SyncStatus =
   { kind: "idle" } | { kind: "loading" } | { kind: "result"; status: number; message: string };
@@ -15,16 +17,10 @@ interface Stat {
   note?: string;
 }
 
-// One page, deliberately oversized: enough to make "Avg. Rating" and
-// "Catalogue Value" meaningful for a store this size without going back to
+// One page, deliberately oversized: enough to make m.store_admin_avg_rating() and
+// m.store_admin_catalogue_value() meaningful for a store this size without going back to
 // downloading the entire table, which is what pagination just fixed.
 const SAMPLE_SIZE = 200;
-
-const CURRENCY = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-  maximumFractionDigits: 0,
-});
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState<Stat[]>([]);
@@ -36,7 +32,7 @@ export default function AdminDashboard() {
     try {
       const data = await gameService.syncFromRawg();
       // Success path — reachable only once the backend actually implements it.
-      setSync({ kind: "result", status: 200, message: data.message ?? "OK" });
+      setSync({ kind: "result", status: 200, message: data.message ?? m.store_ok() });
     } catch (err) {
       // 501 is the expected response today; surface whatever the backend sent
       // so the demo shows the real status/message, not a generic error string.
@@ -49,10 +45,10 @@ export default function AdminDashboard() {
         setSync({
           kind: "result",
           status: err.status,
-          message: message ?? `Request failed with status ${err.status}`,
+          message: message ?? m.store_request_failed({ status: String(err.status) }),
         });
       } else {
-        setSync({ kind: "result", status: 0, message: "Network error" });
+        setSync({ kind: "result", status: 0, message: m.store_network_error() });
       }
     }
   }
@@ -77,7 +73,9 @@ export default function AdminDashboard() {
       const games = gamesPage?.content ?? [];
       const totalGames = gamesPage?.totalElements ?? 0;
       const partial = totalGames > games.length;
-      const sampleNote = partial ? `across the first ${games.length} of ${totalGames}` : undefined;
+      const sampleNote = partial
+        ? m.store_admin_sample_note({ shown: String(games.length), total: String(totalGames) })
+        : undefined;
 
       const catalogueValue = games.reduce((sum, g) => sum + (g.price ?? 0), 0);
       const rated = games.filter((g) => typeof g.rating === "number");
@@ -88,23 +86,23 @@ export default function AdminDashboard() {
       setStats([
         {
           icon: Gamepad2,
-          label: "Total Games",
+          label: m.store_admin_total_games(),
           value: gamesFailed ? "—" : String(totalGames),
-          note: gamesFailed ? "Couldn't reach /games/all" : undefined,
+          note: gamesFailed ? m.store_admin_games_unreachable() : undefined,
         },
         // "Orders Today" and "Revenue" both need purchase data, and no
         // purchase endpoint exists yet. These two are derived from the
         // catalogue instead — swap them back once purchases are wired up.
         {
           icon: Star,
-          label: "Avg. Rating",
+          label: m.store_admin_avg_rating(),
           value: gamesFailed || !rated.length ? "—" : avgRating.toFixed(1),
           note: gamesFailed ? undefined : sampleNote,
         },
         {
           icon: Coins,
-          label: "Catalogue Value",
-          value: gamesFailed ? "—" : CURRENCY.format(catalogueValue),
+          label: m.store_admin_catalogue_value(),
+          value: gamesFailed ? "—" : formatBRL(catalogueValue),
           note: gamesFailed ? undefined : sampleNote,
         },
       ]);
@@ -119,10 +117,10 @@ export default function AdminDashboard() {
 
   return (
     <div className="admin-dashboard">
-      <h2 className="page-title">Dashboard</h2>
+      <h2 className="page-title">{m.store_admin_dashboard()}</h2>
 
       {isLoading ? (
-        <div className="stats-grid" role="status" aria-label="Loading stats">
+        <div className="stats-grid" role="status" aria-label={m.store_admin_loading_stats()}>
           {Array.from({ length: 4 }, (_, i) => (
             <div key={i} className="skeleton skeleton-stat" />
           ))}
@@ -143,18 +141,15 @@ export default function AdminDashboard() {
       )}
 
       <section className="admin-section">
-        <h3 className="section-title">Catalogue Sync</h3>
-        <p className="section-subtitle">
-          Pull the game catalogue from RAWG. Currently a stub — the endpoint returns HTTP 501 until
-          the integration is wired up.
-        </p>
+        <h3 className="section-title">{m.store_admin_catalogue_sync()}</h3>
+        <p className="section-subtitle">{m.store_admin_sync_description()}</p>
         <button
           type="button"
           className="btn-primary"
           onClick={handleSyncRawg}
           disabled={sync.kind === "loading"}
         >
-          {sync.kind === "loading" ? "Syncing…" : "Sync from RAWG"}
+          {sync.kind === "loading" ? m.store_admin_syncing() : m.store_admin_sync_rawg()}
         </button>
         {sync.kind === "result" && (
           <p className="sync-result">
