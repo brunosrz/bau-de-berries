@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cd .. && wrangler dev --env local"
+    "dev": "cd .. && wrangler d1 migrations apply DB --local --env local && wrangler dev --env local"
   },
   "devDependencies": {
     "wrangler": "4.173.1"

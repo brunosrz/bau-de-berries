@@ -1,19 +1,5 @@
-import { useEffect } from "react";
-import { m } from "../../paraglide/messages.js";
-import { accountAppUrl, currentStoreReturnTarget } from "../../lib/account";
-import { useLocation } from "../../router/compat";
+import StoreAuthPage from "./StoreAuthPage";
 
 export default function LoginPage() {
-  const returnTo = useLocation().search.get("returnTo") || currentStoreReturnTarget();
-  const accountUrl = accountAppUrl("/login", returnTo);
-  useEffect(() => window.location.assign(accountUrl), [accountUrl]);
-  return (
-    <main className="auth-page" role="status">
-      <h1>{m.account_redirect_title()}</h1>
-      <p>{m.account_redirect_description()}</p>
-      <a className="btn-primary" href={accountUrl}>
-        {m.account_redirect_open()}
-      </a>
-    </main>
-  );
+  return <StoreAuthPage mode="login" />;
 }

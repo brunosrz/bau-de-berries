@@ -30,4 +30,23 @@ test("serves the TanStack Start document with hydration bootstrap data", async (
   assert.match(html, /Baú de Berries — Loja Baú de Berries/);
   assert.match(html, /\$_TSR\.router=/);
   assert.match(html, /virtual:tanstack-start-dev-client-entry/);
+
+  const loginResponse = await fetch(`http://127.0.0.1:${address.port}/login`);
+  const loginHtml = await loginResponse.text();
+  assert.equal(loginResponse.status, 200);
+  assert.match(loginHtml, /<h1 class="auth-heading">Bem-vindo de volta<\/h1>/);
+  assert.match(loginHtml, /name="email"/);
+  assert.match(loginHtml, /name="password"/);
+  assert.match(loginHtml, /href="\/register"/);
+  assert.doesNotMatch(loginHtml, /16 anos|Termos de Uso/);
+
+  const registerResponse = await fetch(`http://127.0.0.1:${address.port}/register`);
+  const registerHtml = await registerResponse.text();
+  assert.equal(registerResponse.status, 200);
+  assert.match(registerHtml, /<h1 class="auth-heading">Crie sua conta Baú de Berries<\/h1>/);
+  assert.match(registerHtml, /name="passwordConfirmation"/);
+  assert.match(registerHtml, /Exibir a senha de confirmação/);
+  assert.match(registerHtml, /16 anos/);
+  assert.match(registerHtml, /Termos de Uso/);
+  assert.match(registerHtml, /href="\/login"/);
 });

@@ -1,3 +1,5 @@
+import { getForumSession } from "@baudeberries/api-client/graphql";
+
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8787/graphql";
 
 type ApiResponse<T> = { data: T };
@@ -30,10 +32,17 @@ async function request<T>(
     url.searchParams.set(key, String(value));
   }
 
+  const headers = new Headers({ Accept: "application/json" });
+  if (body !== undefined) headers.set("Content-Type", "application/json");
+  if (method !== "GET") {
+    const session = await getForumSession();
+    if (session.csrfToken) headers.set("X-CSRF-Token", session.csrfToken);
+  }
+
   const response = await fetch(url, {
     method,
     credentials: "include",
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();

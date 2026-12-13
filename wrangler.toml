@@ -7,7 +7,16 @@ routes = [{ pattern = "api.baudeberries.com/*", zone_name = "baudeberries.com" }
 
 [build]
 command = "worker-build --release --no-opt backend/crates/api"
-watch_dir = ["backend/crates", "backend/migrations"]
+watch_dir = [
+  "backend/crates/api/src",
+  "backend/crates/identity/src",
+  "backend/crates/community/src",
+  "backend/crates/catalog/src",
+  "backend/crates/commerce/src",
+  "backend/crates/editorial/src",
+  "backend/crates/storage/src",
+  "backend/migrations",
+]
 
 [vars]
 APP_ENV = "production"

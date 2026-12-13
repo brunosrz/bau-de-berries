@@ -284,6 +284,112 @@ textarea {
   color: var(--text-primary);
 }
 
+.auth-kicker {
+  margin-bottom: var(--space-sm);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.auth-providers {
+  display: grid;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-lg);
+}
+
+.auth-providers > * {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
+.auth-providers [aria-disabled="true"] {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.auth-consents {
+  display: grid;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-lg);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.auth-consents label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.auth-consents input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.auth-consents a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-password-control {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--border-medium);
+  border-radius: 10px;
+  background: var(--bg-primary);
+}
+
+.auth-password-control:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(245, 197, 24, 0.12);
+}
+
+.auth-password-control input {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.auth-password-control input:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+.auth-password-control button {
+  display: grid;
+  width: 46px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-left: 1px solid var(--border-medium);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.auth-password-control button:hover,
+.auth-password-control button:focus-visible {
+  color: var(--text-primary);
+}
+
+.auth-password-control button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.user-avatar .avatar-mark {
+  font-size: 1.125rem;
+}
+
 .auth-subtitle {
   margin-top: var(--space-xs);
   margin-bottom: var(--space-xl);
