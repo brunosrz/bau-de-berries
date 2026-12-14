@@ -7,7 +7,16 @@ routes = [{ pattern = "api.baudeberries.com/*", zone_name = "baudeberries.com" }
 
 [build]
 command = "worker-build --release --no-opt backend/crates/api"
-watch_dir = ["backend/crates", "backend/migrations"]
+watch_dir = [
+  "backend/crates/api/src",
+  "backend/crates/identity/src",
+  "backend/crates/community/src",
+  "backend/crates/catalog/src",
+  "backend/crates/commerce/src",
+  "backend/crates/editorial/src",
+  "backend/crates/storage/src",
+  "backend/migrations",
+]
 
 [vars]
 APP_ENV = "production"
@@ -58,7 +67,7 @@ required = []
 
 [env.local.vars]
 APP_ENV = "local"
-ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://localhost:5175,capacitor://localhost,https://localhost"
+ALLOWED_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175,http://localhost:5176,http://127.0.0.1:5176,capacitor://localhost,https://localhost"
 AUTH_COOKIE_DOMAIN = ""
 PUBLIC_API_URL = "http://localhost:8787"
 PUBLIC_SITE_URL = "http://localhost:5173"

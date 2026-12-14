@@ -33,10 +33,7 @@ A API é compilada de Rust para WebAssembly com `worker-build` e publicada pelo 
 
 ## Desenvolvimento e publicação
 
-```bash
-pnpm cf:d1:migrate:local
-pnpm cf:dev
-```
+`pnpm dev` inicia a API junto com todos os apps web pelo Turborepo. Antes de iniciar o Worker, o script aplica as migrations pendentes no D1 local simulado. Para iniciar somente o Worker, use `pnpm dev:api` ou `pnpm cf:dev`. `pnpm cf:d1:migrate:local` também continua disponível para aplicar migrations manualmente.
 
 O endpoint GraphQL local fica em `http://localhost:8787/graphql`. `pnpm cf:test:local` inicia o Worker local e verifica bindings D1/R2, rollback de batch, idempotência, transições e operações GraphQL automaticamente.
 
@@ -71,7 +68,7 @@ pnpm cf:d1:migrate:remote
 pnpm cf:deploy
 ```
 
-O deploy usa o ambiente base de produção. `pnpm cf:dev` seleciona o ambiente local explicitamente. O Worker local carrega a migration automaticamente; `pnpm cf:d1:migrate:local` também pode ser usado para aplicar ou conferir migrations antes do teste. O ID `1001` do rate limiter em `wrangler.toml` precisa ser único na conta Cloudflare; escolha outro inteiro se ele já estiver em uso.
+O deploy usa o ambiente base de produção. `pnpm cf:dev` seleciona o ambiente local explicitamente e aplica as migrations pendentes antes de iniciar. O ID `1001` do rate limiter em `wrangler.toml` precisa ser único na conta Cloudflare; escolha outro inteiro se ele já estiver em uso.
 
 ## CI e deploy pelo SCons
 

@@ -8,7 +8,8 @@
     "pnpm": "11.5.0"
   },
   "scripts": {
-    "dev": "turbo run dev --filter=@baudeberries/web",
+    "dev": "node utils/dev.mjs",
+    "dev:api": "pnpm --filter @baudeberries/api dev",
     "dev:forum": "pnpm --filter @baudeberries/forum dev",
     "dev:mobile": "pnpm --filter @baudeberries/mobile dev",
     "dev:store": "pnpm --filter @baudeberries/store dev",
@@ -21,7 +22,7 @@
     "i18n:compile": "pnpm --filter @baudeberries/web i18n:compile",
     "i18n:sort": "uv run --no-project python utils/i18n.py --write",
     "i18n:check": "uv run --no-project python utils/i18n.py --check",
-    "cf:dev": "wrangler dev --env local",
+    "cf:dev": "pnpm --filter @baudeberries/api dev",
     "cf:build": "worker-build --release --no-opt backend/crates/api",
     "cf:deploy": "wrangler deploy",
     "cf:d1:create": "wrangler d1 create bau-de-berries-api --binding DB --update-config",
@@ -42,12 +43,12 @@
     "test:preview-resources": "node --test backend/scripts/preview-resources.test.mjs"
   },
   "devDependencies": {
-    "oxlint": "^1.96.0",
-    "prettier": "^3.10.1",
+    "oxlint": "^1.97.0",
+    "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "svgo": "^4.1.0",
     "turbo": "^2.11.14",
     "typescript": "^7.0.2",
-    "wrangler": "4.171.1"
+    "wrangler": "4.173.1"
   }
 }

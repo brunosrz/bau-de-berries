@@ -18,8 +18,8 @@
     "@graphql-codegen/typescript": "^7.0.1",
     "@graphql-codegen/typescript-operations": "^7.0.4",
     "graphql": "^17.1.0",
-    "oxlint": "^1.96.0",
-    "prettier": "^3.10.1",
+    "oxlint": "^1.97.0",
+    "prettier": "^3.10.2",
     "typescript": "^7.0.2"
   }
 }

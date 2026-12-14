@@ -29,6 +29,9 @@ const LOCAL_OPERATIONS_PATH: &str = "/__local/operations";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
 const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
+#[path = "store.rs"]
+mod store;
+
 #[derive(Serialize)]
 struct LocalOperationsProbe {
     passed: bool,
@@ -258,12 +261,12 @@ struct SessionResponse {
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SessionAccount {
-    id: String,
-    display_name: String,
-    avatar_url: Option<String>,
-    active: bool,
-    roles: Vec<SiteRole>,
+pub(super) struct SessionAccount {
+    pub(super) id: String,
+    pub(super) display_name: String,
+    pub(super) avatar_url: Option<String>,
+    pub(super) active: bool,
+    pub(super) roles: Vec<SiteRole>,
 }
 
 #[derive(Serialize)]
@@ -275,11 +278,11 @@ struct SiteAccountRecord {
     roles: Vec<SiteRole>,
 }
 
-struct AuthenticatedUser {
-    account: SessionAccount,
-    csrf_token: String,
-    active: bool,
-    permissions: HashSet<Permission>,
+pub(super) struct AuthenticatedUser {
+    pub(super) account: SessionAccount,
+    pub(super) csrf_token: String,
+    pub(super) active: bool,
+    pub(super) permissions: HashSet<Permission>,
 }
 
 fn authorization_subject(user: &AuthenticatedUser) -> SubjectAttributes {
@@ -613,6 +616,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/auth/logout" {
         return handle_logout(request, &env).await;
+    }
+    if let Some(response) = store::handle(&mut request, &env, &path).await? {
+        return Ok(response);
     }
     if path == FORUM_MEDIA_PATH {
         return match request.method() {
@@ -3819,7 +3825,10 @@ async fn create_session(
     Ok(())
 }
 
-async fn authenticated_user(request: &Request, env: &Env) -> Result<Option<AuthenticatedUser>> {
+pub(super) async fn authenticated_user(
+    request: &Request,
+    env: &Env,
+) -> Result<Option<AuthenticatedUser>> {
     let Some(token) = cookie_value(request, AUTH_COOKIE)? else {
         return Ok(None);
     };
@@ -3876,7 +3885,7 @@ fn cookie_value(request: &Request, name: &str) -> Result<Option<String>> {
         .find_map(|(key, value)| (key == name && !value.is_empty()).then(|| value.to_owned())))
 }
 
-fn csrf_is_valid(request: &Request, user: &AuthenticatedUser) -> Result<bool> {
+pub(super) fn csrf_is_valid(request: &Request, user: &AuthenticatedUser) -> Result<bool> {
     let Some(provided) = request.headers().get("X-CSRF-Token")? else {
         return Ok(false);
     };
@@ -3896,7 +3905,7 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
         == 0
 }
 
-fn request_origin_allowed(origin: Option<&str>, env: &Env) -> bool {
+pub(super) fn request_origin_allowed(origin: Option<&str>, env: &Env) -> bool {
     let allowlist = env
         .var("ALLOWED_ORIGINS")
         .map(|value| value.to_string())
@@ -3904,7 +3913,7 @@ fn request_origin_allowed(origin: Option<&str>, env: &Env) -> bool {
     origin_is_allowed(origin, &allowlist)
 }
 
-fn is_json_request(request: &Request) -> Result<bool> {
+pub(super) fn is_json_request(request: &Request) -> Result<bool> {
     Ok(request
         .headers()
         .get("Content-Type")?
@@ -3928,15 +3937,16 @@ fn hash_token(value: &str) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn api_preflight(origin: Option<&str>, methods: &str) -> Result<Response> {
+pub(super) fn api_preflight(origin: Option<&str>, methods: &str) -> Result<Response> {
     let mut response = Response::empty()?.with_status(204);
     api_cors_headers(&mut response, origin)?;
     response
         .headers_mut()
         .set("Access-Control-Allow-Methods", methods)?;
-    response
-        .headers_mut()
-        .set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token")?;
+    response.headers_mut().set(
+        "Access-Control-Allow-Headers",
+        "Content-Type, X-CSRF-Token, Idempotency-Key",
+    )?;
     response
         .headers_mut()
         .set("Access-Control-Max-Age", "600")?;
@@ -3949,7 +3959,7 @@ fn api_cors_response(mut response: Response, origin: Option<&str>) -> Result<Res
     Ok(response)
 }
 
-fn api_cors_headers(response: &mut Response, origin: Option<&str>) -> Result<()> {
+pub(super) fn api_cors_headers(response: &mut Response, origin: Option<&str>) -> Result<()> {
     set_cors_headers(response, origin)?;
     response
         .headers_mut()
@@ -3957,7 +3967,7 @@ fn api_cors_headers(response: &mut Response, origin: Option<&str>) -> Result<()>
     Ok(())
 }
 
-fn api_error(
+pub(super) fn api_error(
     origin: Option<&str>,
     status: u16,
     code: &'static str,

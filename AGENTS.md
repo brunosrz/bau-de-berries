@@ -58,7 +58,7 @@ Analytics é opcional e exige `VITE_GA_MEASUREMENT_ID`; nunca grave IDs privados
 
 Ordene chaves de forma determinística com `pnpm i18n:sort`; valide com `pnpm i18n:check`. Compile mensagens com `pnpm i18n:compile` ou por meio de `pnpm typecheck`.
 
-O repositório usa pnpm workspaces e Turborepo. O frontend fica em `apps/web`; comandos de desenvolvimento e qualidade executados na raiz delegam tarefas ao workspace. A API Rust e as configurações Cloudflare permanecem no root.
+O repositório usa pnpm workspaces e Turborepo. `pnpm dev` inicia todos os apps (`web`, `forum`, `store`, `mobile`) e a API Rust local via Wrangler; o workspace `backend` fornece a tarefa `dev` do Worker. Os comandos de qualidade executados na raiz delegam tarefas aos workspaces.
 
 ## Qualidade
 

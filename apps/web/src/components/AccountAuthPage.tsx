@@ -18,6 +18,7 @@ type AuthMode = 'login' | 'register';
 
 const TERMS_VERSION = '2026-12-08';
 const FORUM_PRODUCTION_HOST = 'social.baudeberries.com';
+const STORE_PRODUCTION_HOST = 'loja.baudeberries.com';
 const VERCEL_TEAM_SUFFIX = '-brunos-projects-3974b54d.vercel.app';
 const RETURN_TARGET_KEY = 'baudeberries-account-return-target';
 
@@ -411,11 +412,22 @@ function safeReturnTarget(value: string | null, origin: string): string {
     const isLocal = target.origin === origin && target.pathname.startsWith('/');
     const isProductionForum =
       target.protocol === 'https:' && target.hostname === FORUM_PRODUCTION_HOST;
+    const isProductionStore =
+      target.protocol === 'https:' && target.hostname === STORE_PRODUCTION_HOST;
     const isForumPreview =
       target.protocol === 'https:' &&
       target.hostname.startsWith('bau-de-berries-') &&
       target.hostname.endsWith(VERCEL_TEAM_SUFFIX);
-    return isLocal || isProductionForum || isForumPreview
+    const isStorePreview =
+      target.protocol === 'https:' &&
+      (target.hostname.startsWith('bau-de-berries-store-git-') ||
+        target.hostname.startsWith('bau-de-berries-loja-git-')) &&
+      target.hostname.endsWith(VERCEL_TEAM_SUFFIX);
+    return isLocal ||
+      isProductionForum ||
+      isProductionStore ||
+      isForumPreview ||
+      isStorePreview
       ? target.toString()
       : '';
   } catch {

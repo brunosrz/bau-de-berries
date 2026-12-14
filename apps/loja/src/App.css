@@ -1,0 +1,3303 @@
+/* ============================================
+  FONTS
+  Loaded via @fontsource-variable in src/styles/index.css — self-hosted,
+  no third-party @import, no render-blocking Google Fonts round-trip.
+  The variable builds expose the same axes as the previous CSS request.
+  ============================================ */
+:root {
+  --font-body: "DM Sans Variable", "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Sora Variable", "Sora", "DM Sans Variable", sans-serif;
+  --text-xs: 0.7rem;
+  --text-sm: 0.85rem;
+  --text-base: 0.95rem;
+  --text-lg: 1.1rem;
+  --text-xl: 1.25rem;
+  --text-2xl: clamp(1.5rem, 3vw, 2.5rem);
+
+  /* Spacing — 6 steps is enough */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+
+  /* Surfaces */
+  --bg-primary: #101012;
+  --bg-raised: #1a1a1e;
+  --bg-card-hover: #232329;
+  --bg-sidebar: #101012;
+  /* Idle-carousel fill. One step above the hover tone (--bg-raised) so the
+     sweep still reads while the pointer is resting on the row it's filling. */
+  --bg-sidebar-fill: #292930;
+  --border-subtle: #202024;
+  --border-medium: #303036;
+  --border-strong: #414149;
+
+  /* Text */
+  --text-primary: #faf9f6;
+  --text-secondary: #aaa9ad;
+  --text-muted: #77767d;
+  --text-faint: #5b5a60;
+
+  /* Accent — one color, one job */
+  --accent: #7dd3fc;
+  --accent-hover: #bae6fd;
+
+  /* Layout */
+  --sidebar-width: 260px;
+  --sidebar-collapsed: 60px;
+  --content-max-width: 1400px;
+
+  /* Motion — durations express distance, easings express intent */
+  --duration-fast: 120ms; /* press, focus, small state */
+  --duration-base: 200ms; /* hover, reveal, page enter */
+  --duration-slow: 350ms; /* layout, overlay */
+  --duration-focal: 500ms; /* the hero spotlight swap */
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-pop: cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-smooth: var(--duration-slow) var(--ease-standard);
+
+  /* Radius scales with surface size */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 14px;
+  --radius-3xl: 20px;
+  --radius-pill: 999px;
+
+  /* Depth is earned by state; these are the only shadows */
+  --shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --shadow-menu: 0 8px 32px rgba(0, 0, 0, 0.5);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.6);
+
+  /* The accent wash family and the one focus ring */
+  --accent-wash: rgba(125, 211, 252, 0.08);
+  --accent-wash-border: rgba(125, 211, 252, 0.3);
+  --focus-ring: 0 0 0 3px rgba(125, 211, 252, 0.35);
+  --danger: #ff6b6b;
+  --danger-wash: rgba(255, 107, 107, 0.08);
+  --danger-wash-border: rgba(255, 107, 107, 0.2);
+}
+
+/* ============================================
+  RESET & BASE
+  ============================================ */
+*,
+*::before,
+*::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  font-size: var(--text-base);
+  height: 100%;
+  background: var(--bg-primary);
+  scrollbar-width: none;
+}
+
+body {
+  font-family: var(--font-body);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  height: 100%;
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
+::selection {
+  background: rgba(125, 211, 252, 0.3);
+  color: #fff;
+}
+
+input,
+textarea {
+  caret-color: var(--accent);
+}
+
+/* ============================================
+  APP LAYOUT
+  ============================================ */
+.app-layout {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg-primary);
+}
+
+.content {
+  flex: 1;
+  margin-left: var(--sidebar-width);
+  padding: var(--space-lg) var(--space-xl);
+  transition: margin-left var(--transition-smooth);
+  min-width: 0;
+  max-width: var(--content-max-width);
+}
+
+.app-layout:has(.sidebar.collapsed) .content {
+  margin-left: var(--sidebar-collapsed);
+}
+/* ============================================
+  AUTH — "The Midnight Marquee" front door
+  A two-panel sign-in: a cinematic brand stage on the left, the task card on
+  the right. Collapses to a single column (compact wordmark + card) below 900px.
+  ============================================ */
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  background: var(--bg-primary);
+}
+
+/* ---- Left: the cinematic stage ---- */
+.auth-stage {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-2xl);
+  padding: var(--space-2xl);
+  /* A cool blue spotlight from the upper-left, over near-black. */
+  background:
+    radial-gradient(115% 75% at 12% 8%, rgba(125, 211, 252, 0.16), transparent 55%),
+    radial-gradient(80% 60% at 90% 100%, rgba(125, 211, 252, 0.05), transparent 60%),
+    var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+}
+
+/* A faded wall of poster silhouettes — pure CSS, no image assets. Masked so it
+   only whispers behind the spotlight in the upper-left. */
+.auth-stage-posters {
+  position: absolute;
+  inset: -12% -6%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 20px;
+  transform: rotate(-8deg) scale(1.18);
+  opacity: 0.55;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(125% 95% at 18% 12%, #000 18%, transparent 68%);
+  mask-image: radial-gradient(125% 95% at 18% 12%, #000 18%, transparent 68%);
+}
+
+.auth-poster {
+  aspect-ratio: 3 / 4;
+  border-radius: 8px;
+  background: linear-gradient(160deg, #1d1d1d, #151515 55%, #101010);
+  border: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+/* A few posters catch the marquee light — the single-accent wash, again. */
+.auth-poster.lit {
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.18);
+}
+
+.auth-stage-content {
+  position: relative;
+  z-index: 1;
+}
+
+.auth-stage-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 32ch;
+}
+
+.auth-brand {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--text-xl);
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+
+.auth-brand .accent {
+  color: var(--accent);
+}
+
+.auth-stage-headline {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: var(--text-2xl);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+
+.auth-stage-sub {
+  margin-top: var(--space-md);
+  font-size: var(--text-lg);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* ---- Right: the task panel ---- */
+.auth-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2xl);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  color: var(--text-primary);
+  padding: var(--space-2xl);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-medium);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lift);
+}
+
+/* Compact wordmark inside the card — shown only when the stage is hidden
+   (mobile), so the brand is never lost, and never duplicated on desktop. */
+.auth-card-brand {
+  display: none;
+  margin-bottom: var(--space-lg);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: var(--text-xl);
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.auth-card-brand .accent {
+  color: var(--accent);
+}
+
+.auth-heading {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.auth-kicker {
+  margin-bottom: var(--space-sm);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.auth-providers {
+  display: grid;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-lg);
+}
+
+.auth-providers > * {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
+.auth-providers [aria-disabled="true"] {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.auth-consents {
+  display: grid;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-lg);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.auth-consents label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.auth-consents input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.auth-consents a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-password-control {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--border-medium);
+  border-radius: 10px;
+  background: var(--bg-primary);
+}
+
+.auth-password-control:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.12);
+}
+
+.auth-password-control input {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.auth-password-control input:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+.auth-password-control button {
+  display: grid;
+  width: 46px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-left: 1px solid var(--border-medium);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.auth-password-control button:hover,
+.auth-password-control button:focus-visible {
+  color: var(--text-primary);
+}
+
+.auth-password-control button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.user-avatar .avatar-mark {
+  font-size: 1.125rem;
+}
+
+.auth-subtitle {
+  margin-top: var(--space-xs);
+  margin-bottom: var(--space-xl);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Field labels follow the system's Label role: uppercase, tracked, muted. */
+.form-group label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding-left: 2px;
+}
+
+.auth-form input {
+  width: 100%;
+  padding: 12px 14px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-medium);
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  outline: none;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.auth-form input:focus {
+  border-color: var(--accent);
+  background: #161616;
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.12);
+}
+
+.auth-form .btn-primary {
+  margin-top: var(--space-xs);
+  width: 100%;
+  padding: 12px 28px;
+}
+
+.auth-footer {
+  margin-top: var(--space-xl);
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.auth-footer .accent {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.auth-footer .accent:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+/* The card arrives with the catalogue's signature rise-and-fade. */
+.auth-card {
+  animation: fadeSlideUp var(--duration-focal) var(--ease-out) both;
+}
+
+/* Below 900px the stage steps aside; the card carries a compact wordmark. */
+@media (max-width: 900px) {
+  .auth-page {
+    grid-template-columns: 1fr;
+  }
+  .auth-stage {
+    display: none;
+  }
+  .auth-panel {
+    min-height: 100vh;
+    padding: var(--space-lg);
+  }
+  .auth-card-brand {
+    display: block;
+  }
+}
+
+/* ============================================
+  NAVBAR
+  ============================================ */
+/* A two-zone bar: the search claims the free space on the left, the action
+   cluster (cart + profile) anchors the right. No isolated left-hand text and
+   no centered island — the two things you reach for sit where the eye expects. */
+/* Three columns so the search sits on the content's centre line and the
+   action cluster hugs the right gutter, whatever the sidebar is doing. */
+.navbar {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 520px) 1fr;
+  align-items: center;
+  gap: var(--space-lg);
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: var(--space-lg);
+}
+
+/* The search is the marquee's ticket window: a quiet hairline pill at rest
+   that lights up gold, with a warm glow beneath it, the moment it's reached. */
+.navbar .search-bar {
+  grid-column: 2;
+  position: relative; /* anchors the suggestion panel */
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 14px 0 16px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-pill);
+  transition:
+    border-color var(--duration-base) var(--ease-standard),
+    background var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-slow) var(--ease-out);
+}
+
+.navbar .search-bar:hover {
+  border-color: var(--border-strong);
+}
+
+.navbar .search-bar:focus-within {
+  border-color: var(--accent);
+  background: #161616;
+  box-shadow:
+    var(--focus-ring),
+    0 10px 28px rgba(125, 211, 252, 0.12);
+}
+
+.navbar .search-bar .search-icon {
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-slow) var(--ease-pop);
+}
+
+.navbar .search-bar:focus-within .search-icon {
+  color: var(--accent);
+  transform: scale(1.1);
+}
+
+.navbar .search-bar input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-family: var(--font-body);
+}
+
+.navbar .search-bar input::placeholder {
+  color: var(--text-muted);
+}
+
+/* The browser's own cancel button would fight the styled clear control. */
+.navbar .search-bar input::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* Keyboard hint: a tracked micro-label that steps aside once the box is in use. */
+.search-kbd {
+  padding: 2px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-faint);
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.navbar .search-bar:focus-within .search-kbd {
+  opacity: 0;
+}
+
+.search-clear {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--border-medium);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.search-clear:hover,
+.search-clear:focus-visible {
+  outline: none;
+  background: var(--accent);
+  color: #000;
+}
+
+/* Live suggestions: a raised panel hung from the pill, same weight and drop as
+   the avatar menu. It stays in the DOM and fades; visibility does the hiding,
+   so a closed panel neither catches clicks nor reaches assistive tech. */
+.search-suggestions {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 50;
+  padding: 4px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-menu);
+  transform-origin: top center;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+  visibility: hidden;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard),
+    visibility 0s linear var(--duration-fast);
+}
+
+.search-suggestions.is-open {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out),
+    visibility 0s;
+}
+
+.search-suggestions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.search-suggestion {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  column-gap: 10px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.search-suggestion:hover,
+.search-suggestion[aria-selected="true"] {
+  background: var(--border-medium);
+}
+
+.search-suggestion-thumb {
+  grid-row: 1 / 3;
+  width: 32px;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-xs);
+  background: var(--bg-primary);
+}
+
+.search-suggestion-title {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-suggestion-meta {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-suggestions-status {
+  padding: 10px 12px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.search-suggestions-status strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.search-suggestions-status:empty {
+  display: none;
+}
+
+/* Right-hand cluster (cart + avatar). Hugs the right edge of the third
+   grid column so the avatar aligns with the content gutter. */
+.navbar-actions {
+  grid-column: 3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
+
+/* Hairline divider splitting the cart (a commerce action) from the identity
+   pair (role badge + avatar), so the cluster reads as two groups, not three
+   loose objects. Collapses to nothing when either side is absent. */
+.navbar-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border-subtle);
+}
+
+/* Cart trigger. Shares the avatar's 34px footprint so the right cluster sits
+   on one optical line. Flat and quiet at rest, warming into a raised tile on
+   hover — the same "felt on interaction" language as the sidebar nav rows. */
+.nav-cart {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-lg);
+  text-decoration: none;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.nav-cart:hover {
+  background: var(--bg-raised);
+  border-color: var(--border-medium);
+  color: var(--text-primary);
+}
+
+/* Gold marks position here exactly as it does on the active sidebar row —
+   one consistent "you are here" signal wherever the user looks. */
+.nav-cart.active {
+  color: var(--accent);
+}
+
+/* Keyboard focus gets the same haloed two-ring treatment as the avatar, so
+   the whole right cluster shares one focus language. */
+.nav-cart:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--bg-primary),
+    0 0 0 4px rgba(125, 211, 252, 0.55);
+}
+
+/* Count badge: an accent pill pinned to the icon's top-right, ringed in the page
+   ground so it separates cleanly from the glyph. Tabular numerals keep the
+   cluster from jittering as the count crosses from one digit to two. */
+.nav-cart-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #000;
+  border: 2px solid var(--bg-primary);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A brief pop when the count changes draws the eye to the number, not the
+   whole button — the one authored motion moment on this cluster. */
+.nav-cart-badge {
+  animation: cartBadgePop 220ms var(--ease-pop) both;
+}
+
+@keyframes cartBadgePop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.avatar-wrapper {
+  position: relative;
+}
+
+.user-avatar {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-hover) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: #000;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+/* Flat at rest, alive on interaction: the marquee bulb brightens into blue
+   halo on hover and while its menu is open. */
+.user-avatar:hover,
+.user-avatar[aria-expanded="true"] {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 4px rgba(125, 211, 252, 0.15);
+}
+
+/* Keyboard focus gets a haloed ring (dark gap + blue) so it reads clearly
+   against the accent fill. */
+.user-avatar:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--bg-primary),
+    0 0 0 4px rgba(125, 211, 252, 0.55);
+}
+
+.avatar-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 160px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-medium);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: var(--shadow-menu);
+  z-index: 50;
+  transform-origin: top right;
+}
+
+.avatar-menu {
+  animation: avatarMenuIn var(--duration-base) var(--ease-out) both;
+}
+
+@keyframes avatarMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Identity header inside the avatar dropdown — the single home for name +
+   role now that the navbar itself no longer carries them. */
+.avatar-menu-identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: 8px 12px 6px;
+}
+
+.avatar-menu-name {
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.avatar-menu-item {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.avatar-menu-item:hover {
+  background: var(--border-medium);
+}
+
+.avatar-menu-item:last-child:hover {
+  color: var(--accent);
+}
+
+.avatar-menu-separator {
+  height: 1px;
+  background: var(--border-medium);
+  margin: 4px 0;
+}
+
+/* On narrow screens tighten the bar's gutters and let the search fill the row;
+   the action cluster (cart + profile) keeps its intrinsic width on the right. */
+@media (max-width: 640px) {
+  .navbar {
+    gap: var(--space-md);
+    padding: var(--space-md) var(--space-lg);
+  }
+  .navbar .search-bar {
+    max-width: none;
+  }
+}
+
+/* ============================================
+  SIDEBAR
+  ============================================ */
+.sidebar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  height: 100vh;
+  width: var(--sidebar-width);
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+  transition: width var(--transition-smooth);
+  z-index: 100;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar.collapsed {
+  width: var(--sidebar-collapsed);
+}
+
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 72px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.sidebar.collapsed .sidebar-header {
+  justify-content: center;
+  padding: 20px 0 16px;
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  color: var(--text-primary);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.sidebar-brand-logo {
+  display: block;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+}
+
+.sidebar-brand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-admin-brand {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sidebar-admin-brand .sidebar-brand {
+  flex: 0 1 auto;
+}
+
+.sidebar-admin-brand .admin-badge {
+  margin-left: 0;
+}
+
+.sidebar-toggle {
+  display: grid;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  border-radius: var(--radius-md);
+  transition:
+    color var(--duration-fast) ease,
+    background var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+
+.sidebar-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.sidebar-toggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-raised);
+  border-color: var(--border-medium);
+}
+
+.sidebar-nav {
+  padding: 12px 0;
+  flex: 1;
+  list-style: none;
+}
+
+.sidebar-nav-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 20px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+  font-size: var(--text-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sidebar-nav-item > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar.collapsed .sidebar-nav-item {
+  justify-content: center;
+  padding: 10px 0;
+}
+
+.sidebar-nav-item:hover {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+.sidebar-nav-item .nav-icon {
+  display: block;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+}
+
+.quick-launch {
+  border-top: 1px solid var(--border-subtle);
+  padding: var(--space-md);
+}
+
+.quick-launch-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-faint);
+}
+
+.quick-launch-list {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.quick-launch-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  /* background-color, not the `background` shorthand: the idle carousel paints
+     its fill into background-image, and transitioning the shorthand would drag
+     that layer into the hover transition. */
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-slow) var(--ease-out);
+}
+
+/* The turn just ended here: a blue flash hands the spotlight to the hero. */
+.quick-launch-item.is-handoff {
+  border-color: var(--accent);
+}
+
+/* Likewise longhand — `background: …` here would reset background-image to
+   none and blank the fill the moment the pointer crossed the active row. */
+.quick-launch-item:hover {
+  background-color: var(--bg-raised);
+}
+
+/* ── Idle carousel fill ──
+   The active row's own background fills left to right across one turn. This is
+   a background layer, not a progress bar layered over the row: a single-colour
+   gradient painted as a band whose width grows from 0% to 100%, so there's no
+   extra element and nothing to keep positioned.
+
+   Two identical keyframes, alternated per turn via data-phase, are what make it
+   repeat. A CSS animation restarts only when its name changes; on a one-game
+   library the class never moves to a different row, so a single keyframe would
+   play once and freeze full. */
+.quick-launch-item.is-filling {
+  background-image: linear-gradient(to right, var(--bg-sidebar-fill) 0 100%);
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  animation-duration: var(--ql-cycle, 8000ms);
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.quick-launch-item.is-filling[data-phase="a"] {
+  animation-name: ql-fill-a;
+}
+
+.quick-launch-item.is-filling[data-phase="b"] {
+  animation-name: ql-fill-b;
+}
+
+@keyframes ql-fill-a {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
+@keyframes ql-fill-b {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
+/* Reduced motion still needs to answer "which one is playing?" — keep the
+   highlight, drop the sweep. */
+
+.quick-launch-item img {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.quick-launch-item span {
+  font-size: 0.8rem;
+  color: #bbb;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Surface switch (store ⇄ admin console). Set off from the nav by a top
+   border so it reads as leaving this surface, not another destination in it.
+   Shares the nav-item feel; a subtle raised rest tone marks it as an aside. */
+.sidebar-footer {
+  border-top: 1px solid var(--border-subtle);
+  padding: var(--space-sm);
+}
+
+.sidebar-switch {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.sidebar-switch:hover {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+.sidebar-switch .nav-icon {
+  font-size: var(--text-lg);
+  color: var(--accent);
+  flex-shrink: 0;
+  width: 24px;
+  text-align: center;
+}
+
+.sidebar.collapsed .sidebar-switch {
+  justify-content: center;
+  padding: 10px 0;
+}
+
+/* ============================================
+  HERO SECTION
+  ============================================ */
+.hero-container {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 21 / 9;
+  max-height: 420px;
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: var(--space-xl);
+}
+
+/* Two stacked layers: the outgoing art stays put while the incoming one
+   settles from a slight zoom — the marquee's one authored moment. */
+.hero-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0;
+  transform: scale(1.04);
+  transition:
+    opacity var(--duration-focal) var(--ease-out),
+    transform var(--duration-focal) var(--ease-out);
+}
+
+.hero-image.is-live {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.hero-gradient {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    transparent 35%,
+    rgba(18, 18, 18, 0.6) 60%,
+    rgba(18, 18, 18, 0.92) 85%,
+    var(--bg-primary) 100%
+  );
+  pointer-events: none;
+}
+
+.hero-content {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: var(--space-xl);
+  animation: fadeSlideUp var(--duration-slow) var(--ease-out) both;
+  animation-delay: 80ms;
+}
+
+.hero-genre {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+
+.hero-title {
+  margin: 6px 0 8px;
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  color: #fff;
+  line-height: 1.15;
+  font-family: var(--font-display);
+}
+
+.hero-description {
+  margin: 0 0 var(--space-md);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  max-width: 500px;
+  line-height: 1.5;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #000;
+  border: none;
+  padding: 10px 28px;
+  border-radius: 6px;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+  font-family: var(--font-body);
+  letter-spacing: 0.02em;
+  transition:
+    background var(--duration-base) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.btn-outline {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid #444;
+  padding: 10px 24px;
+  border-radius: 6px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  font-family: var(--font-body);
+  transition:
+    border-color var(--duration-base) var(--ease-standard),
+    color var(--duration-base) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.btn-outline:hover {
+  border-color: var(--text-muted);
+  color: #fff;
+}
+
+/* Press: the control gives under the finger, then springs back on release. */
+.btn-primary:active:not(:disabled),
+.btn-outline:active:not(:disabled),
+.btn-danger:active:not(:disabled),
+.game-card-view:active,
+.game-details-back:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* ============================================
+  KEYBOARD FOCUS
+  One ring for every control: the same blue wash the inputs already use.
+  Accent-filled controls get a dark gap first so the ring separates from the fill.
+  ============================================ */
+.btn-outline:focus-visible,
+.btn-danger:focus-visible,
+.game-card-view:focus-visible,
+.game-details-back:focus-visible,
+.game-grid-viewall:focus-visible,
+.modal-close:focus-visible,
+.sidebar-toggle:focus-visible,
+.sidebar-nav-item:focus-visible,
+.sidebar-switch:focus-visible,
+.avatar-menu-item:focus-visible,
+.quick-launch-item:focus-visible,
+.pagination-controls button:focus-visible,
+.profile-purchases a:focus-visible,
+.profile-section-header .accent:focus-visible,
+.auth-footer .accent:focus-visible,
+.game-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-color: var(--accent);
+}
+
+.btn-primary:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--bg-primary),
+    var(--focus-ring);
+}
+
+/* Full-width rows sit flush with the sidebar edges, so the ring draws inside. */
+.sidebar-nav-item:focus-visible,
+.sidebar-switch:focus-visible,
+.quick-launch-item:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(125, 211, 252, 0.5);
+}
+
+/* ============================================
+  GAME GRID
+  ============================================ */
+.game-grid-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--space-md);
+}
+
+.game-grid-title {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+}
+
+.game-grid-viewall {
+  font-size: 0.8rem;
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 500;
+  background: none;
+  border: none;
+  font-family: var(--font-body);
+}
+
+.game-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--space-md);
+}
+
+.game-grid-empty {
+  padding: var(--space-2xl) 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--text-base);
+}
+
+/* ============================================
+  GAME CARD
+  ============================================ */
+.game-card {
+  border-radius: 8px;
+  overflow: hidden;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition:
+    background var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard),
+    transform var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
+  /* Arrival: each card rises in turn. --i is set by GameGrid, so a 12-card
+     page staggers all the way through instead of stopping at the eighth. */
+  animation: fadeSlideUp var(--duration-slow) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+.game-card:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lift);
+}
+
+.game-card.selected {
+  background: var(--border-medium);
+  border-color: rgba(125, 211, 252, 0.3);
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Card image wrapper */
+.game-card-image-wrapper {
+  position: relative;
+  overflow: hidden;
+}
+
+/* 2 / 3 matches Steam's library_600x900 capsule exactly, so `cover` has
+   nothing left to crop and the character art arrives intact. At the old
+   3 / 4 the same source lost ~11% off the top and bottom, which clipped
+   the wordmark on capsules that sit theirs low. */
+.game-card-image-wrapper img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.game-card:hover .game-card-image-wrapper img {
+  transform: scale(1.05);
+}
+
+.game-card-image-wrapper::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 40%;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.4));
+  pointer-events: none;
+}
+
+.game-card-info {
+  padding: 12px 10px 14px;
+}
+
+.game-card-genre {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.game-card-title {
+  margin: var(--space-xs) 0 var(--space-sm);
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-card-price {
+  margin: 10px 0 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* ============================================
+  GAME CARD — LOADING SKELETON
+  Mirrors the card's shape (3:4 poster + two text lines) so the grid holds its
+  arrival composition while the catalogue loads. Tonal only — no accent.
+  ============================================ */
+.game-card-skeleton {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* Tracks .game-card-image-wrapper img, so the grid doesn't reflow when the
+   real posters land. */
+.game-card-skeleton-poster {
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  background: var(--bg-raised);
+}
+
+.game-card-skeleton-line {
+  height: 12px;
+  margin: 14px 10px 0;
+  border-radius: 4px;
+  background: var(--bg-raised);
+}
+
+.game-card-skeleton-line.short {
+  width: 40%;
+  margin-top: 10px;
+}
+
+.game-card-skeleton-poster,
+.game-card-skeleton-line,
+.skeleton {
+  animation: skeletonPulse 1.4s ease-in-out infinite;
+}
+
+/* Generic skeleton pieces for the routes that used to show bare "Loading…" text. */
+.skeleton {
+  background: var(--bg-raised);
+  border-radius: var(--radius-md);
+}
+
+.skeleton-line {
+  height: 12px;
+  border-radius: var(--radius-xs);
+}
+
+.skeleton-hero {
+  aspect-ratio: 21 / 9;
+  max-height: 420px;
+  border-radius: var(--radius-xl);
+  margin-bottom: var(--space-xl);
+}
+
+@keyframes skeletonPulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ============================================
+  STAR RATING
+  ============================================ */
+.star-rating {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.star-rating svg {
+  flex-shrink: 0;
+}
+
+.star-rating .rating-value {
+  margin-left: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* ============================================
+  LOADING SCREEN
+  ============================================ */
+.loading-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  color: var(--text-muted);
+  background: var(--bg-primary);
+}
+
+/* Three dots breathing in sequence, so a wait reads as alive rather than stuck. */
+.loading-dots {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: 10px;
+}
+
+.loading-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  animation: loadingDot 1.2s ease-in-out infinite;
+}
+
+.loading-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.loading-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes loadingDot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* ============================================
+  BROWSE PAGE
+  ============================================ */
+.browse-page {
+  padding-top: var(--space-md);
+}
+
+.browse-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-xl);
+}
+
+.browse-title {
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+
+/* The active search term, driven by the navbar box. */
+.browse-caption {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.browse-caption strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* ============================================
+  ALERTS
+  One family for every inline message. The older class names stay as aliases
+  so each page keeps its own margin without a markup change.
+  ============================================ */
+.alert,
+.browse-error,
+.page-error,
+.auth-error,
+.error-state,
+.form-success {
+  padding: 10px 14px;
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  animation: alertIn var(--duration-base) var(--ease-out) both;
+}
+
+.alert-error,
+.browse-error,
+.page-error,
+.auth-error,
+.error-state {
+  color: var(--danger);
+  background: var(--danger-wash);
+  border-color: var(--danger-wash-border);
+}
+
+.alert-success,
+.form-success {
+  color: var(--accent);
+  background: var(--accent-wash);
+  border-color: var(--accent-wash-border);
+}
+
+.browse-error {
+  margin-bottom: var(--space-lg);
+}
+.page-error,
+.error-state {
+  margin-bottom: var(--space-md);
+}
+.auth-error {
+  text-align: center;
+}
+
+.session-problem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin: var(--space-lg) 0;
+}
+
+.session-problem > svg {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+
+.session-problem p {
+  flex: 1;
+  margin: 0;
+}
+
+.session-problem .btn-outline {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 640px) {
+  .session-problem {
+    flex-wrap: wrap;
+  }
+
+  .session-problem p {
+    flex-basis: calc(100% - 34px);
+  }
+
+  .session-problem .btn-outline {
+    margin-left: 34px;
+  }
+}
+
+@keyframes alertIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ============================================
+  ADMIN LOGIN PAGE
+  ============================================ */
+.admin-login-page {
+  background: var(--bg-sidebar);
+}
+
+.admin-login-card {
+  border-color: rgba(125, 211, 252, 0.15);
+}
+
+.admin-login-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto var(--space-md);
+  background: rgba(125, 211, 252, 0.1);
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  border-radius: 14px;
+  color: var(--accent);
+  font-size: 1.5rem;
+}
+
+/* ============================================
+  ADMIN BADGE (sidebar)
+  ============================================ */
+.admin-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 7px;
+  background: rgba(125, 211, 252, 0.12);
+  border: 1px solid rgba(125, 211, 252, 0.3);
+  border-radius: 4px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.sidebar-nav-item.active {
+  background: var(--accent-wash);
+  color: var(--text-primary);
+}
+
+.sidebar-nav-item.active .nav-icon {
+  color: var(--accent);
+}
+
+/* ============================================
+  ADMIN PAGE STRUCTURE
+  ============================================ */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-xl);
+}
+
+.page-title {
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+
+.table-loading,
+.table-empty {
+  padding: var(--space-2xl);
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ============================================
+  ADMIN TABLE
+  ============================================ */
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.admin-table th {
+  padding: 10px 14px;
+  text-align: left;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-medium);
+}
+
+.admin-table td {
+  padding: 12px 14px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+
+.admin-table tr:hover td {
+  background: var(--bg-raised);
+  color: var(--text-primary);
+}
+
+.table-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.confirm-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.confirm-label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* ============================================
+  PAGINATION
+  ============================================ */
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pagination-caption {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  margin: 0;
+}
+
+/* The numbers are the signal; the surrounding words are scaffolding. */
+.pagination-caption strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.pagination-position {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  /* Fixed minimum so "Page 9 of 9" → "Page 10 of 10" doesn't shove the
+     buttons sideways mid-click. */
+  min-width: 9ch;
+  text-align: center;
+}
+
+/* ============================================
+  BUTTONS
+  ============================================ */
+.btn-danger {
+  background: transparent;
+  color: #ff6b6b;
+  border: 1px solid rgba(255, 107, 107, 0.35);
+  padding: 10px 24px;
+  border-radius: 6px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  font-family: var(--font-body);
+  transition:
+    background var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.btn-danger:hover {
+  background: rgba(255, 107, 107, 0.1);
+  border-color: #ff6b6b;
+}
+
+.btn-sm {
+  padding: 5px 12px;
+  font-size: var(--text-xs);
+}
+
+.btn-primary:disabled,
+.btn-outline:disabled,
+.btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ============================================
+  ADMIN DASHBOARD STATS
+  ============================================ */
+.admin-dashboard {
+  padding-top: var(--space-md);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-lg);
+  margin-top: var(--space-xl);
+}
+
+.stat-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-medium);
+  border-radius: 12px;
+}
+
+.stat-icon {
+  font-size: 1.4rem;
+  color: var(--accent);
+  width: 28px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.stat-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stat-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* ============================================
+  ROLE BADGE
+  ============================================ */
+.role-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 4px;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.role-badge.admin {
+  background: rgba(125, 211, 252, 0.12);
+  border: 1px solid rgba(125, 211, 252, 0.3);
+  color: var(--accent);
+}
+
+.role-badge.user {
+  background: rgba(170, 170, 170, 0.08);
+  border: 1px solid var(--border-medium);
+  color: var(--text-muted);
+}
+
+/* ============================================
+  MODAL
+  ============================================ */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 500;
+  backdrop-filter: blur(2px);
+  animation: modalOverlayIn var(--duration-base) var(--ease-out) both;
+}
+
+.modal-overlay.is-closing {
+  animation: modalOverlayOut var(--duration-fast) var(--ease-standard) both;
+}
+
+.modal-overlay.is-closing .modal-box {
+  animation: modalBoxOut var(--duration-fast) var(--ease-standard) both;
+}
+
+@keyframes modalOverlayIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalOverlayOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes modalBoxIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalBoxOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+.modal-box {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-medium);
+  border-radius: 14px;
+  padding: var(--space-xl);
+  width: 520px;
+  max-width: 92vw;
+  max-height: 88vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-modal);
+  animation: modalBoxIn var(--duration-slow) var(--ease-out) both;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-lg);
+}
+
+.modal-title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.modal-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 1rem;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+  line-height: 1;
+  transition: color 0.15s ease;
+}
+
+.modal-close:hover {
+  color: var(--text-primary);
+}
+
+.modal-footer {
+  display: flex;
+  gap: var(--space-sm);
+  justify-content: flex-end;
+  margin-top: var(--space-lg);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ============================================
+  FORM FIELDS (modal forms)
+  ============================================ */
+.form-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-field label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.form-field input,
+.form-field select,
+.form-field textarea {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-medium);
+  border-radius: 8px;
+  padding: 9px 12px;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-family: var(--font-body);
+  outline: none;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+  width: 100%;
+}
+
+.form-field textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+
+.form-field input:focus,
+.form-field select:focus,
+.form-field textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.1);
+}
+
+.form-field select option {
+  background: var(--bg-raised);
+}
+
+/* ============================================
+  GAME CARD — VIEW DETAILS
+  ============================================ */
+.game-card-view {
+  width: 100%;
+  margin-top: 10px;
+  padding: 7px 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--transition-smooth),
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.game-card:hover .game-card-view,
+.game-card:focus-within .game-card-view {
+  opacity: 1;
+}
+
+.game-card-view:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Touch devices get no hover, so the button would never appear. */
+@media (hover: none) {
+  .game-card-view {
+    opacity: 1;
+  }
+}
+
+/* ============================================
+  GAME DETAILS PAGE
+  ============================================ */
+.game-details-page {
+  position: relative;
+  padding-bottom: var(--space-2xl);
+}
+
+.game-details-hero {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 21 / 9;
+  max-height: 420px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.game-details-hero-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.game-details-content {
+  padding: var(--space-xl) var(--space-xl) 0;
+  margin-top: -80px;
+  position: relative;
+}
+
+.game-details-back {
+  margin-bottom: var(--space-md);
+  padding: 6px 12px;
+  background: rgba(18, 18, 18, 0.7);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.game-details-back:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.game-details-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xs);
+}
+
+.game-details-genres .hero-genre {
+  padding: 3px 10px;
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  border-radius: 999px;
+  background: rgba(125, 211, 252, 0.08);
+}
+
+.game-details-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-2xl) var(--space-xl);
+}
+
+.game-details-missing-text {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-base);
+}
+
+/* ============================================
+  BROWSE STATUS
+  ============================================ */
+.browse-status {
+  padding: var(--space-2xl) 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--text-base);
+}
+
+/* ============================================
+  ADMIN STAT NOTE
+  ============================================ */
+.stat-note {
+  margin-top: var(--space-xs);
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+  line-height: 1.4;
+}
+
+/* ============================================
+  404 PAGE
+  ============================================ */
+.not-found-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-md);
+  min-height: 100vh;
+  padding: var(--space-xl);
+  text-align: center;
+}
+
+.not-found-code {
+  font-family: var(--font-display);
+  font-size: clamp(4rem, 14vw, 8rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent);
+  opacity: 0.9;
+}
+
+.not-found-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.not-found-text {
+  margin: 0;
+  max-width: 420px;
+  color: var(--text-muted);
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+
+/* Links styled as buttons (404 page, details fallback) need the inline-block
+   box and underline reset that <button> gets for free. */
+a.btn-primary,
+a.btn-outline {
+  display: inline-block;
+  text-decoration: none;
+  width: fit-content;
+}
+
+/* ============================================
+  EMPTY STATES — shared by cart, library, wishlist and home
+  ============================================ */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl) var(--space-lg);
+  background: var(--bg-raised);
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+}
+
+.empty-state-icon {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(125, 211, 252, 0.1);
+  color: var(--accent);
+  font-size: var(--text-xl);
+  margin-bottom: var(--space-xs, 4px);
+}
+
+.empty-state-title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.empty-state-text {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  max-width: 34ch;
+  margin: 0 0 var(--space-sm);
+}
+
+.empty-state .btn-primary {
+  text-decoration: none;
+}
+
+.form-hint {
+  color: var(--text-muted);
+  font-size: var(--text-xs, 12px);
+}
+
+.form-field input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ============================================
+  ACCOUNT — PROFILE & SETTINGS
+  --------------------------------------------
+  Reached from the avatar menu, not the sidebar. Reuses .page-title,
+  .form-field, .stats-grid/.stat-card, .role-badge and .btn-* rather than
+  restating them; only what is genuinely new to this area lives here.
+  ============================================ */
+
+/* A single reading column, centered in whatever width the sidebar leaves.
+   .content caps itself at --content-max-width and sits flush left, which is
+   right for wide grids but would leave this narrow column hugging the sidebar
+   on large screens. Lifting the cap here lets the auto margins measure the
+   true remaining space, so the column stays centered whether the sidebar is
+   open or collapsed, and slides smoothly between the two. */
+.content:has(> .account-page) {
+  max-width: none;
+}
+
+.account-page {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+/* Visually hidden but still announced — used for the avatar options, whose
+   only visible content is the mark itself. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── The avatar mark, shared by the navbar, the profile and the picker ── */
+
+.avatar-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  flex-shrink: 0;
+  /* The initial-circle fallback: the incumbent avatar, kept intact. */
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-hover) 100%);
+  color: #000;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.45em;
+  line-height: 1;
+  user-select: none;
+}
+
+/* A preset draws its own ground, so the gradient underneath must go or it
+   shows through the marks that leave the circle partly unpainted. */
+.avatar-mark-preset {
+  background: none;
+  display: block;
+}
+
+/* .user-avatar's own gradient would sit behind the mark for the same reason. */
+.user-avatar {
+  background: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.user-avatar-guest,
+.user-avatar-session-error {
+  background: var(--bg-raised);
+  border: 1px solid var(--border-medium);
+  color: var(--text-secondary);
+}
+
+.user-avatar-session-error {
+  color: var(--danger);
+}
+
+.user-avatar-guest svg,
+.user-avatar-session-error svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* ── Profile header ── */
+
+.profile-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  padding: var(--space-lg) 0 var(--space-md);
+}
+
+.profile-avatar {
+  /* Larger surface, so a proportionally larger initial (the mark scales its
+     own type off font-size: 0.45em). */
+  box-shadow: 0 0 0 1px var(--border-medium);
+}
+
+.profile-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.profile-name {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-handle {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.profile-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: 6px;
+}
+
+/* The Eyebrow Rule: micro-structure is uppercase, tracked out, and muted. */
+.profile-meta-item {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Pushed to the far edge so the identity block keeps the reading position. */
+.profile-edit {
+  margin-left: auto;
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+
+.profile-bio {
+  font-size: var(--text-base);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  margin: 0 0 var(--space-md);
+  max-width: 60ch;
+}
+
+.profile-bio.is-empty {
+  color: var(--text-muted);
+}
+
+.profile-stats {
+  /* Two tiles, not the admin dashboard's four — let them stay narrow rather
+     than stretching across the whole column. */
+  grid-template-columns: repeat(auto-fit, minmax(180px, 240px));
+  margin-top: var(--space-md);
+}
+
+/* Muted, not faint: this line carries actual information (what the number
+   means), and --text-faint is for structural hints nobody needs to read. */
+.stat-note {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* ── Profile sections: rewards ledger and recent orders ── */
+
+.profile-section {
+  padding: var(--space-lg) 0 0;
+  margin-top: var(--space-lg);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.profile-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.profile-section-title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.profile-section-hint,
+.profile-empty {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.profile-section-head .accent,
+.profile-empty .accent {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.profile-ledger,
+.profile-orders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.profile-ledger li,
+.profile-orders li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+}
+
+.profile-ledger li:last-child,
+.profile-orders li:last-child {
+  border-bottom: none;
+}
+
+.reward-delta {
+  font-family: var(--font-display);
+  font-weight: 700;
+  min-width: 5ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.reward-delta.is-plus {
+  color: var(--accent);
+}
+
+.reward-delta.is-minus {
+  color: var(--text-secondary);
+}
+
+.reward-reason {
+  flex: 1;
+  color: var(--text-secondary);
+}
+
+.reward-date,
+.profile-order-date {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.profile-order-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.profile-order-main strong {
+  color: var(--text-primary);
+}
+
+.profile-order-main span {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-order-total {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+/* ── Settings sections ── */
+
+.settings-section {
+  padding: var(--space-lg) 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settings-section:first-of-type {
+  border-top: none;
+  padding-top: var(--space-md);
+}
+
+.settings-section-head {
+  margin-bottom: var(--space-md);
+}
+
+.settings-section-title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.settings-section-hint {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  margin: 4px 0 0;
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  max-width: 440px;
+}
+
+.settings-form .btn-primary {
+  align-self: flex-start;
+}
+
+.field-hint {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+  margin: 0;
+}
+
+/* Success needs its own voice: Alarm Coral is reserved for destructive and
+   error states, so a confirmation reads in the accent instead. */
+.settings-ok {
+  font-size: var(--text-sm);
+  color: var(--accent);
+  background: rgba(125, 211, 252, 0.08);
+  border: 1px solid rgba(125, 211, 252, 0.3);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 0;
+}
+
+/* ── Avatar picker ── */
+
+.avatar-picker {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.avatar-picker .form-label {
+  display: block;
+  padding: 0 0 6px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.avatar-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: var(--space-sm);
+}
+
+.avatar-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    transform 0.2s ease;
+}
+
+/* The radio itself carries the semantics; the label carries the pixels. */
+.avatar-option input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.avatar-option:hover {
+  background: var(--bg-raised);
+  transform: translateY(-2px);
+}
+
+/* Selected is the one place a resting element wears the accent — the accent wash,
+   not a fill, per the Accent Wash Rule. */
+.avatar-option.is-selected {
+  background: rgba(125, 211, 252, 0.08);
+  border-color: rgba(125, 211, 252, 0.35);
+}
+
+/* Keyboard focus lands on the hidden radio, so the ring has to be drawn on
+   its label. */
+.avatar-option:has(input:focus-visible) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.12);
+}
+
+.avatar-picker:disabled .avatar-option {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── Narrow viewports ── */
+
+@media (max-width: 640px) {
+  .profile-header {
+    flex-wrap: wrap;
+    gap: var(--space-md);
+  }
+
+  .profile-edit {
+    margin-left: 0;
+    width: 100%;
+    text-align: center;
+  }
+
+  .profile-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-orders li {
+    flex-wrap: wrap;
+  }
+}
+
+/* ============================================
+  CART
+  ============================================ */
+.cart-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+
+.cart-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border-bottom: 1px solid var(--border-subtle);
+  transition:
+    background var(--duration-base) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.cart-item:last-child {
+  border-bottom: none;
+}
+
+.cart-item:hover {
+  background: var(--bg-card-hover);
+}
+
+.cart-item.is-removing {
+  opacity: 0;
+  transform: translateX(8px);
+}
+
+.cart-item-thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  flex-shrink: 0;
+}
+
+.cart-item-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cart-item-title:hover,
+.cart-item-title:focus-visible {
+  color: var(--accent);
+  outline: none;
+}
+
+.cart-item-price {
+  min-width: 90px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.cart-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-lg);
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+
+.cart-total {
+  color: var(--text-secondary);
+}
+
+.cart-total strong {
+  margin-left: var(--space-sm);
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  color: var(--accent);
+}
+
+/* ============================================
+  ADMIN SECTIONS
+  ============================================ */
+.admin-section {
+  margin-top: var(--space-2xl);
+  padding: var(--space-lg);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-xl);
+  background: var(--bg-raised);
+}
+
+.section-title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.section-subtitle {
+  margin: var(--space-xs) 0 var(--space-md);
+  max-width: 60ch;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.sync-result {
+  margin-top: var(--space-md);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* ============================================
+  SKELETON SHAPES
+  ============================================ */
+.skeleton-card {
+  height: 128px;
+  border-radius: var(--radius-lg);
+}
+
+.skeleton-stat {
+  height: 96px;
+  border-radius: var(--radius-xl);
+}
+
+.skeleton-title {
+  width: 40%;
+  height: 28px;
+  margin-bottom: var(--space-md);
+}
+
+.game-details-content .skeleton-line {
+  margin-top: var(--space-sm);
+}
+
+.game-details-content .skeleton-line.short {
+  width: 60%;
+}
+
+/* ============================================
+  WISHLIST HEART
+  Off: a muted outline. On: the bulb lights — solid accent with a pop and a
+  wash ring that expands and fades. The only accent a card carries at rest.
+  ============================================ */
+.wishlist-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  font-family: var(--font-body);
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard),
+    background var(--duration-base) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.wishlist-btn i {
+  transition: transform var(--duration-slow) var(--ease-pop);
+}
+
+.wishlist-btn.is-popping i {
+  animation: heartPop 300ms var(--ease-pop);
+}
+
+.wishlist-btn.is-popping::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 0 var(--accent-wash-border);
+  animation: heartRing 400ms var(--ease-out) forwards;
+  pointer-events: none;
+}
+
+.wishlist-btn:active {
+  transform: scale(0.96);
+}
+
+.wishlist-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-color: var(--accent);
+}
+
+/* Labelled: sits beside the primary action, styled like the outline button. */
+.wishlist-btn-labelled {
+  padding: 10px 24px;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid #444;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.wishlist-btn-labelled:hover {
+  border-color: var(--text-muted);
+  color: #fff;
+}
+
+.wishlist-btn-labelled.is-wished {
+  color: var(--accent);
+  border-color: var(--accent-wash-border);
+  background: var(--accent-wash);
+}
+
+/* Icon: pinned to the poster corner, revealed with the card like View Details. */
+.wishlist-btn-icon {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-pill);
+  background: rgba(18, 18, 18, 0.72);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  opacity: 0;
+  backdrop-filter: blur(2px);
+}
+
+.game-card:hover .wishlist-btn-icon,
+.game-card:focus-within .wishlist-btn-icon,
+.wishlist-btn-icon.is-wished {
+  opacity: 1;
+}
+
+.wishlist-btn-icon:hover {
+  color: var(--accent);
+  border-color: var(--accent-wash-border);
+}
+
+.wishlist-btn-icon.is-wished {
+  color: var(--accent);
+  border-color: var(--accent-wash-border);
+}
+
+@media (hover: none) {
+  .wishlist-btn-icon {
+    opacity: 1;
+  }
+}
+
+@keyframes heartPop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.3);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes heartRing {
+  from {
+    box-shadow: 0 0 0 0 var(--accent-wash-border);
+    opacity: 1;
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+    opacity: 0;
+  }
+}
+
+/* ============================================
+  PAGE ENTER
+  Keyed on the route in PageTransition, so every screen arrives the same way.
+  `backwards`, not `both`: a resting transform on this wrapper would become the
+  containing block for the admin modal's fixed overlay rendered inside it.
+  ============================================ */
+.page-enter {
+  animation: pageEnter var(--duration-base) var(--ease-out) backwards;
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ============================================
+  REDUCED MOTION
+  One rule for the whole app: everything collapses to its final frame.
+  ============================================ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Keep the static highlight on the active Quick Launch row. */
+  .quick-launch-item.is-filling {
+    background-size: 100% 100%;
+  }
+
+  .game-card:hover {
+    transform: none;
+  }
+}

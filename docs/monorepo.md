@@ -16,7 +16,7 @@ O repositório usa pnpm workspaces para aplicações e pacotes compartilhados, c
 
 ## Comandos
 
-Na raiz, `pnpm dev` inicia o site, `pnpm dev:forum` o fórum, `pnpm dev:store` a loja e `pnpm dev:mobile` o app móvel. `pnpm build`, `pnpm check`, `pnpm lint`, `pnpm typecheck` e `pnpm test:frontend` operam em todos os workspaces. Cada app gera localmente seus artefatos Paraglide a partir de `packages/i18n`; os arquivos gerados não são versionados.
+Na raiz, `pnpm dev` encerra primeiro os processos de desenvolvimento anteriores deste mesmo repositório e então usa o Turborepo para iniciar simultaneamente o site (`apps/web`), o fórum (`apps/forum`), a loja (`apps/loja`), o app móvel (`apps/mobile`) e a API Rust local via Wrangler (`backend`, porta 8787). O encerramento é limitado a processos cujo diretório de trabalho está dentro deste repositório; outros projetos não são afetados. Os comandos `pnpm dev:api`, `pnpm dev:forum`, `pnpm dev:store` e `pnpm dev:mobile` iniciam apenas o serviço correspondente e não fazem essa limpeza global. `pnpm build`, `pnpm check`, `pnpm lint`, `pnpm typecheck` e `pnpm test:frontend` operam em todos os workspaces. Cada app gera localmente seus artefatos Paraglide a partir de `packages/i18n`; os arquivos gerados não são versionados.
 
 ## Vercel e preview
 
