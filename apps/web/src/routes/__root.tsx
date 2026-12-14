@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   createRootRoute,
   HeadContent,
@@ -9,6 +9,7 @@ import {
 import { getLocale } from '../paraglide/runtime.js';
 import { m } from '../paraglide/messages.js';
 import { PrivacyConsent } from '../components/PrivacyConsent.js';
+import { installNativeAuth } from '@baudeberries/native-auth';
 import '../styles.css';
 
 export const Route = createRootRoute({
@@ -90,6 +91,7 @@ function RootDocument() {
       </head>
       <body>
         <QueryClientProvider client={queryClient}>
+          <NativeAuthBootstrap />
           <Outlet />
           <PrivacyConsent />
         </QueryClientProvider>
@@ -97,4 +99,18 @@ function RootDocument() {
       </body>
     </html>
   );
+}
+
+function NativeAuthBootstrap() {
+  const capacitorApp = import.meta.env.VITE_CAPACITOR_APP === 'site';
+
+  useEffect(() => {
+    if (!capacitorApp || typeof window === 'undefined') return undefined;
+    return installNativeAuth({
+      app: 'site',
+      apiUrl: import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql',
+    });
+  }, [capacitorApp]);
+
+  return null;
 }

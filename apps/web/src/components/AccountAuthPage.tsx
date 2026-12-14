@@ -25,6 +25,7 @@ const RETURN_TARGET_KEY = 'baudeberries-account-return-target';
 export function AccountAuthPage({ mode }: { mode: AuthMode }) {
   const queryClient = useQueryClient();
   const isRegister = mode === 'register';
+  const capacitorApp = import.meta.env.VITE_CAPACITOR_APP === 'site';
   const [origin, setOrigin] = useState('');
   const [returnTo, setReturnTo] = useState('');
   const [authStatus, setAuthStatus] = useState('');
@@ -88,9 +89,10 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
   );
   const apiPath = apiUrl.pathname.replace(/\/$/, '').replace(/\/graphql$/, '');
   const oauthParameters = new URLSearchParams({
-    returnTo: origin,
+    returnTo: capacitorApp ? 'https://www.baudeberries.com' : origin,
     returnPath: localizeHref('/login'),
   });
+  if (capacitorApp) oauthParameters.set('mobileApp', 'site');
   if (isRegister) {
     oauthParameters.set('ageConfirmed', '1');
     oauthParameters.set('termsVersion', TERMS_VERSION);
@@ -271,6 +273,12 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
                   confirmationBody: m.social_email_confirmation_body({
                     verificationUrl: '{verificationUrl}',
                   }),
+                  ...(capacitorApp
+                    ? {
+                        mobileApp: 'site' as const,
+                        returnTo: 'https://www.baudeberries.com',
+                      }
+                    : {}),
                 });
               }}
             >

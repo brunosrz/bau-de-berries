@@ -58,7 +58,7 @@ Analytics é opcional e exige `VITE_GA_MEASUREMENT_ID`; nunca grave IDs privados
 
 Ordene chaves de forma determinística com `pnpm i18n:sort`; valide com `pnpm i18n:check`. Compile mensagens com `pnpm i18n:compile` ou por meio de `pnpm typecheck`.
 
-O repositório usa pnpm workspaces e Turborepo. `pnpm dev` inicia todos os apps (`web`, `social`, `store`, `mobile`) e a API Rust local via Wrangler; o workspace `backend` fornece a tarefa `dev` do Worker. Os comandos de qualidade executados na raiz delegam tarefas aos workspaces.
+O repositório usa pnpm workspaces e Turborepo. `pnpm dev` inicia os apps web (`web`, `social`, `loja`) e a API Rust local via Wrangler; `mobile` e `loja-mobile` empacotam respectivamente `web` e `loja` com Capacitor e não têm frontend independente. Social permanece web; app React Native será tratado em PR próprio. O workspace `backend` fornece a tarefa `dev` do Worker. Os comandos de qualidade executados na raiz delegam tarefas aos workspaces.
 
 ## Qualidade
 

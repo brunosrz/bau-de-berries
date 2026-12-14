@@ -1,0 +1,27 @@
+{
+  "name": "@baudeberries/loja-mobile",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "capacitor:build": "pnpm --filter @baudeberries/store build:capacitor && cap sync",
+    "cap:sync": "pnpm run capacitor:build",
+    "cap:android": "cap open android",
+    "cap:ios": "cap open ios",
+    "assets:generate": "capacitor-assets generate --ios --android --iosProject ios/App --androidProject android --iconBackgroundColor '#09090b' --iconBackgroundColorDark '#09090b' --splashBackgroundColor '#09090b' --splashBackgroundColorDark '#09090b' --logoSplashScale 0.5",
+    "check": "prettier --check capacitor.config.ts tsconfig.json package.json README.md STORE_LISTING.md --ignore-path ../../.prettierignore",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/browser": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  }
+}

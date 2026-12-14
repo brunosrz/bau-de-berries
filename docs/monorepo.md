@@ -5,9 +5,11 @@ O repositório usa pnpm workspaces para aplicações e pacotes compartilhados, c
 ## Estrutura
 
 - `apps/web`: site institucional e painel da conta.
-- `apps/social`: rede social pública, publicada em `social.baudeberries.com`.
+- `apps/social`: rede social pública, publicada em `social.baudeberries.com`; sem Capacitor.
 - `apps/loja`: app independente publicado em `loja.baudeberries.com`.
-- `apps/mobile`: app Android/iOS local com CapacitorJS, integrado à API compartilhada.
+- `apps/mobile`: app Android/iOS Capacitor que empacota o frontend responsivo de `apps/web`.
+- `apps/loja-mobile`: app Android/iOS Capacitor que empacota o frontend de `apps/loja`.
+- O app React Native da Social ficará em PR próprio.
 - `packages/api-client`: cliente GraphQL/REST comum a todos os apps.
 - `packages/types`: contratos TypeScript gerados a partir do schema GraphQL da API Rust.
 - `packages/ui`: componentes React com Radix e Tailwind.
@@ -22,7 +24,7 @@ Todos os apps consultam a sessão na mesma API e usam o mesmo cookie seguro com 
 
 ## Comandos
 
-Na raiz, `pnpm dev` encerra primeiro os processos de desenvolvimento anteriores deste mesmo repositório e então usa o Turborepo para iniciar simultaneamente o site (`apps/web`), a rede social (`apps/social`), a loja (`apps/loja`), o app móvel (`apps/mobile`) e a API Rust local via Wrangler (`backend`, porta 8787). O encerramento é limitado a processos cujo diretório de trabalho está dentro deste repositório; outros projetos não são afetados. Os comandos `pnpm dev:api`, `pnpm dev:social`, `pnpm dev:store` e `pnpm dev:mobile` iniciam apenas o serviço correspondente e não fazem essa limpeza global. `pnpm build`, `pnpm check`, `pnpm lint`, `pnpm typecheck` e `pnpm test:frontend` operam em todos os workspaces. Cada app gera localmente seus artefatos Paraglide a partir de `packages/i18n`; os arquivos gerados não são versionados.
+Na raiz, `pnpm dev` encerra primeiro os processos de desenvolvimento anteriores deste mesmo repositório e inicia os apps web (`apps/web`, `apps/social` e `apps/loja`) e a API Rust local via Wrangler (`backend`, porta 8787). Os apps Capacitor não abrem servidores próprios: `pnpm dev:mobile` inicia `apps/web` e `pnpm dev:loja-mobile` inicia `apps/loja` para desenvolvimento no navegador. O encerramento automático é limitado a processos cujo diretório de trabalho está dentro deste repositório; outros projetos não são afetados. `pnpm build`, `pnpm check`, `pnpm lint`, `pnpm typecheck` e `pnpm test:frontend` operam em todos os workspaces.
 
 ## Vercel e preview
 
@@ -32,4 +34,4 @@ Configure três projetos Vercel no mesmo time e conecte-os ao repositório: site
 
 ## CapacitorJS
 
-`apps/mobile` contém os projetos nativos Android e iOS, gerados e sincronizados com Capacitor 9. Execute `pnpm mobile:sync` para compilar os assets locais e sincronizá-los com os dois projetos; `pnpm --filter @baudeberries/mobile cap:android` e `cap:ios` abrem os projetos nas ferramentas nativas. Node 24+ é necessário; Android requer Android Studio/SDK e iOS requer macOS com Xcode. O app carrega o bundle compilado localmente, não o site remoto de produção.
+`apps/mobile` e `apps/loja-mobile` são projetos Capacitor independentes. `pnpm mobile:sync` compila `apps/web` em SPA estática para `.output-capacitor/public` e sincroniza o bundle local com Android/iOS. `pnpm loja-mobile:sync` faz o mesmo usando `apps/loja`. Para abrir projetos nativos, use `pnpm --filter @baudeberries/mobile cap:android|cap:ios` ou `pnpm --filter @baudeberries/loja-mobile cap:android|cap:ios`. O build SSR usado pelos sites continua separado e inalterado. Social não tem Capacitor; seu app React Native será tratado em outro PR.

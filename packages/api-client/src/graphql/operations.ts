@@ -230,6 +230,8 @@ export async function registerEmailAccount(input: {
   confirmationSubject: string;
   confirmationBody: string;
   mobile?: boolean;
+  mobileApp?: 'site' | 'store';
+  returnTo?: string;
 }): Promise<{ localVerifyUrl: string | null }> {
   const response = await fetch(
     `${apiBase()}${apiPathPrefix()}/auth/email/register`,

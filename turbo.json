@@ -15,6 +15,7 @@
       "dependsOn": ["^build"],
       "outputs": [
         ".vercel/output/**",
+        ".output-capacitor/**",
         ".tanstack/**",
         "src/routeTree.gen.ts",
         "dist/**"

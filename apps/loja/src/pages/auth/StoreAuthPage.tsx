@@ -18,6 +18,7 @@ const RETURN_TARGET_KEY = "baudeberries-store-auth-return";
 
 export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
   const isRegister = mode === "register";
+  const capacitorApp = import.meta.env.VITE_CAPACITOR_APP === "store";
   const location = useLocation();
   const navigate = useNavigate();
   const { currentUser, isAuthenticated, isLoading, refreshCurrentUser } = useAuth();
@@ -39,6 +40,9 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
       : readSavedReturnTarget(window.location.origin);
     setReturnTo(target);
     if (requested) saveReturnTarget(target);
+    if (new URLSearchParams(window.location.search).get("auth") === "failed") {
+      setError(m.account_oauth_failed());
+    }
   }, []);
 
   useEffect(() => {
@@ -53,9 +57,10 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
     const apiUrl = new URL(import.meta.env.VITE_API_URL ?? "http://localhost:8787/graphql");
     const apiPrefix = apiUrl.pathname.replace(/\/$/, "").replace(/\/graphql$/, "");
     const params = new URLSearchParams({
-      returnTo: origin,
+      returnTo: capacitorApp ? "https://loja.baudeberries.com" : origin,
       returnPath: localizeHref(isRegister ? "/register" : "/login"),
     });
+    if (capacitorApp) params.set("mobileApp", "store");
     if (isRegister) {
       params.set("ageConfirmed", "1");
       params.set("termsVersion", TERMS_VERSION);
@@ -64,7 +69,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
       google: `${apiUrl.origin}${apiPrefix}/auth/google/start?${params}`,
       github: `${apiUrl.origin}${apiPrefix}/auth/github/start?${params}`,
     };
-  }, [ageConfirmed, isRegister, origin, termsAccepted]);
+  }, [ageConfirmed, capacitorApp, isRegister, origin, termsAccepted]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -103,6 +108,12 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
           confirmationBody: m.social_email_confirmation_body({
             verificationUrl: "{verificationUrl}",
           }),
+          ...(capacitorApp
+            ? {
+                mobileApp: "store" as const,
+                returnTo: "https://loja.baudeberries.com",
+              }
+            : {}),
         });
         setRegistrationSent(true);
       } else {

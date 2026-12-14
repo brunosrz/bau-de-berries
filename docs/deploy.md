@@ -24,7 +24,7 @@ O preview da rede social pode ser construído a partir de uma branch de PR que j
 
 ## Sessão compartilhada entre aplicativos
 
-O Worker emite o cookie `social_session` com `Domain=baudeberries.com`, `HttpOnly` e `Secure`; para apps nativos usa `SameSite=None`, e `Lax` nos fluxos web tradicionais. Apps próprios e o WebView Capacitor enviam o cookie à API com `credentials: include`; a autorização continua validada pela sessão persistida no D1. O logout revoga a sessão. As origens `capacitor://localhost` e `https://localhost` são permitidas explicitamente na API.
+O Worker emite o cookie `social_session` com `Domain=baudeberries.com`, `HttpOnly` e `Secure`; para apps nativos usa `SameSite=None`, e `Lax` nos fluxos web tradicionais. `apps/mobile` empacota `apps/web`; `apps/loja-mobile` empacota `apps/loja`. Ambos usam a mesma API e identidade do site. O fluxo OAuth retorna por schemes distintos (`baudeberries://` para o app principal e `baudeberries-store://` para o app da loja), e a sessão continua validada no servidor. Social não possui app Capacitor. As origens `capacitor://localhost` e `https://localhost` são permitidas explicitamente na API.
 
 Nos previews, a API usa o mesmo domínio de cookie com `Path=/pr-<id>` e `SameSite=None`; cada ID de PR fica isolado pelo caminho da rota. Os previews da Vercel em `vercel.app` não podem compartilhar cookies entre si nem com o domínio próprio; o navegador envia o cookie somente às requisições feitas ao host `api-preview.baudeberries.com`. O Worker local não define domínio de cookie.
 

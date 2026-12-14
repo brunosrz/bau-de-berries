@@ -10,6 +10,9 @@ import process from 'node:process';
 import { resolveSocialApiUrl } from '@baudeberries/api-client/deployment';
 
 export default defineConfig(({ mode }) => {
+  const capacitorBuild = mode === 'capacitor';
+  const appDirectory = fileURLToPath(new URL('.', import.meta.url));
+  const capacitorOutput = resolve(appDirectory, '.output-capacitor');
   const envDirectory = resolve(
     fileURLToPath(new URL('../../', import.meta.url)),
   );
@@ -42,6 +45,9 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_API_URL': JSON.stringify(apiUrl),
       'import.meta.env.VITE_SOCIAL_APP_ORIGIN':
         JSON.stringify(socialPreviewOrigin),
+      'import.meta.env.VITE_CAPACITOR_APP': JSON.stringify(
+        capacitorBuild ? 'site' : '',
+      ),
     },
     plugins: [
       paraglideVitePlugin({
@@ -51,8 +57,33 @@ export default defineConfig(({ mode }) => {
         outdir: './src/paraglide',
         strategy: ['url', 'cookie', 'baseLocale'],
       }),
-      tanstackStart({ srcDirectory: 'src' }),
-      nitro({ preset: 'vercel' }),
+      tanstackStart({
+        srcDirectory: 'src',
+        ...(capacitorBuild
+          ? {
+              spa: {
+                enabled: true,
+                prerender: { outputPath: '/index.html', crawlLinks: false },
+              },
+            }
+          : {}),
+      }),
+      nitro({
+        preset: capacitorBuild ? 'static' : 'vercel',
+        ...(capacitorBuild
+          ? { prerender: { routes: ['/'], crawlLinks: false } }
+          : {}),
+        ...(capacitorBuild
+          ? {
+              buildDir: resolve(appDirectory, 'node_modules/.nitro-capacitor'),
+              output: {
+                dir: capacitorOutput,
+                serverDir: resolve(capacitorOutput, 'server'),
+                publicDir: resolve(capacitorOutput, 'public'),
+              },
+            }
+          : {}),
+      }),
       tailwindcss(),
       react(),
     ],

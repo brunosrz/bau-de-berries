@@ -78,7 +78,7 @@ jobs:
         run: pnpm build
 
   mobile_android:
-    name: Build Capacitor Android app
+    name: Build Capacitor Android apps
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -101,13 +101,15 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-37.2 build-tools;37.0.0
-      - name: Install dependencies and build local app bundle
-        run: pnpm install --frozen-lockfile && pnpm --filter @baudeberries/mobile build && pnpm --filter @baudeberries/mobile cap:sync
-      - name: Assemble Android debug app
+      - name: Build local website and store bundles
+        run: pnpm install --frozen-lockfile && pnpm --filter @baudeberries/mobile capacitor:build && pnpm --filter @baudeberries/loja-mobile capacitor:build
+      - name: Assemble Android website app
         run: apps/mobile/android/gradlew --no-daemon --project-dir apps/mobile/android assembleDebug
+      - name: Assemble Android store app
+        run: apps/loja-mobile/android/gradlew --no-daemon --project-dir apps/loja-mobile/android assembleDebug
 
   mobile_ios:
-    name: Build Capacitor iOS app
+    name: Build Capacitor iOS apps
     runs-on: macos-15
     permissions:
       contents: read
@@ -123,10 +125,12 @@ jobs:
       - uses: pnpm/action-setup@v6.1.0
         with:
           version: 11.5.0
-      - name: Install dependencies and build local app bundle
-        run: pnpm install --frozen-lockfile && pnpm --filter @baudeberries/mobile build && pnpm --filter @baudeberries/mobile cap:sync
-      - name: Build iOS simulator app
+      - name: Build local website and store bundles
+        run: pnpm install --frozen-lockfile && pnpm --filter @baudeberries/mobile capacitor:build && pnpm --filter @baudeberries/loja-mobile capacitor:build
+      - name: Build website iOS simulator app
         run: xcodebuild -project apps/mobile/ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+      - name: Build store iOS simulator app
+        run: xcodebuild -project apps/loja-mobile/ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
 
   deploy_api_production:
     name: Deploy API to Cloudflare production

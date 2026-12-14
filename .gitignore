@@ -21,6 +21,8 @@ __pycache__/
 *.py[cod]
 .venv/
 apps/mobile/icons/
+apps/loja-mobile/icons/
+**/.output-capacitor/
 /.vercel/
 apps/web/.vercel/
 /backend/target/

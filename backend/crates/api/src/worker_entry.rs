@@ -217,6 +217,10 @@ struct EmailRegisterInput {
     age_confirmed: bool,
     #[serde(default)]
     mobile: bool,
+    #[serde(default)]
+    mobile_app: Option<String>,
+    #[serde(default)]
+    return_to: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -236,6 +240,7 @@ struct EmailVerificationRecord {
     email: String,
     return_origin: String,
     client_type: String,
+    mobile_app: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -521,6 +526,7 @@ struct OAuthStateRecord {
     return_origin: String,
     return_path: String,
     client_type: String,
+    mobile_app: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -956,6 +962,8 @@ struct OAuthStartQuery {
     #[serde(rename = "returnPath")]
     return_path: Option<String>,
     mobile: Option<String>,
+    #[serde(rename = "mobileApp")]
+    mobile_app: Option<String>,
 }
 
 async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Result<Response> {
@@ -984,6 +992,12 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     let Some(return_origin) = site_return_origin(env, query.return_to.as_deref()) else {
         return oauth_failure_redirect(env, None);
     };
+    let mobile_app = match query.mobile_app.as_deref() {
+        Some("site") => Some("site"),
+        Some("store") => Some("store"),
+        Some(_) => return oauth_failure_redirect(env, Some(&return_origin)),
+        None => None,
+    };
     let client_id_name = match provider {
         OAuthProvider::Google => "GOOGLE_OAUTH_CLIENT_ID",
         OAuthProvider::Github => "GITHUB_OAUTH_CLIENT_ID",
@@ -1011,14 +1025,17 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     let terms_version = worker::D1Type::Text(consent_version);
     let return_origin_value = worker::D1Type::Text(&return_origin);
     let return_path_value = worker::D1Type::Text(return_path);
-    let client_type = worker::D1Type::Text(if query.mobile.as_deref() == Some("1") {
-        "mobile"
-    } else {
-        "web"
-    });
+    let client_type = worker::D1Type::Text(
+        if mobile_app.is_some() || query.mobile.as_deref() == Some("1") {
+            "mobile"
+        } else {
+            "web"
+        },
+    );
+    let mobile_app = worker::D1Type::Text(mobile_app.unwrap_or(""));
     if database
-        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, return_origin, return_path, expires_at, client_type) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now', '+10 minutes'), ?7)")
-        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version, &return_origin_value, &return_path_value, &client_type])?
+        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, return_origin, return_path, expires_at, client_type, mobile_app) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now', '+10 minutes'), ?7, NULLIF(?8, ''))")
+        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version, &return_origin_value, &return_path_value, &client_type, &mobile_app])?
         .run()
         .await
         .is_err()
@@ -1087,7 +1104,7 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
     let state_record = match database
-        .prepare("SELECT provider, code_verifier, terms_version, return_origin, return_path, client_type FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
+        .prepare("SELECT provider, code_verifier, terms_version, return_origin, return_path, client_type, mobile_app FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash, &provider_name])?
         .first::<OAuthStateRecord>(None)
         .await
@@ -1153,8 +1170,9 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         {
             return oauth_failure_redirect(env, Some(&state_record.return_origin));
         }
+        let scheme = mobile_auth_scheme(state_record.mobile_app.as_deref());
         let mut redirect =
-            match worker::Url::parse(&format!("baudeberries://auth/callback?code={code}")) {
+            match worker::Url::parse(&format!("{scheme}://auth/callback?code={code}")) {
                 Ok(url) => url,
                 Err(_) => return Response::error("autenticação móvel indisponível", 503),
             };
@@ -1481,6 +1499,14 @@ fn site_return_origin(env: &Env, raw_origin: Option<&str>) -> Option<String> {
     )
 }
 
+fn mobile_auth_scheme(mobile_app: Option<&str>) -> &'static str {
+    if mobile_app == Some("store") {
+        "baudeberries-store"
+    } else {
+        "baudeberries"
+    }
+}
+
 fn session_cookie_same_site(env: &Env) -> &'static str {
     if session_cookie_domain(env).is_some() {
         return "None";
@@ -1627,8 +1653,21 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
             return api_cors_response(Response::error("invalid request", 400)?, origin.as_deref());
         }
     };
-    let return_origin = if input.mobile {
-        configured_base_url(env, "PUBLIC_SITE_URL").ok()
+    let mobile_app = match input.mobile_app.as_deref() {
+        Some("site") => Some("site"),
+        Some("store") => Some("store"),
+        Some(_) => {
+            return api_cors_response(
+                Response::error("invalid mobile app", 400)?,
+                origin.as_deref(),
+            );
+        }
+        None => None,
+    };
+    let is_mobile = input.mobile || mobile_app.is_some();
+    let return_origin = if is_mobile {
+        site_return_origin(env, input.return_to.as_deref())
+            .or_else(|| configured_base_url(env, "PUBLIC_SITE_URL").ok())
     } else {
         site_return_origin(env, origin.as_deref())
     };
@@ -1727,9 +1766,10 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
         .run()
         .await?;
     let return_origin_value = worker::D1Type::Text(&return_origin);
-    let client_type = worker::D1Type::Text(if input.mobile { "mobile" } else { "web" });
-    database.prepare("INSERT INTO forum_email_tokens (token_hash, email, display_name, return_origin, expires_at, client_type) VALUES (?1, ?2, ?3, ?4, datetime('now', '+15 minutes'), ?5)")
-        .bind_refs([&hash, &address, &name, &return_origin_value, &client_type])?.run().await?;
+    let client_type = worker::D1Type::Text(if is_mobile { "mobile" } else { "web" });
+    let mobile_app = worker::D1Type::Text(mobile_app.unwrap_or(""));
+    database.prepare("INSERT INTO forum_email_tokens (token_hash, email, display_name, return_origin, expires_at, client_type, mobile_app) VALUES (?1, ?2, ?3, ?4, datetime('now', '+15 minutes'), ?5, NULLIF(?6, ''))")
+        .bind_refs([&hash, &address, &name, &return_origin_value, &client_type, &mobile_app])?.run().await?;
     let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
     let mut verify_url = worker::Url::parse(&format!("{api_base}/auth/email/verify"))
         .map_err(|_| worker::Error::RustError("URL de confirmação inválida".to_owned()))?;
@@ -1930,7 +1970,7 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
     let database = env.d1("DB")?;
     let token_hash = hash_token(&token);
     let hash = worker::D1Type::Text(&token_hash);
-    let verification = database.prepare("SELECT email, return_origin, client_type FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
+    let verification = database.prepare("SELECT email, return_origin, client_type, mobile_app FROM forum_email_tokens WHERE token_hash = ?1 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash])?.first::<EmailVerificationRecord>(None).await?;
     let Some(verification) = verification else {
         return oauth_failure_redirect(env, requested_return_origin.as_deref());
@@ -1993,8 +2033,9 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
         {
             return oauth_failure_redirect(env, Some(&verification.return_origin));
         }
-        let target = worker::Url::parse(&format!("baudeberries://auth/callback?code={code}"))
-            .map_err(|_| {
+        let scheme = mobile_auth_scheme(verification.mobile_app.as_deref());
+        let target =
+            worker::Url::parse(&format!("{scheme}://auth/callback?code={code}")).map_err(|_| {
                 worker::Error::RustError("URL de autenticação móvel inválida".to_owned())
             })?;
         let mut response = redirect_response(&target)?;

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite dev --host 0.0.0.0",
     "build": "vite build",
+    "build:capacitor": "vite build --mode capacitor",
     "start": "node .output/server/index.mjs",
     "typecheck": "pnpm i18n:compile && tsc --noEmit",
     "lint": "oxlint --deny-warnings src vite.config.ts",
@@ -16,6 +17,7 @@
   "dependencies": {
     "@baudeberries/api-client": "workspace:*",
     "@baudeberries/i18n": "workspace:*",
+    "@baudeberries/native-auth": "workspace:*",
     "@baudeberries/types": "workspace:*",
     "@baudeberries/ui": "workspace:*",
     "@inlang/paraglide-js": "^3.5.1",
