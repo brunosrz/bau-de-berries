@@ -567,14 +567,6 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     } else {
         request_path
     };
-    // Keep old public post/media URLs working while all current clients use /social.
-    let path = if path == "/forum" {
-        "/social".to_owned()
-    } else if let Some(tail) = path.strip_prefix("/forum/") {
-        format!("/social/{tail}")
-    } else {
-        path
-    };
     if path == LOCAL_OPERATIONS_PATH {
         if !is_local(&env) {
             return Response::error("not found", 404);

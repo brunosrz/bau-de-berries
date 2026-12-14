@@ -63,11 +63,8 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 pub fn media_ids_in_markdown(value: &str) -> Result<Vec<String>, MediaMarkdownError> {
     let mut remainder = value;
     let mut ids = Vec::new();
-    while let Some((marker_index, marker)) = ["/social/media/", "/forum/media/"]
-        .iter()
-        .filter_map(|marker| remainder.find(marker).map(|index| (index, *marker)))
-        .min_by_key(|(index, _)| *index)
-    {
+    while let Some(marker_index) = remainder.find("/social/media/") {
+        let marker = "/social/media/";
         let after_marker = &remainder[marker_index + marker.len()..];
         if after_marker.len() < 36 {
             return Err(MediaMarkdownError::InvalidMediaId);
@@ -154,11 +151,11 @@ mod tests {
     }
 
     #[test]
-    fn extracts_media_ids_from_legacy_forum_urls() {
+    fn ignores_legacy_forum_media_urls() {
         let id = "00000000-0000-4000-8000-000000000001";
         assert_eq!(
             media_ids_in_markdown(&format!("![old](/forum/media/{id})")),
-            Ok(vec![id.to_owned()])
+            Ok(vec![])
         );
     }
 }

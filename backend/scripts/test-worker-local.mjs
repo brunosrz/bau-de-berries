@@ -281,13 +281,9 @@ async function main() {
       `Public social first page or profile fields failed: ${JSON.stringify(socialPage)}`,
     );
   }
-  const legacyForumPage = await fetch(`${baseUrl}/forum/posts?first=1`);
-  const legacyForumBody = await legacyForumPage.json();
-  if (
-    legacyForumPage.status !== 200 ||
-    legacyForumBody.nodes?.[0]?.id !== socialFirst.nodes[0].id
-  ) {
-    throw new Error('Legacy forum API path no longer aliases the social API');
+  const removedForumPage = await fetch(`${baseUrl}/forum/posts?first=1`);
+  if (removedForumPage.status !== 404) {
+    throw new Error('Removed /forum API path must return 404');
   }
   const searchResponse = await fetch(
     `${baseUrl}/social/posts?q=${encodeURIComponent('recente')}`,
