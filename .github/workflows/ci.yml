@@ -110,7 +110,7 @@ jobs:
 
   mobile_ios:
     name: Build Capacitor iOS apps
-    runs-on: macos-15
+    runs-on: macos-15-intel
     permissions:
       contents: read
     steps:
