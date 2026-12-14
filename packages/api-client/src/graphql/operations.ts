@@ -99,7 +99,7 @@ export type SocialMedia = {
   createdAt?: string;
 };
 
-export type SocialSession = {
+export type AccountSession = {
   account: {
     id: string;
     displayName: string;
@@ -131,17 +131,17 @@ export type SocialComment = {
 const apiEndpoint =
   import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql';
 
-export class SocialApiError extends Error {
+export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string | null,
   ) {
-    super(`Social API request failed with status ${status}`);
-    this.name = 'SocialApiError';
+    super(`API request failed with status ${status}`);
+    this.name = 'ApiError';
   }
 }
 
-async function socialApiError(response: Response): Promise<SocialApiError> {
+async function apiError(response: Response): Promise<ApiError> {
   let code: string | null = null;
   try {
     const value: unknown = await response.json();
@@ -156,7 +156,7 @@ async function socialApiError(response: Response): Promise<SocialApiError> {
   } catch {
     // Error bodies are intentionally not surfaced; only a stable code is used.
   }
-  return new SocialApiError(response.status, code);
+  return new ApiError(response.status, code);
 }
 
 export async function getSocialPosts(variables: {
@@ -168,7 +168,7 @@ export async function getSocialPosts(variables: {
   postType?: 'project' | 'insight' | 'question' | 'discussion';
 }): Promise<SocialPostsPage> {
   const url = new URL(apiEndpoint);
-  url.pathname = `${socialApiPathPrefix()}/social/posts`;
+  url.pathname = `${apiPathPrefix()}/social/posts`;
   url.searchParams.set('first', String(variables.first));
   if (variables.after) url.searchParams.set('after', variables.after);
   if (variables.search) url.searchParams.set('q', variables.search);
@@ -187,26 +187,23 @@ export async function getSocialPosts(variables: {
   return value;
 }
 
-export async function getSocialSession(): Promise<SocialSession> {
-  const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/auth/session`,
-    {
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-    },
-  );
+export async function getAccountSession(): Promise<AccountSession> {
+  const response = await fetch(`${apiBase()}${apiPathPrefix()}/auth/session`, {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
   if (!response.ok)
     throw new Error(`Session request failed: ${response.status}`);
   const value: unknown = await response.json();
-  if (!isSocialSession(value)) throw new Error('Invalid session response');
+  if (!isAccountSession(value)) throw new Error('Invalid session response');
   return value;
 }
 
-export async function startLocalSocialSession(
+export async function startLocalAccountSession(
   account: 'alice' | 'bob',
-): Promise<SocialSession> {
+): Promise<AccountSession> {
   const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/__local/test-session`,
+    `${apiBase()}${apiPathPrefix()}/__local/test-session`,
     {
       method: 'POST',
       credentials: 'include',
@@ -219,11 +216,11 @@ export async function startLocalSocialSession(
   );
   if (!response.ok) throw new Error(`Local session failed: ${response.status}`);
   const value: unknown = await response.json();
-  if (!isSocialSession(value)) throw new Error('Invalid session response');
+  if (!isAccountSession(value)) throw new Error('Invalid session response');
   return value;
 }
 
-export async function registerEmailSocialAccount(input: {
+export async function registerEmailAccount(input: {
   email: string;
   password: string;
   displayName: string;
@@ -235,7 +232,7 @@ export async function registerEmailSocialAccount(input: {
   mobile?: boolean;
 }): Promise<{ localVerifyUrl: string | null }> {
   const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/auth/email/register`,
+    `${apiBase()}${apiPathPrefix()}/auth/email/register`,
     {
       method: 'POST',
       credentials: 'include',
@@ -246,7 +243,7 @@ export async function registerEmailSocialAccount(input: {
       body: JSON.stringify(input),
     },
   );
-  if (!response.ok) throw await socialApiError(response);
+  if (!response.ok) throw await apiError(response);
   const value: unknown = await response.json();
   if (
     !value ||
@@ -260,12 +257,12 @@ export async function registerEmailSocialAccount(input: {
   return { localVerifyUrl: value.localVerifyUrl };
 }
 
-export async function loginEmailSocialAccount(input: {
+export async function loginEmailAccount(input: {
   email: string;
   password: string;
-}): Promise<SocialSession> {
+}): Promise<AccountSession> {
   const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/auth/email/login`,
+    `${apiBase()}${apiPathPrefix()}/auth/email/login`,
     {
       method: 'POST',
       credentials: 'include',
@@ -276,19 +273,19 @@ export async function loginEmailSocialAccount(input: {
       body: JSON.stringify(input),
     },
   );
-  if (!response.ok) throw await socialApiError(response);
+  if (!response.ok) throw await apiError(response);
   const value: unknown = await response.json();
-  if (!isSocialSession(value) || !value.account || !value.csrfToken) {
+  if (!isAccountSession(value) || !value.account || !value.csrfToken) {
     throw new Error('Invalid email login response');
   }
   return value;
 }
 
-export async function exchangeMobileOAuthCode(
+export async function exchangeMobileAccountOAuthCode(
   code: string,
-): Promise<SocialSession> {
+): Promise<AccountSession> {
   const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/auth/mobile/exchange`,
+    `${apiBase()}${apiPathPrefix()}/auth/mobile/exchange`,
     {
       method: 'POST',
       credentials: 'include',
@@ -299,9 +296,9 @@ export async function exchangeMobileOAuthCode(
       body: JSON.stringify({ code }),
     },
   );
-  if (!response.ok) throw await socialApiError(response);
+  if (!response.ok) throw await apiError(response);
   const value: unknown = await response.json();
-  if (!isSocialSession(value) || !value.account || !value.csrfToken) {
+  if (!isAccountSession(value) || !value.account || !value.csrfToken) {
     throw new Error('Invalid mobile authentication response');
   }
   return value;
@@ -326,16 +323,14 @@ export async function searchSocial(query: string): Promise<{
   posts: SocialPostsPage;
   people: SocialAccount[];
 }> {
-  const url = new URL(
-    `${socialApiBase()}${socialApiPathPrefix()}/social/search`,
-  );
+  const url = new URL(`${apiBase()}${apiPathPrefix()}/social/search`);
   url.searchParams.set('q', query);
   url.searchParams.set('first', '20');
   const response = await fetch(url, {
     credentials: 'include',
     headers: { Accept: 'application/json' },
   });
-  if (!response.ok) throw await socialApiError(response);
+  if (!response.ok) throw await apiError(response);
   const value: unknown = await response.json();
   if (!isSocialSearch(value)) throw new Error('Invalid search response');
   return value;
@@ -346,10 +341,10 @@ export async function getSocialProfile(handle: string): Promise<{
   posts: SocialPostsPage;
 }> {
   const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/social/profiles/${encodeURIComponent(handle)}`,
+    `${apiBase()}${apiPathPrefix()}/social/profiles/${encodeURIComponent(handle)}`,
     { credentials: 'include', headers: { Accept: 'application/json' } },
   );
-  if (!response.ok) throw await socialApiError(response);
+  if (!response.ok) throw await apiError(response);
   const value: unknown = await response.json();
   if (!isSocialProfileResponse(value))
     throw new Error('Invalid profile response');
@@ -363,7 +358,7 @@ export async function getSocialProfileConnections(
   after?: string,
 ): Promise<SocialConnectionsPage> {
   const url = new URL(
-    `${socialApiBase()}${socialApiPathPrefix()}/social/profiles/${encodeURIComponent(handle)}/${section}`,
+    `${apiBase()}${apiPathPrefix()}/social/profiles/${encodeURIComponent(handle)}/${section}`,
   );
   url.searchParams.set('first', String(first));
   if (after) url.searchParams.set('after', after);
@@ -371,7 +366,7 @@ export async function getSocialProfileConnections(
     credentials: 'include',
     headers: { Accept: 'application/json' },
   });
-  if (!response.ok) throw await socialApiError(response);
+  if (!response.ok) throw await apiError(response);
   const value: unknown = await response.json();
   if (!isSocialConnectionsPage(value))
     throw new Error('Invalid profile connections response');
@@ -383,9 +378,7 @@ export async function getSocialNotifications(
   after?: string,
   filter: 'all' | 'unread' | 'history' = 'all',
 ): Promise<SocialNotifications> {
-  const url = new URL(
-    `${socialApiBase()}${socialApiPathPrefix()}/social/notifications`,
-  );
+  const url = new URL(`${apiBase()}${apiPathPrefix()}/social/notifications`);
   url.searchParams.set('first', String(first));
   url.searchParams.set('filter', filter);
   if (after) url.searchParams.set('after', after);
@@ -393,7 +386,7 @@ export async function getSocialNotifications(
     credentials: 'include',
     headers: { Accept: 'application/json' },
   });
-  if (!response.ok) throw await socialApiError(response);
+  if (!response.ok) throw await apiError(response);
   const value: unknown = await response.json();
   if (!isSocialNotifications(value))
     throw new Error('Invalid notifications response');
@@ -402,10 +395,10 @@ export async function getSocialNotifications(
 
 export async function getSocialNotificationPreferences(): Promise<SocialNotificationPreferences> {
   const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/social/notifications/preferences`,
+    `${apiBase()}${apiPathPrefix()}/social/notifications/preferences`,
     { credentials: 'include', headers: { Accept: 'application/json' } },
   );
-  if (!response.ok) throw await socialApiError(response);
+  if (!response.ok) throw await apiError(response);
   const value: unknown = await response.json();
   if (!isSocialNotificationPreferences(value))
     throw new Error('Invalid notification preferences response');
@@ -487,13 +480,13 @@ export async function deleteSocialPost(
 
 export async function getSiteAccounts(): Promise<SiteAccount[]> {
   const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/site/admin/accounts`,
+    `${apiBase()}${apiPathPrefix()}/site/admin/accounts`,
     {
       credentials: 'include',
       headers: { Accept: 'application/json' },
     },
   );
-  if (!response.ok) throw await socialApiError(response);
+  if (!response.ok) throw await apiError(response);
   const value: unknown = await response.json();
   if (!Array.isArray(value) || !value.every(isSiteAccount))
     throw new Error('Invalid site account list');
@@ -527,13 +520,10 @@ export async function updateSiteAccountRoles(
 }
 
 export async function getSocialMedia(): Promise<SocialMedia[]> {
-  const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/social/media`,
-    {
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-    },
-  );
+  const response = await fetch(`${apiBase()}${apiPathPrefix()}/social/media`, {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
   if (!response.ok) throw new Error(`Media library failed: ${response.status}`);
   const value: unknown = await response.json();
   if (
@@ -569,15 +559,12 @@ export async function uploadSocialMedia(
 ): Promise<SocialMedia> {
   const formData = new FormData();
   formData.set('file', file, file.name);
-  const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/social/media`,
-    {
-      method: 'POST',
-      credentials: 'include',
-      headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
-      body: formData,
-    },
-  );
+  const response = await fetch(`${apiBase()}${apiPathPrefix()}/social/media`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
+    body: formData,
+  });
   if (!response.ok) throw new Error(`Image upload failed: ${response.status}`);
   const value: unknown = await response.json();
   if (
@@ -605,7 +592,7 @@ export async function getSocialComments(
   postId: string,
 ): Promise<SocialComment[]> {
   const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/social/posts/${encodeURIComponent(postId)}/comments`,
+    `${apiBase()}${apiPathPrefix()}/social/posts/${encodeURIComponent(postId)}/comments`,
     { credentials: 'include', headers: { Accept: 'application/json' } },
   );
   if (!response.ok)
@@ -643,15 +630,12 @@ export async function reportSocialPost(
   return value.id;
 }
 
-export async function logoutSocialSession(csrfToken: string): Promise<void> {
-  const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}/auth/logout`,
-    {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-CSRF-Token': csrfToken },
-    },
-  );
+export async function logoutAccountSession(csrfToken: string): Promise<void> {
+  const response = await fetch(`${apiBase()}${apiPathPrefix()}/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'X-CSRF-Token': csrfToken },
+  });
   if (!response.ok) throw new Error(`Logout failed: ${response.status}`);
 }
 
@@ -664,14 +648,14 @@ export async function updateSocialProfile(
     websiteUrl?: string;
   },
   csrfToken: string,
-): Promise<SocialSession> {
+): Promise<AccountSession> {
   const value = await socialRequest(
     '/auth/account',
     'PATCH',
     csrfToken,
     profile,
   );
-  if (!isSocialSession(value)) throw new Error('Invalid profile response');
+  if (!isAccountSession(value)) throw new Error('Invalid profile response');
   return value;
 }
 
@@ -689,18 +673,15 @@ async function socialRequest(
   csrfToken: string,
   body?: object,
 ): Promise<unknown> {
-  const response = await fetch(
-    `${socialApiBase()}${socialApiPathPrefix()}${path}`,
-    {
-      method,
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRF-Token': csrfToken,
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
+  const response = await fetch(`${apiBase()}${apiPathPrefix()}${path}`, {
+    method,
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
     },
-  );
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
   const responseText = await response.text();
   const value: unknown = responseText ? JSON.parse(responseText) : null;
   if (!response.ok) {
@@ -710,11 +691,11 @@ async function socialRequest(
   return value;
 }
 
-function socialApiBase(): string {
+function apiBase(): string {
   return new URL(apiEndpoint).origin;
 }
 
-function socialApiPathPrefix(): string {
+function apiPathPrefix(): string {
   const pathname = new URL(apiEndpoint).pathname.replace(/\/$/, '');
   return pathname.endsWith('/graphql') ? pathname.slice(0, -8) : pathname;
 }
@@ -855,9 +836,9 @@ function isSocialNotificationPreferences(
   );
 }
 
-function isSocialSession(value: unknown): value is SocialSession {
+function isAccountSession(value: unknown): value is AccountSession {
   if (!value || typeof value !== 'object') return false;
-  const session = value as Partial<SocialSession>;
+  const session = value as Partial<AccountSession>;
   const account = session.account;
   return (
     (account === null ||

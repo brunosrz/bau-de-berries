@@ -5,12 +5,12 @@ import { useEffect, useState } from 'react';
 import { SiteHeader } from '../components/SiteHeader.js';
 import {
   deleteSiteAccount,
-  getSocialSession,
+  getAccountSession,
   getSiteAccounts,
-  logoutSocialSession,
+  logoutAccountSession,
   updateSocialProfile,
   updateSiteAccountRoles,
-  type SocialSession,
+  type AccountSession,
   type SiteRole,
 } from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
@@ -23,7 +23,7 @@ export const Route = createFileRoute('/dashboard')({
     // A browser route guard avoids showing even the account shell to guests.
     // The API still authorizes every protected operation independently.
     if (typeof window === 'undefined') return;
-    const session = await getSocialSession().catch(() => null);
+    const session = await getAccountSession().catch(() => null);
     if (!session?.account?.active)
       throw redirect({ to: '/login', search: { returnTo: '/dashboard' } });
   },
@@ -41,8 +41,8 @@ function DashboardPage() {
   const [location, setLocation] = useState('');
   const [locationSaved, setLocationSaved] = useState(false);
   const session = useQuery({
-    queryKey: ['social-session'],
-    queryFn: getSocialSession,
+    queryKey: ['account-session'],
+    queryFn: getAccountSession,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
@@ -69,9 +69,9 @@ function DashboardPage() {
     retry: false,
   });
   const logout = useMutation({
-    mutationFn: (token: string) => logoutSocialSession(token),
+    mutationFn: (token: string) => logoutAccountSession(token),
     onSuccess: () => {
-      queryClient.setQueryData<SocialSession>(['social-session'], {
+      queryClient.setQueryData<AccountSession>(['account-session'], {
         account: null,
         csrfToken: null,
       });
@@ -82,7 +82,7 @@ function DashboardPage() {
     mutationFn: ({ name, token }: { name: string; token: string }) =>
       updateSocialProfile({ displayName: name }, token),
     onSuccess: (value) => {
-      queryClient.setQueryData(['social-session'], value);
+      queryClient.setQueryData(['account-session'], value);
     },
   });
   const updateRoles = useMutation({
@@ -102,7 +102,7 @@ function DashboardPage() {
       }));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['site-accounts'] }),
-        queryClient.invalidateQueries({ queryKey: ['social-session'] }),
+        queryClient.invalidateQueries({ queryKey: ['account-session'] }),
       ]);
     },
   });
@@ -112,7 +112,7 @@ function DashboardPage() {
     onSuccess: async (_result, variables) => {
       queryClient.removeQueries({ queryKey: ['site-accounts'] });
       if (account?.id === variables.accountId) {
-        queryClient.setQueryData<SocialSession>(['social-session'], {
+        queryClient.setQueryData<AccountSession>(['account-session'], {
           account: null,
           csrfToken: null,
         });

@@ -3,7 +3,7 @@ import { Menu, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
-import { getSocialSession } from '@baudeberries/api-client/graphql';
+import { getAccountSession } from '@baudeberries/api-client/graphql';
 import { getSocialAppOrigin } from '../lib/app-origins.js';
 
 type SitePath =
@@ -34,8 +34,8 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
   const loginHref = `${localizeHref('/login')}?returnTo=${encodeURIComponent(socialHomeUrl)}`;
   const registerHref = `${localizeHref('/register')}?returnTo=${encodeURIComponent(socialHomeUrl)}`;
   const session = useQuery({
-    queryKey: ['social-session'],
-    queryFn: getSocialSession,
+    queryKey: ['account-session'],
+    queryFn: getAccountSession,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,

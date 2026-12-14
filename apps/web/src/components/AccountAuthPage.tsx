@@ -3,13 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Eye, EyeOff } from 'lucide-react';
 import {
-  SocialApiError,
-  getSocialSession,
-  loginEmailSocialAccount,
-  registerEmailSocialAccount,
-  startLocalSocialSession,
+  ApiError,
+  getAccountSession,
+  loginEmailAccount,
+  registerEmailAccount,
+  startLocalAccountSession,
 } from '@baudeberries/api-client/graphql';
-import type { SocialSession } from '@baudeberries/api-client/graphql';
+import type { AccountSession } from '@baudeberries/api-client/graphql';
 import { SiteHeader } from './SiteHeader.js';
 import { m } from '../paraglide/messages.js';
 import { localizeHref } from '../paraglide/runtime.js';
@@ -54,29 +54,29 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
   }, []);
 
   const session = useQuery({
-    queryKey: ['social-session'],
-    queryFn: getSocialSession,
+    queryKey: ['account-session'],
+    queryFn: getAccountSession,
     staleTime: 0,
     refetchOnMount: 'always',
     retry: false,
   });
   const account = session.data?.account?.active ? session.data.account : null;
   const login = useMutation({
-    mutationFn: loginEmailSocialAccount,
+    mutationFn: loginEmailAccount,
     onSuccess: (value) => {
-      queryClient.setQueryData<SocialSession>(['social-session'], value);
+      queryClient.setQueryData<AccountSession>(['account-session'], value);
       goToReturnTarget(returnTo);
     },
   });
   const register = useMutation({
-    mutationFn: registerEmailSocialAccount,
+    mutationFn: registerEmailAccount,
     onMutate: () => setRegistrationSent(false),
     onSuccess: () => setRegistrationSent(true),
   });
   const localLogin = useMutation({
-    mutationFn: (user: 'alice' | 'bob') => startLocalSocialSession(user),
+    mutationFn: (user: 'alice' | 'bob') => startLocalAccountSession(user),
     onSuccess: (value) => {
-      queryClient.setQueryData<SocialSession>(['social-session'], value);
+      queryClient.setQueryData<AccountSession>(['account-session'], value);
       goToReturnTarget(returnTo);
     },
   });
@@ -119,7 +119,7 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
             role="alert"
             className="mt-5 rounded-xl border border-rose-200/20 p-4 text-sm text-rose-100"
           >
-            {m.social_oauth_failed()}
+            {m.account_oauth_failed()}
           </p>
         ) : null}
 
@@ -488,7 +488,7 @@ function loadReturnTarget(origin: string): string {
 }
 
 function describeAuthError(error: unknown): string {
-  if (error instanceof SocialApiError) {
+  if (error instanceof ApiError) {
     if (error.code === 'TERMS_REQUIRED') return m.social_email_terms_error();
     if (error.code === 'AGE_CONFIRMATION_REQUIRED')
       return m.social_age_required();

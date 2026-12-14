@@ -118,7 +118,7 @@ mod tests {
     use super::{hash_password, normalize_email, verify_password};
 
     #[test]
-    fn email_login_normalizes_valid_addresses_and_rejects_malformed_input() {
+    fn account_login_normalizes_valid_addresses_and_rejects_malformed_input() {
         assert_eq!(
             normalize_email(" Alice+social@Example.com ").as_deref(),
             Some("alice+social@example.com")

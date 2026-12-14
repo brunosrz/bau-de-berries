@@ -1,9 +1,9 @@
+use crate::account_auth::{hash_password, normalize_email, verify_password};
 use crate::authorization::{
     self, AccountAttributes, Action as AuthorizationAction, MediaAttributes, Permission,
     PostAttributes, SiteRole, SubjectAttributes,
 };
 use crate::origin_is_allowed;
-use crate::social_auth::{hash_password, normalize_email, verify_password};
 use crate::{
     confirmation_email_html, is_valid_oauth_return_path, resend_confirmation_payload,
     resend_request_succeeded, validate_site_return_origin,
@@ -20,7 +20,8 @@ const SOCIAL_POSTS_PATH: &str = "/social/posts";
 const SOCIAL_MEDIA_PATH: &str = "/social/media";
 const AUTH_SESSION_PATH: &str = "/auth/session";
 const LOCAL_TEST_SESSION_PATH: &str = "/__local/test-session";
-// Keep the deployed cookie identifier while the app moves from forum to social.
+// Shared account session used by the site, social app, store, and mobile app.
+// Keep the historical cookie name so existing sessions remain valid.
 const AUTH_COOKIE: &str = "forum_session";
 const SESSION_SECONDS: usize = 2_592_000;
 const MAX_SOCIAL_WRITE_BYTES: usize = 16 * 1024;
@@ -474,7 +475,7 @@ struct SocialExpiredMediaRecord {
 }
 
 #[derive(Serialize)]
-struct SocialApiError {
+struct ApiErrorBody {
     error: &'static str,
     code: &'static str,
 }
@@ -3982,7 +3983,7 @@ pub(super) fn api_error(
     code: &'static str,
     message: &'static str,
 ) -> Result<Response> {
-    let mut response = Response::from_json(&SocialApiError {
+    let mut response = Response::from_json(&ApiErrorBody {
         error: message,
         code,
     })?

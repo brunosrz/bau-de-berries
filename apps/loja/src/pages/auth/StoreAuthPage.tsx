@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import {
-  SocialApiError,
-  loginEmailSocialAccount,
-  registerEmailSocialAccount,
+  ApiError,
+  loginEmailAccount,
+  registerEmailAccount,
 } from "@baudeberries/api-client/graphql";
 import { m } from "../../paraglide/messages.js";
 import { localizeHref } from "../../paraglide/runtime.js";
@@ -92,7 +92,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
     setIsSubmitting(true);
     try {
       if (isRegister) {
-        await registerEmailSocialAccount({
+        await registerEmailAccount({
           email,
           password,
           displayName: String(data.get("displayName") ?? "").trim(),
@@ -106,7 +106,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
         });
         setRegistrationSent(true);
       } else {
-        await loginEmailSocialAccount({ email, password });
+        await loginEmailAccount({ email, password });
         await refreshCurrentUser();
         clearSavedReturnTarget();
         navigate(destinationFor(returnTo), { replace: true });
@@ -156,7 +156,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
 
           {authStatus === "failed" ? (
             <p className="auth-error" role="alert">
-              {m.social_oauth_failed()}
+              {m.account_oauth_failed()}
             </p>
           ) : null}
 
@@ -365,7 +365,7 @@ function clearSavedReturnTarget() {
 }
 
 function authErrorMessage(error: unknown): string {
-  if (error instanceof SocialApiError) {
+  if (error instanceof ApiError) {
     if (error.code === "INVALID_CREDENTIALS" || error.status === 401)
       return m.social_email_invalid_credentials();
     if (error.code === "EMAIL_DELIVERY_UNAVAILABLE") return m.social_email_delivery_error();

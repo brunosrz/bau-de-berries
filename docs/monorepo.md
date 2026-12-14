@@ -8,11 +8,17 @@ O repositório usa pnpm workspaces para aplicações e pacotes compartilhados, c
 - `apps/social`: rede social pública, publicada em `social.baudeberries.com`.
 - `apps/loja`: app independente publicado em `loja.baudeberries.com`.
 - `apps/mobile`: app Android/iOS local com CapacitorJS, integrado à API compartilhada.
-- `packages/api-client`: cliente GraphQL/REST comum aos apps web e rede social.
+- `packages/api-client`: cliente GraphQL/REST comum a todos os apps.
 - `packages/types`: contratos TypeScript gerados a partir do schema GraphQL da API Rust.
 - `packages/ui`: componentes React com Radix e Tailwind.
 - `packages/i18n`: fontes Paraglide e traduções pt/en compartilhadas.
 - `backend`: API Rust, schema GraphQL e migrations D1 compartilhados.
+
+## Conta e autenticação compartilhadas
+
+Existe uma única conta Baú de Berries para o site, a rede social, a loja e o app móvel. Credenciais, OAuth, confirmação de e-mail, identidade da conta e autorização usam a API Rust e o banco compartilhados; cada app pode manter sua própria tela de entrada, mas não cria uma conta independente. As rotas `/login` e `/register` da rede social encaminham para as páginas de conta do site principal e retornam ao app de origem após a autenticação. A loja pode apresentar seu próprio formulário de login, conectado às mesmas rotas de autenticação da API.
+
+Todos os apps consultam a sessão na mesma API e usam o mesmo cookie seguro com domínio `.baudeberries.com`. O valor legado do cookie é `forum_session` para preservar sessões existentes; isso não representa uma sessão exclusiva do fórum/social. Os nomes de tabelas `forum_accounts` e `forum_sessions` também são identificadores históricos das migrations, não bancos ou contas isolados por app.
 
 ## Comandos
 

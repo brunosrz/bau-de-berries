@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-query';
 import {
   getSocialProfileConnections,
-  getSocialSession,
+  getAccountSession,
   setSocialRelationship,
 } from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
@@ -20,8 +20,8 @@ export function SocialConnections({
 }) {
   const client = useQueryClient();
   const session = useQuery({
-    queryKey: ['social-session'],
-    queryFn: getSocialSession,
+    queryKey: ['account-session'],
+    queryFn: getAccountSession,
   });
   const connections = useInfiniteQuery({
     queryKey: ['social-profile-connections', handle, section],

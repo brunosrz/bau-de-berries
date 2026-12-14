@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   getSocialProfile,
-  getSocialSession,
+  getAccountSession,
   setSocialRelationship,
 } from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
@@ -19,8 +19,8 @@ function SocialProfilePage() {
     null,
   );
   const session = useQuery({
-    queryKey: ['social-session'],
-    queryFn: getSocialSession,
+    queryKey: ['account-session'],
+    queryFn: getAccountSession,
   });
   const profile = useQuery({
     queryKey: ['social-profile', handle],

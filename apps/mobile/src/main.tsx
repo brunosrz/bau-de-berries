@@ -27,25 +27,25 @@ import {
 } from 'lucide-react';
 import {
   createSocialPost,
-  exchangeMobileOAuthCode,
+  exchangeMobileAccountOAuthCode,
   getSocialNotifications,
   getSocialNotificationPreferences,
   getSocialProfileConnections,
   getSocialProfile,
   getSocialPosts,
-  getSocialSession,
-  loginEmailSocialAccount,
-  logoutSocialSession,
+  getAccountSession,
+  loginEmailAccount,
+  logoutAccountSession,
   markSocialNotification,
   markAllSocialNotificationsRead,
-  registerEmailSocialAccount,
+  registerEmailAccount,
   searchSocial,
   setSocialRelationship,
   setSocialPostInteraction,
   updateSocialNotificationPreferences,
   uploadSocialMedia,
   type SocialNotificationPreferences,
-  type SocialSession,
+  type AccountSession,
 } from '@baudeberries/api-client/graphql';
 import { getLocale, setLocale } from './paraglide/runtime.js';
 import { m } from './paraglide/messages.js';
@@ -77,8 +77,8 @@ function MobileApp() {
     'followers' | 'following'
   >('followers');
   const session = useQuery({
-    queryKey: ['social-session'],
-    queryFn: getSocialSession,
+    queryKey: ['account-session'],
+    queryFn: getAccountSession,
   });
   const feed = useQuery({
     queryKey: ['mobile-feed'],
@@ -132,12 +132,12 @@ function MobileApp() {
   });
   const login = useMutation({
     mutationFn: (data: FormData) =>
-      loginEmailSocialAccount({
+      loginEmailAccount({
         email: String(data.get('email') ?? ''),
         password: String(data.get('password') ?? ''),
       }),
     onSuccess: (value) => {
-      client.setQueryData<SocialSession>(['social-session'], value);
+      client.setQueryData<AccountSession>(['account-session'], value);
       setShowLogin(false);
       setError(null);
     },
@@ -145,7 +145,7 @@ function MobileApp() {
   });
   const register = useMutation({
     mutationFn: (data: FormData) =>
-      registerEmailSocialAccount({
+      registerEmailAccount({
         email: String(data.get('email') ?? ''),
         password: String(data.get('password') ?? ''),
         displayName: String(data.get('displayName') ?? ''),
@@ -191,9 +191,9 @@ function MobileApp() {
     onError: () => setError(m.social_load_error()),
   });
   const logout = useMutation({
-    mutationFn: () => logoutSocialSession(session.data?.csrfToken ?? ''),
+    mutationFn: () => logoutAccountSession(session.data?.csrfToken ?? ''),
     onSuccess: () =>
-      client.setQueryData<SocialSession>(['social-session'], {
+      client.setQueryData<AccountSession>(['account-session'], {
         account: null,
         csrfToken: null,
       }),
@@ -203,9 +203,9 @@ function MobileApp() {
     const acceptCallback = (url: string) => {
       const code = getMobileAuthCode(url);
       if (code) {
-        void exchangeMobileOAuthCode(code)
+        void exchangeMobileAccountOAuthCode(code)
           .then((value) => {
-            client.setQueryData<SocialSession>(['social-session'], value);
+            client.setQueryData<AccountSession>(['account-session'], value);
             setShowLogin(false);
           })
           .catch(() => setError(m.social_email_unexpected_error()));

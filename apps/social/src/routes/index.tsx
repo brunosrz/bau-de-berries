@@ -19,7 +19,7 @@ import {
   deleteSocialPost,
   getSocialComments,
   getSocialPosts,
-  getSocialSession,
+  getAccountSession,
   reportSocialPost,
   searchSocial,
   getSocialNotifications,
@@ -31,7 +31,7 @@ import {
   setSocialPostInteraction,
   type SocialMedia,
   type SocialNotificationPreferences,
-  type SocialSession,
+  type AccountSession,
 } from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
 import { getLocale } from '../paraglide/runtime.js';
@@ -126,8 +126,8 @@ function SocialPage() {
       lastPage.pageInfo.hasNextPage ? lastPage.pageInfo.endCursor : undefined,
   });
   const session = useQuery({
-    queryKey: ['social-session'],
-    queryFn: getSocialSession,
+    queryKey: ['account-session'],
+    queryFn: getAccountSession,
   });
   const publish = useMutation({
     mutationFn: ({
@@ -938,7 +938,7 @@ function SocialConversation({
   csrfToken,
 }: {
   postId: string;
-  account: SocialSession['account'];
+  account: AccountSession['account'];
   csrfToken: string | null;
 }) {
   const queryClient = useQueryClient();

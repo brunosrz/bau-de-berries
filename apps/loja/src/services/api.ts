@@ -1,4 +1,4 @@
-import { getSocialSession } from "@baudeberries/api-client/graphql";
+import { getAccountSession } from "@baudeberries/api-client/graphql";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8787/graphql";
 
@@ -41,7 +41,7 @@ async function request<T>(
     headers.set(key, value);
   }
   if (method !== "GET") {
-    const session = await getSocialSession();
+    const session = await getAccountSession();
     if (session.csrfToken) headers.set("X-CSRF-Token", session.csrfToken);
   }
 
