@@ -2,26 +2,26 @@ import { useMutation } from '@tanstack/react-query';
 import { useRef, useState, type DragEvent } from 'react';
 import { m } from '../paraglide/messages.js';
 import {
-  uploadForumMedia,
-  type ForumMedia,
+  uploadSocialMedia,
+  type SocialMedia,
 } from '@baudeberries/api-client/graphql';
 
-type ForumMediaPickerProps = {
+type SocialMediaPickerProps = {
   csrfToken: string;
-  onInsert: (media: ForumMedia) => void;
+  onInsert: (media: SocialMedia) => void;
 };
 
 const ACCEPTED_IMAGE_TYPES = 'image/png,image/jpeg,image/webp,image/avif';
 
-export function ForumMediaPicker({
+export function SocialMediaPicker({
   csrfToken,
   onInsert,
-}: ForumMediaPickerProps) {
+}: SocialMediaPickerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [uploadFailed, setUploadFailed] = useState(false);
   const upload = useMutation({
-    mutationFn: (file: File) => uploadForumMedia(file, csrfToken),
+    mutationFn: (file: File) => uploadSocialMedia(file, csrfToken),
   });
 
   async function handleFiles(files: FileList | File[] | null) {
@@ -47,7 +47,7 @@ export function ForumMediaPicker({
 
   return (
     <section
-      aria-labelledby="forum-media-title"
+      aria-labelledby="social-media-title"
       className="mt-5 rounded-2xl border border-white/10 bg-black/15 p-4"
       onDragEnter={(event) => {
         event.preventDefault();
@@ -64,13 +64,13 @@ export function ForumMediaPicker({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3
-            id="forum-media-title"
+            id="social-media-title"
             className="text-sm font-semibold text-white"
           >
-            {m.forum_media_title()}
+            {m.social_media_title()}
           </h3>
           <p className="mt-1 text-xs leading-5 text-white/50">
-            {m.forum_media_limits()}
+            {m.social_media_limits()}
           </p>
         </div>
         <button
@@ -80,8 +80,8 @@ export function ForumMediaPicker({
           className="min-h-10 rounded-full border border-white/20 px-4 text-xs font-semibold text-white transition hover:border-sky-200/60 disabled:opacity-50"
         >
           {upload.isPending
-            ? m.forum_media_uploading()
-            : m.forum_media_select()}
+            ? m.social_media_uploading()
+            : m.social_media_select()}
         </button>
         <input
           ref={fileInputRef}
@@ -90,21 +90,21 @@ export function ForumMediaPicker({
           multiple
           className="sr-only"
           onChange={(event) => void handleFiles(event.currentTarget.files)}
-          aria-label={m.forum_media_select()}
+          aria-label={m.social_media_select()}
         />
       </div>
       <div
         className={`mt-3 rounded-xl border border-dashed p-4 text-center text-xs transition ${isDragging ? 'border-sky-200 bg-sky-200/10 text-sky-100' : 'border-white/15 text-white/45'}`}
       >
-        {m.forum_media_drop()}
+        {m.social_media_drop()}
       </div>
       {uploadFailed ? (
         <p className="mt-3 text-xs text-rose-200" role="alert">
-          {m.forum_media_error()}
+          {m.social_media_error()}
         </p>
       ) : null}
       <p className="mt-3 text-[11px] leading-5 text-white/40">
-        {m.forum_media_publication_notice()}
+        {m.social_media_publication_notice()}
       </p>
     </section>
   );

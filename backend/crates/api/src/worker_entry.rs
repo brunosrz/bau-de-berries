@@ -2,8 +2,8 @@ use crate::authorization::{
     self, AccountAttributes, Action as AuthorizationAction, MediaAttributes, Permission,
     PostAttributes, SiteRole, SubjectAttributes,
 };
-use crate::forum_auth::{hash_password, normalize_email, verify_password};
 use crate::origin_is_allowed;
+use crate::social_auth::{hash_password, normalize_email, verify_password};
 use crate::{
     confirmation_email_html, is_valid_oauth_return_path, resend_confirmation_payload,
     resend_request_succeeded, validate_site_return_origin,
@@ -16,14 +16,15 @@ use std::collections::HashSet;
 use worker::{Context, Env, Method, Request, Response, Result};
 
 const GRAPHQL_PATH: &str = "/graphql";
-const FORUM_POSTS_PATH: &str = "/forum/posts";
-const FORUM_MEDIA_PATH: &str = "/forum/media";
+const SOCIAL_POSTS_PATH: &str = "/social/posts";
+const SOCIAL_MEDIA_PATH: &str = "/social/media";
 const AUTH_SESSION_PATH: &str = "/auth/session";
 const LOCAL_TEST_SESSION_PATH: &str = "/__local/test-session";
+// Keep the deployed cookie identifier while the app moves from forum to social.
 const AUTH_COOKIE: &str = "forum_session";
 const SESSION_SECONDS: usize = 2_592_000;
-const MAX_FORUM_WRITE_BYTES: usize = 16 * 1024;
-const MAX_FORUM_MEDIA_BYTES: usize = 5 * 1024 * 1024;
+const MAX_SOCIAL_WRITE_BYTES: usize = 16 * 1024;
+const MAX_SOCIAL_MEDIA_BYTES: usize = 5 * 1024 * 1024;
 const LOCAL_BINDINGS_PATH: &str = "/__local/bindings";
 const LOCAL_OPERATIONS_PATH: &str = "/__local/operations";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
@@ -43,7 +44,7 @@ struct PublicError {
 }
 
 #[derive(Deserialize)]
-struct ForumQuery {
+struct SocialQuery {
     first: Option<i32>,
     after: Option<String>,
     q: Option<String>,
@@ -55,7 +56,7 @@ struct ForumQuery {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all(serialize = "camelCase", deserialize = "snake_case"))]
-struct ForumPostRecord {
+struct SocialPostRecord {
     id: String,
     author_account_id: Option<String>,
     title: String,
@@ -68,27 +69,27 @@ struct ForumPostRecord {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumPostsPage {
-    nodes: Vec<ForumPostRecord>,
-    page_info: ForumPageInfo,
+struct SocialPostsPage {
+    nodes: Vec<SocialPostRecord>,
+    page_info: SocialPageInfo,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumNotificationPageInfo {
+struct SocialNotificationPageInfo {
     has_next_page: bool,
     end_cursor: Option<String>,
 }
 
 #[derive(Serialize)]
-struct ForumPageError {
+struct SocialPageError {
     error: &'static str,
     code: &'static str,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumProfileRecord {
+struct SocialProfileRecord {
     id: String,
     handle: String,
     display_name: String,
@@ -104,14 +105,14 @@ struct ForumProfileRecord {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumProfileResponse {
-    profile: ForumProfileRecord,
-    posts: ForumPostsPage,
+struct SocialProfileResponse {
+    profile: SocialProfileRecord,
+    posts: SocialPostsPage,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumSocialAccountRecord {
+struct SocialAccountRecord {
     id: String,
     handle: String,
     display_name: String,
@@ -121,51 +122,51 @@ struct ForumSocialAccountRecord {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumSearchResponse {
-    posts: ForumPostsPage,
-    people: Vec<ForumSocialAccountRecord>,
+struct SocialSearchResponse {
+    posts: SocialPostsPage,
+    people: Vec<SocialAccountRecord>,
 }
 
 #[derive(Deserialize)]
-struct ForumReactionInput {
+struct SocialReactionInput {
     reaction: String,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumNotificationRecord {
+struct SocialNotificationRecord {
     id: String,
     kind: String,
     created_at: String,
     read_at: Option<String>,
-    actor: Option<ForumSocialAccountRecord>,
+    actor: Option<SocialAccountRecord>,
     post_id: Option<String>,
     comment_id: Option<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumNotificationsResponse {
-    nodes: Vec<ForumNotificationRecord>,
+struct SocialNotificationsResponse {
+    nodes: Vec<SocialNotificationRecord>,
     unread_count: i64,
-    page_info: ForumNotificationPageInfo,
+    page_info: SocialNotificationPageInfo,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumPageInfo {
+struct SocialPageInfo {
     has_next_page: bool,
     end_cursor: Option<String>,
 }
 
 #[derive(Deserialize)]
-struct ForumNotificationReadInput {
+struct SocialNotificationReadInput {
     read: bool,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumNotificationPreferencesInput {
+struct SocialNotificationPreferencesInput {
     follows_enabled: bool,
     comments_enabled: bool,
     reactions_enabled: bool,
@@ -415,7 +416,7 @@ struct CreatedId {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all(serialize = "camelCase", deserialize = "snake_case"))]
-struct ForumCommentRecord {
+struct SocialCommentRecord {
     id: String,
     post_id: String,
     body_markdown: String,
@@ -426,7 +427,7 @@ struct ForumCommentRecord {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumMediaRecord {
+struct SocialMediaRecord {
     id: String,
     original_name: String,
     content_type: String,
@@ -437,7 +438,7 @@ struct ForumMediaRecord {
 }
 
 #[derive(Deserialize)]
-struct ForumMediaListRecord {
+struct SocialMediaListRecord {
     id: String,
     original_name: String,
     content_type: String,
@@ -448,7 +449,7 @@ struct ForumMediaListRecord {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ForumMediaUploadResponse {
+struct SocialMediaUploadResponse {
     id: String,
     original_name: String,
     content_type: String,
@@ -458,7 +459,7 @@ struct ForumMediaUploadResponse {
 }
 
 #[derive(Deserialize)]
-struct ForumMediaObjectRecord {
+struct SocialMediaObjectRecord {
     owner_account_id: String,
     object_key: String,
     content_type: String,
@@ -467,13 +468,13 @@ struct ForumMediaObjectRecord {
 }
 
 #[derive(Deserialize)]
-struct ForumExpiredMediaRecord {
+struct SocialExpiredMediaRecord {
     id: String,
     object_key: String,
 }
 
 #[derive(Serialize)]
-struct ForumApiError {
+struct SocialApiError {
     error: &'static str,
     code: &'static str,
 }
@@ -559,6 +560,14 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     } else {
         request_path
     };
+    // Keep old public post/media URLs working while all current clients use /social.
+    let path = if path == "/forum" {
+        "/social".to_owned()
+    } else if let Some(tail) = path.strip_prefix("/forum/") {
+        format!("/social/{tail}")
+    } else {
+        path
+    };
     if path == LOCAL_OPERATIONS_PATH {
         if !is_local(&env) {
             return Response::error("not found", 404);
@@ -620,46 +629,46 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if let Some(response) = store::handle(&mut request, &env, &path).await? {
         return Ok(response);
     }
-    if path == FORUM_MEDIA_PATH {
+    if path == SOCIAL_MEDIA_PATH {
         return match request.method() {
-            Method::Get => handle_list_forum_media(request, &env).await,
-            Method::Post | Method::Options => handle_upload_forum_media(request, &env).await,
+            Method::Get => handle_list_social_media(request, &env).await,
+            Method::Post | Method::Options => handle_upload_social_media(request, &env).await,
             _ => Response::error("method not allowed", 405),
         };
     }
-    if let Some(media_id) = path.strip_prefix("/forum/media/") {
+    if let Some(media_id) = path.strip_prefix("/social/media/") {
         if !media_id.is_empty() && !media_id.contains('/') {
-            return handle_get_forum_media(request, &env, media_id).await;
+            return handle_get_social_media(request, &env, media_id).await;
         }
     }
-    if path == FORUM_POSTS_PATH && request.method() == Method::Post {
+    if path == SOCIAL_POSTS_PATH && request.method() == Method::Post {
         return handle_create_post(request, &env).await;
     }
-    if path == "/forum/search" {
-        return handle_forum_search(request, &env).await;
+    if path == "/social/search" {
+        return handle_social_search(request, &env).await;
     }
-    if let Some((handle, section)) = parse_forum_profile_path(&path) {
-        return handle_forum_profile(request, &env, &handle, section).await;
+    if let Some((handle, section)) = parse_social_profile_path(&path) {
+        return handle_social_profile(request, &env, &handle, section).await;
     }
-    if path == "/forum/notifications" || path.starts_with("/forum/notifications/") {
-        return handle_forum_notifications(request, &env, &path).await;
+    if path == "/social/notifications" || path.starts_with("/social/notifications/") {
+        return handle_social_notifications(request, &env, &path).await;
     }
-    if let Some((account_id, relationship)) = parse_forum_relationship_path(&path) {
-        return handle_forum_relationship(request, &env, &account_id, relationship).await;
+    if let Some((account_id, relationship)) = parse_social_relationship_path(&path) {
+        return handle_social_relationship(request, &env, &account_id, relationship).await;
     }
-    if let Some((post_id, action)) = parse_forum_social_post_path(&path) {
-        return handle_forum_post_interaction(request, &env, &post_id, action).await;
+    if let Some((post_id, action)) = parse_social_social_post_path(&path) {
+        return handle_social_post_interaction(request, &env, &post_id, action).await;
     }
     if path == "/site/admin/accounts" || path.starts_with("/site/admin/accounts/") {
         return handle_site_admin_accounts(request, &env, &path).await;
     }
-    if let Some(post_id) = parse_forum_post_path(&path) {
+    if let Some(post_id) = parse_social_post_path(&path) {
         return match request.method() {
             Method::Delete | Method::Options => handle_delete_post(request, &env, &post_id).await,
             _ => Response::error("method not allowed", 405),
         };
     }
-    if let Some((post_id, action)) = parse_forum_subresource_path(&path) {
+    if let Some((post_id, action)) = parse_social_subresource_path(&path) {
         return match action {
             "comments" if request.method() == Method::Get => {
                 handle_list_comments(request, &env, &post_id).await
@@ -679,7 +688,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             _ => Response::error("method not allowed", 405),
         };
     }
-    if path == FORUM_POSTS_PATH {
+    if path == SOCIAL_POSTS_PATH {
         let allowed_origins = env
             .var("ALLOWED_ORIGINS")
             .map(|value| value.to_string())
@@ -709,11 +718,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
                 origin.as_deref(),
             );
         }
-        let query = match request.query::<ForumQuery>() {
+        let query = match request.query::<SocialQuery>() {
             Ok(query) => query,
             Err(_) => {
                 return response_with_cors(
-                    Response::from_json(&ForumPageError {
+                    Response::from_json(&SocialPageError {
                         error: "parâmetros inválidos",
                         code: "INVALID_PAGINATION",
                     })?
@@ -727,14 +736,14 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             .ok()
             .flatten()
             .map(|user| user.account.id);
-        let mut response = match load_forum_posts(&env, query, viewer_id.as_deref()).await {
+        let mut response = match load_social_posts(&env, query, viewer_id.as_deref()).await {
             Ok(page) => Response::from_json(&page)?,
-            Err(ForumLoadError::InvalidPagination) => Response::from_json(&ForumPageError {
+            Err(SocialLoadError::InvalidPagination) => Response::from_json(&SocialPageError {
                 error: "parâmetros de paginação inválidos",
                 code: "INVALID_PAGINATION",
             })?
             .with_status(400),
-            Err(ForumLoadError::Storage) => Response::from_json(&PublicError {
+            Err(SocialLoadError::Storage) => Response::from_json(&PublicError {
                 error: "não foi possível carregar as publicações",
             })?
             .with_status(500),
@@ -859,8 +868,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     Ok(response)
 }
 
-fn parse_forum_subresource_path(path: &str) -> Option<(String, &'static str)> {
-    let tail = path.strip_prefix("/forum/posts/")?;
+fn parse_social_subresource_path(path: &str) -> Option<(String, &'static str)> {
+    let tail = path.strip_prefix("/social/posts/")?;
     let mut parts = tail.split('/');
     let id = parts.next()?;
     let action = parts.next()?;
@@ -875,8 +884,8 @@ fn parse_forum_subresource_path(path: &str) -> Option<(String, &'static str)> {
     Some((id.to_owned(), action))
 }
 
-fn parse_forum_profile_path(path: &str) -> Option<(String, Option<&'static str>)> {
-    let tail = path.strip_prefix("/forum/profiles/")?;
+fn parse_social_profile_path(path: &str) -> Option<(String, Option<&'static str>)> {
+    let tail = path.strip_prefix("/social/profiles/")?;
     let mut parts = tail.split('/');
     let handle = parts.next()?;
     if handle.is_empty()
@@ -896,8 +905,8 @@ fn parse_forum_profile_path(path: &str) -> Option<(String, Option<&'static str>)
     parts.next().is_none().then(|| (handle.to_owned(), section))
 }
 
-fn parse_forum_relationship_path(path: &str) -> Option<(String, &'static str)> {
-    let tail = path.strip_prefix("/forum/accounts/")?;
+fn parse_social_relationship_path(path: &str) -> Option<(String, &'static str)> {
+    let tail = path.strip_prefix("/social/accounts/")?;
     let mut parts = tail.split('/');
     let account_id = parts.next()?;
     let relationship = parts.next()?;
@@ -913,8 +922,8 @@ fn parse_forum_relationship_path(path: &str) -> Option<(String, &'static str)> {
     Some((account_id.to_owned(), relationship))
 }
 
-fn parse_forum_social_post_path(path: &str) -> Option<(String, &'static str)> {
-    let tail = path.strip_prefix("/forum/posts/")?;
+fn parse_social_social_post_path(path: &str) -> Option<(String, &'static str)> {
+    let tail = path.strip_prefix("/social/posts/")?;
     let mut parts = tail.split('/');
     let post_id = parts.next()?;
     let action = parts.next()?;
@@ -930,8 +939,8 @@ fn parse_forum_social_post_path(path: &str) -> Option<(String, &'static str)> {
     Some((post_id.to_owned(), action))
 }
 
-fn parse_forum_post_path(path: &str) -> Option<String> {
-    let id = path.strip_prefix("/forum/posts/")?;
+fn parse_social_post_path(path: &str) -> Option<String> {
+    let id = path.strip_prefix("/social/posts/")?;
     (uuid::Uuid::parse_str(id).ok()?.to_string() == id).then(|| id.to_owned())
 }
 
@@ -1333,7 +1342,7 @@ async fn exchange_oauth_code(
         OAuthProvider::Google => ("https://openidconnect.googleapis.com/v1/userinfo", None),
         OAuthProvider::Github => (
             "https://api.github.com/user",
-            Some("BaudeDeBerriesForum/1.0"),
+            Some("BaudeDeBerriesSocial/1.0"),
         ),
     };
     let profile_headers = worker::Headers::new();
@@ -2439,7 +2448,7 @@ async fn handle_update_account_profile(mut request: Request, env: &Env) -> Resul
     }
     let website_url = match input.website_url {
         Some(value) if value.trim().is_empty() => Some(None),
-        Some(value) => match crate::forum_domain::validate_project_url(value.trim()) {
+        Some(value) => match crate::social_domain::validate_project_url(value.trim()) {
             Ok(()) => Some(Some(value.trim().to_owned())),
             Err(_) => {
                 return api_error(
@@ -2547,7 +2556,7 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
         );
     }
     let body = request.bytes().await?;
-    if body.len() > MAX_FORUM_WRITE_BYTES {
+    if body.len() > MAX_SOCIAL_WRITE_BYTES {
         return api_error(
             origin.as_deref(),
             413,
@@ -2566,7 +2575,7 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
             );
         }
     };
-    use crate::forum_domain::{validate_markdown, validate_project_url, validate_title};
+    use crate::social_domain::{validate_markdown, validate_project_url, validate_title};
     if validate_title(&input.title).is_err()
         || validate_markdown(&input.body_markdown, 10_000).is_err()
         || !["project", "insight", "question", "discussion"].contains(&input.post_type.as_str())
@@ -2604,14 +2613,14 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
             );
         }
     };
-    let media_ids = match crate::forum_media::media_ids_in_markdown(&input.body_markdown) {
+    let media_ids = match crate::social_media::media_ids_in_markdown(&input.body_markdown) {
         Ok(ids) => ids,
         Err(_) => {
             return api_error(
                 origin.as_deref(),
                 400,
                 "INVALID_MEDIA_URL",
-                "o link de uma imagem do fórum é inválido",
+                "o link de uma imagem da rede social é inválido",
             );
         }
     };
@@ -2751,7 +2760,7 @@ async fn handle_delete_post(request: Request, env: &Env, post_id: &str) -> Resul
         );
     }
     for media_id in
-        crate::forum_media::media_ids_in_markdown(&post.body_markdown).unwrap_or_default()
+        crate::social_media::media_ids_in_markdown(&post.body_markdown).unwrap_or_default()
     {
         let media = worker::D1Type::Text(&media_id);
         database
@@ -2911,7 +2920,7 @@ async fn handle_site_admin_accounts(
                 .bind_refs([&target_id])?
                 .all()
                 .await?
-                .results::<ForumMediaKey>()?;
+                .results::<SocialMediaKey>()?;
             let cleanup_target = worker::D1Type::Text(target);
             let deletion_guard = worker::D1Type::Text(target);
             database.batch(vec![
@@ -3082,11 +3091,11 @@ struct UpdateAccountRolesInput {
 }
 
 #[derive(Deserialize)]
-struct ForumMediaKey {
+struct SocialMediaKey {
     object_key: String,
 }
 
-async fn handle_list_forum_media(request: Request, env: &Env) -> Result<Response> {
+async fn handle_list_social_media(request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if origin.is_some() && !request_origin_allowed(origin.as_deref(), env) {
         return api_error(
@@ -3133,12 +3142,12 @@ async fn handle_list_forum_media(request: Request, env: &Env) -> Result<Response
         .bind_refs([&owner])?
         .all()
         .await?
-        .results::<ForumMediaListRecord>()?;
+        .results::<SocialMediaListRecord>()?;
     let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
-    let media: Vec<ForumMediaRecord> = rows
+    let media: Vec<SocialMediaRecord> = rows
         .into_iter()
-        .map(|record| ForumMediaRecord {
-            url: format!("{api_base}{FORUM_MEDIA_PATH}/{}", record.id),
+        .map(|record| SocialMediaRecord {
+            url: format!("{api_base}{SOCIAL_MEDIA_PATH}/{}", record.id),
             id: record.id,
             original_name: record.original_name,
             content_type: record.content_type,
@@ -3153,7 +3162,7 @@ async fn handle_list_forum_media(request: Request, env: &Env) -> Result<Response
     Ok(response)
 }
 
-async fn handle_upload_forum_media(mut request: Request, env: &Env) -> Result<Response> {
+async fn handle_upload_social_media(mut request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !request_origin_allowed(origin.as_deref(), env) {
         return api_error(
@@ -3194,7 +3203,7 @@ async fn handle_upload_forum_media(mut request: Request, env: &Env) -> Result<Re
             "o envio precisa informar o tamanho do arquivo",
         );
     };
-    if content_length > MAX_FORUM_MEDIA_BYTES + 64 * 1024 {
+    if content_length > MAX_SOCIAL_MEDIA_BYTES + 64 * 1024 {
         return api_error(
             origin.as_deref(),
             413,
@@ -3258,7 +3267,7 @@ async fn handle_upload_forum_media(mut request: Request, env: &Env) -> Result<Re
             );
         }
     };
-    if file.size() == 0 || file.size() > MAX_FORUM_MEDIA_BYTES {
+    if file.size() == 0 || file.size() > MAX_SOCIAL_MEDIA_BYTES {
         return api_error(
             origin.as_deref(),
             413,
@@ -3268,7 +3277,7 @@ async fn handle_upload_forum_media(mut request: Request, env: &Env) -> Result<Re
     }
     let declared_content_type = file.type_().to_ascii_lowercase();
     let bytes = file.bytes().await?;
-    if bytes.is_empty() || bytes.len() > MAX_FORUM_MEDIA_BYTES {
+    if bytes.is_empty() || bytes.len() > MAX_SOCIAL_MEDIA_BYTES {
         return api_error(
             origin.as_deref(),
             413,
@@ -3276,7 +3285,7 @@ async fn handle_upload_forum_media(mut request: Request, env: &Env) -> Result<Re
             "a imagem deve ter entre 1 byte e 5 MiB",
         );
     }
-    let Some(format) = crate::forum_media::detect_image_format(&bytes) else {
+    let Some(format) = crate::social_media::detect_image_format(&bytes) else {
         return api_error(
             origin.as_deref(),
             415,
@@ -3294,13 +3303,13 @@ async fn handle_upload_forum_media(mut request: Request, env: &Env) -> Result<Re
     }
     let id = uuid::Uuid::new_v4().to_string();
     let object_key = format!(
-        "forum-media/{}/{}.{}",
+        "social-media/{}/{}.{}",
         user.account.id, id, format.extension
     );
-    let original_name = crate::forum_media::safe_original_name(&file.name());
+    let original_name = crate::social_media::safe_original_name(&file.name());
     let digest = Sha256::digest(&bytes);
     let checksum = digest.to_vec();
-    let sha256 = crate::forum_media::sha256_hex(&bytes);
+    let sha256 = crate::social_media::sha256_hex(&bytes);
     let byte_size_value = bytes.len();
     let database = env.d1("DB")?;
     let bucket = env.bucket("OBJECTS")?;
@@ -3349,20 +3358,20 @@ async fn handle_upload_forum_media(mut request: Request, env: &Env) -> Result<Re
         );
     }
     let api_base = configured_base_url(env, "PUBLIC_API_URL")?;
-    let mut response = Response::from_json(&ForumMediaUploadResponse {
+    let mut response = Response::from_json(&SocialMediaUploadResponse {
         id: id.clone(),
         original_name,
         content_type: format.content_type.to_owned(),
         byte_size: byte_size_value,
         sha256,
-        url: format!("{api_base}{FORUM_MEDIA_PATH}/{id}"),
+        url: format!("{api_base}{SOCIAL_MEDIA_PATH}/{id}"),
     })?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
 
-async fn handle_get_forum_media(request: Request, env: &Env, media_id: &str) -> Result<Response> {
+async fn handle_get_social_media(request: Request, env: &Env, media_id: &str) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if request.method() == Method::Options {
         if origin.is_some() && !request_origin_allowed(origin.as_deref(), env) {
@@ -3394,7 +3403,7 @@ async fn handle_get_forum_media(request: Request, env: &Env, media_id: &str) -> 
     let database = env.d1("DB")?;
     let id = worker::D1Type::Text(media_id);
     let record = database.prepare("SELECT owner_account_id, object_key, content_type, sha256, published_at FROM forum_media WHERE id = ?1")
-        .bind_refs([&id])?.first::<ForumMediaObjectRecord>(None).await?;
+        .bind_refs([&id])?.first::<SocialMediaObjectRecord>(None).await?;
     let Some(record) = record else {
         return api_error(
             origin.as_deref(),
@@ -3480,7 +3489,7 @@ async fn handle_list_comments(request: Request, env: &Env, post_id: &str) -> Res
             "limite de requisições excedido",
         );
     }
-    let Some(posts) = load_forum_posts_by_id(env, post_id).await? else {
+    let Some(posts) = load_social_posts_by_id(env, post_id).await? else {
         return api_error(
             origin.as_deref(),
             404,
@@ -3507,7 +3516,7 @@ async fn handle_list_comments(request: Request, env: &Env, post_id: &str) -> Res
         .bind_refs([&post, &status])?
         .all()
         .await;
-    let comments = match result.and_then(|result| result.results::<ForumCommentRecord>()) {
+    let comments = match result.and_then(|result| result.results::<SocialCommentRecord>()) {
         Ok(comments) => comments,
         Err(_) => {
             return api_error(
@@ -3574,7 +3583,7 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
         return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
     }
     let body = request.bytes().await?;
-    if body.len() > MAX_FORUM_WRITE_BYTES {
+    if body.len() > MAX_SOCIAL_WRITE_BYTES {
         return api_error(
             origin.as_deref(),
             413,
@@ -3593,7 +3602,7 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
             );
         }
     };
-    if crate::forum_domain::validate_markdown(&input.body_markdown, 5000).is_err() {
+    if crate::social_domain::validate_markdown(&input.body_markdown, 5000).is_err() {
         return api_error(
             origin.as_deref(),
             400,
@@ -3601,7 +3610,7 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
             "comentário vazio ou acima do limite",
         );
     }
-    let Some(_) = load_forum_posts_by_id(env, post_id).await? else {
+    let Some(_) = load_social_posts_by_id(env, post_id).await? else {
         return api_error(
             origin.as_deref(),
             404,
@@ -3749,7 +3758,7 @@ async fn handle_create_report(mut request: Request, env: &Env, post_id: &str) ->
         Ok(input) => input,
         Err(_) => return api_error(origin.as_deref(), 400, "INVALID_INPUT", "denúncia inválida"),
     };
-    if crate::forum_domain::validate_report_reason(&input.reason).is_err() {
+    if crate::social_domain::validate_report_reason(&input.reason).is_err() {
         return api_error(
             origin.as_deref(),
             400,
@@ -3757,7 +3766,7 @@ async fn handle_create_report(mut request: Request, env: &Env, post_id: &str) ->
             "explique o motivo da denúncia em 5 a 1000 caracteres",
         );
     }
-    let Some(_) = load_forum_posts_by_id(env, post_id).await? else {
+    let Some(_) = load_social_posts_by_id(env, post_id).await? else {
         return api_error(
             origin.as_deref(),
             404,
@@ -3796,7 +3805,7 @@ async fn handle_create_report(mut request: Request, env: &Env, post_id: &str) ->
     Ok(response)
 }
 
-async fn load_forum_posts_by_id(env: &Env, post_id: &str) -> Result<Option<String>> {
+async fn load_social_posts_by_id(env: &Env, post_id: &str) -> Result<Option<String>> {
     let database = env.d1("DB")?;
     let id = worker::D1Type::Text(post_id);
     let status = worker::D1Type::Text("published");
@@ -3973,7 +3982,7 @@ pub(super) fn api_error(
     code: &'static str,
     message: &'static str,
 ) -> Result<Response> {
-    let mut response = Response::from_json(&ForumApiError {
+    let mut response = Response::from_json(&SocialApiError {
         error: message,
         code,
     })?
@@ -3983,13 +3992,13 @@ pub(super) fn api_error(
     Ok(response)
 }
 
-enum ForumLoadError {
+enum SocialLoadError {
     InvalidPagination,
     Storage,
 }
 
 #[derive(Deserialize)]
-struct ForumProfileRow {
+struct SocialProfileRow {
     id: String,
     handle: String,
     display_name: String,
@@ -4004,7 +4013,7 @@ struct ForumProfileRow {
 }
 
 #[derive(Deserialize)]
-struct ForumSocialAccountRow {
+struct SocialAccountRow {
     id: String,
     handle: String,
     display_name: String,
@@ -4013,7 +4022,7 @@ struct ForumSocialAccountRow {
 }
 
 #[derive(Deserialize)]
-struct ForumNotificationRow {
+struct SocialNotificationRow {
     id: String,
     kind: String,
     created_at: String,
@@ -4026,7 +4035,7 @@ struct ForumNotificationRow {
     comment_id: Option<String>,
 }
 
-async fn handle_forum_search(request: Request, env: &Env) -> Result<Response> {
+async fn handle_social_search(request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !request_origin_allowed(origin.as_deref(), env) {
         return api_error(
@@ -4047,7 +4056,7 @@ async fn handle_forum_search(request: Request, env: &Env) -> Result<Response> {
             "método não permitido",
         );
     }
-    let query = match request.query::<ForumQuery>() {
+    let query = match request.query::<SocialQuery>() {
         Ok(query) => query,
         Err(_) => return api_error(origin.as_deref(), 400, "INVALID_QUERY", "busca inválida"),
     };
@@ -4060,9 +4069,9 @@ async fn handle_forum_search(request: Request, env: &Env) -> Result<Response> {
             "use entre 2 e 100 caracteres",
         );
     }
-    let posts = match load_forum_posts(
+    let posts = match load_social_posts(
         env,
-        ForumQuery {
+        SocialQuery {
             q: Some(term.to_owned()),
             ..query
         },
@@ -4071,7 +4080,7 @@ async fn handle_forum_search(request: Request, env: &Env) -> Result<Response> {
     .await
     {
         Ok(posts) => posts,
-        Err(ForumLoadError::InvalidPagination) => {
+        Err(SocialLoadError::InvalidPagination) => {
             return api_error(
                 origin.as_deref(),
                 400,
@@ -4079,7 +4088,7 @@ async fn handle_forum_search(request: Request, env: &Env) -> Result<Response> {
                 "busca ou paginação inválida",
             );
         }
-        Err(ForumLoadError::Storage) => {
+        Err(SocialLoadError::Storage) => {
             return api_error(
                 origin.as_deref(),
                 500,
@@ -4104,15 +4113,15 @@ async fn handle_forum_search(request: Request, env: &Env) -> Result<Response> {
     let viewer_id = worker::D1Type::Text(viewer_id);
     let limit = worker::D1Type::Integer(query.first.unwrap_or(20).clamp(1, 50));
     let people = database.prepare("SELECT a.id, a.handle, a.display_name, a.avatar_url, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?2 AND f.followed_account_id = a.id) AS followed_by_viewer FROM forum_accounts a WHERE a.status = 'active' AND (LOWER(a.handle) LIKE LOWER(?1) ESCAPE '\\' OR LOWER(a.display_name) LIKE LOWER(?1) ESCAPE '\\') AND a.id <> ?2 AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) ORDER BY a.display_name COLLATE NOCASE, a.id LIMIT ?3")
-        .bind_refs([&pattern, &viewer_id, &limit])?.all().await?.results::<ForumSocialAccountRow>()?
-        .into_iter().map(|row| ForumSocialAccountRecord { id: row.id, handle: row.handle, display_name: row.display_name, avatar_url: row.avatar_url, followed_by_viewer: row.followed_by_viewer > 0 }).collect();
-    let mut response = Response::from_json(&ForumSearchResponse { posts, people })?;
+        .bind_refs([&pattern, &viewer_id, &limit])?.all().await?.results::<SocialAccountRow>()?
+        .into_iter().map(|row| SocialAccountRecord { id: row.id, handle: row.handle, display_name: row.display_name, avatar_url: row.avatar_url, followed_by_viewer: row.followed_by_viewer > 0 }).collect();
+    let mut response = Response::from_json(&SocialSearchResponse { posts, people })?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
 
-async fn handle_forum_profile(
+async fn handle_social_profile(
     request: Request,
     env: &Env,
     handle: &str,
@@ -4155,7 +4164,7 @@ async fn handle_forum_profile(
     let handle_param = worker::D1Type::Text(handle);
     let viewer_param = worker::D1Type::Text(viewer_id);
     if let Some(section) = section {
-        let query = request.query::<ForumQuery>().unwrap_or(ForumQuery {
+        let query = request.query::<SocialQuery>().unwrap_or(SocialQuery {
             first: None,
             after: None,
             q: None,
@@ -4184,13 +4193,13 @@ async fn handle_forum_profile(
             .bind_refs([&handle_param, &viewer_param, &limit, &offset_param])?
             .all()
             .await?
-            .results::<ForumSocialAccountRow>()?;
+            .results::<SocialAccountRow>()?;
         let has_next_page = records.len() > first_size;
         records.truncate(first_size);
         let page_len = records.len();
         let people = records
             .into_iter()
-            .map(|row| ForumSocialAccountRecord {
+            .map(|row| SocialAccountRecord {
                 id: row.id,
                 handle: row.handle,
                 display_name: row.display_name,
@@ -4210,7 +4219,7 @@ async fn handle_forum_profile(
         return Ok(response);
     }
     let row = database.prepare("SELECT a.id, a.handle, a.display_name, a.avatar_url, a.bio, a.location, a.website_url, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS post_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS follower_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS following_count, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?2 AND f.followed_account_id = a.id) AS followed_by_viewer FROM forum_accounts a WHERE a.handle = ?1 AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2))")
-        .bind_refs([&handle_param, &viewer_param])?.first::<ForumProfileRow>(None).await?;
+        .bind_refs([&handle_param, &viewer_param])?.first::<SocialProfileRow>(None).await?;
     let Some(row) = row else {
         return api_error(
             origin.as_deref(),
@@ -4219,7 +4228,7 @@ async fn handle_forum_profile(
             "perfil não encontrado",
         );
     };
-    let profile = ForumProfileRecord {
+    let profile = SocialProfileRecord {
         id: row.id.clone(),
         handle: row.handle,
         display_name: row.display_name,
@@ -4243,7 +4252,7 @@ async fn handle_forum_profile(
             );
         }
     };
-    let mut response = Response::from_json(&ForumProfileResponse { profile, posts })?;
+    let mut response = Response::from_json(&SocialProfileResponse { profile, posts })?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
@@ -4253,30 +4262,30 @@ async fn load_profile_posts(
     env: &Env,
     account_id: &str,
     first: i32,
-) -> std::result::Result<ForumPostsPage, ForumLoadError> {
-    let database = env.d1("DB").map_err(|_| ForumLoadError::Storage)?;
+) -> std::result::Result<SocialPostsPage, SocialLoadError> {
+    let database = env.d1("DB").map_err(|_| SocialLoadError::Storage)?;
     let author = worker::D1Type::Text(account_id);
     let status = worker::D1Type::Text("published");
     let limit = worker::D1Type::Integer(first + 1);
-    let mut nodes = database.prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE author_account_id = ?1 AND status = ?2 ORDER BY published_at DESC, id DESC LIMIT ?3").bind_refs([&author, &status, &limit]).map_err(|_| ForumLoadError::Storage)?.all().await.map_err(|_| ForumLoadError::Storage)?.results::<ForumPostRecord>().map_err(|_| ForumLoadError::Storage)?;
+    let mut nodes = database.prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE author_account_id = ?1 AND status = ?2 ORDER BY published_at DESC, id DESC LIMIT ?3").bind_refs([&author, &status, &limit]).map_err(|_| SocialLoadError::Storage)?.all().await.map_err(|_| SocialLoadError::Storage)?.results::<SocialPostRecord>().map_err(|_| SocialLoadError::Storage)?;
     let has_next_page = nodes.len() > first as usize;
     nodes.truncate(first as usize);
     let end_cursor = nodes.last().map(|post| {
-        crate::forum_pagination::encode_cursor(&crate::forum_pagination::ForumCursor {
+        crate::social_pagination::encode_cursor(&crate::social_pagination::SocialCursor {
             published_at: post.published_at.clone(),
             post_id: post.id.clone(),
         })
     });
-    Ok(ForumPostsPage {
+    Ok(SocialPostsPage {
         nodes,
-        page_info: ForumPageInfo {
+        page_info: SocialPageInfo {
             has_next_page,
             end_cursor,
         },
     })
 }
 
-async fn handle_forum_relationship(
+async fn handle_social_relationship(
     request: Request,
     env: &Env,
     target_id: &str,
@@ -4461,7 +4470,7 @@ async fn create_follow_notification(
     Ok(())
 }
 
-async fn handle_forum_post_interaction(
+async fn handle_social_post_interaction(
     mut request: Request,
     env: &Env,
     post_id: &str,
@@ -4548,7 +4557,7 @@ async fn handle_forum_post_interaction(
                     "reação inválida",
                 );
             }
-            let input = match serde_json::from_slice::<ForumReactionInput>(&body) {
+            let input = match serde_json::from_slice::<SocialReactionInput>(&body) {
                 Ok(input) if ["like", "love", "insightful"].contains(&input.reaction.as_str()) => {
                     input
                 }
@@ -4670,7 +4679,7 @@ async fn create_social_notification(
     Ok(())
 }
 
-async fn handle_forum_notifications(
+async fn handle_social_notifications(
     mut request: Request,
     env: &Env,
     path: &str,
@@ -4684,7 +4693,7 @@ async fn handle_forum_notifications(
             "origem não permitida",
         );
     }
-    let operation = path.strip_prefix("/forum/notifications").unwrap_or("");
+    let operation = path.strip_prefix("/social/notifications").unwrap_or("");
     if request.method() == Method::Options {
         return api_preflight(origin.as_deref(), "GET, POST, PATCH, OPTIONS");
     }
@@ -4713,8 +4722,8 @@ async fn handle_forum_notifications(
         match request.method() {
             Method::Get => {
                 let row = database.prepare("SELECT follows_enabled, comments_enabled, reactions_enabled, reposts_enabled, mentions_enabled FROM forum_notification_preferences WHERE account_id = ?1")
-                    .bind_refs([&account])?.first::<ForumNotificationPreferencesInput>(None).await?;
-                let preferences = row.unwrap_or(ForumNotificationPreferencesInput {
+                    .bind_refs([&account])?.first::<SocialNotificationPreferencesInput>(None).await?;
+                let preferences = row.unwrap_or(SocialNotificationPreferencesInput {
                     follows_enabled: true,
                     comments_enabled: true,
                     reactions_enabled: true,
@@ -4745,7 +4754,7 @@ async fn handle_forum_notifications(
                 }
                 let body = request.bytes().await?;
                 let preferences =
-                    match serde_json::from_slice::<ForumNotificationPreferencesInput>(&body) {
+                    match serde_json::from_slice::<SocialNotificationPreferencesInput>(&body) {
                         Ok(input) if body.len() <= 2048 => input,
                         _ => {
                             return api_error(
@@ -4843,7 +4852,7 @@ async fn handle_forum_notifications(
             return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
         }
         let body = request.bytes().await?;
-        let input = match serde_json::from_slice::<ForumNotificationReadInput>(&body) {
+        let input = match serde_json::from_slice::<SocialNotificationReadInput>(&body) {
             Ok(input) if body.len() <= 1024 => input,
             _ => return api_error(origin.as_deref(), 400, "INVALID_INPUT", "estado inválido"),
         };
@@ -4877,8 +4886,8 @@ async fn handle_forum_notifications(
     if !authorize_user(&user, AuthorizationAction::ReadOwnNotifications, None, None) {
         return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
     }
-    use crate::forum_pagination::{ForumCursor, decode_cursor, encode_cursor};
-    let query = request.query::<ForumQuery>().unwrap_or(ForumQuery {
+    use crate::social_pagination::{SocialCursor, decode_cursor, encode_cursor};
+    let query = request.query::<SocialQuery>().unwrap_or(SocialQuery {
         first: None,
         after: None,
         q: None,
@@ -4916,10 +4925,10 @@ async fn handle_forum_notifications(
     );
     let limit = worker::D1Type::Integer(first as i32 + 1);
     let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, n.post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url FROM forum_notifications n LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
-        .bind_refs([&account, &all_filter, &cursor_timestamp, &cursor_id, &limit])?.all().await?.results::<ForumNotificationRow>()?;
+        .bind_refs([&account, &all_filter, &cursor_timestamp, &cursor_id, &limit])?.all().await?.results::<SocialNotificationRow>()?;
     let has_next_page = rows.len() > first;
     let end_cursor = rows.get(first.saturating_sub(1)).map(|row| {
-        encode_cursor(&ForumCursor {
+        encode_cursor(&SocialCursor {
             published_at: row.created_at.clone(),
             post_id: row.id.clone(),
         })
@@ -4932,14 +4941,14 @@ async fn handle_forum_notifications(
                 .actor_id
                 .zip(row.actor_handle)
                 .zip(row.actor_display_name)
-                .map(|((id, handle), display_name)| ForumSocialAccountRecord {
+                .map(|((id, handle), display_name)| SocialAccountRecord {
                     id,
                     handle,
                     display_name,
                     avatar_url: row.actor_avatar_url,
                     followed_by_viewer: false,
                 });
-            ForumNotificationRecord {
+            SocialNotificationRecord {
                 id: row.id,
                 kind: row.kind,
                 created_at: row.created_at,
@@ -4952,10 +4961,10 @@ async fn handle_forum_notifications(
         .collect::<Vec<_>>();
     let unread_count = database.prepare("SELECT COUNT(*) AS unread_count FROM forum_notifications n WHERE n.recipient_account_id = ?1 AND n.read_at IS NULL AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = n.actor_account_id) OR (b.actor_account_id = n.actor_account_id AND b.target_account_id = ?1)))")
         .bind_refs([&account])?.first::<i64>(Some("unread_count")).await?.unwrap_or(0);
-    let mut response = Response::from_json(&ForumNotificationsResponse {
+    let mut response = Response::from_json(&SocialNotificationsResponse {
         nodes,
         unread_count,
-        page_info: ForumNotificationPageInfo {
+        page_info: SocialNotificationPageInfo {
             has_next_page,
             end_cursor,
         },
@@ -4965,17 +4974,19 @@ async fn handle_forum_notifications(
     Ok(response)
 }
 
-async fn load_forum_posts(
+async fn load_social_posts(
     env: &Env,
-    query: ForumQuery,
+    query: SocialQuery,
     viewer_id: Option<&str>,
-) -> std::result::Result<ForumPostsPage, ForumLoadError> {
-    use crate::forum_pagination::{ForumCursor, decode_cursor, encode_cursor, validate_page_size};
+) -> std::result::Result<SocialPostsPage, SocialLoadError> {
+    use crate::social_pagination::{
+        SocialCursor, decode_cursor, encode_cursor, validate_page_size,
+    };
     use worker::D1Type;
 
-    let first = validate_page_size(query.first).map_err(|_| ForumLoadError::InvalidPagination)?;
+    let first = validate_page_size(query.first).map_err(|_| SocialLoadError::InvalidPagination)?;
     let cursor = match query.after.as_deref() {
-        Some(value) => Some(decode_cursor(value).ok_or(ForumLoadError::InvalidPagination)?),
+        Some(value) => Some(decode_cursor(value).ok_or(SocialLoadError::InvalidPagination)?),
         None => None,
     };
     let search = match query.q {
@@ -4985,7 +4996,7 @@ async fn load_forum_posts(
                 || value.chars().count() > 100
                 || value.chars().any(char::is_control)
             {
-                return Err(ForumLoadError::InvalidPagination);
+                return Err(SocialLoadError::InvalidPagination);
             }
             Some(value.to_owned())
         }
@@ -5002,9 +5013,9 @@ async fn load_forum_posts(
             .is_some_and(|topic| topic.trim().is_empty() || topic.chars().count() > 40)
         || (feed == "following" && viewer_id.is_none())
     {
-        return Err(ForumLoadError::InvalidPagination);
+        return Err(SocialLoadError::InvalidPagination);
     }
-    let database = env.d1("DB").map_err(|_| ForumLoadError::Storage)?;
+    let database = env.d1("DB").map_err(|_| SocialLoadError::Storage)?;
     let mut where_clauses = vec!["p.status = 'published'".to_owned()];
     let mut text_params: Vec<String> = Vec::new();
     let mut bind_text = |value: &str| {
@@ -5056,24 +5067,24 @@ async fn load_forum_posts(
     let result = database
         .prepare(&sql)
         .bind_refs(&params)
-        .map_err(|_| ForumLoadError::Storage)?
+        .map_err(|_| SocialLoadError::Storage)?
         .all()
         .await
-        .map_err(|_| ForumLoadError::Storage)?;
+        .map_err(|_| SocialLoadError::Storage)?;
     let mut nodes = result
-        .results::<ForumPostRecord>()
-        .map_err(|_| ForumLoadError::Storage)?;
+        .results::<SocialPostRecord>()
+        .map_err(|_| SocialLoadError::Storage)?;
     let has_next_page = nodes.len() > first;
     nodes.truncate(first);
     let end_cursor = nodes.last().map(|post| {
-        encode_cursor(&ForumCursor {
+        encode_cursor(&SocialCursor {
             published_at: post.published_at.clone(),
             post_id: post.id.clone(),
         })
     });
-    Ok(ForumPostsPage {
+    Ok(SocialPostsPage {
         nodes,
-        page_info: ForumPageInfo {
+        page_info: SocialPageInfo {
             has_next_page,
             end_cursor,
         },

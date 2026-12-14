@@ -1,8 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ForumConnections } from '../components/ForumConnections.js';
+import { SocialConnections } from '../components/SocialConnections.js';
 
 export const Route = createFileRoute('/profile/$handle/followers')({
   component: () => (
-    <ForumConnections handle={Route.useParams().handle} section="followers" />
+    <SocialConnections handle={Route.useParams().handle} section="followers" />
   ),
 });

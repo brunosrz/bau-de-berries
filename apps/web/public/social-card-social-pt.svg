@@ -26,7 +26,7 @@
   <path stroke="#38bdf8" stroke-linecap="round" stroke-width="5" d="M65 365h92"/>
   <text x="64" y="410" fill="#d4d4d8" font-family="Arial,sans-serif" font-size="20">Troque experiências e compartilhe</text>
   <text x="64" y="443" fill="#d4d4d8" font-family="Arial,sans-serif" font-size="20">seus projetos com outros devs.</text>
-  <image width="520" height="450" x="632" y="90" href="images/platform/forum-feedback.png"/>
+  <image width="520" height="450" x="632" y="90" href="images/platform/social-feedback.png"/>
   <path stroke="#fff" stroke-opacity=".12" d="M64 566h1072"/>
   <text x="64" y="598" fill="#a1a1aa" font-family="Arial,sans-serif" font-size="13" letter-spacing="2">COMUNIDADE BRASILEIRA DE DESENVOLVIMENTO DE JOGOS</text>
 </svg>

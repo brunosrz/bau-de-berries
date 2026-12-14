@@ -22,6 +22,7 @@ import { Route as PodcastRouteImport } from './routes/podcast'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as RoadmapRouteImport } from './routes/roadmap'
+import { Route as SocialRouteImport } from './routes/social'
 import { Route as StoreRouteImport } from './routes/store'
 import { Route as TermsRouteImport } from './routes/terms'
 
@@ -90,6 +91,11 @@ const RoadmapRoute = RoadmapRouteImport.update({
   path: '/roadmap',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SocialRoute = SocialRouteImport.update({
+  id: '/social',
+  path: '/social',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StoreRoute = StoreRouteImport.update({
   id: '/store',
   path: '/store',
@@ -115,6 +121,7 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/register': typeof RegisterRoute
   '/roadmap': typeof RoadmapRoute
+  '/social': typeof SocialRoute
   '/store': typeof StoreRoute
   '/terms': typeof TermsRoute
 }
@@ -132,6 +139,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/register': typeof RegisterRoute
   '/roadmap': typeof RoadmapRoute
+  '/social': typeof SocialRoute
   '/store': typeof StoreRoute
   '/terms': typeof TermsRoute
 }
@@ -150,6 +158,7 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/register': typeof RegisterRoute
   '/roadmap': typeof RoadmapRoute
+  '/social': typeof SocialRoute
   '/store': typeof StoreRoute
   '/terms': typeof TermsRoute
 }
@@ -169,6 +178,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/register'
     | '/roadmap'
+    | '/social'
     | '/store'
     | '/terms'
   fileRoutesByTo: FileRoutesByTo
@@ -186,6 +196,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/register'
     | '/roadmap'
+    | '/social'
     | '/store'
     | '/terms'
   id:
@@ -203,6 +214,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/register'
     | '/roadmap'
+    | '/social'
     | '/store'
     | '/terms'
   fileRoutesById: FileRoutesById
@@ -221,6 +233,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   RegisterRoute: typeof RegisterRoute
   RoadmapRoute: typeof RoadmapRoute
+  SocialRoute: typeof SocialRoute
   StoreRoute: typeof StoreRoute
   TermsRoute: typeof TermsRoute
 }
@@ -318,6 +331,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RoadmapRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/social': {
+      id: '/social'
+      path: '/social'
+      fullPath: '/social'
+      preLoaderRoute: typeof SocialRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/store': {
       id: '/store'
       path: '/store'
@@ -349,6 +369,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   RegisterRoute: RegisterRoute,
   RoadmapRoute: RoadmapRoute,
+  SocialRoute: SocialRoute,
   StoreRoute: StoreRoute,
   TermsRoute: TermsRoute,
 }

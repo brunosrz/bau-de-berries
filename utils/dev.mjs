@@ -50,7 +50,7 @@ function isDevelopmentRoot(processInfo) {
   if (!isInsideRepo(processInfo.cwd)) return false;
   return (
     /turbo(?:\/bin\/turbo)?\s+run\s+dev(?:\s|$)/.test(processInfo.command) ||
-    /pnpm(?:\.cjs)?\s+(?:run\s+)?(?:dev|dev:api|dev:forum|dev:mobile|dev:store)(?:\s|$)/.test(
+    /pnpm(?:\.cjs)?\s+(?:run\s+)?(?:dev|dev:api|dev:social|dev:mobile|dev:store)(?:\s|$)/.test(
       processInfo.command,
     ) ||
     /vite\/bin\/vite\.js\s+.*(?:--host|--port)/.test(processInfo.command) ||

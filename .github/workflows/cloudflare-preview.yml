@@ -213,7 +213,7 @@ jobs:
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                Origin: "https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app",
+                Origin: "https://bau-de-berries-git-feat-social-brunos-projects-3974b54d.vercel.app",
               },
               body: JSON.stringify({ query: "{ foundationStatus backendCapabilities { api } }" }),
             });

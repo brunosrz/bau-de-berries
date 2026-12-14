@@ -1,8 +1,8 @@
 """SCons workflows for Baú de Berries apps and the Cloudflare API.
 
 Local commands (from the repository root):
-    scons preview                 deploy API + web/forum apps to preview ID 1212
-    scons prod                    deploy API + web/forum apps to production
+    scons preview                 deploy API + web/social apps to preview ID 1212
+    scons prod                    deploy API + web/social apps to production
     scons env                     sync configured variables/secrets without building or deploying code
     scons lint                    run frontend and Rust lint checks
     scons tests                   run Rust, GraphQL and local Worker tests
@@ -101,8 +101,8 @@ def _action_help(target, source, env):
 Baú de Berries — SCons
 
   Deploy e configuração
-    scons preview                 API Cloudflare + site e fórum Vercel no ID 1212
-    scons prod                    API Cloudflare + site e fórum Vercel em produção
+    scons preview                 API Cloudflare + site e rede social Vercel no ID 1212
+    scons prod                    API Cloudflare + site e rede social Vercel em produção
     scons env                     sincroniza variáveis/secrets sem publicar código
 
   Qualidade
@@ -229,7 +229,7 @@ def _deploy_cloudflare_preview(preview_id):
             "--input-type=module",
             "-e",
             'const id = process.env.GITHUB_PR_NUMBER; '
-            'const response = await fetch(`https://api-preview.baudeberries.com/pr-${id}/forum/posts?first=1`); '
+            'const response = await fetch(`https://api-preview.baudeberries.com/pr-${id}/social/posts?first=1`); '
             'if (!response.ok) throw new Error(`API preview returned ${response.status}`); '
             'const body = await response.json(); '
             'if (!Array.isArray(body.nodes) || !body.pageInfo) throw new Error("API preview response shape is invalid"); '
@@ -241,8 +241,8 @@ def _deploy_cloudflare_preview(preview_id):
 
 def _check_vercel():
     _require(
-        ("VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "VERCEL_FORUM_PROJECT_ID", "VERCEL_LOJA_PROJECT_ID"),
-        "Vercel (site, fórum e loja)",
+        ("VERCEL_ORG_ID", "VERCEL_PROJECT_ID", "VERCEL_SOCIAL_PROJECT_ID", "VERCEL_LOJA_PROJECT_ID"),
+        "Vercel (site, rede social e loja)",
     )
     if not shutil.which(VERCEL):
         raise SystemExit(
@@ -347,7 +347,7 @@ def _action_preview(target, source, env):
             "CLOUDFLARE_API_TOKEN",
             "VERCEL_ORG_ID",
             "VERCEL_PROJECT_ID",
-            "VERCEL_FORUM_PROJECT_ID",
+            "VERCEL_SOCIAL_PROJECT_ID",
             "VERCEL_LOJA_PROJECT_ID",
         ),
         "Preview associado",
@@ -359,8 +359,8 @@ def _action_preview(target, source, env):
     _deploy_vercel_preview(preview_id, CONFIG["VERCEL_PROJECT_ID"], ROOT)
     _deploy_vercel_preview(
         preview_id,
-        CONFIG["VERCEL_FORUM_PROJECT_ID"],
-        ROOT / "apps" / "forum",
+        CONFIG["VERCEL_SOCIAL_PROJECT_ID"],
+        ROOT / "apps" / "social",
     )
     _deploy_vercel_preview(
         preview_id,
@@ -401,7 +401,7 @@ def _action_prod(target, source, env):
             "CLOUDFLARE_API_TOKEN",
             "VERCEL_ORG_ID",
             "VERCEL_PROJECT_ID",
-            "VERCEL_FORUM_PROJECT_ID",
+            "VERCEL_SOCIAL_PROJECT_ID",
             "VERCEL_LOJA_PROJECT_ID",
         ),
         "Deploy de produção",
@@ -412,7 +412,7 @@ def _action_prod(target, source, env):
     _deploy_cloudflare_prod()
     _deploy_vercel_prod(CONFIG["VERCEL_PROJECT_ID"], ROOT)
     _deploy_vercel_prod(
-        CONFIG["VERCEL_FORUM_PROJECT_ID"], ROOT / "apps" / "forum"
+        CONFIG["VERCEL_SOCIAL_PROJECT_ID"], ROOT / "apps" / "social"
     )
     _deploy_vercel_prod(
         CONFIG["VERCEL_LOJA_PROJECT_ID"], ROOT / "apps" / "loja"
@@ -428,8 +428,8 @@ def _action_env(target, source, env):
         )
         _sync_vercel_environment(
             environment,
-            CONFIG["VERCEL_FORUM_PROJECT_ID"],
-            ROOT / "apps" / "forum",
+            CONFIG["VERCEL_SOCIAL_PROJECT_ID"],
+            ROOT / "apps" / "social",
         )
         _sync_vercel_environment(
             environment,

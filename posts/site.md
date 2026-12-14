@@ -16,7 +16,7 @@
 
 Tudo do Baú de Berries num lugar só. 🎮
 
-No site tem Loja, fórum, Compilado e podcast — jogos independentes para descobrir e apoiar, conversa com quem cria e joga, e as novidades da semana.
+No site tem Loja, rede social, Compilado e podcast — jogos independentes para descobrir e apoiar, conversa com quem cria e joga, e as novidades da semana.
 
 Arrasta pro lado e vem conhecer: baudeberries.com
 

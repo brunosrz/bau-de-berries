@@ -27,7 +27,7 @@ export function echoValue(value: string): Promise<EchoMutation> {
   });
 }
 
-export type ForumPost = {
+export type SocialPost = {
   id: string;
   authorAccountId: string | null;
   title: string;
@@ -38,12 +38,12 @@ export type ForumPost = {
   publishedAt: string;
 };
 
-export type ForumPostsPage = {
-  nodes: ForumPost[];
+export type SocialPostsPage = {
+  nodes: SocialPost[];
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
 };
 
-export type ForumSocialAccount = {
+export type SocialAccount = {
   id: string;
   handle: string;
   displayName: string;
@@ -51,7 +51,7 @@ export type ForumSocialAccount = {
   followedByViewer: boolean;
 };
 
-export type ForumProfile = ForumSocialAccount & {
+export type SocialProfile = SocialAccount & {
   bio: string;
   location: string;
   websiteUrl: string | null;
@@ -60,28 +60,28 @@ export type ForumProfile = ForumSocialAccount & {
   followingCount: number;
 };
 
-export type ForumConnectionsPage = {
-  nodes: ForumSocialAccount[];
+export type SocialConnectionsPage = {
+  nodes: SocialAccount[];
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
 };
 
-export type ForumNotification = {
+export type SocialNotification = {
   id: string;
   kind: string;
   createdAt: string;
   readAt: string | null;
-  actor: ForumSocialAccount | null;
+  actor: SocialAccount | null;
   postId: string | null;
   commentId: string | null;
 };
 
-export type ForumNotifications = {
-  nodes: ForumNotification[];
+export type SocialNotifications = {
+  nodes: SocialNotification[];
   unreadCount: number;
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
 };
 
-export type ForumNotificationPreferences = {
+export type SocialNotificationPreferences = {
   followsEnabled: boolean;
   commentsEnabled: boolean;
   reactionsEnabled: boolean;
@@ -89,7 +89,7 @@ export type ForumNotificationPreferences = {
   mentionsEnabled: boolean;
 };
 
-export type ForumMedia = {
+export type SocialMedia = {
   id: string;
   originalName: string;
   contentType: string;
@@ -99,7 +99,7 @@ export type ForumMedia = {
   createdAt?: string;
 };
 
-export type ForumSession = {
+export type SocialSession = {
   account: {
     id: string;
     displayName: string;
@@ -119,7 +119,7 @@ export type SiteAccount = {
   roles: SiteRole[];
 };
 
-export type ForumComment = {
+export type SocialComment = {
   id: string;
   postId: string;
   bodyMarkdown: string;
@@ -131,17 +131,17 @@ export type ForumComment = {
 const apiEndpoint =
   import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql';
 
-export class ForumApiError extends Error {
+export class SocialApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string | null,
   ) {
-    super(`Forum API request failed with status ${status}`);
-    this.name = 'ForumApiError';
+    super(`Social API request failed with status ${status}`);
+    this.name = 'SocialApiError';
   }
 }
 
-async function forumApiError(response: Response): Promise<ForumApiError> {
+async function socialApiError(response: Response): Promise<SocialApiError> {
   let code: string | null = null;
   try {
     const value: unknown = await response.json();
@@ -156,19 +156,19 @@ async function forumApiError(response: Response): Promise<ForumApiError> {
   } catch {
     // Error bodies are intentionally not surfaced; only a stable code is used.
   }
-  return new ForumApiError(response.status, code);
+  return new SocialApiError(response.status, code);
 }
 
-export async function getForumPosts(variables: {
+export async function getSocialPosts(variables: {
   first: number;
   after?: string | null;
   search?: string;
   feed?: 'recent' | 'following' | 'hot';
   topic?: string;
   postType?: 'project' | 'insight' | 'question' | 'discussion';
-}): Promise<ForumPostsPage> {
+}): Promise<SocialPostsPage> {
   const url = new URL(apiEndpoint);
-  url.pathname = `${forumApiPathPrefix()}/forum/posts`;
+  url.pathname = `${socialApiPathPrefix()}/social/posts`;
   url.searchParams.set('first', String(variables.first));
   if (variables.after) url.searchParams.set('after', variables.after);
   if (variables.search) url.searchParams.set('q', variables.search);
@@ -179,16 +179,17 @@ export async function getForumPosts(variables: {
   const response = await fetch(url, {
     headers: { Accept: 'application/json' },
   });
-  if (!response.ok) throw new Error(`Forum request failed: ${response.status}`);
+  if (!response.ok)
+    throw new Error(`Social request failed: ${response.status}`);
 
   const value: unknown = await response.json();
-  if (!isForumPostsPage(value)) throw new Error('Invalid forum response');
+  if (!isSocialPostsPage(value)) throw new Error('Invalid social response');
   return value;
 }
 
-export async function getForumSession(): Promise<ForumSession> {
+export async function getSocialSession(): Promise<SocialSession> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/auth/session`,
+    `${socialApiBase()}${socialApiPathPrefix()}/auth/session`,
     {
       credentials: 'include',
       headers: { Accept: 'application/json' },
@@ -197,15 +198,15 @@ export async function getForumSession(): Promise<ForumSession> {
   if (!response.ok)
     throw new Error(`Session request failed: ${response.status}`);
   const value: unknown = await response.json();
-  if (!isForumSession(value)) throw new Error('Invalid session response');
+  if (!isSocialSession(value)) throw new Error('Invalid session response');
   return value;
 }
 
-export async function startLocalForumSession(
+export async function startLocalSocialSession(
   account: 'alice' | 'bob',
-): Promise<ForumSession> {
+): Promise<SocialSession> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/__local/test-session`,
+    `${socialApiBase()}${socialApiPathPrefix()}/__local/test-session`,
     {
       method: 'POST',
       credentials: 'include',
@@ -218,11 +219,11 @@ export async function startLocalForumSession(
   );
   if (!response.ok) throw new Error(`Local session failed: ${response.status}`);
   const value: unknown = await response.json();
-  if (!isForumSession(value)) throw new Error('Invalid session response');
+  if (!isSocialSession(value)) throw new Error('Invalid session response');
   return value;
 }
 
-export async function registerEmailForumAccount(input: {
+export async function registerEmailSocialAccount(input: {
   email: string;
   password: string;
   displayName: string;
@@ -234,7 +235,7 @@ export async function registerEmailForumAccount(input: {
   mobile?: boolean;
 }): Promise<{ localVerifyUrl: string | null }> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/auth/email/register`,
+    `${socialApiBase()}${socialApiPathPrefix()}/auth/email/register`,
     {
       method: 'POST',
       credentials: 'include',
@@ -245,7 +246,7 @@ export async function registerEmailForumAccount(input: {
       body: JSON.stringify(input),
     },
   );
-  if (!response.ok) throw await forumApiError(response);
+  if (!response.ok) throw await socialApiError(response);
   const value: unknown = await response.json();
   if (
     !value ||
@@ -259,12 +260,12 @@ export async function registerEmailForumAccount(input: {
   return { localVerifyUrl: value.localVerifyUrl };
 }
 
-export async function loginEmailForumAccount(input: {
+export async function loginEmailSocialAccount(input: {
   email: string;
   password: string;
-}): Promise<ForumSession> {
+}): Promise<SocialSession> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/auth/email/login`,
+    `${socialApiBase()}${socialApiPathPrefix()}/auth/email/login`,
     {
       method: 'POST',
       credentials: 'include',
@@ -275,9 +276,9 @@ export async function loginEmailForumAccount(input: {
       body: JSON.stringify(input),
     },
   );
-  if (!response.ok) throw await forumApiError(response);
+  if (!response.ok) throw await socialApiError(response);
   const value: unknown = await response.json();
-  if (!isForumSession(value) || !value.account || !value.csrfToken) {
+  if (!isSocialSession(value) || !value.account || !value.csrfToken) {
     throw new Error('Invalid email login response');
   }
   return value;
@@ -285,9 +286,9 @@ export async function loginEmailForumAccount(input: {
 
 export async function exchangeMobileOAuthCode(
   code: string,
-): Promise<ForumSession> {
+): Promise<SocialSession> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/auth/mobile/exchange`,
+    `${socialApiBase()}${socialApiPathPrefix()}/auth/mobile/exchange`,
     {
       method: 'POST',
       credentials: 'include',
@@ -298,15 +299,15 @@ export async function exchangeMobileOAuthCode(
       body: JSON.stringify({ code }),
     },
   );
-  if (!response.ok) throw await forumApiError(response);
+  if (!response.ok) throw await socialApiError(response);
   const value: unknown = await response.json();
-  if (!isForumSession(value) || !value.account || !value.csrfToken) {
+  if (!isSocialSession(value) || !value.account || !value.csrfToken) {
     throw new Error('Invalid mobile authentication response');
   }
   return value;
 }
 
-export async function createForumPost(
+export async function createSocialPost(
   input: {
     title: string;
     bodyMarkdown: string;
@@ -316,51 +317,53 @@ export async function createForumPost(
   },
   csrfToken: string,
 ): Promise<string> {
-  const value = await forumWrite('/forum/posts', input, csrfToken);
+  const value = await socialWrite('/social/posts', input, csrfToken);
   if (!isCreatedId(value)) throw new Error('Invalid publication response');
   return value.id;
 }
 
-export async function searchForum(query: string): Promise<{
-  posts: ForumPostsPage;
-  people: ForumSocialAccount[];
+export async function searchSocial(query: string): Promise<{
+  posts: SocialPostsPage;
+  people: SocialAccount[];
 }> {
-  const url = new URL(`${forumApiBase()}${forumApiPathPrefix()}/forum/search`);
+  const url = new URL(
+    `${socialApiBase()}${socialApiPathPrefix()}/social/search`,
+  );
   url.searchParams.set('q', query);
   url.searchParams.set('first', '20');
   const response = await fetch(url, {
     credentials: 'include',
     headers: { Accept: 'application/json' },
   });
-  if (!response.ok) throw await forumApiError(response);
+  if (!response.ok) throw await socialApiError(response);
   const value: unknown = await response.json();
-  if (!isForumSearch(value)) throw new Error('Invalid search response');
+  if (!isSocialSearch(value)) throw new Error('Invalid search response');
   return value;
 }
 
-export async function getForumProfile(handle: string): Promise<{
-  profile: ForumProfile;
-  posts: ForumPostsPage;
+export async function getSocialProfile(handle: string): Promise<{
+  profile: SocialProfile;
+  posts: SocialPostsPage;
 }> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/forum/profiles/${encodeURIComponent(handle)}`,
+    `${socialApiBase()}${socialApiPathPrefix()}/social/profiles/${encodeURIComponent(handle)}`,
     { credentials: 'include', headers: { Accept: 'application/json' } },
   );
-  if (!response.ok) throw await forumApiError(response);
+  if (!response.ok) throw await socialApiError(response);
   const value: unknown = await response.json();
-  if (!isForumProfileResponse(value))
+  if (!isSocialProfileResponse(value))
     throw new Error('Invalid profile response');
   return value;
 }
 
-export async function getForumProfileConnections(
+export async function getSocialProfileConnections(
   handle: string,
   section: 'followers' | 'following',
   first = 20,
   after?: string,
-): Promise<ForumConnectionsPage> {
+): Promise<SocialConnectionsPage> {
   const url = new URL(
-    `${forumApiBase()}${forumApiPathPrefix()}/forum/profiles/${encodeURIComponent(handle)}/${section}`,
+    `${socialApiBase()}${socialApiPathPrefix()}/social/profiles/${encodeURIComponent(handle)}/${section}`,
   );
   url.searchParams.set('first', String(first));
   if (after) url.searchParams.set('after', after);
@@ -368,20 +371,20 @@ export async function getForumProfileConnections(
     credentials: 'include',
     headers: { Accept: 'application/json' },
   });
-  if (!response.ok) throw await forumApiError(response);
+  if (!response.ok) throw await socialApiError(response);
   const value: unknown = await response.json();
-  if (!isForumConnectionsPage(value))
+  if (!isSocialConnectionsPage(value))
     throw new Error('Invalid profile connections response');
   return value;
 }
 
-export async function getForumNotifications(
+export async function getSocialNotifications(
   first = 20,
   after?: string,
   filter: 'all' | 'unread' | 'history' = 'all',
-): Promise<ForumNotifications> {
+): Promise<SocialNotifications> {
   const url = new URL(
-    `${forumApiBase()}${forumApiPathPrefix()}/forum/notifications`,
+    `${socialApiBase()}${socialApiPathPrefix()}/social/notifications`,
   );
   url.searchParams.set('first', String(first));
   url.searchParams.set('filter', filter);
@@ -390,93 +393,93 @@ export async function getForumNotifications(
     credentials: 'include',
     headers: { Accept: 'application/json' },
   });
-  if (!response.ok) throw await forumApiError(response);
+  if (!response.ok) throw await socialApiError(response);
   const value: unknown = await response.json();
-  if (!isForumNotifications(value))
+  if (!isSocialNotifications(value))
     throw new Error('Invalid notifications response');
   return value;
 }
 
-export async function getForumNotificationPreferences(): Promise<ForumNotificationPreferences> {
+export async function getSocialNotificationPreferences(): Promise<SocialNotificationPreferences> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/forum/notifications/preferences`,
+    `${socialApiBase()}${socialApiPathPrefix()}/social/notifications/preferences`,
     { credentials: 'include', headers: { Accept: 'application/json' } },
   );
-  if (!response.ok) throw await forumApiError(response);
+  if (!response.ok) throw await socialApiError(response);
   const value: unknown = await response.json();
-  if (!isForumNotificationPreferences(value))
+  if (!isSocialNotificationPreferences(value))
     throw new Error('Invalid notification preferences response');
   return value;
 }
 
-export async function updateForumNotificationPreferences(
-  preferences: ForumNotificationPreferences,
+export async function updateSocialNotificationPreferences(
+  preferences: SocialNotificationPreferences,
   csrfToken: string,
-): Promise<ForumNotificationPreferences> {
-  const value = await forumRequest(
-    '/forum/notifications/preferences',
+): Promise<SocialNotificationPreferences> {
+  const value = await socialRequest(
+    '/social/notifications/preferences',
     'PATCH',
     csrfToken,
     preferences,
   );
-  if (!isForumNotificationPreferences(value))
+  if (!isSocialNotificationPreferences(value))
     throw new Error('Invalid notification preferences response');
   return value;
 }
 
-export async function setForumRelationship(
+export async function setSocialRelationship(
   accountId: string,
   relationship: 'follow' | 'block' | 'mute',
   enabled: boolean,
   csrfToken: string,
 ): Promise<void> {
-  await forumRequest(
-    `/forum/accounts/${encodeURIComponent(accountId)}/${relationship}`,
+  await socialRequest(
+    `/social/accounts/${encodeURIComponent(accountId)}/${relationship}`,
     enabled ? 'POST' : 'DELETE',
     csrfToken,
   );
 }
 
-export async function setForumPostInteraction(
+export async function setSocialPostInteraction(
   postId: string,
   interaction: 'reaction' | 'bookmark' | 'repost',
   enabled: boolean,
   csrfToken: string,
   reaction = 'love',
 ): Promise<void> {
-  await forumRequest(
-    `/forum/posts/${encodeURIComponent(postId)}/${interaction}`,
+  await socialRequest(
+    `/social/posts/${encodeURIComponent(postId)}/${interaction}`,
     enabled ? 'POST' : 'DELETE',
     csrfToken,
     interaction === 'reaction' && enabled ? { reaction } : undefined,
   );
 }
 
-export async function markForumNotification(
+export async function markSocialNotification(
   notificationId: string,
   read: boolean,
   csrfToken: string,
 ): Promise<void> {
-  await forumRequest(
-    `/forum/notifications/${encodeURIComponent(notificationId)}/read`,
+  await socialRequest(
+    `/social/notifications/${encodeURIComponent(notificationId)}/read`,
     'PATCH',
     csrfToken,
     { read },
   );
 }
 
-export async function markAllForumNotificationsRead(
+export async function markAllSocialNotificationsRead(
   csrfToken: string,
 ): Promise<void> {
-  await forumRequest('/forum/notifications/read-all', 'POST', csrfToken);
+  await socialRequest('/social/notifications/read-all', 'POST', csrfToken);
 }
 
-export async function deleteForumPost(
+export async function deleteSocialPost(
   postId: string,
   csrfToken: string,
 ): Promise<void> {
-  await forumRequest(
-    `/forum/posts/${encodeURIComponent(postId)}`,
+  await socialRequest(
+    `/social/posts/${encodeURIComponent(postId)}`,
     'DELETE',
     csrfToken,
   );
@@ -484,13 +487,13 @@ export async function deleteForumPost(
 
 export async function getSiteAccounts(): Promise<SiteAccount[]> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/site/admin/accounts`,
+    `${socialApiBase()}${socialApiPathPrefix()}/site/admin/accounts`,
     {
       credentials: 'include',
       headers: { Accept: 'application/json' },
     },
   );
-  if (!response.ok) throw await forumApiError(response);
+  if (!response.ok) throw await socialApiError(response);
   const value: unknown = await response.json();
   if (!Array.isArray(value) || !value.every(isSiteAccount))
     throw new Error('Invalid site account list');
@@ -501,7 +504,7 @@ export async function deleteSiteAccount(
   accountId: string,
   csrfToken: string,
 ): Promise<void> {
-  await forumRequest(
+  await socialRequest(
     `/site/admin/accounts/${encodeURIComponent(accountId)}`,
     'DELETE',
     csrfToken,
@@ -513,7 +516,7 @@ export async function updateSiteAccountRoles(
   roles: SiteRole[],
   csrfToken: string,
 ): Promise<SiteRole[]> {
-  const value = await forumRequest(
+  const value = await socialRequest(
     `/site/admin/accounts/${encodeURIComponent(accountId)}/roles`,
     'PATCH',
     csrfToken,
@@ -523,9 +526,9 @@ export async function updateSiteAccountRoles(
   return value;
 }
 
-export async function getForumMedia(): Promise<ForumMedia[]> {
+export async function getSocialMedia(): Promise<SocialMedia[]> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/forum/media`,
+    `${socialApiBase()}${socialApiPathPrefix()}/social/media`,
     {
       credentials: 'include',
       headers: { Accept: 'application/json' },
@@ -557,17 +560,17 @@ export async function getForumMedia(): Promise<ForumMedia[]> {
   ) {
     throw new Error('Invalid media library response');
   }
-  return value as ForumMedia[];
+  return value as SocialMedia[];
 }
 
-export async function uploadForumMedia(
+export async function uploadSocialMedia(
   file: File,
   csrfToken: string,
-): Promise<ForumMedia> {
+): Promise<SocialMedia> {
   const formData = new FormData();
   formData.set('file', file, file.name);
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/forum/media`,
+    `${socialApiBase()}${socialApiPathPrefix()}/social/media`,
     {
       method: 'POST',
       credentials: 'include',
@@ -595,30 +598,30 @@ export async function uploadForumMedia(
   ) {
     throw new Error('Invalid media upload response');
   }
-  return value as ForumMedia;
+  return value as SocialMedia;
 }
 
-export async function getForumComments(
+export async function getSocialComments(
   postId: string,
-): Promise<ForumComment[]> {
+): Promise<SocialComment[]> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/forum/posts/${encodeURIComponent(postId)}/comments`,
+    `${socialApiBase()}${socialApiPathPrefix()}/social/posts/${encodeURIComponent(postId)}/comments`,
     { credentials: 'include', headers: { Accept: 'application/json' } },
   );
   if (!response.ok)
     throw new Error(`Comments request failed: ${response.status}`);
   const value: unknown = await response.json();
-  if (!isForumComments(value)) throw new Error('Invalid comments response');
+  if (!isSocialComments(value)) throw new Error('Invalid comments response');
   return value;
 }
 
-export async function createForumComment(
+export async function createSocialComment(
   postId: string,
   bodyMarkdown: string,
   csrfToken: string,
 ): Promise<string> {
-  const value = await forumWrite(
-    `/forum/posts/${encodeURIComponent(postId)}/comments`,
+  const value = await socialWrite(
+    `/social/posts/${encodeURIComponent(postId)}/comments`,
     { bodyMarkdown },
     csrfToken,
   );
@@ -626,13 +629,13 @@ export async function createForumComment(
   return value.id;
 }
 
-export async function reportForumPost(
+export async function reportSocialPost(
   postId: string,
   reason: string,
   csrfToken: string,
 ): Promise<string> {
-  const value = await forumWrite(
-    `/forum/posts/${encodeURIComponent(postId)}/report`,
+  const value = await socialWrite(
+    `/social/posts/${encodeURIComponent(postId)}/report`,
     { reason },
     csrfToken,
   );
@@ -640,9 +643,9 @@ export async function reportForumPost(
   return value.id;
 }
 
-export async function logoutForumSession(csrfToken: string): Promise<void> {
+export async function logoutSocialSession(csrfToken: string): Promise<void> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}/auth/logout`,
+    `${socialApiBase()}${socialApiPathPrefix()}/auth/logout`,
     {
       method: 'POST',
       credentials: 'include',
@@ -652,7 +655,7 @@ export async function logoutForumSession(csrfToken: string): Promise<void> {
   if (!response.ok) throw new Error(`Logout failed: ${response.status}`);
 }
 
-export async function updateForumProfile(
+export async function updateSocialProfile(
   profile: {
     displayName: string;
     handle?: string;
@@ -661,33 +664,33 @@ export async function updateForumProfile(
     websiteUrl?: string;
   },
   csrfToken: string,
-): Promise<ForumSession> {
-  const value = await forumRequest(
+): Promise<SocialSession> {
+  const value = await socialRequest(
     '/auth/account',
     'PATCH',
     csrfToken,
     profile,
   );
-  if (!isForumSession(value)) throw new Error('Invalid profile response');
+  if (!isSocialSession(value)) throw new Error('Invalid profile response');
   return value;
 }
 
-async function forumWrite(
+async function socialWrite(
   path: string,
   body: object,
   csrfToken: string,
 ): Promise<unknown> {
-  return forumRequest(path, 'POST', csrfToken, body);
+  return socialRequest(path, 'POST', csrfToken, body);
 }
 
-async function forumRequest(
+async function socialRequest(
   path: string,
   method: 'POST' | 'DELETE' | 'PATCH',
   csrfToken: string,
   body?: object,
 ): Promise<unknown> {
   const response = await fetch(
-    `${forumApiBase()}${forumApiPathPrefix()}${path}`,
+    `${socialApiBase()}${socialApiPathPrefix()}${path}`,
     {
       method,
       credentials: 'include',
@@ -707,18 +710,18 @@ async function forumRequest(
   return value;
 }
 
-function forumApiBase(): string {
+function socialApiBase(): string {
   return new URL(apiEndpoint).origin;
 }
 
-function forumApiPathPrefix(): string {
+function socialApiPathPrefix(): string {
   const pathname = new URL(apiEndpoint).pathname.replace(/\/$/, '');
   return pathname.endsWith('/graphql') ? pathname.slice(0, -8) : pathname;
 }
 
-function isForumPostsPage(value: unknown): value is ForumPostsPage {
+function isSocialPostsPage(value: unknown): value is SocialPostsPage {
   if (!value || typeof value !== 'object') return false;
-  const page = value as Partial<ForumPostsPage>;
+  const page = value as Partial<SocialPostsPage>;
   return (
     Array.isArray(page.nodes) &&
     page.nodes.every(
@@ -740,9 +743,9 @@ function isForumPostsPage(value: unknown): value is ForumPostsPage {
   );
 }
 
-function isForumSocialAccount(value: unknown): value is ForumSocialAccount {
+function isSocialAccount(value: unknown): value is SocialAccount {
   if (!value || typeof value !== 'object') return false;
-  const account = value as Partial<ForumSocialAccount>;
+  const account = value as Partial<SocialAccount>;
   return (
     typeof account.id === 'string' &&
     typeof account.handle === 'string' &&
@@ -752,7 +755,9 @@ function isForumSocialAccount(value: unknown): value is ForumSocialAccount {
   );
 }
 
-function isForumConnectionsPage(value: unknown): value is ForumConnectionsPage {
+function isSocialConnectionsPage(
+  value: unknown,
+): value is SocialConnectionsPage {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -760,19 +765,19 @@ function isForumConnectionsPage(value: unknown): value is ForumConnectionsPage {
     !('pageInfo' in value)
   )
     return false;
-  const page = value as Partial<ForumConnectionsPage>;
+  const page = value as Partial<SocialConnectionsPage>;
   return (
     Array.isArray(page.nodes) &&
-    page.nodes.every(isForumSocialAccount) &&
+    page.nodes.every(isSocialAccount) &&
     typeof page.pageInfo?.hasNextPage === 'boolean' &&
     (typeof page.pageInfo.endCursor === 'string' ||
       page.pageInfo.endCursor === null)
   );
 }
 
-function isForumProfileResponse(
+function isSocialProfileResponse(
   value: unknown,
-): value is { profile: ForumProfile; posts: ForumPostsPage } {
+): value is { profile: SocialProfile; posts: SocialPostsPage } {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -781,9 +786,9 @@ function isForumProfileResponse(
   )
     return false;
   const profile = value.profile;
-  if (!isForumSocialAccount(profile) || !isForumPostsPage(value.posts))
+  if (!isSocialAccount(profile) || !isSocialPostsPage(value.posts))
     return false;
-  const candidate = profile as Partial<ForumProfile>;
+  const candidate = profile as Partial<SocialProfile>;
   return (
     typeof candidate.bio === 'string' &&
     typeof candidate.location === 'string' &&
@@ -795,23 +800,23 @@ function isForumProfileResponse(
   );
 }
 
-function isForumSearch(
+function isSocialSearch(
   value: unknown,
-): value is { posts: ForumPostsPage; people: ForumSocialAccount[] } {
+): value is { posts: SocialPostsPage; people: SocialAccount[] } {
   return (
     !!value &&
     typeof value === 'object' &&
     'posts' in value &&
     'people' in value &&
-    isForumPostsPage(value.posts) &&
+    isSocialPostsPage(value.posts) &&
     Array.isArray(value.people) &&
-    value.people.every(isForumSocialAccount)
+    value.people.every(isSocialAccount)
   );
 }
 
-function isForumNotifications(value: unknown): value is ForumNotifications {
+function isSocialNotifications(value: unknown): value is SocialNotifications {
   if (!value || typeof value !== 'object' || !('nodes' in value)) return false;
-  const candidate = value as Partial<ForumNotifications>;
+  const candidate = value as Partial<SocialNotifications>;
   return (
     Array.isArray(candidate.nodes) &&
     candidate.nodes.every(
@@ -822,8 +827,7 @@ function isForumNotifications(value: unknown): value is ForumNotifications {
         typeof notification.createdAt === 'string' &&
         (typeof notification.readAt === 'string' ||
           notification.readAt === null) &&
-        (notification.actor === null ||
-          isForumSocialAccount(notification.actor)) &&
+        (notification.actor === null || isSocialAccount(notification.actor)) &&
         (typeof notification.postId === 'string' ||
           notification.postId === null) &&
         (typeof notification.commentId === 'string' ||
@@ -837,11 +841,11 @@ function isForumNotifications(value: unknown): value is ForumNotifications {
   );
 }
 
-function isForumNotificationPreferences(
+function isSocialNotificationPreferences(
   value: unknown,
-): value is ForumNotificationPreferences {
+): value is SocialNotificationPreferences {
   if (!value || typeof value !== 'object') return false;
-  const preferences = value as Partial<ForumNotificationPreferences>;
+  const preferences = value as Partial<SocialNotificationPreferences>;
   return (
     typeof preferences.followsEnabled === 'boolean' &&
     typeof preferences.commentsEnabled === 'boolean' &&
@@ -851,9 +855,9 @@ function isForumNotificationPreferences(
   );
 }
 
-function isForumSession(value: unknown): value is ForumSession {
+function isSocialSession(value: unknown): value is SocialSession {
   if (!value || typeof value !== 'object') return false;
-  const session = value as Partial<ForumSession>;
+  const session = value as Partial<SocialSession>;
   const account = session.account;
   return (
     (account === null ||
@@ -889,7 +893,7 @@ function isSiteRoleArray(value: unknown): value is SiteRole[] {
   );
 }
 
-function isForumComments(value: unknown): value is ForumComment[] {
+function isSocialComments(value: unknown): value is SocialComment[] {
   return (
     Array.isArray(value) &&
     value.every(

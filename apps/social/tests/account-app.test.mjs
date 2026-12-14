@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveAccountPreviewOrigin } from '../src/lib/account-app.ts';
 
-test('maps a forum PR preview to the main site preview for the same PR', () => {
+test('maps a social PR preview to the main site preview for the same PR', () => {
   assert.equal(
     resolveAccountPreviewOrigin(
-      'bau-de-berries-forum-git-feat-auth-brunos-projects-3974b54d.vercel.app',
+      'bau-de-berries-social-git-feat-auth-brunos-projects-3974b54d.vercel.app',
     ),
     'https://bau-de-berries-git-feat-auth-brunos-projects-3974b54d.vercel.app',
   );

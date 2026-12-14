@@ -7,7 +7,7 @@ Este arquivo mantém textos de descoberta e apresentação do app nas lojas. A p
 - Nome: Baú de Berries
 - Subtítulo: Comunidade de devs de jogos
 - Descrição curta: Compartilhe projetos, ideias e novidades sobre desenvolvimento de jogos.
-- Palavras-chave: desenvolvimento de jogos, jogos, game dev, comunidade, projetos, indie, fórum
+- Palavras-chave: desenvolvimento de jogos, jogos, game dev, comunidade, projetos, indie, rede social
 - Descrição: O Baú de Berries é a comunidade pública de quem cria jogos. Descubra publicações, acompanhe pessoas, compartilhe seus projetos com texto, links e imagens, comente e receba notificações das interações. Acesse perfis públicos e encontre conversas sobre desenvolvimento de jogos. A conta pode ser criada com e-mail, Google ou GitHub.
 - URL de suporte: https://www.baudeberries.com/about
 - Política de privacidade: https://www.baudeberries.com/privacy
@@ -19,7 +19,7 @@ Este arquivo mantém textos de descoberta e apresentação do app nas lojas. A p
 - Name: Berries Bounty
 - Subtitle: Game developers community
 - Short description: Share projects, ideas, and news about game development.
-- Keywords: game development, games, game dev, community, projects, indie, forum
+- Keywords: game development, games, game dev, community, projects, indie, social
 - Description: Berries Bounty is a public community for people who make games. Discover posts, follow people, share projects with text, links, and images, comment, and get notifications about interactions. Browse public profiles and find conversations about game development. Create an account with email, Google, or GitHub.
 - Support URL: https://www.baudeberries.com/about
 - Privacy policy: https://www.baudeberries.com/privacy

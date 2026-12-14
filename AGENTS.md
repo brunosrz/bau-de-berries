@@ -4,7 +4,7 @@ Estas instruções orientam mudanças neste repositório. Confira a árvore e os
 
 ## Escopo do projeto
 
-Este repositório contém o site público, o fórum e a API Rust de uma comunidade de desenvolvimento de jogos; outras áreas de produto seguem em evolução. O frontend usa React, TanStack Start, Tailwind CSS, Paraglide, Zustand e Motion. O backend de produto é Rust, incluindo autenticação, fórum, armazenamento e integrações; TypeScript fica nos frontends e pacotes compartilhados. Python está restrito aos utilitários existentes em `utils/`; não há shell Electron.
+Este repositório contém o site público, a rede social e a API Rust de uma comunidade de desenvolvimento de jogos; outras áreas de produto seguem em evolução. O frontend usa React, TanStack Start, Tailwind CSS, Paraglide, Zustand e Motion. O backend de produto é Rust, incluindo autenticação, rede social, armazenamento e integrações; TypeScript fica nos frontends e pacotes compartilhados. Python está restrito aos utilitários existentes em `utils/`; não há shell Electron.
 
 Mantenha a interface deliberadamente simples e textual: as seções dos membros não usam fotos. Os conteúdos dos perfis são textos de exemplo até serem substituídos pelo usuário.
 
@@ -20,14 +20,14 @@ Preserve alterações não relacionadas presentes no checkout. Este repositório
 
 ## Stack e organização
 
-- `apps/web/src/routes/`: rotas do TanStack Router/Start. O fórum permanece aqui nesta etapa.
+- `apps/web/src/routes/`: rotas do TanStack Router/Start. A rede social permanece aqui nesta etapa.
 - `apps/web/src/components/`: componentes React reutilizáveis do site.
 - `apps/web/src/store.ts`: estado local com Zustand.
 - `apps/web/public/` e `apps/web/content/`: arquivos públicos e conteúdo usado pelo site.
 - `packages/types/`: contratos compartilhados gerados a partir do schema GraphQL da API Rust.
 - `packages/ui/`: primitivas React compartilhadas com Radix e Tailwind.
 - `packages/i18n/`: configurações Paraglide e traduções pt/en compartilhadas.
-- `backend/`: API Rust (login, fórum, storage e integrações), migrations D1 e testes.
+- `backend/`: API Rust (login, rede social, storage e integrações), migrations D1 e testes.
 - `apps/web/src/paraglide/`: artefatos gerados; não edite manualmente.
 - `packages/i18n/messages/{pt,en}.json`: mensagens de interface.
 - `utils/i18n.py`: ordenação e validação das chaves das traduções.
@@ -54,11 +54,11 @@ Mantenha roadmap e changelog equivalentes nos arquivos em português e inglês. 
 
 Toda rota indexável deve definir título e descrição próprios, canonical absoluto, alternates `hreflang` recíprocos para idiomas publicados, metadados Open Graph/Twitter e dados estruturados que representem o conteúdo real da página. Use `apps/web/src/lib/seo.ts` para manter esses sinais consistentes sem herdar canonical ou imagem social de outra rota. Mantenha `apps/web/public/sitemap.xml` e `apps/web/public/robots.txt` alinhados às rotas canônicas; não inclua previews ou URLs inexistentes.
 
-Analytics é opcional e exige `VITE_GA_MEASUREMENT_ID`; nunca grave IDs privados, tokens ou credenciais no código. O GA4 só pode ser carregado após escolha afirmativa específica, revogável no centro de privacidade, e a navegação SPA deve enviar uma única visualização por rota. Necessários e analytics não são uma autorização genérica para outras finalidades. Antes de alterar fornecedores, coleta, comunidade externa ou lançar fórum/marketplace, atualize o inventário e o aviso de privacidade; leia `skills/lgpd/SKILL.md`. Configure a verificação do Search Console fora do código, conforme `docs/seo.md`. Não prometa posições, indexação ou rich results.
+Analytics é opcional e exige `VITE_GA_MEASUREMENT_ID`; nunca grave IDs privados, tokens ou credenciais no código. O GA4 só pode ser carregado após escolha afirmativa específica, revogável no centro de privacidade, e a navegação SPA deve enviar uma única visualização por rota. Necessários e analytics não são uma autorização genérica para outras finalidades. Antes de alterar fornecedores, coleta, comunidade externa ou lançar rede social/marketplace, atualize o inventário e o aviso de privacidade; leia `skills/lgpd/SKILL.md`. Configure a verificação do Search Console fora do código, conforme `docs/seo.md`. Não prometa posições, indexação ou rich results.
 
 Ordene chaves de forma determinística com `pnpm i18n:sort`; valide com `pnpm i18n:check`. Compile mensagens com `pnpm i18n:compile` ou por meio de `pnpm typecheck`.
 
-O repositório usa pnpm workspaces e Turborepo. `pnpm dev` inicia todos os apps (`web`, `forum`, `store`, `mobile`) e a API Rust local via Wrangler; o workspace `backend` fornece a tarefa `dev` do Worker. Os comandos de qualidade executados na raiz delegam tarefas aos workspaces.
+O repositório usa pnpm workspaces e Turborepo. `pnpm dev` inicia todos os apps (`web`, `social`, `store`, `mobile`) e a API Rust local via Wrangler; o workspace `backend` fornece a tarefa `dev` do Worker. Os comandos de qualidade executados na raiz delegam tarefas aos workspaces.
 
 ## Qualidade
 
@@ -78,7 +78,7 @@ Use `skills/rust-backend/SKILL.md` para todo backend Rust; `skills/marketplace/S
 
 ## CI e deploy
 
-O workflow de CI valida pull requests e pushes para `main`/`master`. A integração Git da Vercel publica os projetos site/fórum/loja automaticamente a partir das raízes configuradas; não duplique esses deploys no workflow. O deploy da API Cloudflare roda em push para `main`, depois dos checks de qualidade, e usa `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` e `RESEND_API_KEY` nas GitHub Actions.
+O workflow de CI valida pull requests e pushes para `main`/`master`. A integração Git da Vercel publica os projetos site/rede social/loja automaticamente a partir das raízes configuradas; não duplique esses deploys no workflow. O deploy da API Cloudflare roda em push para `main`, depois dos checks de qualidade, e usa `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` e `RESEND_API_KEY` nas GitHub Actions.
 
 Não configure infraestrutura ou provedores de deploy adicionais sem solicitação explícita.
 

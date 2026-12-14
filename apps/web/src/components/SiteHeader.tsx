@@ -3,13 +3,13 @@ import { Menu, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
-import { getForumSession } from '@baudeberries/api-client/graphql';
-import { getForumAppOrigin } from '../lib/app-origins.js';
+import { getSocialSession } from '@baudeberries/api-client/graphql';
+import { getSocialAppOrigin } from '../lib/app-origins.js';
 
 type SitePath =
   | '/'
   | '/about'
-  | '/forum'
+  | '/social'
   | '/store'
   | '/compilado'
   | '/podcast'
@@ -30,12 +30,12 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const locale = getLocale();
   const nextLocale = locale === 'pt' ? 'en' : 'pt';
-  const forumHomeUrl = `${getForumAppOrigin()}${locale === 'en' ? '/en/' : '/'}`;
-  const loginHref = `${localizeHref('/login')}?returnTo=${encodeURIComponent(forumHomeUrl)}`;
-  const registerHref = `${localizeHref('/register')}?returnTo=${encodeURIComponent(forumHomeUrl)}`;
+  const socialHomeUrl = `${getSocialAppOrigin()}${locale === 'en' ? '/en/' : '/'}`;
+  const loginHref = `${localizeHref('/login')}?returnTo=${encodeURIComponent(socialHomeUrl)}`;
+  const registerHref = `${localizeHref('/register')}?returnTo=${encodeURIComponent(socialHomeUrl)}`;
   const session = useQuery({
-    queryKey: ['forum-session'],
-    queryFn: getForumSession,
+    queryKey: ['social-session'],
+    queryFn: getSocialSession,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
@@ -53,7 +53,7 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
   const links = [
     { path: '/', label: m.nav_home() },
     { path: '/about', label: m.nav_about() },
-    { path: '/forum', label: m.nav_forum() },
+    { path: '/social', label: m.nav_social() },
     { path: '/store', label: m.nav_store() },
     { path: '/compilado', label: m.nav_compilation() },
     { path: '/podcast', label: m.nav_podcast() },
@@ -84,7 +84,7 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
           <a
             key={link.path}
             href={
-              link.path === '/forum' ? forumHomeUrl : localizeHref(link.path)
+              link.path === '/social' ? socialHomeUrl : localizeHref(link.path)
             }
             aria-current={activePath === link.path ? 'page' : undefined}
             className={`text-sm whitespace-nowrap transition ${
@@ -115,13 +115,13 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
               href={loginHref}
               className="rounded-full border border-white/20 px-3 py-2 text-sm text-white/80 hover:border-sky-300 hover:text-white"
             >
-              {m.forum_header_login()}
+              {m.social_header_login()}
             </a>
             <a
               href={registerHref}
               className="rounded-full bg-white px-3 py-2 text-sm font-semibold text-zinc-950"
             >
-              {m.forum_header_register()}
+              {m.social_header_register()}
             </a>
           </div>
         ) : null}
@@ -155,7 +155,7 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
           <a
             key={link.path}
             href={
-              link.path === '/forum' ? forumHomeUrl : localizeHref(link.path)
+              link.path === '/social' ? socialHomeUrl : localizeHref(link.path)
             }
             aria-current={activePath === link.path ? 'page' : undefined}
             onClick={() => setMenuOpen(false)}
@@ -184,14 +184,14 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
               onClick={() => setMenuOpen(false)}
               className="rounded-xl border border-white/15 px-4 py-3 text-center text-sm text-white"
             >
-              {m.forum_header_login()}
+              {m.social_header_login()}
             </a>
             <a
               href={registerHref}
               onClick={() => setMenuOpen(false)}
               className="rounded-xl bg-white px-4 py-3 text-center text-sm font-semibold text-zinc-950"
             >
-              {m.forum_header_register()}
+              {m.social_header_register()}
             </a>
           </div>
         ) : null}

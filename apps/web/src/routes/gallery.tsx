@@ -62,10 +62,10 @@ const platformAssets: GalleryAsset[] = [
     format: 'WebP / PNG',
   },
   {
-    title: () => m.gallery_asset_forum(),
-    description: () => m.gallery_asset_forum_desc(),
-    src: '/images/platform/forum-feedback.webp',
-    fallback: '/images/platform/forum-feedback.png',
+    title: () => m.gallery_asset_social(),
+    description: () => m.gallery_asset_social_desc(),
+    src: '/images/platform/social-feedback.webp',
+    fallback: '/images/platform/social-feedback.png',
     format: 'WebP / PNG',
   },
   {
@@ -205,7 +205,7 @@ const bannerAssets: GalleryAsset[] = [
 const socialCards = [
   ['about', () => m.gallery_social_about()],
   ['home', () => m.gallery_social_home()],
-  ['forum', () => m.gallery_social_forum()],
+  ['social', () => m.gallery_social_network()],
   ['store', () => m.gallery_social_store()],
   ['compilado', () => m.gallery_social_compilation()],
   ['podcast', () => m.gallery_social_podcast()],

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { getYouTubeEmbedUrl } from '../lib/youtube.js';
 import { m } from '../paraglide/messages.js';
 
-export function ForumMarkdownLink({
+export function SocialMarkdownLink({
   href,
   children,
 }: {
@@ -15,7 +15,7 @@ export function ForumMarkdownLink({
       <span className="relative my-5 block aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-black">
         <iframe
           src={embedUrl}
-          title={m.forum_youtube_embed_title()}
+          title={m.social_youtube_embed_title()}
           loading="lazy"
           referrerPolicy="strict-origin-when-cross-origin"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"

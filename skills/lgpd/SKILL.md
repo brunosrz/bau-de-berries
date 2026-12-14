@@ -25,7 +25,7 @@ Use esta skill ao criar ou revisar aviso de privacidade, cookies, consentimento,
 2. Faça inventário por finalidade e categoria. Identifique base legal e direitos associados em vez de presumir consentimento para tudo.
 3. Escreva um aviso claro com controlador/responsável e contato, dados, propósitos, destinatários, transferências, retenção, direitos, cookies e mudanças previstas.
 4. Implemente controles no ponto da coleta: scripts não essenciais só após a escolha exigida; escolhas acessíveis, não pré-marcadas, persistência/versionamento, revogação e registro proporcional. Reconheça sinais legais de opt-out aplicáveis sem sobrescrever preferência mais protetiva.
-5. Se produto futuro incluir fórum ou marketplace, planeje separadamente perfis, conteúdo público, mensagens, moderação, denúncias, remoção, idade, vendedores, pagamentos, repasses, tributos, fraude, propriedade intelectual, provedores, retenção e transferências; publique os detalhes antes do lançamento.
+5. Se produto futuro incluir rede social ou marketplace, planeje separadamente perfis, conteúdo público, mensagens, moderação, denúncias, remoção, idade, vendedores, pagamentos, repasses, tributos, fraude, propriedade intelectual, provedores, retenção e transferências; publique os detalhes antes do lançamento.
 6. Verifique idioma, contraste, teclado/leitor de tela, comportamento sem scripts/armazenamento e o bloqueio real de requisições opcionais antes da escolha. Atualize documentação e política de privacidade quando os fluxos ou fornecedores mudarem.
 
 ## Referências

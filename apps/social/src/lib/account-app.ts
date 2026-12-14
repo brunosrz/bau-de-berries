@@ -13,8 +13,8 @@ function siteOrigin(): string {
 export function resolveAccountPreviewOrigin(host: string): string | null {
   if (!host.endsWith('-brunos-projects-3974b54d.vercel.app')) return null;
   if (host.startsWith('bau-de-berries-git-')) return `https://${host}`;
-  if (host.startsWith('bau-de-berries-forum-git-')) {
-    return `https://${host.replace('bau-de-berries-forum-git-', 'bau-de-berries-git-')}`;
+  if (host.startsWith('bau-de-berries-social-git-')) {
+    return `https://${host.replace('bau-de-berries-social-git-', 'bau-de-berries-git-')}`;
   }
   return null;
 }

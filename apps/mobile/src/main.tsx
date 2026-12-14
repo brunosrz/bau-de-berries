@@ -26,26 +26,26 @@ import {
   UserRound,
 } from 'lucide-react';
 import {
-  createForumPost,
+  createSocialPost,
   exchangeMobileOAuthCode,
-  getForumNotifications,
-  getForumNotificationPreferences,
-  getForumProfileConnections,
-  getForumProfile,
-  getForumPosts,
-  getForumSession,
-  loginEmailForumAccount,
-  logoutForumSession,
-  markForumNotification,
-  markAllForumNotificationsRead,
-  registerEmailForumAccount,
-  searchForum,
-  setForumRelationship,
-  setForumPostInteraction,
-  updateForumNotificationPreferences,
-  uploadForumMedia,
-  type ForumNotificationPreferences,
-  type ForumSession,
+  getSocialNotifications,
+  getSocialNotificationPreferences,
+  getSocialProfileConnections,
+  getSocialProfile,
+  getSocialPosts,
+  getSocialSession,
+  loginEmailSocialAccount,
+  logoutSocialSession,
+  markSocialNotification,
+  markAllSocialNotificationsRead,
+  registerEmailSocialAccount,
+  searchSocial,
+  setSocialRelationship,
+  setSocialPostInteraction,
+  updateSocialNotificationPreferences,
+  uploadSocialMedia,
+  type SocialNotificationPreferences,
+  type SocialSession,
 } from '@baudeberries/api-client/graphql';
 import { getLocale, setLocale } from './paraglide/runtime.js';
 import { m } from './paraglide/messages.js';
@@ -77,21 +77,21 @@ function MobileApp() {
     'followers' | 'following'
   >('followers');
   const session = useQuery({
-    queryKey: ['forum-session'],
-    queryFn: getForumSession,
+    queryKey: ['social-session'],
+    queryFn: getSocialSession,
   });
   const feed = useQuery({
     queryKey: ['mobile-feed'],
-    queryFn: () => getForumPosts({ first: 20, feed: 'recent' }),
+    queryFn: () => getSocialPosts({ first: 20, feed: 'recent' }),
   });
   const search = useQuery({
     queryKey: ['mobile-search', searchTerm],
-    queryFn: () => searchForum(searchTerm),
+    queryFn: () => searchSocial(searchTerm),
     enabled: searchTerm.length >= 2,
   });
   const profile = useQuery({
     queryKey: ['mobile-profile', selectedProfileHandle],
-    queryFn: () => getForumProfile(selectedProfileHandle ?? ''),
+    queryFn: () => getSocialProfile(selectedProfileHandle ?? ''),
     enabled: Boolean(selectedProfileHandle),
   });
   const connections = useInfiniteQuery({
@@ -102,7 +102,7 @@ function MobileApp() {
     ],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      getForumProfileConnections(
+      getSocialProfileConnections(
         selectedProfileHandle ?? '',
         profileConnections,
         20,
@@ -118,7 +118,7 @@ function MobileApp() {
     queryKey: ['mobile-notifications', notificationFilter],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      getForumNotifications(20, pageParam, notificationFilter),
+      getSocialNotifications(20, pageParam, notificationFilter),
     getNextPageParam: (lastPage) =>
       lastPage.pageInfo.hasNextPage
         ? (lastPage.pageInfo.endCursor ?? undefined)
@@ -127,43 +127,43 @@ function MobileApp() {
   });
   const noticePreferences = useQuery({
     queryKey: ['mobile-notification-preferences'],
-    queryFn: getForumNotificationPreferences,
+    queryFn: getSocialNotificationPreferences,
     enabled: Boolean(session.data?.account),
   });
   const login = useMutation({
     mutationFn: (data: FormData) =>
-      loginEmailForumAccount({
+      loginEmailSocialAccount({
         email: String(data.get('email') ?? ''),
         password: String(data.get('password') ?? ''),
       }),
     onSuccess: (value) => {
-      client.setQueryData<ForumSession>(['forum-session'], value);
+      client.setQueryData<SocialSession>(['social-session'], value);
       setShowLogin(false);
       setError(null);
     },
-    onError: () => setError(m.forum_email_invalid_credentials()),
+    onError: () => setError(m.social_email_invalid_credentials()),
   });
   const register = useMutation({
     mutationFn: (data: FormData) =>
-      registerEmailForumAccount({
+      registerEmailSocialAccount({
         email: String(data.get('email') ?? ''),
         password: String(data.get('password') ?? ''),
         displayName: String(data.get('displayName') ?? ''),
         ageConfirmed,
         termsAccepted,
         termsVersion: '2026-12-08',
-        confirmationSubject: m.forum_email_confirmation_subject(),
-        confirmationBody: m.forum_email_confirmation_body({
+        confirmationSubject: m.social_email_confirmation_subject(),
+        confirmationBody: m.social_email_confirmation_body({
           verificationUrl: '{verificationUrl}',
         }),
         mobile: true,
       }),
     onSuccess: () => {
       setError(null);
-      setStatus(m.forum_email_sent());
+      setStatus(m.social_email_sent());
       setEmailMode('login');
     },
-    onError: () => setError(m.forum_email_unexpected_error()),
+    onError: () => setError(m.social_email_unexpected_error()),
   });
   const publish = useMutation({
     mutationFn: async (data: FormData) => {
@@ -171,10 +171,10 @@ function MobileApp() {
       if (!csrf) throw new Error('UNAUTHENTICATED');
       let body = String(data.get('body') ?? '');
       if (selectedFile) {
-        const media = await uploadForumMedia(selectedFile, csrf);
+        const media = await uploadSocialMedia(selectedFile, csrf);
         body = `${body}${body ? '\n\n' : ''}![${selectedFile.name.replaceAll(']', '')}](${media.url})`;
       }
-      return createForumPost(
+      return createSocialPost(
         {
           title: String(data.get('title') ?? ''),
           bodyMarkdown: body,
@@ -188,12 +188,12 @@ function MobileApp() {
       setSelectedFile(null);
       await client.invalidateQueries({ queryKey: ['mobile-feed'] });
     },
-    onError: () => setError(m.forum_load_error()),
+    onError: () => setError(m.social_load_error()),
   });
   const logout = useMutation({
-    mutationFn: () => logoutForumSession(session.data?.csrfToken ?? ''),
+    mutationFn: () => logoutSocialSession(session.data?.csrfToken ?? ''),
     onSuccess: () =>
-      client.setQueryData<ForumSession>(['forum-session'], {
+      client.setQueryData<SocialSession>(['social-session'], {
         account: null,
         csrfToken: null,
       }),
@@ -205,10 +205,10 @@ function MobileApp() {
       if (code) {
         void exchangeMobileOAuthCode(code)
           .then((value) => {
-            client.setQueryData<ForumSession>(['forum-session'], value);
+            client.setQueryData<SocialSession>(['social-session'], value);
             setShowLogin(false);
           })
-          .catch(() => setError(m.forum_email_unexpected_error()));
+          .catch(() => setError(m.social_email_unexpected_error()));
       }
     };
     void CapacitorApp.getLaunchUrl().then((result) => {
@@ -225,13 +225,13 @@ function MobileApp() {
   const account = session.data?.account;
   const csrf = session.data?.csrfToken;
   const updateNoticePreferences = useMutation({
-    mutationFn: (preferences: ForumNotificationPreferences) =>
-      updateForumNotificationPreferences(preferences, csrf ?? ''),
+    mutationFn: (preferences: SocialNotificationPreferences) =>
+      updateSocialNotificationPreferences(preferences, csrf ?? ''),
     onSuccess: (preferences) =>
       client.setQueryData(['mobile-notification-preferences'], preferences),
   });
   const markAllNoticesRead = useMutation({
-    mutationFn: () => markAllForumNotificationsRead(csrf ?? ''),
+    mutationFn: () => markAllSocialNotificationsRead(csrf ?? ''),
     onSuccess: () =>
       client.invalidateQueries({ queryKey: ['mobile-notifications'] }),
   });
@@ -262,13 +262,15 @@ function MobileApp() {
         }),
       );
     } catch {
-      setError(m.forum_load_error());
+      setError(m.social_load_error());
     }
   };
   const openProvider = async (provider: 'google' | 'github') => {
     if (!ageConfirmed || !termsAccepted) {
       setError(
-        !ageConfirmed ? m.forum_age_required() : m.forum_email_terms_required(),
+        !ageConfirmed
+          ? m.social_age_required()
+          : m.social_email_terms_required(),
       );
       return;
     }
@@ -296,7 +298,7 @@ function MobileApp() {
         <div className="top-actions">
           {account ? (
             <button
-              aria-label={m.forum_profile_posts()}
+              aria-label={m.social_profile_posts()}
               onClick={() =>
                 setSelectedProfileHandle(
                   `member-${account.id.replaceAll('-', '').slice(-12)}`,
@@ -318,20 +320,20 @@ function MobileApp() {
           >
             <Globe size={18} />
           </button>
-          <a aria-label={m.forum_nav_notifications()} href="#notifications">
+          <a aria-label={m.social_nav_notifications()} href="#notifications">
             <Bell size={19} />
             {notices.data?.pages[0]?.unreadCount ? <i /> : null}
           </a>
           {account && csrf ? (
             <button
-              aria-label={m.forum_logout()}
+              aria-label={m.social_logout()}
               onClick={() => logout.mutate()}
             >
               <LogOut size={19} />
             </button>
           ) : (
             <button
-              aria-label={m.forum_email_login()}
+              aria-label={m.social_email_login()}
               onClick={() => setShowLogin((value) => !value)}
             >
               <LogIn size={19} />
@@ -345,20 +347,20 @@ function MobileApp() {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           minLength={2}
-          placeholder={m.forum_search_placeholder()}
+          placeholder={m.social_search_placeholder()}
         />
-        <button type="submit">{m.forum_search_button()}</button>
+        <button type="submit">{m.social_search_button()}</button>
       </form>
       {showLogin && !account ? (
         <section className="mobile-card">
-          <h1>{m.forum_signin_title()}</h1>
+          <h1>{m.social_signin_title()}</h1>
           <label className="check-row">
             <input
               type="checkbox"
               checked={ageConfirmed}
               onChange={(event) => setAgeConfirmed(event.target.checked)}
             />
-            {m.forum_age_confirmation()}
+            {m.social_age_confirmation()}
           </label>
           <label className="check-row">
             <input
@@ -366,21 +368,21 @@ function MobileApp() {
               checked={termsAccepted}
               onChange={(event) => setTermsAccepted(event.target.checked)}
             />
-            {m.forum_terms_acceptance_prefix()}{' '}
+            {m.social_terms_acceptance_prefix()}{' '}
             <a
               href="https://www.baudeberries.com/terms"
               target="_blank"
               rel="noopener noreferrer"
             >
-              {m.forum_terms_link()}
+              {m.social_terms_link()}
             </a>
-            {m.forum_terms_acceptance_middle()}{' '}
+            {m.social_terms_acceptance_middle()}{' '}
             <a
               href="https://www.baudeberries.com/privacy"
               target="_blank"
               rel="noopener noreferrer"
             >
-              {m.forum_privacy_link()}
+              {m.social_privacy_link()}
             </a>
             .
           </label>
@@ -389,13 +391,13 @@ function MobileApp() {
               disabled={!ageConfirmed || !termsAccepted}
               onClick={() => void openProvider('google')}
             >
-              {m.forum_login_with_google()}
+              {m.social_login_with_google()}
             </button>
             <button
               disabled={!ageConfirmed || !termsAccepted}
               onClick={() => void openProvider('github')}
             >
-              {m.forum_login_with_github()}
+              {m.social_login_with_github()}
             </button>
           </div>
           <form
@@ -407,7 +409,7 @@ function MobileApp() {
                 emailMode === 'register' &&
                 data.get('password') !== data.get('confirmPassword')
               ) {
-                setError(m.forum_password_confirmation_error());
+                setError(m.social_password_confirmation_error());
                 return;
               }
               setError(null);
@@ -417,7 +419,7 @@ function MobileApp() {
           >
             {emailMode === 'register' ? (
               <label>
-                {m.forum_display_name_label()}
+                {m.social_display_name_label()}
                 <input
                   name="displayName"
                   autoComplete="name"
@@ -427,11 +429,11 @@ function MobileApp() {
               </label>
             ) : null}
             <label>
-              {m.forum_email_label()}
+              {m.social_email_label()}
               <input name="email" type="email" autoComplete="email" required />
             </label>
             <label>
-              {m.forum_password_label()}
+              {m.social_password_label()}
               <span className="password-field">
                 <input
                   name="password"
@@ -448,8 +450,8 @@ function MobileApp() {
                   type="button"
                   aria-label={
                     showPassword
-                      ? m.forum_password_hide()
-                      : m.forum_password_show()
+                      ? m.social_password_hide()
+                      : m.social_password_show()
                   }
                   onClick={() => setShowPassword((value) => !value)}
                 >
@@ -459,7 +461,7 @@ function MobileApp() {
             </label>
             {emailMode === 'register' ? (
               <label>
-                {m.forum_password_confirmation_label()}
+                {m.social_password_confirmation_label()}
                 <span className="password-field">
                   <input
                     name="confirmPassword"
@@ -472,8 +474,8 @@ function MobileApp() {
                     type="button"
                     aria-label={
                       showConfirmPassword
-                        ? m.forum_password_confirmation_hide()
-                        : m.forum_password_confirmation_show()
+                        ? m.social_password_confirmation_hide()
+                        : m.social_password_confirmation_show()
                     }
                     onClick={() => setShowConfirmPassword((value) => !value)}
                   >
@@ -496,8 +498,8 @@ function MobileApp() {
               }
             >
               {emailMode === 'register'
-                ? m.forum_email_register()
-                : m.forum_email_login()}
+                ? m.social_email_register()
+                : m.social_email_login()}
             </button>
           </form>
           <button
@@ -508,8 +510,8 @@ function MobileApp() {
             }}
           >
             {emailMode === 'register'
-              ? m.forum_email_login()
-              : m.forum_email_create_account()}
+              ? m.social_email_login()
+              : m.social_email_create_account()}
           </button>
         </section>
       ) : null}
@@ -520,34 +522,34 @@ function MobileApp() {
       ) : null}
       {account && csrf ? (
         <form className="mobile-card stack" onSubmit={onPublish}>
-          <h2>{m.forum_publish()}</h2>
+          <h2>{m.social_publish()}</h2>
           <input
             name="title"
             required
             maxLength={120}
-            placeholder={m.forum_post_title_label()}
+            placeholder={m.social_post_title_label()}
           />
           <textarea
             name="body"
             rows={4}
             maxLength={10000}
-            placeholder={m.forum_post_body_label()}
+            placeholder={m.social_post_body_label()}
           />
           <div className="composer-actions">
             <button type="button" onClick={() => void pickImage()}>
               <ImagePlus size={18} />
-              {m.forum_media_select()}
+              {m.social_media_select()}
             </button>
             <button className="primary" disabled={publish.isPending}>
               <Send size={17} />
-              {m.forum_publish()}
+              {m.social_publish()}
             </button>
           </div>
           {selectedFile ? (
             <p>
               {selectedFile.name}{' '}
               <button type="button" onClick={() => setSelectedFile(null)}>
-                {m.forum_media_remove()}
+                {m.social_media_remove()}
               </button>
             </p>
           ) : null}
@@ -560,7 +562,7 @@ function MobileApp() {
       ) : null}
       {searchTerm && search.data?.people.length ? (
         <section className="mobile-card">
-          <h2>{m.forum_search_people()}</h2>
+          <h2>{m.social_search_people()}</h2>
           {search.data.people.map((person) => (
             <div className="person-row" key={person.id}>
               <button
@@ -575,7 +577,7 @@ function MobileApp() {
               {account && csrf ? (
                 <button
                   onClick={() =>
-                    void setForumRelationship(
+                    void setSocialRelationship(
                       person.id,
                       'follow',
                       !person.followedByViewer,
@@ -588,8 +590,8 @@ function MobileApp() {
                   }
                 >
                   {person.followedByViewer
-                    ? m.forum_unfollow()
-                    : m.forum_follow()}
+                    ? m.social_unfollow()
+                    : m.social_follow()}
                 </button>
               ) : null}
             </div>
@@ -597,18 +599,18 @@ function MobileApp() {
         </section>
       ) : null}
       {selectedProfileHandle ? (
-        <section className="mobile-card" aria-label={m.forum_profile_posts()}>
+        <section className="mobile-card" aria-label={m.social_profile_posts()}>
           <Button
             className="mobile-native-button"
             type="button"
             onClick={() => setSelectedProfileHandle(null)}
           >
-            {m.forum_nav_feed()}
+            {m.social_nav_feed()}
           </Button>
-          {profile.isPending ? <p role="status">{m.forum_loading()}</p> : null}
+          {profile.isPending ? <p role="status">{m.social_loading()}</p> : null}
           {profile.isError ? (
             <p className="error" role="alert">
-              {m.forum_load_error()}
+              {m.social_load_error()}
             </p>
           ) : null}
           {profile.data ? (
@@ -622,7 +624,7 @@ function MobileApp() {
                   alt=""
                 />
               ) : null}
-              <p>{profile.data.profile.bio || m.forum_profile_bio()}</p>
+              <p>{profile.data.profile.bio || m.social_profile_bio()}</p>
               {profile.data.profile.location ? (
                 <p>{profile.data.profile.location}</p>
               ) : null}
@@ -637,14 +639,14 @@ function MobileApp() {
                 </a>
               ) : null}
               <p>
-                {profile.data.profile.postCount} {m.forum_profile_posts()}
+                {profile.data.profile.postCount} {m.social_profile_posts()}
               </p>
               {account && csrf && account.id !== profile.data.profile.id ? (
                 <div className="mobile-row">
                   <button
                     type="button"
                     onClick={() =>
-                      void setForumRelationship(
+                      void setSocialRelationship(
                         profile.data.profile.id,
                         'follow',
                         !profile.data.profile.followedByViewer,
@@ -657,13 +659,13 @@ function MobileApp() {
                     }
                   >
                     {profile.data.profile.followedByViewer
-                      ? m.forum_unfollow()
-                      : m.forum_follow()}
+                      ? m.social_unfollow()
+                      : m.social_follow()}
                   </button>
                   <button
                     type="button"
                     onClick={() =>
-                      void setForumRelationship(
+                      void setSocialRelationship(
                         profile.data.profile.id,
                         'block',
                         true,
@@ -671,12 +673,12 @@ function MobileApp() {
                       )
                     }
                   >
-                    {m.forum_block()}
+                    {m.social_block()}
                   </button>
                   <button
                     type="button"
                     onClick={() =>
-                      void setForumRelationship(
+                      void setSocialRelationship(
                         profile.data.profile.id,
                         'mute',
                         true,
@@ -684,7 +686,7 @@ function MobileApp() {
                       )
                     }
                   >
-                    {m.forum_mute()}
+                    {m.social_mute()}
                   </button>
                 </div>
               ) : null}
@@ -697,8 +699,8 @@ function MobileApp() {
                     onClick={() => setProfileConnections(section)}
                   >
                     {section === 'followers'
-                      ? `${profile.data.profile.followerCount} ${m.forum_profile_followers()}`
-                      : `${profile.data.profile.followingCount} ${m.forum_profile_following()}`}
+                      ? `${profile.data.profile.followerCount} ${m.social_profile_followers()}`
+                      : `${profile.data.profile.followingCount} ${m.social_profile_following()}`}
                   </button>
                 ))}
               </div>
@@ -721,10 +723,10 @@ function MobileApp() {
                   onClick={() => void connections.fetchNextPage()}
                   disabled={connections.isFetchingNextPage}
                 >
-                  {m.forum_notifications_load_more()}
+                  {m.social_notifications_load_more()}
                 </button>
               ) : null}
-              <h3>{m.forum_profile_posts()}</h3>
+              <h3>{m.social_profile_posts()}</h3>
               {profile.data.posts.nodes.map((post) => (
                 <article className="mobile-card post" key={post.id}>
                   <h4>{post.title}</h4>
@@ -736,7 +738,7 @@ function MobileApp() {
                           <iframe
                             className="video-embed"
                             src={embed}
-                            title={m.forum_youtube_embed_title()}
+                            title={m.social_youtube_embed_title()}
                             loading="lazy"
                             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                             allowFullScreen
@@ -770,9 +772,9 @@ function MobileApp() {
         </section>
       ) : null}
       {session.isLoading || feed.isLoading ? (
-        <p role="status">{m.forum_loading()}</p>
+        <p role="status">{m.social_loading()}</p>
       ) : null}
-      <section className="feed-list" aria-label={m.forum_nav_feed()}>
+      <section className="feed-list" aria-label={m.social_nav_feed()}>
         {displayedPosts.map((post) => (
           <article className="mobile-card post" key={post.id}>
             <button
@@ -797,7 +799,7 @@ function MobileApp() {
                       <iframe
                         className="video-embed"
                         src={embed}
-                        title={m.forum_youtube_embed_title()}
+                        title={m.social_youtube_embed_title()}
                         loading="lazy"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                         allowFullScreen
@@ -828,14 +830,14 @@ function MobileApp() {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {m.forum_view_project()}
+                {m.social_view_project()}
               </a>
             ) : null}
             {account && csrf ? (
               <div className="post-actions">
                 <button
                   onClick={() =>
-                    void setForumPostInteraction(
+                    void setSocialPostInteraction(
                       post.id,
                       'reaction',
                       true,
@@ -843,11 +845,11 @@ function MobileApp() {
                     )
                   }
                 >
-                  {m.forum_react()}
+                  {m.social_react()}
                 </button>
                 <button
                   onClick={() =>
-                    void setForumPostInteraction(
+                    void setSocialPostInteraction(
                       post.id,
                       'bookmark',
                       true,
@@ -855,14 +857,14 @@ function MobileApp() {
                     )
                   }
                 >
-                  {m.forum_save_post()}
+                  {m.social_save_post()}
                 </button>
                 <button
                   onClick={() =>
-                    void setForumPostInteraction(post.id, 'repost', true, csrf)
+                    void setSocialPostInteraction(post.id, 'repost', true, csrf)
                   }
                 >
-                  {m.forum_repost()}
+                  {m.social_repost()}
                 </button>
               </div>
             ) : null}
@@ -872,7 +874,7 @@ function MobileApp() {
       {account ? (
         <section id="notifications" className="mobile-card">
           <h2>
-            {m.forum_nav_notifications()}{' '}
+            {m.social_nav_notifications()}{' '}
             {notices.data?.pages[0]?.unreadCount
               ? `(${notices.data.pages[0].unreadCount})`
               : ''}
@@ -880,7 +882,7 @@ function MobileApp() {
           <div
             className="mobile-row"
             role="group"
-            aria-label={m.forum_notifications_filters()}
+            aria-label={m.social_notifications_filters()}
           >
             {(['all', 'unread', 'history'] as const).map((filter) => (
               <button
@@ -890,15 +892,15 @@ function MobileApp() {
                 onClick={() => setNotificationFilter(filter)}
               >
                 {filter === 'all'
-                  ? m.forum_notifications_all()
+                  ? m.social_notifications_all()
                   : filter === 'unread'
-                    ? m.forum_notifications_new()
-                    : m.forum_notifications_history()}
+                    ? m.social_notifications_new()
+                    : m.social_notifications_history()}
               </button>
             ))}
             {notices.data?.pages[0]?.unreadCount ? (
               <button type="button" onClick={() => markAllNoticesRead.mutate()}>
-                {m.forum_notifications_mark_all()}
+                {m.social_notifications_mark_all()}
               </button>
             ) : null}
           </div>
@@ -907,12 +909,12 @@ function MobileApp() {
               .flatMap((page) => page.nodes)
               .map((item) => (
                 <p key={item.id}>
-                  {item.actor?.displayName ?? m.page_forum_title()} ·{' '}
+                  {item.actor?.displayName ?? m.page_social_title()} ·{' '}
                   {notificationLabel(item.kind)}
                   {!item.readAt ? (
                     <button
                       onClick={() =>
-                        void markForumNotification(
+                        void markSocialNotification(
                           item.id,
                           true,
                           csrf ?? '',
@@ -923,13 +925,13 @@ function MobileApp() {
                         )
                       }
                     >
-                      {m.forum_notifications_mark_read()}
+                      {m.social_notifications_mark_read()}
                     </button>
                   ) : null}
                 </p>
               ))
           ) : (
-            <p>{m.forum_notifications_empty()}</p>
+            <p>{m.social_notifications_empty()}</p>
           )}
           {notices.hasNextPage ? (
             <button
@@ -938,19 +940,19 @@ function MobileApp() {
               onClick={() => void notices.fetchNextPage()}
             >
               {notices.isFetchingNextPage
-                ? m.forum_loading()
-                : m.forum_notifications_load_more()}
+                ? m.social_loading()
+                : m.social_notifications_load_more()}
             </button>
           ) : null}
           <details>
-            <summary>{m.forum_notifications_preferences()}</summary>
+            <summary>{m.social_notifications_preferences()}</summary>
             {(
               [
-                ['followsEnabled', m.forum_notification_pref_follows()],
-                ['commentsEnabled', m.forum_notification_pref_comments()],
-                ['reactionsEnabled', m.forum_notification_pref_reactions()],
-                ['repostsEnabled', m.forum_notification_pref_reposts()],
-                ['mentionsEnabled', m.forum_notification_pref_mentions()],
+                ['followsEnabled', m.social_notification_pref_follows()],
+                ['commentsEnabled', m.social_notification_pref_comments()],
+                ['reactionsEnabled', m.social_notification_pref_reactions()],
+                ['repostsEnabled', m.social_notification_pref_reposts()],
+                ['mentionsEnabled', m.social_notification_pref_mentions()],
               ] as const
             ).map(([key, label]) => (
               <label className="mobile-row" key={key}>
@@ -980,17 +982,17 @@ function MobileApp() {
 function notificationLabel(kind: string): string {
   switch (kind) {
     case 'follow':
-      return m.forum_notification_follow();
+      return m.social_notification_follow();
     case 'comment':
-      return m.forum_notification_comment();
+      return m.social_notification_comment();
     case 'mention':
-      return m.forum_notification_mention();
+      return m.social_notification_mention();
     case 'reaction':
-      return m.forum_notification_reaction();
+      return m.social_notification_reaction();
     case 'repost':
-      return m.forum_notification_repost();
+      return m.social_notification_repost();
     default:
-      return m.forum_notifications_empty();
+      return m.social_notifications_empty();
   }
 }
 

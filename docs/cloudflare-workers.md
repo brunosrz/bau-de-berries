@@ -37,7 +37,7 @@ A API é compilada de Rust para WebAssembly com `worker-build` e publicada pelo 
 
 O endpoint GraphQL local fica em `http://localhost:8787/graphql`. `pnpm cf:test:local` inicia o Worker local e verifica bindings D1/R2, rollback de batch, idempotência, transições e operações GraphQL automaticamente.
 
-### OAuth do fórum
+### OAuth da rede social
 
 O `.env.example` lista `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_CLIENT_ID` e `GITHUB_OAUTH_CLIENT_SECRET`. Copie `backend/.dev.vars.example` para `.dev.vars` na raiz para que Wrangler passe as credenciais locais ao Worker; não as coloque em `VITE_*` nem faça commit desse arquivo. Use client IDs OAuth distintos entre desenvolvimento e produção.
 
@@ -59,7 +59,7 @@ Depois do deploy, execute o smoke test remoto sem gravar dados de produto:
 CLOUDFLARE_WORKER_URL=https://bau-de-berries-api.bruno-soarxz.workers.dev pnpm cf:test:remote
 ```
 
-O teste remoto verifica resposta GraphQL, paginação e cursor inválido, mutation e limite de entrada, CORS/preflight, método e content type, JSON inválido, payload acima de 64 KiB, complexidade, headers de segurança e round trip remoto no bucket R2 usando um objeto temporário que é apagado ao final. O fórum também envia imagens via Worker para R2: PNG, JPEG, WebP e AVIF até 5 MiB; nomes de arquivo não são usados como chaves, a assinatura binária é validada e a biblioteca é privada por conta até a imagem ser anexada a uma publicação pública. O smoke local verifica upload válido, MIME falsificado, limite de tamanho, acesso entre contas e leitura pública após publicar. O upload de jogos/arquivos de produto ainda não existe nesta fundação.
+O teste remoto verifica resposta GraphQL, paginação e cursor inválido, mutation e limite de entrada, CORS/preflight, método e content type, JSON inválido, payload acima de 64 KiB, complexidade, headers de segurança e round trip remoto no bucket R2 usando um objeto temporário que é apagado ao final. A rede social também envia imagens via Worker para R2: PNG, JPEG, WebP e AVIF até 5 MiB; nomes de arquivo não são usados como chaves, a assinatura binária é validada e a biblioteca é privada por conta até a imagem ser anexada a uma publicação pública. O smoke local verifica upload válido, MIME falsificado, limite de tamanho, acesso entre contas e leitura pública após publicar. O upload de jogos/arquivos de produto ainda não existe nesta fundação.
 
 Para conferir as migrations no D1 remoto e publicar o Worker:
 
@@ -72,7 +72,7 @@ O deploy usa o ambiente base de produção. `pnpm cf:dev` seleciona o ambiente l
 
 ## CI e deploy pelo SCons
 
-O GitHub Actions valida pull requests para qualquer branch e publica/atualiza um Worker Rust isolado para cada PR interno, em `https://api-preview.baudeberries.com/pr-<n>`. Os Workers de todos os PRs compartilham o D1 `bau-de-berries-preview`, o bucket R2 `bau-de-berries-preview` e o namespace de rate limit `2001`; apenas o Worker, a rota e os secrets de runtime são separados pelo número do PR. Novos commits atualizam o mesmo Worker. Recursos antigos com nomes por PR permanecem intactos e não são usados por novos deploys. A integração Git nativa da Vercel cria os previews do site e do fórum; `VERCEL_GIT_PULL_REQUEST_ID` faz ambos apontarem para a mesma rota. PRs de forks não recebem credenciais.
+O GitHub Actions valida pull requests para qualquer branch e publica/atualiza um Worker Rust isolado para cada PR interno, em `https://api-preview.baudeberries.com/pr-<n>`. Os Workers de todos os PRs compartilham o D1 `bau-de-berries-preview`, o bucket R2 `bau-de-berries-preview` e o namespace de rate limit `2001`; apenas o Worker, a rota e os secrets de runtime são separados pelo número do PR. Novos commits atualizam o mesmo Worker. Recursos antigos com nomes por PR permanecem intactos e não são usados por novos deploys. A integração Git nativa da Vercel cria os previews do site e da rede social; `VERCEL_GIT_PULL_REQUEST_ID` faz ambos apontarem para a mesma rota. PRs de forks não recebem credenciais.
 
 Os comandos manuais são `scons preview` (site + API no ID local fixo 1212), `scons prod` (site + API de produção), `scons env` (sincroniza configurações sem compilar/publicar código), `scons lint` e `scons tests`. O deploy automático precisa dos GitHub Actions Secrets `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` e `SITE_ADMIN_EMAIL`, com permissões mínimas para Worker, D1, R2, DNS e rotas; não sincroniza secrets OAuth nem envs da Vercel.
 
@@ -84,7 +84,7 @@ Wrangler usa `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` para autenticar op
 
 - Workers em Rust/WebAssembly, com publicação em `workers.dev`.
 - D1 com migrations versionadas em `backend/migrations/`.
-- R2 para objetos privados, acessado pelo binding `OBJECTS`; imagens do fórum ficam privadas até serem anexadas a uma publicação pública.
+- R2 para objetos privados, acessado pelo binding `OBJECTS`; imagens da rede social ficam privadas até serem anexadas a uma publicação pública.
 - Rate limiting do Worker: até 60 chamadas por chave a cada 60 segundos em cada localização Cloudflare. Esse limite é aproximado e distribuído por localização.
 - Logs e traces de observabilidade com amostragem de 10%, além da detecção de falhas do Worker.
 

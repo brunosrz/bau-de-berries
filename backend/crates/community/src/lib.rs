@@ -1,4 +1,4 @@
-//! Tipos compartilhados de fórum e comunidade; não implementa publicação de produto.
+//! Tipos compartilhados de rede social e comunidade; não implementa publicação de produto.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

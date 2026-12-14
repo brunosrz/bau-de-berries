@@ -120,8 +120,8 @@ mod tests {
     #[test]
     fn email_login_normalizes_valid_addresses_and_rejects_malformed_input() {
         assert_eq!(
-            normalize_email(" Alice+forum@Example.com ").as_deref(),
-            Some("alice+forum@example.com")
+            normalize_email(" Alice+social@Example.com ").as_deref(),
+            Some("alice+social@example.com")
         );
         assert!(normalize_email("no-at-symbol").is_none());
         assert!(normalize_email("alice@example").is_none());

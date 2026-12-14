@@ -1,6 +1,6 @@
 ---
 name: rust-backend
-description: Design, implement, test, or review the Rust backend for authentication, forum, publishing dashboard, marketplace, payments, and external integrations.
+description: Design, implement, test, or review the Rust backend for authentication, social, publishing dashboard, marketplace, payments, and external integrations.
 metadata:
   short-description: Backend de produto em Rust
 ---
@@ -9,7 +9,7 @@ metadata:
 
 ## Quando usar
 
-Use em qualquer backend/API de produto, incluindo login, contas, fórum, moderação, dashboard, loja, pagamentos, uploads, webhooks e integrações. Rust é a linguagem planejada para todo o backend, não apenas para a loja.
+Use em qualquer backend/API de produto, incluindo login, contas, rede social, moderação, dashboard, loja, pagamentos, uploads, webhooks e integrações. Rust é a linguagem planejada para todo o backend, não apenas para a loja.
 
 ## Antes de implementar
 

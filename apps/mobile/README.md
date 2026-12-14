@@ -36,4 +36,4 @@ pnpm --filter @baudeberries/mobile cap:ios
 
 E-mail, Google e GitHub usam a API Rust compartilhada. OAuth e a confirmação de e-mail retornam ao esquema `baudeberries://auth/callback` com um código de uso único, válido por dois minutos; o app troca esse código por uma sessão HttpOnly emitida pela API. O segredo não é gravado em `localStorage`. Os domínios e origens permitidos precisam manter `capacitor://localhost` e `https://localhost` na configuração da API.
 
-O seletor nativo de imagem usa o plugin oficial Camera e envia a imagem pela rota de mídia do fórum, que valida e armazena o arquivo no R2. Links externos abrem no navegador do sistema. O CI compila Android e valida o build de simulador iOS em runner macOS; assinatura e publicação nas lojas ficam fora desta entrega.
+O seletor nativo de imagem usa o plugin oficial Camera e envia a imagem pela rota de mídia da rede social, que valida e armazena o arquivo no R2. Links externos abrem no navegador do sistema. O CI compila Android e valida o build de simulador iOS em runner macOS; assinatura e publicação nas lojas ficam fora desta entrega.

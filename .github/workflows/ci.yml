@@ -234,11 +234,11 @@ jobs:
             throw new Error('Production GraphQL response is invalid.');
           }
 
-          const forum = await fetch('https://api.baudeberries.com/forum/posts?first=1');
-          if (!forum.ok) throw new Error(`Production forum API returned ${forum.status}`);
-          const posts = await forum.json();
+          const social = await fetch('https://api.baudeberries.com/social/posts?first=1');
+          if (!social.ok) throw new Error(`Production social API returned ${social.status}`);
+          const posts = await social.json();
           if (!Array.isArray(posts.nodes) || !posts.pageInfo) {
-            throw new Error('Production forum response is invalid.');
+            throw new Error('Production social response is invalid.');
           }
-          console.log('Production GraphQL and forum endpoints are responding.');
+          console.log('Production GraphQL and social endpoints are responding.');
           NODE

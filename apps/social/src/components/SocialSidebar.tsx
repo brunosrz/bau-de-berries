@@ -15,12 +15,12 @@ import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
 import { accountAppHref } from '../lib/account-app.js';
 
-type ForumSidebarProps = {
+type SocialSidebarProps = {
   signedIn: boolean;
   profileHref: string | null;
 };
 
-export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
+export function SocialSidebar({ signedIn, profileHref }: SocialSidebarProps) {
   const locale = getLocale();
   const nextLocale = locale === 'pt' ? 'en' : 'pt';
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -28,13 +28,13 @@ export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
     typeof window === 'undefined' ? undefined : window.location.href;
 
   useEffect(() => {
-    const saved = window.localStorage.getItem('baudeberries-forum-theme');
+    const saved = window.localStorage.getItem('baudeberries-social-theme');
     if (saved === 'light' || saved === 'dark') setTheme(saved);
   }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem('baudeberries-forum-theme', theme);
+    window.localStorage.setItem('baudeberries-social-theme', theme);
   }, [theme]);
 
   return (
@@ -72,10 +72,10 @@ export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
       </div>
 
       <p className="mt-9 hidden px-3 font-mono text-[10px] tracking-[.25em] text-sky-300 uppercase lg:block">
-        {m.page_forum_kicker()}
+        {m.page_social_kicker()}
       </p>
       <nav
-        aria-label={m.forum_navigation()}
+        aria-label={m.social_navigation()}
         className="mt-3 flex gap-2 overflow-x-auto lg:grid"
       >
         <a
@@ -83,30 +83,30 @@ export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
           className="flex shrink-0 items-center gap-3 rounded-xl bg-sky-300/10 px-3 py-3 text-sm text-sky-100"
         >
           <House size={17} aria-hidden="true" />
-          {m.forum_nav_feed()}
+          {m.social_nav_feed()}
         </a>
         <a
-          href="#forum-search"
+          href="#social-search"
           className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
         >
           <Search size={17} aria-hidden="true" />
-          {m.forum_nav_search()}
+          {m.social_nav_search()}
         </a>
         <a
-          href="#forum-notifications"
+          href="#social-notifications"
           className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
         >
           <Bell size={17} aria-hidden="true" />
-          {m.forum_nav_notifications()}
+          {m.social_nav_notifications()}
         </a>
         <a
           href={
-            signedIn ? '#forum-composer' : accountAppHref('/login', returnTo)
+            signedIn ? '#social-composer' : accountAppHref('/login', returnTo)
           }
           className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
         >
           <FilePlus2 size={17} aria-hidden="true" />
-          {m.forum_nav_publish()}
+          {m.social_nav_publish()}
         </a>
         {signedIn && profileHref ? (
           <a
@@ -114,7 +114,7 @@ export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
             className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
           >
             <UserRound size={17} aria-hidden="true" />
-            {m.forum_nav_profile()}
+            {m.social_nav_profile()}
           </a>
         ) : signedIn ? (
           <a
@@ -122,7 +122,7 @@ export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
             className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
           >
             <UserRound size={17} aria-hidden="true" />
-            {m.forum_nav_account()}
+            {m.social_nav_account()}
           </a>
         ) : (
           <a
@@ -130,7 +130,7 @@ export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
             className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
           >
             <UserRound size={17} aria-hidden="true" />
-            {m.forum_nav_sign_in()}
+            {m.social_nav_sign_in()}
           </a>
         )}
         {!signedIn ? (
@@ -139,7 +139,7 @@ export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
             className="flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
           >
             <Compass size={17} aria-hidden="true" />
-            {m.forum_nav_join()}
+            {m.social_nav_join()}
           </a>
         ) : null}
       </nav>
@@ -150,7 +150,7 @@ export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
           setTheme((value) => (value === 'dark' ? 'light' : 'dark'))
         }
         aria-label={
-          theme === 'dark' ? m.forum_theme_light() : m.forum_theme_dark()
+          theme === 'dark' ? m.social_theme_light() : m.social_theme_dark()
         }
         className="mt-5 inline-flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/65 hover:bg-white/[.06] hover:text-white"
       >
@@ -159,7 +159,7 @@ export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
         ) : (
           <Moon size={17} aria-hidden="true" />
         )}
-        {theme === 'dark' ? m.forum_theme_light() : m.forum_theme_dark()}
+        {theme === 'dark' ? m.social_theme_light() : m.social_theme_dark()}
       </button>
 
       <a
@@ -167,7 +167,7 @@ export function ForumSidebar({ signedIn, profileHref }: ForumSidebarProps) {
         className="mt-8 hidden items-center gap-3 rounded-xl px-3 py-3 text-sm text-white/45 hover:bg-white/[.06] hover:text-white lg:flex"
       >
         <ExternalLink size={16} aria-hidden="true" />
-        {m.forum_nav_main_site()}
+        {m.social_nav_main_site()}
       </a>
     </aside>
   );

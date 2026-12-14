@@ -43,8 +43,8 @@ CARDS = {
             "that make up this journey.",
         ),
     },
-    "forum": {
-        "asset": "forum-feedback.png",
+    "social": {
+        "asset": "social-feedback.png",
         "accent": "#38bdf8",
         "pt": (
             "Ideias crescem",

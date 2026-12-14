@@ -5,14 +5,14 @@ import tailwindcss from "@tailwindcss/vite";
 import { paraglideVitePlugin } from "@inlang/paraglide-js";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { nitro } from "nitro/vite";
-import { resolveForumApiUrl } from "@baudeberries/api-client/deployment";
+import { resolveSocialApiUrl } from "@baudeberries/api-client/deployment";
 
 export default defineConfig(({ mode }) => {
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const env = loadEnv(mode, root, "");
   const vercelEnvironment = process.env.VERCEL_ENV ?? env.VERCEL_ENV;
   const pullRequestId = process.env.VERCEL_GIT_PULL_REQUEST_ID ?? env.VERCEL_GIT_PULL_REQUEST_ID;
-  const apiUrl = resolveForumApiUrl({
+  const apiUrl = resolveSocialApiUrl({
     vercelEnvironment,
     pullRequestId,
     configuredApiUrl: env.VITE_API_URL,

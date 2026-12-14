@@ -1,7 +1,7 @@
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ForumCursor {
+pub struct SocialCursor {
     pub published_at: String,
     pub post_id: String,
 }
@@ -19,11 +19,11 @@ pub fn validate_page_size(first: Option<i32>) -> Result<usize, PaginationError> 
     Ok(size as usize)
 }
 
-pub fn encode_cursor(cursor: &ForumCursor) -> String {
+pub fn encode_cursor(cursor: &SocialCursor) -> String {
     URL_SAFE_NO_PAD.encode(format!("v1|{}|{}", cursor.published_at, cursor.post_id))
 }
 
-pub fn decode_cursor(value: &str) -> Option<ForumCursor> {
+pub fn decode_cursor(value: &str) -> Option<SocialCursor> {
     let decoded = URL_SAFE_NO_PAD.decode(value).ok()?;
     let decoded = std::str::from_utf8(&decoded).ok()?;
     let payload = decoded.strip_prefix("v1|")?;
@@ -31,7 +31,7 @@ pub fn decode_cursor(value: &str) -> Option<ForumCursor> {
     if !valid_timestamp(published_at) {
         return None;
     }
-    Some(ForumCursor {
+    Some(SocialCursor {
         published_at: published_at.to_owned(),
         post_id: post_id.to_owned(),
     })
@@ -50,11 +50,11 @@ fn valid_timestamp(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ForumCursor, decode_cursor, encode_cursor, validate_page_size};
+    use super::{SocialCursor, decode_cursor, encode_cursor, validate_page_size};
 
     #[test]
     fn cursor_round_trip_keeps_timestamp_and_post_id() {
-        let cursor = ForumCursor {
+        let cursor = SocialCursor {
             published_at: "2026-12-08 11:30:00".to_owned(),
             post_id: "5e8c6a51-0cb9-4f1f-8d66-4fba79398a76".to_owned(),
         };
@@ -67,12 +67,12 @@ mod tests {
         assert_eq!(decode_cursor("djI6YmFk"), None);
         assert_eq!(
             decode_cursor("djF8MjAyNi0xMi0wOCAxMTozMDowMHxub3QtYS11dWlk"),
-            Some(ForumCursor {
+            Some(SocialCursor {
                 published_at: "2026-12-08 11:30:00".to_owned(),
                 post_id: "not-a-uuid".to_owned()
             })
         );
-        let cursor = ForumCursor {
+        let cursor = SocialCursor {
             published_at: "2026-12-08 11:30:00".to_owned(),
             post_id: "legacy|id".to_owned(),
         };

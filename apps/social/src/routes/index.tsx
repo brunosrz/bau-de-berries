@@ -10,34 +10,34 @@ import { Search } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
-import { ForumMediaPicker } from '../components/ForumMediaPicker.js';
-import { ForumMarkdownLink } from '../components/ForumMarkdownLink.js';
-import { ForumSidebar } from '../components/ForumSidebar.js';
+import { SocialMediaPicker } from '../components/SocialMediaPicker.js';
+import { SocialMarkdownLink } from '../components/SocialMarkdownLink.js';
+import { SocialSidebar } from '../components/SocialSidebar.js';
 import {
-  createForumComment,
-  createForumPost,
-  deleteForumPost,
-  getForumComments,
-  getForumPosts,
-  getForumSession,
-  reportForumPost,
-  searchForum,
-  getForumNotifications,
-  getForumNotificationPreferences,
-  setForumRelationship,
-  markForumNotification,
-  markAllForumNotificationsRead,
-  updateForumNotificationPreferences,
-  setForumPostInteraction,
-  type ForumMedia,
-  type ForumNotificationPreferences,
-  type ForumSession,
+  createSocialComment,
+  createSocialPost,
+  deleteSocialPost,
+  getSocialComments,
+  getSocialPosts,
+  getSocialSession,
+  reportSocialPost,
+  searchSocial,
+  getSocialNotifications,
+  getSocialNotificationPreferences,
+  setSocialRelationship,
+  markSocialNotification,
+  markAllSocialNotificationsRead,
+  updateSocialNotificationPreferences,
+  setSocialPostInteraction,
+  type SocialMedia,
+  type SocialNotificationPreferences,
+  type SocialSession,
 } from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
 import { getLocale } from '../paraglide/runtime.js';
 import { accountAppHref, currentAccountAppOrigin } from '../lib/account-app.js';
 
-type ForumPostType = 'project' | 'insight' | 'question' | 'discussion';
+type SocialPostType = 'project' | 'insight' | 'question' | 'discussion';
 
 export const Route = createFileRoute('/')({
   head: () => {
@@ -47,22 +47,22 @@ export const Route = createFileRoute('/')({
     const languagePath = isEnglish ? '/en' : '';
     return {
       meta: [
-        { title: `${m.page_forum_title()} | Baú de Berries` },
-        { name: 'description', content: m.page_forum_desc() },
+        { title: `${m.page_social_title()} | Baú de Berries` },
+        { name: 'description', content: m.page_social_desc() },
         { name: 'robots', content: 'index, follow' },
-        { property: 'og:title', content: m.page_forum_title() },
-        { property: 'og:description', content: m.page_forum_desc() },
+        { property: 'og:title', content: m.page_social_title() },
+        { property: 'og:description', content: m.page_social_desc() },
         { property: 'og:type', content: 'website' },
         { name: 'twitter:card', content: 'summary_large_image' },
-        { name: 'twitter:title', content: m.page_forum_title() },
-        { name: 'twitter:description', content: m.page_forum_desc() },
+        { name: 'twitter:title', content: m.page_social_title() },
+        { name: 'twitter:description', content: m.page_social_desc() },
         {
           name: 'twitter:image',
-          content: `https://www.baudeberries.com/social-card-forum-${locale}.png`,
+          content: `https://www.baudeberries.com/social-card-social-${locale}.png`,
         },
         {
           property: 'og:image',
-          content: `https://www.baudeberries.com/social-card-forum-${locale}.png`,
+          content: `https://www.baudeberries.com/social-card-social-${locale}.png`,
         },
       ],
       links: [
@@ -88,10 +88,10 @@ export const Route = createFileRoute('/')({
       ],
     };
   },
-  component: ForumPage,
+  component: SocialPage,
 });
 
-function ForumPage() {
+function SocialPage() {
   const isEnglish = getLocale() === 'en';
   const apiOrigin = new URL(
     import.meta.env.VITE_API_URL ?? 'http://localhost:8787/graphql',
@@ -113,9 +113,9 @@ function ForumPage() {
   const postBodyRef = useRef<HTMLTextAreaElement>(null);
   const postBodyValueRef = useRef('');
   const posts = useInfiniteQuery({
-    queryKey: ['forum-posts', activeSearch, activeFeed],
+    queryKey: ['social-posts', activeSearch, activeFeed],
     queryFn: ({ pageParam }) =>
-      getForumPosts({
+      getSocialPosts({
         first: 10,
         after: pageParam,
         search: activeSearch,
@@ -126,8 +126,8 @@ function ForumPage() {
       lastPage.pageInfo.hasNextPage ? lastPage.pageInfo.endCursor : undefined,
   });
   const session = useQuery({
-    queryKey: ['forum-session'],
-    queryFn: getForumSession,
+    queryKey: ['social-session'],
+    queryFn: getSocialSession,
   });
   const publish = useMutation({
     mutationFn: ({
@@ -141,23 +141,23 @@ function ForumPage() {
       title: string;
       bodyMarkdown: string;
       projectUrl?: string;
-      postType: ForumPostType;
+      postType: SocialPostType;
       topic: string;
       csrfToken: string;
     }) =>
-      createForumPost(
+      createSocialPost(
         { title, bodyMarkdown, projectUrl, postType, topic },
         csrfToken,
       ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['forum-posts'] });
+      await queryClient.invalidateQueries({ queryKey: ['social-posts'] });
     },
   });
   const deletePost = useMutation({
     mutationFn: ({ postId, token }: { postId: string; token: string }) =>
-      deleteForumPost(postId, token),
+      deleteSocialPost(postId, token),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['forum-posts'] });
+      await queryClient.invalidateQueries({ queryKey: ['social-posts'] });
     },
   });
   const currentAccount = session.data?.account ?? null;
@@ -166,15 +166,15 @@ function ForumPage() {
     ? `member-${currentAccount.id.replaceAll('-', '').slice(-12)}`
     : null;
   const peopleSearch = useQuery({
-    queryKey: ['forum-people-search', activeSearch],
-    queryFn: () => searchForum(activeSearch),
+    queryKey: ['social-people-search', activeSearch],
+    queryFn: () => searchSocial(activeSearch),
     enabled: activeSearch.length >= 2,
   });
   const notifications = useInfiniteQuery({
-    queryKey: ['forum-notifications', notificationFilter],
+    queryKey: ['social-notifications', notificationFilter],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      getForumNotifications(20, pageParam, notificationFilter),
+      getSocialNotifications(20, pageParam, notificationFilter),
     getNextPageParam: (lastPage) =>
       lastPage.pageInfo.hasNextPage
         ? (lastPage.pageInfo.endCursor ?? undefined)
@@ -182,24 +182,24 @@ function ForumPage() {
     enabled: Boolean(currentAccount && csrfToken),
   });
   const notificationPreferences = useQuery({
-    queryKey: ['forum-notification-preferences'],
-    queryFn: getForumNotificationPreferences,
+    queryKey: ['social-notification-preferences'],
+    queryFn: getSocialNotificationPreferences,
     enabled: Boolean(currentAccount && csrfToken),
   });
   const followAccount = useMutation({
     mutationFn: ({ id, following }: { id: string; following: boolean }) =>
-      setForumRelationship(id, 'follow', !following, csrfToken ?? ''),
+      setSocialRelationship(id, 'follow', !following, csrfToken ?? ''),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: ['forum-people-search'],
+        queryKey: ['social-people-search'],
       });
     },
   });
   const notificationAction = useMutation({
     mutationFn: (notificationId: string) =>
-      markForumNotification(notificationId, true, csrfToken ?? ''),
+      markSocialNotification(notificationId, true, csrfToken ?? ''),
     onSuccess: async () =>
-      queryClient.invalidateQueries({ queryKey: ['forum-notifications'] }),
+      queryClient.invalidateQueries({ queryKey: ['social-notifications'] }),
   });
   const postInteraction = useMutation({
     mutationFn: ({
@@ -210,7 +210,7 @@ function ForumPage() {
       postId: string;
       kind: 'reaction' | 'bookmark' | 'repost';
       enabled: boolean;
-    }) => setForumPostInteraction(postId, kind, enabled, csrfToken ?? ''),
+    }) => setSocialPostInteraction(postId, kind, enabled, csrfToken ?? ''),
     onSuccess: (_result, variables) =>
       setPostInteractions((current) => ({
         ...current,
@@ -218,35 +218,38 @@ function ForumPage() {
       })),
   });
   const allNotificationsAction = useMutation({
-    mutationFn: () => markAllForumNotificationsRead(csrfToken ?? ''),
+    mutationFn: () => markAllSocialNotificationsRead(csrfToken ?? ''),
     onSuccess: async () =>
-      queryClient.invalidateQueries({ queryKey: ['forum-notifications'] }),
+      queryClient.invalidateQueries({ queryKey: ['social-notifications'] }),
   });
   const notificationPreferencesAction = useMutation({
-    mutationFn: (preferences: ForumNotificationPreferences) =>
-      updateForumNotificationPreferences(preferences, csrfToken ?? ''),
+    mutationFn: (preferences: SocialNotificationPreferences) =>
+      updateSocialNotificationPreferences(preferences, csrfToken ?? ''),
     onSuccess: (preferences) =>
-      queryClient.setQueryData(['forum-notification-preferences'], preferences),
+      queryClient.setQueryData(
+        ['social-notification-preferences'],
+        preferences,
+      ),
   });
   return (
     <main className="min-h-screen bg-[#09090b] text-white lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <ForumSidebar
+      <SocialSidebar
         signedIn={Boolean(currentAccount && csrfToken)}
         profileHref={currentHandle ? `/profile/${currentHandle}` : null}
       />
       <section className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8 sm:py-12">
         <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
-          {m.page_forum_kicker()}
+          {m.page_social_kicker()}
         </p>
         <h1 className="font-display mt-4 text-4xl font-semibold tracking-tight sm:text-5xl">
-          {m.page_forum_hero_title()}
+          {m.page_social_hero_title()}
         </h1>
         <p className="mt-4 max-w-3xl text-base leading-7 text-white/65">
-          {m.page_forum_hero_copy()}
+          {m.page_social_hero_copy()}
         </p>
 
         <p className="mt-8 max-w-3xl text-sm text-white/50">
-          {m.forum_hero_supporting_copy()}
+          {m.social_hero_supporting_copy()}
         </p>
         {!currentAccount ? (
           <div className="mt-5 flex flex-wrap gap-3">
@@ -259,7 +262,7 @@ function ForumPage() {
               )}
               className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950"
             >
-              {m.forum_header_login()}
+              {m.social_header_login()}
             </a>
             <a
               href={accountAppHref(
@@ -270,19 +273,19 @@ function ForumPage() {
               )}
               className="rounded-full border border-white/20 px-5 py-3 text-sm text-white"
             >
-              {m.forum_header_register()}
+              {m.social_header_register()}
             </a>
           </div>
         ) : null}
 
         {currentAccount && csrfToken ? (
           <section
-            id="forum-notifications"
+            id="social-notifications"
             className="mt-5 scroll-mt-6 rounded-2xl border border-white/10 bg-white/[.025] p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold text-white">
-                {m.forum_nav_notifications()}{' '}
+                {m.social_nav_notifications()}{' '}
                 {notifications.data?.pages[0]?.unreadCount
                   ? `(${notifications.data.pages[0].unreadCount})`
                   : ''}
@@ -293,14 +296,14 @@ function ForumPage() {
                   onClick={() => allNotificationsAction.mutate()}
                   className="text-sm text-sky-200 underline underline-offset-4"
                 >
-                  {m.forum_notifications_mark_all()}
+                  {m.social_notifications_mark_all()}
                 </button>
               ) : null}
             </div>
             <div
               className="mt-4 flex flex-wrap gap-2"
               role="group"
-              aria-label={m.forum_notifications_filters()}
+              aria-label={m.social_notifications_filters()}
             >
               {(['all', 'unread', 'history'] as const).map((filter) => (
                 <button
@@ -311,21 +314,21 @@ function ForumPage() {
                   className={`rounded-full border px-3 py-1.5 text-xs ${notificationFilter === filter ? 'border-sky-200/60 bg-sky-200/10 text-sky-100' : 'border-white/15 text-white/65'}`}
                 >
                   {filter === 'all'
-                    ? m.forum_notifications_all()
+                    ? m.social_notifications_all()
                     : filter === 'unread'
-                      ? m.forum_notifications_new()
-                      : m.forum_notifications_history()}
+                      ? m.social_notifications_new()
+                      : m.social_notifications_history()}
                 </button>
               ))}
             </div>
             {notifications.isError ? (
               <p role="alert" className="mt-3 text-sm text-rose-200">
-                {m.forum_load_error()}
+                {m.social_load_error()}
               </p>
             ) : null}
             {!notifications.data?.pages.some((page) => page.nodes.length) ? (
               <p className="mt-3 text-sm text-white/55">
-                {m.forum_notifications_empty()}
+                {m.social_notifications_empty()}
               </p>
             ) : (
               <ul className="mt-3 space-y-3">
@@ -337,17 +340,17 @@ function ForumPage() {
                       className="flex items-center justify-between gap-3 border-t border-white/10 pt-3 text-sm text-white/70"
                     >
                       <span>
-                        {item.actor?.displayName ?? m.page_forum_title()}{' '}
+                        {item.actor?.displayName ?? m.page_social_title()}{' '}
                         {item.kind === 'follow'
-                          ? m.forum_notification_follow()
+                          ? m.social_notification_follow()
                           : item.kind === 'comment'
-                            ? m.forum_notification_comment()
+                            ? m.social_notification_comment()
                             : item.kind === 'mention'
-                              ? m.forum_notification_mention()
+                              ? m.social_notification_mention()
                               : item.kind === 'reaction'
-                                ? m.forum_notification_reaction()
+                                ? m.social_notification_reaction()
                                 : item.kind === 'repost'
-                                  ? m.forum_notification_repost()
+                                  ? m.social_notification_repost()
                                   : ''}
                       </span>
                       {!item.readAt ? (
@@ -356,7 +359,7 @@ function ForumPage() {
                           onClick={() => notificationAction.mutate(item.id)}
                           className="shrink-0 text-xs text-sky-200 underline underline-offset-4"
                         >
-                          {m.forum_notifications_mark_read()}
+                          {m.social_notifications_mark_read()}
                         </button>
                       ) : null}
                     </li>
@@ -371,22 +374,25 @@ function ForumPage() {
                 className="mt-4 rounded-full border border-white/15 px-4 py-2 text-sm text-sky-100 disabled:opacity-50"
               >
                 {notifications.isFetchingNextPage
-                  ? m.forum_loading()
-                  : m.forum_notifications_load_more()}
+                  ? m.social_loading()
+                  : m.social_notifications_load_more()}
               </button>
             ) : null}
             <details className="mt-5 border-t border-white/10 pt-4">
               <summary className="cursor-pointer text-sm text-white/75">
-                {m.forum_notifications_preferences()}
+                {m.social_notifications_preferences()}
               </summary>
               <div className="mt-3 grid gap-2 text-sm text-white/70 sm:grid-cols-2">
                 {(
                   [
-                    ['followsEnabled', m.forum_notification_pref_follows()],
-                    ['commentsEnabled', m.forum_notification_pref_comments()],
-                    ['reactionsEnabled', m.forum_notification_pref_reactions()],
-                    ['repostsEnabled', m.forum_notification_pref_reposts()],
-                    ['mentionsEnabled', m.forum_notification_pref_mentions()],
+                    ['followsEnabled', m.social_notification_pref_follows()],
+                    ['commentsEnabled', m.social_notification_pref_comments()],
+                    [
+                      'reactionsEnabled',
+                      m.social_notification_pref_reactions(),
+                    ],
+                    ['repostsEnabled', m.social_notification_pref_reposts()],
+                    ['mentionsEnabled', m.social_notification_pref_mentions()],
                   ] as const
                 ).map(([key, label]) => (
                   <label key={key} className="flex items-center gap-2">
@@ -413,7 +419,7 @@ function ForumPage() {
 
         {currentAccount && csrfToken ? (
           <form
-            id="forum-composer"
+            id="social-composer"
             className="mt-5 rounded-2xl border border-sky-200/15 bg-sky-200/[.035] p-5 sm:p-6"
             onSubmit={(event) => {
               event.preventDefault();
@@ -427,7 +433,7 @@ function ForumPage() {
                   ...(projectUrl ? { projectUrl } : {}),
                   postType: String(
                     data.get('postType') ?? 'project',
-                  ) as ForumPostType,
+                  ) as SocialPostType,
                   topic: String(data.get('topic') ?? 'games'),
                   csrfToken,
                 },
@@ -443,10 +449,10 @@ function ForumPage() {
             }}
           >
             <h2 className="text-lg font-semibold text-white">
-              {m.forum_publish()}
+              {m.social_publish()}
             </h2>
             <label className="mt-4 block text-sm text-white/70">
-              {m.forum_post_title_label()}
+              {m.social_post_title_label()}
               <input
                 name="title"
                 required
@@ -456,38 +462,42 @@ function ForumPage() {
             </label>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <label className="block text-sm text-white/70">
-                {m.forum_post_type_label()}
+                {m.social_post_type_label()}
                 <select
                   name="postType"
                   defaultValue="project"
                   className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-white outline-none focus:border-sky-200/60"
                 >
-                  <option value="project">{m.forum_post_type_project()}</option>
-                  <option value="insight">{m.forum_post_type_insight()}</option>
+                  <option value="project">
+                    {m.social_post_type_project()}
+                  </option>
+                  <option value="insight">
+                    {m.social_post_type_insight()}
+                  </option>
                   <option value="question">
-                    {m.forum_post_type_question()}
+                    {m.social_post_type_question()}
                   </option>
                   <option value="discussion">
-                    {m.forum_post_type_discussion()}
+                    {m.social_post_type_discussion()}
                   </option>
                 </select>
               </label>
               <label className="block text-sm text-white/70">
-                {m.forum_topic_label()}
+                {m.social_topic_label()}
                 <select
                   name="topic"
                   defaultValue="games"
                   className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 text-white outline-none focus:border-sky-200/60"
                 >
-                  <option value="games">{m.forum_topic_games()}</option>
+                  <option value="games">{m.social_topic_games()}</option>
                   <option value="technology">
-                    {m.forum_topic_technology()}
+                    {m.social_topic_technology()}
                   </option>
                 </select>
               </label>
             </div>
             <label className="mt-4 block text-sm text-white/70">
-              {m.forum_post_body_label()}
+              {m.social_post_body_label()}
               <textarea
                 name="bodyMarkdown"
                 required
@@ -502,15 +512,15 @@ function ForumPage() {
                 className="mt-2 w-full rounded-xl border border-white/15 bg-black/25 p-3 text-white outline-none focus:border-sky-200/60"
               />
               <span className="mt-2 block text-xs leading-5 text-white/45">
-                {m.forum_post_markdown_hint()}
+                {m.social_post_markdown_hint()}
               </span>
             </label>
             {currentAccount && csrfToken ? (
-              <ForumMediaPicker
+              <SocialMediaPicker
                 key={mediaPickerKey}
                 csrfToken={csrfToken}
                 onInsert={(media) =>
-                  insertForumMediaMarkdown(
+                  insertSocialMediaMarkdown(
                     media,
                     postBodyValueRef.current,
                     postBodyRef.current,
@@ -523,7 +533,7 @@ function ForumPage() {
               />
             ) : null}
             <label className="mt-4 block text-sm text-white/70">
-              {m.forum_post_project_url_label()}
+              {m.social_post_project_url_label()}
               <input
                 name="projectUrl"
                 type="url"
@@ -534,7 +544,7 @@ function ForumPage() {
             </label>
             {publish.isError ? (
               <p className="mt-3 text-sm text-rose-200" role="alert">
-                {m.forum_load_error()}
+                {m.social_load_error()}
               </p>
             ) : null}
             <button
@@ -542,13 +552,13 @@ function ForumPage() {
               disabled={publish.isPending}
               className="mt-5 rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950 disabled:opacity-50"
             >
-              {m.forum_publish()}
+              {m.social_publish()}
             </button>
           </form>
         ) : null}
 
         <form
-          id="forum-search"
+          id="social-search"
           role="search"
           className="mt-10 flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[.025] p-4 sm:flex-row"
           onSubmit={(event) => {
@@ -557,17 +567,17 @@ function ForumPage() {
             setActiveSearch(query.length >= 2 ? query : '');
           }}
         >
-          <label className="sr-only" htmlFor="forum-search-input">
-            {m.forum_search_label()}
+          <label className="sr-only" htmlFor="social-search-input">
+            {m.social_search_label()}
           </label>
           <span className="flex min-h-12 flex-1 items-center gap-3 rounded-xl border border-white/15 bg-black/25 px-4 text-white/45">
             <Search size={18} aria-hidden="true" />
             <input
-              id="forum-search-input"
+              id="social-search-input"
               type="search"
               value={searchText}
               onChange={(event) => setSearchText(event.target.value)}
-              placeholder={m.forum_search_placeholder()}
+              placeholder={m.social_search_placeholder()}
               minLength={2}
               maxLength={100}
               className="w-full bg-transparent text-sm text-white outline-none placeholder:text-white/40"
@@ -577,7 +587,7 @@ function ForumPage() {
             type="submit"
             className="min-h-12 rounded-xl bg-white px-5 text-sm font-semibold text-zinc-950"
           >
-            {m.forum_search_button()}
+            {m.social_search_button()}
           </button>
           {activeSearch ? (
             <button
@@ -588,14 +598,14 @@ function ForumPage() {
               }}
               className="min-h-12 rounded-xl border border-white/15 px-4 text-sm text-white/75"
             >
-              {m.forum_search_clear()}
+              {m.social_search_clear()}
             </button>
           ) : null}
         </form>
         <div
           className="mt-4 flex flex-wrap gap-2"
           role="group"
-          aria-label={m.forum_nav_feed()}
+          aria-label={m.social_nav_feed()}
         >
           {(['recent', 'following', 'hot'] as const).map((feed) => (
             <button
@@ -607,22 +617,22 @@ function ForumPage() {
               className={`rounded-full border px-4 py-2 text-sm disabled:opacity-40 ${activeFeed === feed ? 'border-sky-200/60 bg-sky-200/10 text-sky-100' : 'border-white/15 text-white/65'}`}
             >
               {feed === 'recent'
-                ? m.forum_feed_recent()
+                ? m.social_feed_recent()
                 : feed === 'following'
-                  ? m.forum_feed_following()
-                  : m.forum_feed_hot()}
+                  ? m.social_feed_following()
+                  : m.social_feed_hot()}
             </button>
           ))}
         </div>
         {activeSearch ? (
           <p className="mt-3 text-sm text-white/55">
-            {m.forum_search_results({ query: activeSearch })}
+            {m.social_search_results({ query: activeSearch })}
           </p>
         ) : null}
         {activeSearch && peopleSearch.data?.people.length ? (
           <section className="mt-5 rounded-2xl border border-white/10 bg-white/[.025] p-5">
             <h2 className="text-sm font-semibold text-white">
-              {m.forum_search_people()}
+              {m.social_search_people()}
             </h2>
             <ul className="mt-3 grid gap-3 sm:grid-cols-2">
               {peopleSearch.data.people.map((person) => (
@@ -650,8 +660,8 @@ function ForumPage() {
                       className="shrink-0 rounded-full border border-white/15 px-3 py-1.5 text-xs text-white/75"
                     >
                       {person.followedByViewer
-                        ? m.forum_unfollow()
-                        : m.forum_follow()}
+                        ? m.social_unfollow()
+                        : m.social_follow()}
                     </button>
                   ) : null}
                 </li>
@@ -660,23 +670,23 @@ function ForumPage() {
           </section>
         ) : activeSearch && peopleSearch.isSuccess ? (
           <p className="mt-4 text-sm text-white/50">
-            {m.forum_search_no_people()}
+            {m.social_search_no_people()}
           </p>
         ) : null}
 
         {posts.isPending ? (
           <p className="mt-12 text-sm text-white/55" role="status">
-            {m.forum_loading()}
+            {m.social_loading()}
           </p>
         ) : posts.isError ? (
           <div className="mt-12 rounded-2xl border border-rose-300/20 bg-rose-300/5 p-5">
-            <p className="text-sm text-rose-100">{m.forum_load_error()}</p>
+            <p className="text-sm text-rose-100">{m.social_load_error()}</p>
             <button
               type="button"
               onClick={() => void posts.refetch()}
               className="mt-3 text-sm text-sky-200 underline underline-offset-4"
             >
-              {m.forum_retry()}
+              {m.social_retry()}
             </button>
           </div>
         ) : (
@@ -684,7 +694,7 @@ function ForumPage() {
             <div id="feed" className="mt-12 scroll-mt-6 space-y-5">
               {posts.data.pages.flatMap((page) => page.nodes).length === 0 ? (
                 <p className="rounded-2xl border border-white/10 bg-white/[.025] p-6 text-sm text-white/60">
-                  {activeSearch ? m.forum_search_empty() : m.forum_empty()}
+                  {activeSearch ? m.social_search_empty() : m.social_empty()}
                 </p>
               ) : (
                 posts.data.pages
@@ -696,10 +706,10 @@ function ForumPage() {
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="flex items-start gap-3">
-                          {safeForumAvatarUrl(post.authorAvatarUrl) ? (
+                          {safeSocialAvatarUrl(post.authorAvatarUrl) ? (
                             <img
                               src={
-                                safeForumAvatarUrl(post.authorAvatarUrl) ??
+                                safeSocialAvatarUrl(post.authorAvatarUrl) ??
                                 undefined
                               }
                               alt=""
@@ -742,7 +752,9 @@ function ForumPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                window.confirm(m.forum_delete_post_confirm()) &&
+                                window.confirm(
+                                  m.social_delete_post_confirm(),
+                                ) &&
                                 deletePost.mutate({
                                   postId: post.id,
                                   token: csrfToken,
@@ -751,7 +763,7 @@ function ForumPage() {
                               disabled={deletePost.isPending}
                               className="text-sm text-rose-200 underline underline-offset-4 disabled:opacity-50"
                             >
-                              {m.forum_delete_post()}
+                              {m.social_delete_post()}
                             </button>
                           ) : null}
                           {post.projectUrl ? (
@@ -761,12 +773,12 @@ function ForumPage() {
                               rel="noopener noreferrer"
                               className="text-sm text-sky-200 underline underline-offset-4"
                             >
-                              {m.forum_view_project()}
+                              {m.social_view_project()}
                             </a>
                           ) : null}
                         </div>
                       </div>
-                      <div className="forum-prose mt-6">
+                      <div className="social-prose mt-6">
                         <ReactMarkdown
                           remarkPlugins={[remarkGfm]}
                           rehypePlugins={[rehypeSanitize]}
@@ -797,12 +809,12 @@ function ForumPage() {
                               </ol>
                             ),
                             a: ({ href, children }) => (
-                              <ForumMarkdownLink href={href}>
+                              <SocialMarkdownLink href={href}>
                                 {children}
-                              </ForumMarkdownLink>
+                              </SocialMarkdownLink>
                             ),
                             img: ({ src, alt }) => {
-                              const imageUrl = safeForumImageUrl(
+                              const imageUrl = safeSocialImageUrl(
                                 src,
                                 apiOrigin,
                               );
@@ -855,15 +867,15 @@ function ForumPage() {
                                 >
                                   {kind === 'reaction'
                                     ? active
-                                      ? m.forum_remove_reaction()
-                                      : m.forum_react()
+                                      ? m.social_remove_reaction()
+                                      : m.social_react()
                                     : kind === 'repost'
                                       ? active
-                                        ? m.forum_unrepost()
-                                        : m.forum_repost()
+                                        ? m.social_unrepost()
+                                        : m.social_repost()
                                       : active
-                                        ? m.forum_unsave_post()
-                                        : m.forum_save_post()}
+                                        ? m.social_unsave_post()
+                                        : m.social_save_post()}
                                 </button>
                               );
                             },
@@ -872,10 +884,10 @@ function ForumPage() {
                       ) : null}
                       {deletePost.isError ? (
                         <p className="mt-3 text-sm text-rose-200" role="alert">
-                          {m.forum_action_error()}
+                          {m.social_action_error()}
                         </p>
                       ) : null}
-                      <ForumConversation
+                      <SocialConversation
                         postId={post.id}
                         account={currentAccount}
                         csrfToken={csrfToken}
@@ -892,8 +904,8 @@ function ForumPage() {
                 className="mt-7 rounded-full border border-white/15 px-5 py-3 text-sm text-white transition hover:border-sky-200/50 disabled:opacity-50"
               >
                 {posts.isFetchingNextPage
-                  ? m.forum_loading()
-                  : m.forum_load_more()}
+                  ? m.social_loading()
+                  : m.social_load_more()}
               </button>
             ) : null}
           </>
@@ -920,51 +932,51 @@ function ForumPage() {
   );
 }
 
-function ForumConversation({
+function SocialConversation({
   postId,
   account,
   csrfToken,
 }: {
   postId: string;
-  account: ForumSession['account'];
+  account: SocialSession['account'];
   csrfToken: string | null;
 }) {
   const queryClient = useQueryClient();
   const comments = useQuery({
-    queryKey: ['forum-comments', postId],
-    queryFn: () => getForumComments(postId),
+    queryKey: ['social-comments', postId],
+    queryFn: () => getSocialComments(postId),
   });
   const commentMutation = useMutation({
     mutationFn: (bodyMarkdown: string) =>
-      createForumComment(postId, bodyMarkdown, csrfToken ?? ''),
+      createSocialComment(postId, bodyMarkdown, csrfToken ?? ''),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: ['forum-comments', postId],
+        queryKey: ['social-comments', postId],
       });
     },
   });
   const reportMutation = useMutation({
     mutationFn: (reason: string) =>
-      reportForumPost(postId, reason, csrfToken ?? ''),
+      reportSocialPost(postId, reason, csrfToken ?? ''),
   });
-  const reportSubject = encodeURIComponent(m.forum_report_email_subject());
-  const reportBody = encodeURIComponent(m.forum_report_email_body());
+  const reportSubject = encodeURIComponent(m.social_report_email_subject());
+  const reportBody = encodeURIComponent(m.social_report_email_body());
 
   return (
     <section className="mt-8 border-t border-white/10 pt-5">
       <h3 className="text-sm font-semibold text-white">
-        {m.forum_comments_title()}
+        {m.social_comments_title()}
       </h3>
       {comments.isPending ? (
         <p className="mt-3 text-xs text-white/45" role="status">
-          {m.forum_loading()}
+          {m.social_loading()}
         </p>
       ) : comments.isError ? (
         <p className="mt-3 text-xs text-rose-200" role="alert">
-          {m.forum_load_error()}
+          {m.social_load_error()}
         </p>
       ) : comments.data.length === 0 ? (
-        <p className="mt-3 text-xs text-white/45">{m.forum_no_comments()}</p>
+        <p className="mt-3 text-xs text-white/45">{m.social_no_comments()}</p>
       ) : (
         <ul className="mt-4 space-y-4">
           {comments.data.map((comment) => (
@@ -978,15 +990,15 @@ function ForumConversation({
                   },
                 ).format(new Date(`${comment.createdAt.replace(' ', 'T')}Z`))}
               </p>
-              <div className="forum-prose mt-1">
+              <div className="social-prose mt-1">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   rehypePlugins={[rehypeSanitize]}
                   components={{
                     a: ({ href, children }) => (
-                      <ForumMarkdownLink href={href}>
+                      <SocialMarkdownLink href={href}>
                         {children}
-                      </ForumMarkdownLink>
+                      </SocialMarkdownLink>
                     ),
                   }}
                 >
@@ -1011,7 +1023,7 @@ function ForumConversation({
             }}
           >
             <label className="block text-xs text-white/60">
-              {m.forum_comment_label()}
+              {m.social_comment_label()}
               <textarea
                 name="comment"
                 required
@@ -1025,16 +1037,16 @@ function ForumConversation({
               disabled={commentMutation.isPending}
               className="mt-2 rounded-full border border-white/15 px-4 py-2 text-xs text-white disabled:opacity-50"
             >
-              {m.forum_comment_submit()}
+              {m.social_comment_submit()}
             </button>
             {commentMutation.isSuccess ? (
               <p className="mt-2 text-xs text-emerald-200" role="status">
-                {m.forum_comment_success()}
+                {m.social_comment_success()}
               </p>
             ) : null}
             {commentMutation.isError ? (
               <p className="mt-2 text-xs text-rose-200" role="alert">
-                {m.forum_action_error()}
+                {m.social_action_error()}
               </p>
             ) : null}
           </form>
@@ -1049,7 +1061,7 @@ function ForumConversation({
             }}
           >
             <label className="block text-xs text-white/60">
-              {m.forum_report_reason_label()}
+              {m.social_report_reason_label()}
               <textarea
                 name="reason"
                 required
@@ -1064,16 +1076,16 @@ function ForumConversation({
               disabled={reportMutation.isPending}
               className="mt-2 rounded-full border border-rose-200/20 px-4 py-2 text-xs text-rose-100 disabled:opacity-50"
             >
-              {m.forum_report_submit()}
+              {m.social_report_submit()}
             </button>
             {reportMutation.isSuccess ? (
               <p className="mt-2 text-xs text-emerald-200" role="status">
-                {m.forum_report_success()}
+                {m.social_report_success()}
               </p>
             ) : null}
             {reportMutation.isError ? (
               <p className="mt-2 text-xs text-rose-200" role="alert">
-                {m.forum_action_error()}
+                {m.social_action_error()}
               </p>
             ) : null}
           </form>
@@ -1083,14 +1095,14 @@ function ForumConversation({
           href={`mailto:bruno.soarxz@gmail.com?subject=${reportSubject}&body=${reportBody}`}
           className="mt-4 inline-block text-xs text-white/45 underline underline-offset-4"
         >
-          {m.forum_report_post()}
+          {m.social_report_post()}
         </a>
       )}
     </section>
   );
 }
 
-function safeForumAvatarUrl(value: string | null): string | null {
+function safeSocialAvatarUrl(value: string | null): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);
@@ -1107,7 +1119,7 @@ function safeForumAvatarUrl(value: string | null): string | null {
   }
 }
 
-function safeForumImageUrl(
+function safeSocialImageUrl(
   value: string | undefined,
   apiOrigin: string,
 ): string | null {
@@ -1138,7 +1150,7 @@ function safeForumImageUrl(
       'http://localhost:8787',
     ]);
     return trustedOrigins.has(url.origin) &&
-      /^\/forum\/media\/[0-9a-f-]{36}$/i.test(url.pathname) &&
+      /^\/(?:social|forum)\/media\/[0-9a-f-]{36}$/i.test(url.pathname) &&
       !url.search &&
       !url.hash
       ? url.href
@@ -1148,8 +1160,8 @@ function safeForumImageUrl(
   }
 }
 
-function insertForumMediaMarkdown(
-  media: ForumMedia,
+function insertSocialMediaMarkdown(
+  media: SocialMedia,
   currentValue: string,
   textarea: HTMLTextAreaElement | null,
   setValue: (value: string) => void,
