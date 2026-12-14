@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
 import { getAccountSession } from '@baudeberries/api-client/graphql';
-import { getSocialAppOrigin } from '../lib/app-origins.js';
+import { getSocialAppOrigin, getStoreAppOrigin } from '../lib/app-origins.js';
 
 type SitePath =
   | '/'
@@ -31,6 +31,7 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
   const locale = getLocale();
   const nextLocale = locale === 'pt' ? 'en' : 'pt';
   const socialHomeUrl = `${getSocialAppOrigin()}${locale === 'en' ? '/en/' : '/'}`;
+  const storeHomeUrl = `${getStoreAppOrigin()}${locale === 'en' ? '/en' : '/'}`;
   const loginHref = `${localizeHref('/login')}?returnTo=${encodeURIComponent(socialHomeUrl)}`;
   const registerHref = `${localizeHref('/register')}?returnTo=${encodeURIComponent(socialHomeUrl)}`;
   const session = useQuery({
@@ -84,7 +85,11 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
           <a
             key={link.path}
             href={
-              link.path === '/social' ? socialHomeUrl : localizeHref(link.path)
+              link.path === '/social'
+                ? socialHomeUrl
+                : link.path === '/store'
+                  ? storeHomeUrl
+                  : localizeHref(link.path)
             }
             aria-current={activePath === link.path ? 'page' : undefined}
             className={`text-sm whitespace-nowrap transition ${
@@ -155,7 +160,11 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
           <a
             key={link.path}
             href={
-              link.path === '/social' ? socialHomeUrl : localizeHref(link.path)
+              link.path === '/social'
+                ? socialHomeUrl
+                : link.path === '/store'
+                  ? storeHomeUrl
+                  : localizeHref(link.path)
             }
             aria-current={activePath === link.path ? 'page' : undefined}
             onClick={() => setMenuOpen(false)}

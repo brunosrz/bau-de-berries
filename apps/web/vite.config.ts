@@ -38,6 +38,9 @@ export default defineConfig(({ mode }) => {
   const socialPreviewOrigin = branchHost
     ? pairPreviewHost(branchHost, 'social')
     : undefined;
+  const storePreviewOrigin = branchHost
+    ? pairPreviewHost(branchHost, 'store')
+    : undefined;
 
   return {
     envDir: envDirectory,
@@ -45,6 +48,8 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_API_URL': JSON.stringify(apiUrl),
       'import.meta.env.VITE_SOCIAL_APP_ORIGIN':
         JSON.stringify(socialPreviewOrigin),
+      'import.meta.env.VITE_STORE_APP_ORIGIN':
+        JSON.stringify(storePreviewOrigin),
       'import.meta.env.VITE_CAPACITOR_APP': JSON.stringify(
         capacitorBuild ? 'site' : '',
       ),
@@ -102,15 +107,16 @@ function getVercelBranchHost(value: string | undefined): string | null {
 
 function pairPreviewHost(
   host: string,
-  target: 'site' | 'social',
+  target: 'social' | 'store',
 ): string | undefined {
   const suffix = '-brunos-projects-3974b54d.vercel.app';
   if (!host.endsWith(suffix)) return undefined;
-  const sourcePrefix =
-    target === 'social' ? 'bau-de-berries-git-' : 'bau-de-berries-social-git-';
   const targetPrefix =
-    target === 'social' ? 'bau-de-berries-social-git-' : 'bau-de-berries-git-';
+    target === 'social'
+      ? 'bau-de-berries-social-git-'
+      : 'bau-de-berries-loja-git-';
   if (host.startsWith(targetPrefix)) return `https://${host}`;
+  const sourcePrefix = 'bau-de-berries-git-';
   if (!host.startsWith(sourcePrefix)) return undefined;
   return `https://${host.replace(sourcePrefix, targetPrefix)}`;
 }
