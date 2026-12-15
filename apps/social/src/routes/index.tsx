@@ -1150,7 +1150,7 @@ function safeSocialImageUrl(
       'http://localhost:8787',
     ]);
     return trustedOrigins.has(url.origin) &&
-      /^\/(?:social|forum)\/media\/[0-9a-f-]{36}$/i.test(url.pathname) &&
+      /^\/social\/media\/[0-9a-f-]{36}$/i.test(url.pathname) &&
       !url.search &&
       !url.hash
       ? url.href

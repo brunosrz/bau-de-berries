@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "capacitor:build": "pnpm --filter @baudeberries/web build:capacitor && cap sync",
+    "capacitor:build": "pnpm --filter @baudeberries/web build:capacitor && cap sync && node ../../utils/normalize-capacitor-swift-packages.mjs",
     "cap:sync": "pnpm run capacitor:build",
     "cap:android": "cap open android",
     "cap:ios": "cap open ios",

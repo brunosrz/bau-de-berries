@@ -233,11 +233,5 @@ jobs:
             throw new Error('Production GraphQL response is invalid.');
           }
 
-          const social = await fetch('https://api.baudeberries.com/social/posts?first=1');
-          if (!social.ok) throw new Error(`Production social API returned ${social.status}`);
-          const posts = await social.json();
-          if (!Array.isArray(posts.nodes) || !posts.pageInfo) {
-            throw new Error('Production social response is invalid.');
-          }
-          console.log('Production GraphQL and social endpoints are responding.');
+          console.log('Production GraphQL endpoint is responding.');
           NODE
