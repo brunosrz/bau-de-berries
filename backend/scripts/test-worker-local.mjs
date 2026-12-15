@@ -1665,8 +1665,17 @@ async function main() {
   const atprotoActorTypeahead = await xrpcRequest(
     `/xrpc/app.bsky.actor.searchActorsTypeahead?q=${encodeURIComponent(bobHandle.slice(0, 8))}`,
   );
+  const atprotoSuggestionsPage = await xrpcRequest(
+    '/xrpc/app.bsky.actor.getSuggestions?limit=1',
+  );
+  const atprotoSuggestionsNextPage = await xrpcRequest(
+    `/xrpc/app.bsky.actor.getSuggestions?limit=1&cursor=${encodeURIComponent(atprotoSuggestionsPage.body.cursor ?? '')}`,
+  );
   const invalidAtprotoActorSearchCursor = await xrpcRequest(
     `/xrpc/app.bsky.actor.searchActors?q=${encodeURIComponent(bobHandle)}&cursor=invalid`,
+  );
+  const invalidAtprotoSuggestionsCursor = await xrpcRequest(
+    '/xrpc/app.bsky.actor.getSuggestions?cursor=invalid',
   );
   const atprotoFollowers = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}&limit=1`,
@@ -1727,7 +1736,15 @@ async function main() {
         profile.did ===
         `did:web:api.baudeberries.com:users:${bobSession.account.id}`,
     ) ||
+    atprotoSuggestionsPage.response.status !== 200 ||
+    atprotoSuggestionsPage.body.actors?.length !== 1 ||
+    !atprotoSuggestionsPage.body.cursor ||
+    atprotoSuggestionsNextPage.response.status !== 200 ||
+    atprotoSuggestionsNextPage.body.actors?.length !== 1 ||
+    atprotoSuggestionsNextPage.body.actors[0]?.did ===
+      atprotoSuggestionsPage.body.actors[0]?.did ||
     invalidAtprotoActorSearchCursor.response.status !== 400 ||
+    invalidAtprotoSuggestionsCursor.response.status !== 400 ||
     atprotoFollowers.response.status !== 200 ||
     atprotoFollowers.body.subject?.handle !== bobAtprotoHandle ||
     atprotoFollowers.body.followers?.[0]?.handle !== aliceAtprotoHandle ||
@@ -1748,7 +1765,7 @@ async function main() {
     unknownAtprotoHandle.response.status !== 400
   ) {
     throw new Error(
-      `AT Protocol graph/profile read APIs failed: ${JSON.stringify({ follows: atprotoFollows.body, followers: atprotoFollowers.body, profile: { status: atprotoProfile.response.status, body: atprotoProfile.body }, profiles: { status: atprotoProfiles.response.status, body: atprotoProfiles.body }, actorSearch: { status: atprotoActorSearch.response.status, body: atprotoActorSearch.body }, typeahead: { status: atprotoActorTypeahead.response.status, body: atprotoActorTypeahead.body }, invalidCursor: invalidAtprotoGraphCursor.response.status, invalidSort: invalidAtprotoGraphSort.response.status, unknownActor: unknownAtprotoGraphActor.response.status })}`,
+      `AT Protocol graph/profile read APIs failed: ${JSON.stringify({ follows: atprotoFollows.body, followers: atprotoFollowers.body, profile: { status: atprotoProfile.response.status, body: atprotoProfile.body }, profiles: { status: atprotoProfiles.response.status, body: atprotoProfiles.body }, actorSearch: { status: atprotoActorSearch.response.status, body: atprotoActorSearch.body }, typeahead: { status: atprotoActorTypeahead.response.status, body: atprotoActorTypeahead.body }, suggestions: { page: atprotoSuggestionsPage.body, next: atprotoSuggestionsNextPage.body }, invalidCursor: invalidAtprotoGraphCursor.response.status, unknownActor: unknownAtprotoGraphActor.response.status })}`,
     );
   }
   const bobPublicProfile = await accountRequest(
@@ -1902,6 +1919,10 @@ async function main() {
     `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}`,
     { token: bobAtprotoSession.body.accessJwt },
   );
+  const authenticatedAtprotoSuggestions = await xrpcRequest(
+    '/xrpc/app.bsky.actor.getSuggestions?limit=10',
+    { token: bobAtprotoSession.body.accessJwt },
+  );
   const bobAtprotoNotificationPreferencesBefore = await xrpcRequest(
     '/xrpc/app.bsky.notification.getPreferences',
     { token: bobAtprotoSession.body.accessJwt },
@@ -1977,6 +1998,20 @@ async function main() {
     !authenticatedAtprotoFollowers.body.followers?.some(
       (profile) => profile.handle === aliceAtprotoHandle,
     ) ||
+    authenticatedAtprotoSuggestions.response.status !== 200 ||
+    authenticatedAtprotoSuggestions.body.actors?.some(
+      (profile) =>
+        profile.did ===
+        `did:web:api.baudeberries.com:users:${bobSession.account.id}`,
+    ) ||
+    !authenticatedAtprotoSuggestions.body.actors?.some(
+      (profile) =>
+        profile.did ===
+        `did:web:api.baudeberries.com:users:${aliceSession.account.id}`,
+    ) ||
+    !authenticatedAtprotoSuggestions.response.headers
+      .get('Cache-Control')
+      ?.includes('no-store') ||
     bobUnreadCountBeforeSeen.response.status !== 200 ||
     bobUnreadCountBeforeSeen.body.count < 1 ||
     bobNotificationSeen.response.status !== 200 ||
