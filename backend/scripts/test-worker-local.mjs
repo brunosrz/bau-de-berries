@@ -790,6 +790,112 @@ async function main() {
     );
   }
 
+  const appPasswordWithoutCsrf = await accountRequest(
+    '/xrpc/com.atproto.server.createAppPassword',
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      payload: { name: 'Social CLI' },
+    },
+  );
+  const createdAppPassword = await accountRequest(
+    '/xrpc/com.atproto.server.createAppPassword',
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+      payload: { name: 'Social CLI', privileged: true },
+    },
+  );
+  const listedAppPasswords = await accountRequest(
+    '/xrpc/com.atproto.server.listAppPasswords',
+    { cookie: aliceCookie },
+  );
+  const duplicateAppPassword = await accountRequest(
+    '/xrpc/com.atproto.server.createAppPassword',
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+      payload: { name: 'Social CLI' },
+    },
+  );
+  const bobAppPasswordsLogin = await jsonRequest('/__local/test-session', {
+    account: 'bob',
+  });
+  const bobAppPasswordsCookie = bobAppPasswordsLogin.response.headers
+    .get('set-cookie')
+    ?.split(';', 1)[0];
+  const bobAppPasswords = await accountRequest(
+    '/xrpc/com.atproto.server.listAppPasswords',
+    { cookie: bobAppPasswordsCookie },
+  );
+  const revokeWithoutCsrf = await accountRequest(
+    '/xrpc/com.atproto.server.revokeAppPassword',
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      payload: { name: 'Social CLI' },
+    },
+  );
+  const revokedAppPassword = await accountRequest(
+    '/xrpc/com.atproto.server.revokeAppPassword',
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+      payload: { name: 'Social CLI' },
+    },
+  );
+  const appPasswordsAfterRevoke = await accountRequest(
+    '/xrpc/com.atproto.server.listAppPasswords',
+    { cookie: aliceCookie },
+  );
+  if (
+    appPasswordWithoutCsrf.response.status !== 403 ||
+    createdAppPassword.response.status !== 200 ||
+    !createdAppPassword.body.password ||
+    createdAppPassword.body.name !== 'Social CLI' ||
+    createdAppPassword.body.privileged !== true ||
+    listedAppPasswords.response.status !== 200 ||
+    listedAppPasswords.body.passwords?.length !== 1 ||
+    listedAppPasswords.body.passwords[0]?.privileged !== true ||
+    'password' in (listedAppPasswords.body.passwords[0] ?? {}) ||
+    duplicateAppPassword.response.status !== 409 ||
+    bobAppPasswords.response.status !== 200 ||
+    bobAppPasswords.body.passwords?.length !== 0 ||
+    revokeWithoutCsrf.response.status !== 403 ||
+    revokedAppPassword.response.status !== 200 ||
+    appPasswordsAfterRevoke.body.passwords?.length !== 0
+  ) {
+    throw new Error(
+      `AT Protocol app-password create/list/revoke boundaries failed: ${JSON.stringify(
+        {
+          createWithoutCsrf: [
+            appPasswordWithoutCsrf.response.status,
+            appPasswordWithoutCsrf.body,
+          ],
+          create: [createdAppPassword.response.status, createdAppPassword.body],
+          list: [listedAppPasswords.response.status, listedAppPasswords.body],
+          duplicate: [
+            duplicateAppPassword.response.status,
+            duplicateAppPassword.body,
+          ],
+          bob: [bobAppPasswords.response.status, bobAppPasswords.body],
+          revokeWithoutCsrf: [
+            revokeWithoutCsrf.response.status,
+            revokeWithoutCsrf.body,
+          ],
+          revoke: [revokedAppPassword.response.status, revokedAppPassword.body],
+          afterRevoke: [
+            appPasswordsAfterRevoke.response.status,
+            appPasswordsAfterRevoke.body,
+          ],
+        },
+      )}`,
+    );
+  }
+
   const publicStoreCatalog = await storeRequest(
     '/games/all?q=teste&genre=Aventura',
   );
