@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /cart
+Disallow: /library
+Disallow: /login
+Disallow: /profile
+Disallow: /register
+Disallow: /settings
+Disallow: /wishlist
+
+Sitemap: https://loja.baudeberries.com/sitemap.xml
