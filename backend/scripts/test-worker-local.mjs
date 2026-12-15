@@ -1653,6 +1653,41 @@ async function main() {
   const atprotoTopFollows = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollows?actor=${encodeURIComponent(aliceHandle)}&sort=top&limit=1`,
   );
+  const graphReadAppPassword = await accountRequest(
+    '/xrpc/com.atproto.server.createAppPassword',
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+      payload: { name: 'Graph read integration', privileged: true },
+    },
+  );
+  const graphReadSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: aliceHandle,
+        password: graphReadAppPassword.body.password,
+      },
+    },
+  );
+  const atprotoKnownFollowers = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getKnownFollowers?actor=${encodeURIComponent(bobHandle)}&limit=10`,
+    { token: graphReadSession.body.accessJwt },
+  );
+  const unauthenticatedAtprotoKnownFollowers = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getKnownFollowers?actor=${encodeURIComponent(bobHandle)}`,
+  );
+  const revokeGraphReadAppPassword = await accountRequest(
+    '/xrpc/com.atproto.server.revokeAppPassword',
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+      payload: { name: 'Graph read integration' },
+    },
+  );
   const atprotoProfile = await xrpcRequest(
     `/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(bobAtprotoHandle)}`,
   );
@@ -1714,6 +1749,16 @@ async function main() {
     !Number.isFinite(Date.parse(atprotoFollows.body.subject?.createdAt)) ||
     atprotoTopFollows.response.status !== 200 ||
     atprotoTopFollows.body.follows?.[0]?.handle !== bobAtprotoHandle ||
+    atprotoKnownFollowers.response.status !== 200 ||
+    graphReadAppPassword.response.status !== 200 ||
+    graphReadSession.response.status !== 200 ||
+    atprotoKnownFollowers.body.subject?.handle !== bobAtprotoHandle ||
+    !Array.isArray(atprotoKnownFollowers.body.followers) ||
+    !atprotoKnownFollowers.response.headers
+      .get('Cache-Control')
+      ?.includes('no-store') ||
+    unauthenticatedAtprotoKnownFollowers.response.status !== 401 ||
+    revokeGraphReadAppPassword.response.status !== 200 ||
     atprotoProfile.response.status !== 200 ||
     atprotoProfile.body.handle !== bobAtprotoHandle ||
     atprotoProfile.body.followersCount < 1 ||
@@ -1765,7 +1810,7 @@ async function main() {
     unknownAtprotoHandle.response.status !== 400
   ) {
     throw new Error(
-      `AT Protocol graph/profile read APIs failed: ${JSON.stringify({ follows: atprotoFollows.body, followers: atprotoFollowers.body, profile: { status: atprotoProfile.response.status, body: atprotoProfile.body }, profiles: { status: atprotoProfiles.response.status, body: atprotoProfiles.body }, actorSearch: { status: atprotoActorSearch.response.status, body: atprotoActorSearch.body }, typeahead: { status: atprotoActorTypeahead.response.status, body: atprotoActorTypeahead.body }, suggestions: { page: atprotoSuggestionsPage.body, next: atprotoSuggestionsNextPage.body }, invalidCursor: invalidAtprotoGraphCursor.response.status, unknownActor: unknownAtprotoGraphActor.response.status })}`,
+      `AT Protocol graph/profile read APIs failed: ${JSON.stringify({ follows: atprotoFollows.body, followers: atprotoFollowers.body, profile: { status: atprotoProfile.response.status, body: atprotoProfile.body }, profiles: { status: atprotoProfiles.response.status, body: atprotoProfiles.body }, actorSearch: { status: atprotoActorSearch.response.status, body: atprotoActorSearch.body }, typeahead: { status: atprotoActorTypeahead.response.status, body: atprotoActorTypeahead.body }, suggestions: { page: atprotoSuggestionsPage.body, next: atprotoSuggestionsNextPage.body }, knownFollowers: { status: atprotoKnownFollowers.response.status, body: atprotoKnownFollowers.body, cacheControl: atprotoKnownFollowers.response.headers.get('Cache-Control') }, unauthenticatedKnownFollowers: unauthenticatedAtprotoKnownFollowers.response.status, invalidCursor: invalidAtprotoGraphCursor.response.status, unknownActor: unknownAtprotoGraphActor.response.status })}`,
     );
   }
   const bobPublicProfile = await accountRequest(
