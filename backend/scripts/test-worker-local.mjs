@@ -1923,6 +1923,33 @@ async function main() {
     '/xrpc/app.bsky.actor.getSuggestions?limit=10',
     { token: bobAtprotoSession.body.accessJwt },
   );
+  const muteAlice = await accountRequest(
+    `/social/accounts/${aliceSession.account.id}/mute`,
+    {
+      method: 'POST',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+    },
+  );
+  const authenticatedAtprotoMutes = await xrpcRequest(
+    '/xrpc/app.bsky.graph.getMutes?limit=10',
+    { token: bobAtprotoSession.body.accessJwt },
+  );
+  const unmuteAlice = await accountRequest(
+    `/social/accounts/${aliceSession.account.id}/mute`,
+    {
+      method: 'DELETE',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+    },
+  );
+  const authenticatedAtprotoBlocks = await xrpcRequest(
+    '/xrpc/app.bsky.graph.getBlocks?limit=10',
+    { token: bobAtprotoSession.body.accessJwt },
+  );
+  const unauthenticatedAtprotoBlocks = await xrpcRequest(
+    '/xrpc/app.bsky.graph.getBlocks?limit=10',
+  );
   const bobAtprotoNotificationPreferencesBefore = await xrpcRequest(
     '/xrpc/app.bsky.notification.getPreferences',
     { token: bobAtprotoSession.body.accessJwt },
@@ -2012,6 +2039,18 @@ async function main() {
     !authenticatedAtprotoSuggestions.response.headers
       .get('Cache-Control')
       ?.includes('no-store') ||
+    muteAlice.response.status !== 200 ||
+    authenticatedAtprotoMutes.response.status !== 200 ||
+    !authenticatedAtprotoMutes.body.mutes?.some(
+      (profile) => profile.handle === aliceAtprotoHandle,
+    ) ||
+    !authenticatedAtprotoMutes.response.headers
+      .get('Cache-Control')
+      ?.includes('no-store') ||
+    unmuteAlice.response.status !== 200 ||
+    authenticatedAtprotoBlocks.response.status !== 200 ||
+    !Array.isArray(authenticatedAtprotoBlocks.body.blocks) ||
+    unauthenticatedAtprotoBlocks.response.status !== 401 ||
     bobUnreadCountBeforeSeen.response.status !== 200 ||
     bobUnreadCountBeforeSeen.body.count < 1 ||
     bobNotificationSeen.response.status !== 200 ||

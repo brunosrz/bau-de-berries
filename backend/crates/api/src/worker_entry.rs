@@ -344,6 +344,12 @@ struct AtprotoSuggestionsQuery {
     cursor: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct AtprotoRelationshipListQuery {
+    limit: Option<i32>,
+    cursor: Option<String>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AtprotoAppPasswordRecord {
@@ -917,6 +923,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/app.bsky.graph.getFollowers" {
         return handle_atproto_graph_list(request, &env, true).await;
+    }
+    if path == "/xrpc/app.bsky.graph.getBlocks" {
+        return handle_atproto_relationship_list(request, &env, true).await;
+    }
+    if path == "/xrpc/app.bsky.graph.getMutes" {
+        return handle_atproto_relationship_list(request, &env, false).await;
     }
     if path == "/xrpc/com.atproto.identity.resolveHandle" {
         return handle_atproto_resolve_identity(request, &env, "handle").await;
@@ -4200,6 +4212,170 @@ async fn handle_atproto_graph_list(
         Some(viewer),
     )
     .await
+}
+
+async fn handle_atproto_relationship_list(
+    request: Request,
+    env: &Env,
+    blocks: bool,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let query = match request.query::<AtprotoRelationshipListQuery>() {
+        Ok(query) => query,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "consulta inválida",
+            );
+        }
+    };
+    let limit = query.limit.unwrap_or(50);
+    if !(1..=100).contains(&limit) {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "limit deve estar entre 1 e 100",
+        );
+    }
+    let cursor = match query.cursor.as_deref() {
+        Some(value) => match URL_SAFE_NO_PAD
+            .decode(value)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<AtprotoGraphCursor>(&bytes).ok())
+        {
+            Some(cursor)
+                if cursor.rank == 0
+                    && !cursor.created_at.is_empty()
+                    && cursor.created_at.len() <= 64
+                    && !cursor.account_id.is_empty()
+                    && cursor.account_id.len() <= 64 =>
+            {
+                Some(cursor)
+            }
+            _ => return api_error(origin.as_deref(), 400, "InvalidRequest", "cursor inválido"),
+        },
+        None => None,
+    };
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthMissing",
+            "autenticação necessária",
+        );
+    };
+    let Some(viewer) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if viewer.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    let viewer_id = worker::D1Type::Text(&viewer.account_id);
+    let has_cursor = worker::D1Type::Integer(i32::from(cursor.is_some()));
+    let cursor_created_at = worker::D1Type::Text(
+        cursor
+            .as_ref()
+            .map(|value| value.created_at.as_str())
+            .unwrap_or(""),
+    );
+    let cursor_account_id = worker::D1Type::Text(
+        cursor
+            .as_ref()
+            .map(|value| value.account_id.as_str())
+            .unwrap_or(""),
+    );
+    let limit_param = worker::D1Type::Integer(limit + 1);
+    let table = if blocks {
+        "forum_blocks"
+    } else {
+        "forum_mutes"
+    };
+    let sql = format!(
+        "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, r.created_at AS relationship_created_at, 0 AS rank FROM {table} r JOIN forum_accounts a ON a.id = r.target_account_id WHERE r.actor_account_id = ?1 AND a.status = 'active' AND (?2 = 0 OR r.created_at < ?3 OR (r.created_at = ?3 AND a.id < ?4)) ORDER BY r.created_at DESC, a.id DESC LIMIT ?5"
+    );
+    let mut rows = env
+        .d1("DB")?
+        .prepare(&sql)
+        .bind_refs([
+            &viewer_id,
+            &has_cursor,
+            &cursor_created_at,
+            &cursor_account_id,
+            &limit_param,
+        ])?
+        .all()
+        .await?
+        .results::<AtprotoGraphAccountRow>()?;
+    let has_more = rows.len() > limit as usize;
+    rows.truncate(limit as usize);
+    let next_cursor = if has_more {
+        rows.last().and_then(|row| {
+            serde_json::to_vec(&AtprotoGraphCursor {
+                rank: 0,
+                created_at: row.relationship_created_at.clone(),
+                account_id: row.id.clone(),
+            })
+            .ok()
+            .map(|bytes| URL_SAFE_NO_PAD.encode(bytes))
+        })
+    } else {
+        None
+    };
+    let actors = rows
+        .into_iter()
+        .map(|row| {
+            serde_json::json!({
+                "did": row.atproto_did,
+                "handle": format!("{}.social.baudeberries.com", row.handle),
+                "displayName": row.display_name,
+                "avatar": row.avatar_url,
+                "description": row.bio,
+                "createdAt": row.created_at,
+                "indexedAt": row.created_at,
+            })
+        })
+        .collect::<Vec<_>>();
+    let field = if blocks { "blocks" } else { "mutes" };
+    let mut body = serde_json::json!({ field: actors });
+    if let Some(cursor) = next_cursor {
+        body["cursor"] = serde_json::Value::String(cursor);
+    }
+    let mut response = Response::from_json(&body)?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
 }
 
 async fn load_atproto_graph_page(
