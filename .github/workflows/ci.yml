@@ -105,8 +105,12 @@ jobs:
         run: apps/loja-mobile/android/gradlew --no-daemon --project-dir apps/loja-mobile/android assembleDebug
 
   mobile_ios:
-    name: Build Capacitor iOS apps
+    name: Build Capacitor iOS app (${{ matrix.app }})
     runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [mobile, loja-mobile]
     permissions:
       contents: read
     steps:
@@ -120,12 +124,10 @@ jobs:
           node-version: 26.13.1
       - name: Install pnpm
         run: npm install --global pnpm@11.5.0
-      - name: Build local website and store bundles
-        run: pnpm install --frozen-lockfile && pnpm --filter @baudeberries/mobile capacitor:build && pnpm --filter @baudeberries/loja-mobile capacitor:build
-      - name: Build website iOS simulator app
-        run: xcodebuild -project apps/mobile/ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
-      - name: Build store iOS simulator app
-        run: xcodebuild -project apps/loja-mobile/ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+      - name: Build app bundle and sync native project
+        run: pnpm install --frozen-lockfile && pnpm --filter "@baudeberries/${{ matrix.app }}" capacitor:build
+      - name: Build iOS simulator app
+        run: xcodebuild -project "apps/${{ matrix.app }}/ios/App/App.xcodeproj" -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
 
   deploy_api_production:
     name: Deploy API to Cloudflare production
