@@ -197,6 +197,27 @@ struct SocialNotificationPreferencesInput {
 }
 
 #[derive(Deserialize)]
+struct SocialNotificationPreferencesRow {
+    follows_enabled: i64,
+    comments_enabled: i64,
+    reactions_enabled: i64,
+    reposts_enabled: i64,
+    mentions_enabled: i64,
+}
+
+impl From<SocialNotificationPreferencesRow> for SocialNotificationPreferencesInput {
+    fn from(row: SocialNotificationPreferencesRow) -> Self {
+        Self {
+            follows_enabled: row.follows_enabled > 0,
+            comments_enabled: row.comments_enabled > 0,
+            reactions_enabled: row.reactions_enabled > 0,
+            reposts_enabled: row.reposts_enabled > 0,
+            mentions_enabled: row.mentions_enabled > 0,
+        }
+    }
+}
+
+#[derive(Deserialize)]
 struct LocalSessionInput {
     account: String,
 }
@@ -255,6 +276,55 @@ struct AtprotoRevokeAppPasswordInput {
     name: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AtprotoCreateSessionInput {
+    identifier: String,
+    password: String,
+    auth_factor_token: Option<String>,
+    allow_takendown: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AtprotoActorPreferencesInput {
+    preferences: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AtprotoNotificationSeenInput {
+    seen_at: String,
+}
+
+#[derive(Deserialize)]
+struct AtprotoNotificationPriorityInput {
+    priority: bool,
+}
+
+#[derive(Deserialize)]
+struct AtprotoNotificationCountQuery {
+    #[serde(rename = "seenAt")]
+    seen_at: Option<String>,
+    #[allow(dead_code)]
+    priority: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct AtprotoGraphQuery {
+    actor: String,
+    limit: Option<i32>,
+    cursor: Option<String>,
+    sort: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AtprotoIdentityQuery {
+    identifier: Option<String>,
+    did: Option<String>,
+    handle: Option<String>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AtprotoAppPasswordRecord {
@@ -268,6 +338,85 @@ struct AtprotoAppPasswordRow {
     name: String,
     created_at: String,
     privileged: i64,
+}
+
+#[derive(Deserialize)]
+struct AtprotoAccountRow {
+    id: String,
+    atproto_did: String,
+    handle: String,
+    email: Option<String>,
+    email_verified_at: Option<String>,
+    password_hash: Option<String>,
+    status: String,
+}
+
+#[derive(Deserialize)]
+struct AtprotoDidDocumentAccount {
+    atproto_did: String,
+    handle: String,
+}
+
+#[derive(Deserialize)]
+struct AtprotoGraphSubjectRow {
+    id: String,
+    atproto_did: String,
+    handle: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    bio: String,
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+struct AtprotoGraphAccountRow {
+    id: String,
+    atproto_did: String,
+    handle: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    bio: String,
+    created_at: String,
+    relationship_created_at: String,
+    rank: i64,
+}
+
+#[derive(Deserialize, Serialize)]
+struct AtprotoGraphCursor {
+    rank: i64,
+    created_at: String,
+    account_id: String,
+}
+
+#[derive(Deserialize)]
+struct AtprotoSessionRecord {
+    id: String,
+    account_id: String,
+    atproto_did: String,
+    handle: String,
+    email: Option<String>,
+    email_verified_at: Option<String>,
+    status: String,
+    app_password_id: Option<String>,
+    privileged: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AtprotoSessionResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access_jwt: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_jwt: Option<String>,
+    did: String,
+    did_doc: serde_json::Value,
+    handle: String,
+    email: Option<String>,
+    email_confirmed: bool,
+    email_auth_factor: bool,
+    active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<&'static str>,
 }
 
 #[derive(Deserialize)]
@@ -686,8 +835,69 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.server.revokeAppPassword" {
         return handle_atproto_revoke_app_password(request, &env).await;
     }
+    if path == "/xrpc/com.atproto.server.createSession" {
+        return handle_atproto_create_session(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.server.describeServer" {
+        return handle_atproto_describe_server(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.server.getSession" {
+        return handle_atproto_get_session(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.server.refreshSession" {
+        return handle_atproto_refresh_session(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.server.deleteSession" {
+        return handle_atproto_delete_session(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.actor.getPreferences" {
+        return handle_atproto_get_preferences(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.actor.putPreferences" {
+        return handle_atproto_put_preferences(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.graph.getFollows" {
+        return handle_atproto_graph_list(request, &env, false).await;
+    }
+    if path == "/xrpc/app.bsky.graph.getFollowers" {
+        return handle_atproto_graph_list(request, &env, true).await;
+    }
+    if path == "/xrpc/com.atproto.identity.resolveHandle" {
+        return handle_atproto_resolve_identity(request, &env, "handle").await;
+    }
+    if path == "/xrpc/com.atproto.identity.resolveDid" {
+        return handle_atproto_resolve_identity(request, &env, "did").await;
+    }
+    if path == "/xrpc/com.atproto.identity.resolveIdentity" {
+        return handle_atproto_resolve_identity(request, &env, "identity").await;
+    }
+    if path == "/xrpc/app.bsky.notification.getUnreadCount" {
+        return handle_atproto_get_unread_count(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.notification.updateSeen" {
+        return handle_atproto_update_seen(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.notification.getPreferences" {
+        return handle_atproto_get_notification_preferences(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.notification.putPreferences" {
+        return handle_atproto_put_notification_priority(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.notification.putPreferencesV2" {
+        return handle_atproto_put_notification_preferences(request, &env).await;
+    }
     if path == "/auth/account" {
         return handle_update_account_profile(request, &env).await;
+    }
+    if path == "/.well-known/did.json" {
+        return handle_atproto_pds_did_document(request, &env).await;
+    }
+    if let Some(account_id) = path
+        .strip_prefix("/users/")
+        .and_then(|value| value.strip_suffix("/did.json"))
+        .filter(|value| uuid::Uuid::parse_str(value).is_ok())
+    {
+        return handle_atproto_account_did_document(request, &env, account_id).await;
     }
     if path == LOCAL_TEST_SESSION_PATH {
         return handle_local_test_session(request, &env).await;
@@ -2624,6 +2834,1810 @@ async fn handle_atproto_revoke_app_password(mut request: Request, env: &Env) -> 
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
+}
+
+async fn handle_atproto_describe_server(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let mut response = Response::from_json(&serde_json::json!({
+        "did": "did:web:api.baudeberries.com",
+        "availableUserDomains": [".social.baudeberries.com"],
+        "inviteCodeRequired": false,
+        "phoneVerificationRequired": false,
+        "blobUploadLimit": MAX_SOCIAL_MEDIA_BYTES,
+        "links": {
+            "privacyPolicy": "https://www.baudeberries.com/privacy",
+            "termsOfService": "https://www.baudeberries.com/terms",
+        },
+        "contact": { "email": "contato@baudeberries.com" },
+    }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "public, max-age=300")?;
+    Ok(response)
+}
+
+async fn handle_atproto_resolve_identity(
+    request: Request,
+    env: &Env,
+    operation: &str,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let query = match request.query::<AtprotoIdentityQuery>() {
+        Ok(query) => query,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "identificador obrigatório",
+            );
+        }
+    };
+    let identifier = match operation {
+        "handle" => query.handle,
+        "did" => query.did,
+        _ => query.identifier,
+    }
+    .filter(|value| !value.trim().is_empty() && value.len() <= 320)
+    .ok_or_else(|| worker::Error::RustError("missing identity query parameter".to_owned()));
+    let identifier = match identifier {
+        Ok(value) => value,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "identificador obrigatório",
+            );
+        }
+    };
+    if operation == "did" && identifier == "did:web:api.baudeberries.com" {
+        let mut response =
+            Response::from_json(&serde_json::json!({ "didDoc": atproto_pds_did_document() }))?;
+        api_cors_headers(&mut response, origin.as_deref())?;
+        response
+            .headers_mut()
+            .set("Cache-Control", "public, max-age=300")?;
+        return Ok(response);
+    }
+    let lookup = if operation == "did" || identifier.starts_with("did:") {
+        identifier.trim().to_owned()
+    } else {
+        protocol_handle_identifier(&identifier)
+    };
+    let lookup_param = worker::D1Type::Text(&lookup);
+    let account = env
+        .d1("DB")?
+        .prepare("SELECT id, atproto_did, handle, display_name, avatar_url, bio, strftime('%Y-%m-%dT%H:%M:%fZ', created_at) AS created_at FROM forum_accounts WHERE (id = ?1 OR atproto_did = ?1 OR handle = ?1) AND status = 'active' LIMIT 1")
+        .bind_refs([&lookup_param])?
+        .first::<AtprotoGraphSubjectRow>(None)
+        .await?;
+    let Some(account) = account else {
+        let (code, message) = if operation == "did" {
+            ("DidNotFound", "DID não encontrado")
+        } else {
+            ("HandleNotFound", "handle não encontrado")
+        };
+        return api_error(origin.as_deref(), 400, code, message);
+    };
+    let handle = format!("{}.social.baudeberries.com", account.handle);
+    let did_doc = atproto_account_did_document(&account.atproto_did, &handle);
+    let body = match operation {
+        "handle" => serde_json::json!({ "did": account.atproto_did }),
+        "did" => serde_json::json!({ "didDoc": did_doc }),
+        _ => serde_json::json!({ "did": account.atproto_did, "handle": handle, "didDoc": did_doc }),
+    };
+    let mut response = Response::from_json(&body)?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "public, max-age=300")?;
+    Ok(response)
+}
+
+fn atproto_pds_did_document() -> serde_json::Value {
+    serde_json::json!({
+        "@context": ["https://www.w3.org/ns/did/v1"],
+        "id": "did:web:api.baudeberries.com",
+        "service": [{
+            "id": "#atproto_pds",
+            "type": "AtprotoPersonalDataServer",
+            "serviceEndpoint": "https://api.baudeberries.com",
+        }],
+    })
+}
+
+fn atproto_account_did_document(did: &str, handle: &str) -> serde_json::Value {
+    serde_json::json!({
+        "@context": ["https://www.w3.org/ns/did/v1"],
+        "id": did,
+        "alsoKnownAs": [format!("at://{handle}")],
+        "service": [{
+            "id": "#atproto_pds",
+            "type": "AtprotoPersonalDataServer",
+            "serviceEndpoint": "https://api.baudeberries.com",
+        }],
+    })
+}
+
+async fn handle_atproto_create_session(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RateLimitExceeded",
+            "limite de requisições excedido",
+        );
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UnsupportedMediaType",
+            "use application/json",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > 4096 {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "InvalidRequest",
+            "requisição acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<AtprotoCreateSessionInput>(&body) {
+        Ok(input) => input,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "credenciais inválidas",
+            );
+        }
+    };
+    if input
+        .auth_factor_token
+        .as_ref()
+        .is_some_and(|token| token.len() > 256)
+        || input.allow_takendown.unwrap_or(false)
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "não foi possível autenticar a conta",
+        );
+    }
+    let identifier = input.identifier.trim();
+    let identifier_handle = protocol_handle_identifier(identifier);
+    let normalized_email = normalize_email(identifier);
+    let database = env.d1("DB")?;
+    let identifier_id = worker::D1Type::Text(identifier);
+    let handle = worker::D1Type::Text(&identifier_handle);
+    let email = worker::D1Type::Text(normalized_email.as_deref().unwrap_or(""));
+    let Some(account) = database
+        .prepare("SELECT id, atproto_did, handle, email, email_verified_at, password_hash, status FROM forum_accounts WHERE id = ?1 OR atproto_did = ?1 OR handle = ?2 OR email = NULLIF(?3, '') LIMIT 1")
+        .bind_refs([&identifier_id, &handle, &email])?
+        .first::<AtprotoAccountRow>(None)
+        .await?
+    else {
+        return api_error(origin.as_deref(), 401, "AuthenticationRequired", "identificador ou senha inválidos");
+    };
+    if account.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    let account_id = worker::D1Type::Text(&account.id);
+    let password_hash = worker::D1Type::Text(&hash_token(&input.password));
+    let password = database
+        .prepare("SELECT id, privileged FROM atproto_app_passwords WHERE account_id = ?1 AND password_hash = ?2 AND revoked_at IS NULL")
+        .bind_refs([&account_id, &password_hash])?
+        .first::<AtprotoAppPasswordSessionRow>(None)
+        .await?;
+    let primary_password_valid = account
+        .password_hash
+        .as_deref()
+        .is_some_and(|hash| verify_password(&input.password, hash));
+    let (app_password_id, privileged) = if let Some(password) = password {
+        (Some(password.id), password.privileged > 0)
+    } else if primary_password_valid {
+        (None, true)
+    } else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "identificador ou senha inválidos",
+        );
+    };
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let now = unix_timestamp();
+    let (access_jwt, refresh_jwt) = match issue_atproto_token_pair(
+        env,
+        &session_id,
+        &account.atproto_did,
+        app_password_id.as_deref(),
+        privileged,
+        now,
+    ) {
+        Ok(tokens) => tokens,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                503,
+                "ServerUnavailable",
+                "autenticação AT Protocol indisponível",
+            );
+        }
+    };
+    let session = worker::D1Type::Text(&session_id);
+    let refresh_hash = worker::D1Type::Text(&hash_token(&refresh_jwt));
+    let password_id = if let Some(password_id) = app_password_id.as_deref() {
+        worker::D1Type::Text(password_id)
+    } else {
+        worker::D1Type::Null
+    };
+    database
+        .prepare("INSERT INTO atproto_sessions (id, account_id, app_password_id, refresh_token_hash, expires_at) VALUES (?1, ?2, ?3, ?4, datetime('now', '+90 days'))")
+        .bind_refs([&session, &account_id, &password_id, &refresh_hash])?
+        .run()
+        .await?;
+    let mut response = Response::from_json(&atproto_session_response(
+        account,
+        Some(access_jwt),
+        Some(refresh_jwt),
+    ))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_get_session(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token de acesso obrigatório",
+        );
+    };
+    let Some(record) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if record.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    let mut response = Response::from_json(&atproto_session_response(record.into(), None, None))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_refresh_session(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token de renovação obrigatório",
+        );
+    };
+    let Some(record) = atproto_session_from_token(&token, env, "com.atproto.refresh").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token de renovação inválido ou expirado",
+        );
+    };
+    if record.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    let now = unix_timestamp();
+    let (access_jwt, refresh_jwt) = match issue_atproto_token_pair(
+        env,
+        &record.id,
+        &record.atproto_did,
+        record.app_password_id.as_deref(),
+        record.privileged > 0,
+        now,
+    ) {
+        Ok(tokens) => tokens,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                503,
+                "ServerUnavailable",
+                "autenticação AT Protocol indisponível",
+            );
+        }
+    };
+    let database = env.d1("DB")?;
+    let session = worker::D1Type::Text(&record.id);
+    let old_hash = worker::D1Type::Text(&hash_token(&token));
+    let new_hash = worker::D1Type::Text(&hash_token(&refresh_jwt));
+    let update = database
+        .prepare("UPDATE atproto_sessions SET refresh_token_hash = ?1, expires_at = datetime('now', '+90 days') WHERE id = ?2 AND refresh_token_hash = ?3 AND revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP")
+        .bind_refs([&new_hash, &session, &old_hash])?
+        .run()
+        .await?;
+    if update.meta()?.and_then(|meta| meta.changes).unwrap_or(0) == 0 {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token de renovação já utilizado ou revogado",
+        );
+    }
+    let account = AtprotoAccountRow {
+        id: record.id,
+        atproto_did: record.atproto_did,
+        handle: record.handle,
+        email: record.email,
+        email_verified_at: record.email_verified_at,
+        password_hash: None,
+        status: record.status,
+    };
+    let mut response = Response::from_json(&atproto_session_response(
+        account,
+        Some(access_jwt),
+        Some(refresh_jwt),
+    ))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_delete_session(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token de renovação obrigatório",
+        );
+    };
+    let Some(claims) = verify_atproto_token(&token, env, "com.atproto.refresh") else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token de renovação inválido ou expirado",
+        );
+    };
+    let session = worker::D1Type::Text(&claims.session_id);
+    let token_hash = worker::D1Type::Text(&hash_token(&token));
+    let database = env.d1("DB")?;
+    let update = database
+        .prepare("UPDATE atproto_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?1 AND refresh_token_hash = ?2 AND revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP")
+        .bind_refs([&session, &token_hash])?
+        .run()
+        .await?;
+    if update.meta()?.and_then(|meta| meta.changes).unwrap_or(0) == 0 {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token de renovação inválido ou já revogado",
+        );
+    }
+    let mut response = Response::empty()?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_get_preferences(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token de acesso obrigatório",
+        );
+    };
+    let Some(record) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if record.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    let database = env.d1("DB")?;
+    let account = worker::D1Type::Text(&record.account_id);
+    let stored = database
+        .prepare("SELECT preferences_json FROM forum_social_preferences WHERE account_id = ?1")
+        .bind_refs([&account])?
+        .first::<String>(Some("preferences_json"))
+        .await?;
+    let preferences = stored
+        .and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok())
+        .and_then(|value| value.get("atprotoPreferences").cloned())
+        .filter(serde_json::Value::is_array)
+        .unwrap_or_else(|| serde_json::json!([]));
+    let mut response = Response::from_json(&serde_json::json!({ "preferences": preferences }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_put_preferences(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token de acesso obrigatório",
+        );
+    };
+    let Some(record) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if record.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UnsupportedMediaType",
+            "use application/json",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > MAX_SOCIAL_WRITE_BYTES {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "InvalidRequest",
+            "preferências acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<AtprotoActorPreferencesInput>(&body) {
+        Ok(input) => input,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "preferências inválidas",
+            );
+        }
+    };
+    if !valid_atproto_preferences(&input.preferences) {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "preferências Lexicon inválidas",
+        );
+    }
+    let database = env.d1("DB")?;
+    let account = worker::D1Type::Text(&record.account_id);
+    let stored = database
+        .prepare("SELECT preferences_json FROM forum_social_preferences WHERE account_id = ?1")
+        .bind_refs([&account])?
+        .first::<String>(Some("preferences_json"))
+        .await?;
+    let mut preferences = stored
+        .and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    preferences["atprotoPreferences"] = input.preferences;
+    let serialized_json = preferences.to_string();
+    let serialized = worker::D1Type::Text(&serialized_json);
+    database
+        .prepare("INSERT INTO forum_social_preferences (account_id, preferences_json, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP) ON CONFLICT(account_id) DO UPDATE SET preferences_json = excluded.preferences_json, updated_at = CURRENT_TIMESTAMP")
+        .bind_refs([&account, &serialized])?
+        .run()
+        .await?;
+    let mut response = Response::empty()?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+fn valid_atproto_preferences(value: &serde_json::Value) -> bool {
+    value.as_array().is_some_and(|preferences| {
+        preferences.len() <= 256
+            && preferences.iter().all(|preference| {
+                preference.as_object().is_some_and(|object| {
+                    object
+                        .get("$type")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|lexicon| {
+                            lexicon.len() <= 160
+                                && lexicon.starts_with("app.bsky.actor.defs#")
+                                && !lexicon.chars().any(char::is_control)
+                        })
+                })
+            })
+    })
+}
+
+async fn handle_atproto_graph_list(
+    request: Request,
+    env: &Env,
+    followers: bool,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let query = match request.query::<AtprotoGraphQuery>() {
+        Ok(query) if !query.actor.trim().is_empty() => query,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "actor é obrigatório",
+            );
+        }
+    };
+    let limit = query.limit.unwrap_or(50);
+    if !(1..=100).contains(&limit) {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "limit deve estar entre 1 e 100",
+        );
+    }
+    let sort = query.sort.as_deref().unwrap_or("latest");
+    if !matches!(sort, "latest" | "top") {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "sort deve ser latest ou top",
+        );
+    }
+    let cursor = match query.cursor.as_deref() {
+        Some(value) => match URL_SAFE_NO_PAD
+            .decode(value)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<AtprotoGraphCursor>(&bytes).ok())
+        {
+            Some(cursor)
+                if !cursor.created_at.is_empty()
+                    && !cursor.account_id.is_empty()
+                    && cursor.created_at.len() <= 64
+                    && cursor.account_id.len() <= 64
+                    && (0..=i32::MAX as i64).contains(&cursor.rank) =>
+            {
+                Some(cursor)
+            }
+            _ => {
+                return api_error(origin.as_deref(), 400, "InvalidRequest", "cursor inválido");
+            }
+        },
+        None => None,
+    };
+    let Some(token) = bearer_token(&request)? else {
+        return load_atproto_graph_page(
+            env,
+            origin.as_deref(),
+            &query.actor,
+            limit,
+            sort,
+            cursor,
+            followers,
+            None,
+        )
+        .await;
+    };
+    let Some(viewer) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if viewer.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    load_atproto_graph_page(
+        env,
+        origin.as_deref(),
+        &query.actor,
+        limit,
+        sort,
+        cursor,
+        followers,
+        Some(viewer),
+    )
+    .await
+}
+
+async fn load_atproto_graph_page(
+    env: &Env,
+    origin: Option<&str>,
+    actor: &str,
+    limit: i32,
+    sort: &str,
+    cursor: Option<AtprotoGraphCursor>,
+    followers: bool,
+    viewer: Option<AtprotoSessionRecord>,
+) -> Result<Response> {
+    let database = env.d1("DB")?;
+    let actor = actor.trim().trim_start_matches('@');
+    let actor_param = worker::D1Type::Text(actor);
+    let subject = database
+        .prepare("SELECT id, atproto_did, handle, display_name, avatar_url, bio, strftime('%Y-%m-%dT%H:%M:%fZ', created_at) AS created_at FROM forum_accounts WHERE (id = ?1 OR atproto_did = ?1 OR handle = ?1) AND status = 'active' LIMIT 1")
+        .bind_refs([&actor_param])?
+        .first::<AtprotoGraphSubjectRow>(None)
+        .await?;
+    let Some(subject) = subject else {
+        return api_error(origin, 404, "ActorNotFound", "ator não encontrado");
+    };
+    if let Some(viewer) = viewer.as_ref() {
+        let viewer_account = worker::D1Type::Text(&viewer.account_id);
+        let subject_account = worker::D1Type::Text(&subject.id);
+        let blocked = database
+            .prepare("SELECT EXISTS(SELECT 1 FROM forum_blocks WHERE (actor_account_id = ?1 AND target_account_id = ?2) OR (actor_account_id = ?2 AND target_account_id = ?1)) AS blocked")
+            .bind_refs([&viewer_account, &subject_account])?
+            .first::<i64>(Some("blocked"))
+            .await?
+            .unwrap_or_default();
+        if blocked > 0 {
+            return api_error(origin, 404, "ActorNotFound", "ator não encontrado");
+        }
+    }
+    let viewer_id = viewer
+        .as_ref()
+        .map(|record| record.account_id.as_str())
+        .unwrap_or("");
+    let viewer_param = worker::D1Type::Text(viewer_id);
+    let has_cursor = worker::D1Type::Integer(i32::from(cursor.is_some()));
+    let cursor_rank = worker::D1Type::Integer(cursor.as_ref().map_or(0, |value| value.rank as i32));
+    let cursor_created_at = worker::D1Type::Text(
+        cursor
+            .as_ref()
+            .map(|value| value.created_at.as_str())
+            .unwrap_or(""),
+    );
+    let cursor_account_id = worker::D1Type::Text(
+        cursor
+            .as_ref()
+            .map(|value| value.account_id.as_str())
+            .unwrap_or(""),
+    );
+    let limit_param = worker::D1Type::Integer(limit + 1);
+    let relationship = if followers {
+        "f.followed_account_id = ?1"
+    } else {
+        "f.follower_account_id = ?1"
+    };
+    let joined_account = if followers {
+        "f.follower_account_id"
+    } else {
+        "f.followed_account_id"
+    };
+    let rank = if sort == "top" {
+        "(SELECT COUNT(*) FROM forum_follows popularity WHERE popularity.followed_account_id = a.id)"
+    } else {
+        "0"
+    };
+    let cursor_clause = if sort == "top" {
+        format!(
+            "(?2 = 0 OR {rank} < ?3 OR ({rank} = ?3 AND (f.created_at < ?4 OR (f.created_at = ?4 AND a.id < ?5))))"
+        )
+    } else {
+        "(?2 = 0 OR f.created_at < ?4 OR (f.created_at = ?4 AND a.id < ?5))".to_owned()
+    };
+    let order = if sort == "top" {
+        format!("{rank} DESC, f.created_at DESC, a.id DESC")
+    } else {
+        "f.created_at DESC, a.id DESC".to_owned()
+    };
+    let sql = format!(
+        "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, f.created_at AS relationship_created_at, {rank} AS rank FROM forum_follows f JOIN forum_accounts a ON a.id = {joined_account} WHERE {relationship} AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?6 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?6)) AND {cursor_clause} ORDER BY {order} LIMIT ?7"
+    );
+    let mut rows = database
+        .prepare(&sql)
+        .bind_refs([
+            &worker::D1Type::Text(&subject.id),
+            &has_cursor,
+            &cursor_rank,
+            &cursor_created_at,
+            &cursor_account_id,
+            &viewer_param,
+            &limit_param,
+        ])?
+        .all()
+        .await?
+        .results::<AtprotoGraphAccountRow>()?;
+    let has_more = rows.len() > limit as usize;
+    rows.truncate(limit as usize);
+    let next_cursor = has_more
+        .then(|| {
+            rows.last().map(|row| {
+                URL_SAFE_NO_PAD.encode(
+                    serde_json::to_vec(&AtprotoGraphCursor {
+                        rank: row.rank,
+                        created_at: row.relationship_created_at.clone(),
+                        account_id: row.id.clone(),
+                    })
+                    .unwrap_or_default(),
+                )
+            })
+        })
+        .flatten();
+    let records = rows
+        .into_iter()
+        .map(|row| {
+            serde_json::json!({
+                "did": row.atproto_did,
+                "handle": format!("{}.social.baudeberries.com", row.handle),
+                "displayName": row.display_name,
+                "avatar": row.avatar_url,
+                "description": row.bio,
+                "createdAt": row.created_at,
+                "indexedAt": row.created_at,
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut subject_view = serde_json::json!({
+        "did": subject.atproto_did,
+        "handle": format!("{}.social.baudeberries.com", subject.handle),
+        "displayName": subject.display_name,
+        "avatar": subject.avatar_url,
+        "description": subject.bio,
+        "createdAt": subject.created_at.clone(),
+        "indexedAt": subject.created_at,
+    });
+    let field = if followers { "followers" } else { "follows" };
+    let mut body = serde_json::json!({ "subject": subject_view, field: records });
+    if let Some(cursor) = next_cursor {
+        body["cursor"] = serde_json::Value::String(cursor);
+    }
+    let mut response = Response::from_json(&body)?;
+    api_cors_headers(&mut response, origin)?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_pds_did_document(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return Response::error("method not allowed", 405);
+    }
+    let mut response = Response::from_json(&atproto_pds_did_document())?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "public, max-age=300")?;
+    Ok(response)
+}
+
+async fn handle_atproto_account_did_document(
+    request: Request,
+    env: &Env,
+    account_id: &str,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let database = env.d1("DB")?;
+    let id = worker::D1Type::Text(account_id);
+    let Some(account) = database
+        .prepare(
+            "SELECT atproto_did, handle FROM forum_accounts WHERE id = ?1 AND status = 'active'",
+        )
+        .bind_refs([&id])?
+        .first::<AtprotoDidDocumentAccount>(None)
+        .await?
+    else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "NotFound",
+            "identidade não encontrada",
+        );
+    };
+    let handle = format!("{}.social.baudeberries.com", account.handle);
+    let mut response =
+        Response::from_json(&atproto_account_did_document(&account.atproto_did, &handle))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "public, max-age=300")?;
+    Ok(response)
+}
+
+async fn handle_atproto_get_unread_count(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token de acesso obrigatório",
+        );
+    };
+    let Some(record) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if record.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    let query =
+        request
+            .query::<AtprotoNotificationCountQuery>()
+            .unwrap_or(AtprotoNotificationCountQuery {
+                seen_at: None,
+                priority: None,
+            });
+    if query.seen_at.as_ref().is_some_and(|value| value.len() > 64) {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "data de leitura inválida",
+        );
+    }
+    let database = env.d1("DB")?;
+    let account = worker::D1Type::Text(&record.account_id);
+    let seen_at = worker::D1Type::Text(query.seen_at.as_deref().unwrap_or(""));
+    let count = database
+        .prepare("SELECT COUNT(*) AS count FROM forum_notifications n WHERE n.recipient_account_id = ?1 AND n.read_at IS NULL AND julianday(n.created_at) > julianday(COALESCE(NULLIF(?2, ''), (SELECT seen_at FROM atproto_notification_state WHERE account_id = ?1), '1970-01-01T00:00:00Z'))")
+        .bind_refs([&account, &seen_at])?
+        .first::<i64>(Some("count"))
+        .await?
+        .unwrap_or(0);
+    let mut response = Response::from_json(&serde_json::json!({ "count": count }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_update_seen(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token de acesso obrigatório",
+        );
+    };
+    let Some(record) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if record.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UnsupportedMediaType",
+            "use application/json",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > 1024 {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "InvalidRequest",
+            "data de leitura acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<AtprotoNotificationSeenInput>(&body) {
+        Ok(input) if input.seen_at.len() <= 64 => input,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "data de leitura inválida",
+            );
+        }
+    };
+    let database = env.d1("DB")?;
+    let account = worker::D1Type::Text(&record.account_id);
+    let seen_at = worker::D1Type::Text(&input.seen_at);
+    let valid_timestamp = database
+        .prepare("SELECT julianday(?1) IS NOT NULL AS valid")
+        .bind_refs([&seen_at])?
+        .first::<i64>(Some("valid"))
+        .await?
+        .unwrap_or(0)
+        > 0;
+    if !valid_timestamp {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "data de leitura inválida",
+        );
+    }
+    database
+        .prepare("INSERT INTO atproto_notification_state (account_id, seen_at) VALUES (?1, ?2) ON CONFLICT(account_id) DO UPDATE SET seen_at = CASE WHEN atproto_notification_state.seen_at IS NULL OR julianday(excluded.seen_at) > julianday(atproto_notification_state.seen_at) THEN excluded.seen_at ELSE atproto_notification_state.seen_at END")
+        .bind_refs([&account, &seen_at])?
+        .run()
+        .await?;
+    let mut response = Response::empty()?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_get_notification_preferences(
+    request: Request,
+    env: &Env,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token de acesso obrigatório",
+        );
+    };
+    let Some(record) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if record.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    let database = env.d1("DB")?;
+    let preferences = load_atproto_notification_preferences(&database, &record.account_id).await?;
+    let mut response = Response::from_json(&serde_json::json!({ "preferences": preferences }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_put_notification_priority(
+    mut request: Request,
+    env: &Env,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token de acesso obrigatório",
+        );
+    };
+    let Some(record) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if record.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UnsupportedMediaType",
+            "use application/json",
+        );
+    }
+    let body = request.bytes().await?;
+    let input = match serde_json::from_slice::<AtprotoNotificationPriorityInput>(&body) {
+        Ok(input) if body.len() <= 1024 => input,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "preferência inválida",
+            );
+        }
+    };
+    let database = env.d1("DB")?;
+    let account = worker::D1Type::Text(&record.account_id);
+    let priority = worker::D1Type::Integer(i32::from(input.priority));
+    database
+        .prepare("INSERT INTO atproto_notification_state (account_id, priority) VALUES (?1, ?2) ON CONFLICT(account_id) DO UPDATE SET priority = excluded.priority")
+        .bind_refs([&account, &priority])?
+        .run()
+        .await?;
+    let mut response = Response::empty()?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_put_notification_preferences(
+    mut request: Request,
+    env: &Env,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token de acesso obrigatório",
+        );
+    };
+    let Some(record) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if record.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UnsupportedMediaType",
+            "use application/json",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > MAX_SOCIAL_WRITE_BYTES {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "InvalidRequest",
+            "preferências acima do limite",
+        );
+    }
+    let preferences = match serde_json::from_slice::<serde_json::Value>(&body) {
+        Ok(value) if valid_atproto_notification_preferences(&value) => value,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "preferências Lexicon inválidas",
+            );
+        }
+    };
+    let database = env.d1("DB")?;
+    let preferences =
+        store_atproto_notification_preferences(&database, &record.account_id, &preferences).await?;
+    let mut response = Response::from_json(&serde_json::json!({ "preferences": preferences }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+fn valid_atproto_notification_preferences(value: &serde_json::Value) -> bool {
+    let Some(values) = value.as_object() else {
+        return false;
+    };
+    let simple = [
+        "verified",
+        "unverified",
+        "subscribedPost",
+        "starterpackJoined",
+    ];
+    let filterable = [
+        "like",
+        "quote",
+        "reply",
+        "follow",
+        "repost",
+        "mention",
+        "likeViaRepost",
+        "repostViaRepost",
+    ];
+    values.iter().all(|(key, preference)| {
+        if simple.contains(&key.as_str()) {
+            return preference.as_object().is_some_and(|fields| {
+                fields.iter().all(|(field, value)| {
+                    matches!(field.as_str(), "list" | "push") && value.is_boolean()
+                })
+            });
+        }
+        if filterable.contains(&key.as_str()) {
+            return preference.as_object().is_some_and(|fields| {
+                fields.iter().all(|(field, value)| match field.as_str() {
+                    "list" | "push" => value.is_boolean(),
+                    "include" => value
+                        .as_str()
+                        .is_some_and(|value| matches!(value, "all" | "follows")),
+                    _ => false,
+                })
+            });
+        }
+        if key == "chat" {
+            return preference.as_object().is_some_and(|fields| {
+                fields.iter().all(|(field, value)| match field.as_str() {
+                    "push" => value.is_boolean(),
+                    "include" => value
+                        .as_str()
+                        .is_some_and(|value| matches!(value, "all" | "accepted")),
+                    _ => false,
+                })
+            });
+        }
+        false
+    })
+}
+
+async fn load_atproto_notification_preferences(
+    database: &worker::D1Database,
+    account_id: &str,
+) -> Result<serde_json::Value> {
+    let account = worker::D1Type::Text(account_id);
+    let custom = database
+        .prepare("SELECT follows_enabled, comments_enabled, reactions_enabled, reposts_enabled, mentions_enabled FROM forum_notification_preferences WHERE account_id = ?1")
+        .bind_refs([&account])?
+        .first::<SocialNotificationPreferencesRow>(None)
+        .await?
+        .map(Into::into)
+        .unwrap_or(SocialNotificationPreferencesInput {
+            follows_enabled: true,
+            comments_enabled: true,
+            reactions_enabled: true,
+            reposts_enabled: true,
+            mentions_enabled: true,
+        });
+    let stored = database
+        .prepare("SELECT preferences_json FROM atproto_notification_state WHERE account_id = ?1")
+        .bind_refs([&account])?
+        .first::<String>(Some("preferences_json"))
+        .await?
+        .and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    let pref =
+        |list, include: &str| serde_json::json!({ "include": include, "list": list, "push": list });
+    let simple_pref = |list| serde_json::json!({ "list": list, "push": list });
+    let mut preferences = serde_json::json!({
+        "chat": { "include": "accepted", "push": false },
+        "follow": pref(custom.follows_enabled, "all"),
+        "like": pref(custom.reactions_enabled, "all"),
+        "likeViaRepost": pref(true, "all"),
+        "mention": pref(custom.mentions_enabled, "all"),
+        "quote": pref(true, "all"),
+        "reply": pref(custom.comments_enabled, "all"),
+        "repost": pref(custom.reposts_enabled, "all"),
+        "repostViaRepost": pref(true, "all"),
+        "starterpackJoined": simple_pref(true),
+        "subscribedPost": simple_pref(true),
+        "unverified": simple_pref(true),
+        "verified": simple_pref(true),
+    });
+    if let Some(saved) = stored
+        .get("preferences")
+        .and_then(serde_json::Value::as_object)
+    {
+        for (key, value) in saved {
+            if let (Some(target), Some(source)) = (
+                preferences
+                    .get_mut(key)
+                    .and_then(serde_json::Value::as_object_mut),
+                value.as_object(),
+            ) {
+                for (field, field_value) in source {
+                    target.insert(field.clone(), field_value.clone());
+                }
+            }
+        }
+    }
+    Ok(preferences)
+}
+
+async fn store_atproto_notification_preferences(
+    database: &worker::D1Database,
+    account_id: &str,
+    patch: &serde_json::Value,
+) -> Result<serde_json::Value> {
+    let mut preferences = load_atproto_notification_preferences(database, account_id).await?;
+    let target = preferences
+        .as_object_mut()
+        .ok_or_else(|| worker::Error::RustError("invalid notification preferences".to_owned()))?;
+    for (key, value) in patch.as_object().into_iter().flatten() {
+        if let (Some(existing), Some(fields)) = (
+            target
+                .get_mut(key)
+                .and_then(serde_json::Value::as_object_mut),
+            value.as_object(),
+        ) {
+            for (field, field_value) in fields {
+                existing.insert(field.clone(), field_value.clone());
+            }
+        }
+    }
+    let account = worker::D1Type::Text(account_id);
+    let serialized_preferences = serde_json::json!({ "preferences": preferences }).to_string();
+    let json = worker::D1Type::Text(&serialized_preferences);
+    database
+        .prepare("INSERT INTO atproto_notification_state (account_id, preferences_json) VALUES (?1, ?2) ON CONFLICT(account_id) DO UPDATE SET preferences_json = excluded.preferences_json")
+        .bind_refs([&account, &json])?
+        .run()
+        .await?;
+    let follows = worker::D1Type::Integer(i32::from(
+        preferences["follow"]["list"].as_bool().unwrap_or(true),
+    ));
+    let comments = worker::D1Type::Integer(i32::from(
+        preferences["reply"]["list"].as_bool().unwrap_or(true),
+    ));
+    let reactions = worker::D1Type::Integer(i32::from(
+        preferences["like"]["list"].as_bool().unwrap_or(true),
+    ));
+    let reposts = worker::D1Type::Integer(i32::from(
+        preferences["repost"]["list"].as_bool().unwrap_or(true),
+    ));
+    let mentions = worker::D1Type::Integer(i32::from(
+        preferences["mention"]["list"].as_bool().unwrap_or(true),
+    ));
+    database
+        .prepare("INSERT INTO forum_notification_preferences (account_id, follows_enabled, comments_enabled, reactions_enabled, reposts_enabled, mentions_enabled, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, CURRENT_TIMESTAMP) ON CONFLICT(account_id) DO UPDATE SET follows_enabled = excluded.follows_enabled, comments_enabled = excluded.comments_enabled, reactions_enabled = excluded.reactions_enabled, reposts_enabled = excluded.reposts_enabled, mentions_enabled = excluded.mentions_enabled, updated_at = CURRENT_TIMESTAMP")
+        .bind_refs([&account, &follows, &comments, &reactions, &reposts, &mentions])?
+        .run()
+        .await?;
+    Ok(preferences)
+}
+
+#[derive(Deserialize)]
+struct AtprotoAppPasswordSessionRow {
+    id: String,
+    privileged: i64,
+}
+
+fn protocol_handle_identifier(identifier: &str) -> String {
+    let identifier = identifier
+        .trim()
+        .trim_start_matches('@')
+        .to_ascii_lowercase();
+    identifier
+        .strip_suffix(".social.baudeberries.com")
+        .unwrap_or(&identifier)
+        .to_owned()
+}
+
+fn atproto_session_response(
+    account: AtprotoAccountRow,
+    access_jwt: Option<String>,
+    refresh_jwt: Option<String>,
+) -> AtprotoSessionResponse {
+    let did = account.atproto_did;
+    let handle = format!("{}.social.baudeberries.com", account.handle);
+    AtprotoSessionResponse {
+        access_jwt,
+        refresh_jwt,
+        did: did.clone(),
+        did_doc: serde_json::json!({
+            "@context": ["https://www.w3.org/ns/did/v1"],
+            "id": did,
+            "alsoKnownAs": [format!("at://{handle}")],
+            "service": [{
+                "id": "#atproto_pds",
+                "type": "AtprotoPersonalDataServer",
+                "serviceEndpoint": "https://api.baudeberries.com",
+            }],
+        }),
+        handle,
+        email: account.email,
+        email_confirmed: account.email_verified_at.is_some(),
+        email_auth_factor: false,
+        active: account.status == "active",
+        status: (account.status != "active").then_some("deactivated"),
+    }
+}
+
+fn atproto_jwt_secret(env: &Env) -> Result<String> {
+    if let Ok(secret) = env.secret("ATPROTO_JWT_SECRET") {
+        let value = secret.to_string();
+        if value.as_bytes().len() >= 32 {
+            return Ok(value);
+        }
+        return Err(worker::Error::RustError(
+            "ATPROTO_JWT_SECRET must be at least 32 bytes".to_owned(),
+        ));
+    }
+    if is_local(env) {
+        return Ok("local-only-atproto-session-signing-key-not-for-deploy".to_owned());
+    }
+    Err(worker::Error::RustError(
+        "ATPROTO_JWT_SECRET is required".to_owned(),
+    ))
+}
+
+fn unix_timestamp() -> u64 {
+    worker::Date::now().as_millis() / 1_000
+}
+
+fn issue_atproto_token_pair(
+    env: &Env,
+    session_id: &str,
+    did: &str,
+    app_password_id: Option<&str>,
+    privileged: bool,
+    now: u64,
+) -> Result<(String, String)> {
+    let secret = atproto_jwt_secret(env)?;
+    let audience = "did:web:api.baudeberries.com";
+    let issue = |scope: &str, expires_at: u64| {
+        crate::atproto_auth::issue_session_token(
+            secret.as_bytes(),
+            &crate::atproto_auth::SessionClaims {
+                iss: did.to_owned(),
+                aud: audience.to_owned(),
+                sub: did.to_owned(),
+                iat: now,
+                exp: expires_at,
+                jti: uuid::Uuid::new_v4().to_string(),
+                session_id: session_id.to_owned(),
+                scope: scope.to_owned(),
+                app_password_id: app_password_id.map(str::to_owned),
+                privileged,
+            },
+        )
+        .ok_or_else(|| worker::Error::RustError("could not sign AT Protocol token".to_owned()))
+    };
+    Ok((
+        issue("com.atproto.access", now + 60 * 60)?,
+        issue("com.atproto.refresh", now + 90 * 24 * 60 * 60)?,
+    ))
+}
+
+fn bearer_token(request: &Request) -> Result<Option<String>> {
+    let Some(value) = request.headers().get("Authorization")? else {
+        return Ok(None);
+    };
+    let Some((scheme, token)) = value.split_once(' ') else {
+        return Ok(None);
+    };
+    Ok((scheme.eq_ignore_ascii_case("Bearer") && !token.is_empty()).then(|| token.to_owned()))
+}
+
+fn verify_atproto_token(
+    token: &str,
+    env: &Env,
+    scope: &str,
+) -> Option<crate::atproto_auth::SessionClaims> {
+    let secret = atproto_jwt_secret(env).ok()?;
+    crate::atproto_auth::verify_session_token(
+        token,
+        secret.as_bytes(),
+        unix_timestamp(),
+        "did:web:api.baudeberries.com",
+        scope,
+    )
+    .ok()
+}
+
+async fn atproto_session_from_token(
+    token: &str,
+    env: &Env,
+    scope: &str,
+) -> Result<Option<AtprotoSessionRecord>> {
+    let Some(claims) = verify_atproto_token(token, env, scope) else {
+        return Ok(None);
+    };
+    let token_hash = worker::D1Type::Text(&hash_token(token));
+    let id = worker::D1Type::Text(&claims.session_id);
+    let password_id = worker::D1Type::Text(claims.app_password_id.as_deref().unwrap_or(""));
+    let database = env.d1("DB")?;
+    let record = database
+        .prepare("SELECT s.id, a.id AS account_id, a.atproto_did, a.handle, a.email, a.email_verified_at, a.status, s.app_password_id, COALESCE(p.privileged, 1) AS privileged FROM atproto_sessions s JOIN forum_accounts a ON a.id = s.account_id LEFT JOIN atproto_app_passwords p ON p.id = s.app_password_id WHERE s.id = ?1 AND COALESCE(p.id, '') = ?3 AND (p.id IS NULL OR p.revoked_at IS NULL) AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP AND ((?4 = 'com.atproto.access') OR (s.refresh_token_hash = ?2))")
+        .bind_refs([&id, &token_hash, &password_id, &worker::D1Type::Text(scope)])?
+        .first::<AtprotoSessionRecord>(None)
+        .await?;
+    Ok(record.filter(|record| {
+        record.atproto_did == claims.iss
+            && record.atproto_did == claims.sub
+            && record.app_password_id == claims.app_password_id
+            && (record.privileged > 0) == claims.privileged
+    }))
+}
+
+impl From<AtprotoSessionRecord> for AtprotoAccountRow {
+    fn from(record: AtprotoSessionRecord) -> Self {
+        Self {
+            id: record.account_id,
+            atproto_did: record.atproto_did,
+            handle: record.handle,
+            email: record.email,
+            email_verified_at: record.email_verified_at,
+            password_hash: None,
+            status: record.status,
+        }
+    }
 }
 
 async fn handle_logout(request: Request, env: &Env) -> Result<Response> {
@@ -4750,7 +6764,7 @@ pub(super) fn api_preflight(origin: Option<&str>, methods: &str) -> Result<Respo
         .set("Access-Control-Allow-Methods", methods)?;
     response.headers_mut().set(
         "Access-Control-Allow-Headers",
-        "Content-Type, X-CSRF-Token, Idempotency-Key",
+        "Authorization, Content-Type, X-CSRF-Token, Idempotency-Key",
     )?;
     response
         .headers_mut()
@@ -5639,7 +7653,7 @@ async fn handle_social_notifications(
         match request.method() {
             Method::Get => {
                 let row = database.prepare("SELECT follows_enabled, comments_enabled, reactions_enabled, reposts_enabled, mentions_enabled FROM forum_notification_preferences WHERE account_id = ?1")
-                    .bind_refs([&account])?.first::<SocialNotificationPreferencesInput>(None).await?;
+                    .bind_refs([&account])?.first::<SocialNotificationPreferencesRow>(None).await?.map(Into::into);
                 let preferences = row.unwrap_or(SocialNotificationPreferencesInput {
                     follows_enabled: true,
                     comments_enabled: true,

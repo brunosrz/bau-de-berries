@@ -24,6 +24,7 @@ dependencies = [
  "async-graphql",
  "base64",
  "commerce",
+ "hmac",
  "pbkdf2",
  "serde",
  "serde_json",
