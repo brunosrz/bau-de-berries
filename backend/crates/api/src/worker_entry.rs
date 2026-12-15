@@ -66,6 +66,27 @@ struct SocialPostRecord {
     author_avatar_url: Option<String>,
     project_url: Option<String>,
     published_at: String,
+    quote_post_id: Option<String>,
+    quote_post_title: Option<String>,
+    quote_post_body_markdown: Option<String>,
+    quote_post_author_account_id: Option<String>,
+    quote_post_author_display_name: Option<String>,
+    quote_post_author_avatar_url: Option<String>,
+    reaction_count: i64,
+    reply_count: i64,
+    repost_count: i64,
+    viewer_reaction: Option<String>,
+    #[serde(serialize_with = "serialize_social_flag")]
+    viewer_has_bookmarked: i64,
+    #[serde(serialize_with = "serialize_social_flag")]
+    viewer_has_reposted: i64,
+}
+
+fn serialize_social_flag<S>(value: &i64, serializer: S) -> std::result::Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    serializer.serialize_bool(*value > 0)
 }
 
 #[derive(Serialize)]
@@ -395,6 +416,7 @@ struct CreatePostInput {
     post_type: String,
     #[serde(default = "default_post_topic")]
     topic: String,
+    quote_post_id: Option<String>,
 }
 
 fn default_post_type() -> String {
@@ -408,6 +430,7 @@ fn default_post_topic() -> String {
 #[serde(rename_all = "camelCase")]
 struct CreateCommentInput {
     body_markdown: String,
+    parent_comment_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -425,6 +448,7 @@ struct CreatedId {
 struct SocialCommentRecord {
     id: String,
     post_id: String,
+    parent_comment_id: Option<String>,
     body_markdown: String,
     author_display_name: String,
     author_avatar_url: Option<String>,
@@ -735,6 +759,16 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             .ok()
             .flatten()
             .map(|user| user.account.id);
+        if query.feed.as_deref() == Some("bookmarks") && viewer_id.is_none() {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "UNAUTHENTICATED",
+                "entre na conta para ver suas publicações salvas",
+            );
+        }
+        let personalized =
+            viewer_id.is_some() || matches!(query.feed.as_deref(), Some("bookmarks" | "following"));
         let mut response = match load_social_posts(&env, query, viewer_id.as_deref()).await {
             Ok(page) => Response::from_json(&page)?,
             Err(SocialLoadError::InvalidPagination) => Response::from_json(&SocialPageError {
@@ -748,7 +782,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             .with_status(500),
         };
         set_cors_headers(&mut response, origin.as_deref())?;
-        let cache_control = if (200..300).contains(&response.status_code()) {
+        let cache_control = if personalized {
+            "private, no-store"
+        } else if (200..300).contains(&response.status_code()) {
             "public, max-age=30, s-maxage=60"
         } else {
             "no-store"
@@ -2647,6 +2683,43 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
             );
         }
     };
+    let quote_post_id = match input.quote_post_id.as_deref() {
+        Some(value) => {
+            let Ok(parsed) = uuid::Uuid::parse_str(value) else {
+                return api_error(
+                    origin.as_deref(),
+                    400,
+                    "INVALID_QUOTE",
+                    "publicação citada inválida",
+                );
+            };
+            if parsed.to_string() != value {
+                return api_error(
+                    origin.as_deref(),
+                    400,
+                    "INVALID_QUOTE",
+                    "publicação citada inválida",
+                );
+            }
+            let target = worker::D1Type::Text(value);
+            let actor = worker::D1Type::Text(&user.account.id);
+            let visible = database
+                .prepare("SELECT 1 AS visible FROM forum_posts p WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2)) AND NOT EXISTS (SELECT 1 FROM forum_mutes m WHERE m.actor_account_id = ?2 AND m.target_account_id = p.author_account_id)")
+                .bind_refs([&target, &actor])?
+                .first::<i64>(Some("visible"))
+                .await?;
+            if visible.is_none() {
+                return api_error(
+                    origin.as_deref(),
+                    404,
+                    "QUOTE_NOT_FOUND",
+                    "publicação citada não encontrada",
+                );
+            }
+            Some(value.to_owned())
+        }
+        None => None,
+    };
     let media_ids = match crate::social_media::media_ids_in_markdown(&input.body_markdown) {
         Ok(ids) => ids,
         Err(_) => {
@@ -2685,9 +2758,10 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
     let project_url = worker::D1Type::Text(input.project_url.as_deref().unwrap_or(""));
     let post_type = worker::D1Type::Text(&input.post_type);
     let topic = worker::D1Type::Text(input.topic.trim());
+    let quote_id = worker::D1Type::Text(quote_post_id.as_deref().unwrap_or(""));
     let mut statements = vec![database
-        .prepare("INSERT INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, project_url, author_account_id, status, published_at, post_type, topic) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), NULLIF(?6, ''), ?7, 'published', CURRENT_TIMESTAMP, ?8, ?9)")
-        .bind_refs([&id, &title, &markdown, &display_name, &avatar_url, &project_url, &account_id, &post_type, &topic])?];
+        .prepare("INSERT INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, project_url, author_account_id, status, published_at, post_type, topic, quote_post_id) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), NULLIF(?6, ''), ?7, 'published', CURRENT_TIMESTAMP, ?8, ?9, NULLIF(?10, ''))")
+        .bind_refs([&id, &title, &markdown, &display_name, &avatar_url, &project_url, &account_id, &post_type, &topic, &quote_id])?];
     for media_id in &media_ids {
         let media = worker::D1Type::Text(media_id);
         statements.push(database
@@ -2784,7 +2858,7 @@ async fn handle_delete_post(request: Request, env: &Env, post_id: &str) -> Resul
         .await?
         .meta()?
         .and_then(|meta| meta.changes)
-        .is_some_and(|changes| changes == 1);
+        .is_some_and(|changes| changes > 0);
     if !changed {
         return api_error(
             origin.as_deref(),
@@ -3546,7 +3620,7 @@ async fn handle_list_comments(request: Request, env: &Env, post_id: &str) -> Res
     let post = worker::D1Type::Text(post_id);
     let status = worker::D1Type::Text("published");
     let result = database
-        .prepare("SELECT c.id, c.post_id, c.body_markdown, a.display_name AS author_display_name, a.avatar_url AS author_avatar_url, c.created_at FROM forum_comments c JOIN forum_accounts a ON a.id = c.author_account_id WHERE c.post_id = ?1 AND c.status = ?2 ORDER BY c.created_at, c.id LIMIT 100")
+        .prepare("SELECT c.id, c.post_id, c.parent_comment_id, c.body_markdown, a.display_name AS author_display_name, a.avatar_url AS author_avatar_url, c.created_at FROM forum_comments c JOIN forum_accounts a ON a.id = c.author_account_id WHERE c.post_id = ?1 AND c.status = ?2 ORDER BY c.created_at, c.id LIMIT 100")
         .bind_refs([&post, &status])?
         .all()
         .await;
@@ -3652,7 +3726,6 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
             "publicação não encontrada",
         );
     };
-    let comment_id = uuid::Uuid::new_v4().to_string();
     let database = match env.d1("DB") {
         Ok(database) => database,
         Err(_) => {
@@ -3664,13 +3737,58 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
             );
         }
     };
+    let parent_comment_id = match input.parent_comment_id.as_deref() {
+        Some(value) => {
+            let Ok(parsed) = uuid::Uuid::parse_str(value) else {
+                return api_error(
+                    origin.as_deref(),
+                    400,
+                    "INVALID_PARENT_COMMENT",
+                    "resposta de destino inválida",
+                );
+            };
+            if parsed.to_string() != value {
+                return api_error(
+                    origin.as_deref(),
+                    400,
+                    "INVALID_PARENT_COMMENT",
+                    "resposta de destino inválida",
+                );
+            }
+            let parent_id = worker::D1Type::Text(value);
+            let post = worker::D1Type::Text(post_id);
+            let account = worker::D1Type::Text(&user.account.id);
+            let parent_author = database
+                .prepare("SELECT c.author_account_id FROM forum_comments c JOIN forum_accounts a ON a.id = c.author_account_id WHERE c.id = ?1 AND c.post_id = ?2 AND c.status = 'published' AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?3 AND b.target_account_id = c.author_account_id) OR (b.actor_account_id = c.author_account_id AND b.target_account_id = ?3)) AND NOT EXISTS (SELECT 1 FROM forum_mutes m WHERE m.actor_account_id = ?3 AND m.target_account_id = c.author_account_id)")
+                .bind_refs([&parent_id, &post, &account])?
+                .first::<String>(Some("author_account_id"))
+                .await?;
+            let Some(parent_author) = parent_author else {
+                return api_error(
+                    origin.as_deref(),
+                    404,
+                    "PARENT_COMMENT_NOT_FOUND",
+                    "resposta de destino não encontrada",
+                );
+            };
+            Some((value.to_owned(), parent_author))
+        }
+        None => None,
+    };
+    let comment_id = uuid::Uuid::new_v4().to_string();
     let id = worker::D1Type::Text(&comment_id);
     let post = worker::D1Type::Text(post_id);
     let account = worker::D1Type::Text(&user.account.id);
     let markdown = worker::D1Type::Text(&input.body_markdown);
+    let parent = worker::D1Type::Text(
+        parent_comment_id
+            .as_ref()
+            .map(|(parent_id, _)| parent_id.as_str())
+            .unwrap_or(""),
+    );
     if database
-        .prepare("INSERT INTO forum_comments (id, post_id, author_account_id, body_markdown) VALUES (?1, ?2, ?3, ?4)")
-        .bind_refs([&id, &post, &account, &markdown])?
+        .prepare("INSERT INTO forum_comments (id, post_id, author_account_id, body_markdown, parent_comment_id) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''))")
+        .bind_refs([&id, &post, &account, &markdown, &parent])?
         .run()
         .await
         .is_err()
@@ -3682,10 +3800,25 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
         .bind_refs([&post])?
         .first::<String>(Some("author_account_id"))
         .await?;
-    if let Some(recipient_id) = post_author.filter(|recipient_id| !recipient_id.is_empty()) {
+    if let Some(recipient_id) = post_author
+        .as_ref()
+        .filter(|recipient_id| !recipient_id.is_empty())
+    {
         create_social_notification(
             &database,
             &recipient_id,
+            &user.account.id,
+            "comment",
+            Some(&comment_id),
+        )
+        .await?;
+    }
+    if let Some((_, parent_author)) = parent_comment_id
+        && post_author.as_ref() != Some(&parent_author)
+    {
+        create_social_notification(
+            &database,
+            &parent_author,
             &user.account.id,
             "comment",
             Some(&comment_id),
@@ -4103,13 +4236,15 @@ async fn handle_social_search(request: Request, env: &Env) -> Result<Response> {
             "use entre 2 e 100 caracteres",
         );
     }
+    let viewer = authenticated_user(&request, env).await.ok().flatten();
+    let viewer_id = viewer.as_ref().map(|user| user.account.id.as_str());
     let posts = match load_social_posts(
         env,
         SocialQuery {
             q: Some(term.to_owned()),
             ..query
         },
-        None,
+        viewer_id,
     )
     .await
     {
@@ -4131,11 +4266,7 @@ async fn handle_social_search(request: Request, env: &Env) -> Result<Response> {
             );
         }
     };
-    let viewer = authenticated_user(&request, env).await.ok().flatten();
-    let viewer_id = viewer
-        .as_ref()
-        .map(|user| user.account.id.as_str())
-        .unwrap_or("");
+    let viewer_id = viewer_id.unwrap_or("");
     let escaped = format!(
         "%{}%",
         term.replace('\\', "\\\\")
@@ -4275,7 +4406,7 @@ async fn handle_social_profile(
         following_count: row.following_count,
         followed_by_viewer: row.followed_by_viewer > 0,
     };
-    let posts = match load_profile_posts(env, &row.id, 20).await {
+    let posts = match load_profile_posts(env, &row.id, 20, viewer_id).await {
         Ok(posts) => posts,
         Err(_) => {
             return api_error(
@@ -4296,12 +4427,14 @@ async fn load_profile_posts(
     env: &Env,
     account_id: &str,
     first: i32,
+    viewer_id: &str,
 ) -> std::result::Result<SocialPostsPage, SocialLoadError> {
     let database = env.d1("DB").map_err(|_| SocialLoadError::Storage)?;
     let author = worker::D1Type::Text(account_id);
     let status = worker::D1Type::Text("published");
+    let viewer = worker::D1Type::Text(viewer_id);
     let limit = worker::D1Type::Integer(first + 1);
-    let mut nodes = database.prepare("SELECT id, author_account_id, title, body_markdown, author_display_name, author_avatar_url, project_url, published_at FROM forum_posts WHERE author_account_id = ?1 AND status = ?2 ORDER BY published_at DESC, id DESC LIMIT ?3").bind_refs([&author, &status, &limit]).map_err(|_| SocialLoadError::Storage)?.all().await.map_err(|_| SocialLoadError::Storage)?.results::<SocialPostRecord>().map_err(|_| SocialLoadError::Storage)?;
+    let mut nodes = database.prepare("SELECT p.id, p.author_account_id, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?3) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?3) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?3) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' WHERE p.author_account_id = ?1 AND p.status = ?2 ORDER BY p.published_at DESC, p.id DESC LIMIT ?4").bind_refs([&author, &status, &viewer, &limit]).map_err(|_| SocialLoadError::Storage)?.all().await.map_err(|_| SocialLoadError::Storage)?.results::<SocialPostRecord>().map_err(|_| SocialLoadError::Storage)?;
     let has_next_page = nodes.len() > first as usize;
     nodes.truncate(first as usize);
     let end_cursor = nodes.last().map(|post| {
@@ -5038,14 +5171,14 @@ async fn load_social_posts(
     };
     let feed = query.feed.as_deref().unwrap_or("recent");
     let post_type = query.post_type.as_deref();
-    if !["recent", "following", "hot"].contains(&feed)
+    if !["recent", "following", "hot", "bookmarks"].contains(&feed)
         || post_type
             .is_some_and(|kind| !["project", "insight", "question", "discussion"].contains(&kind))
         || query
             .topic
             .as_ref()
             .is_some_and(|topic| topic.trim().is_empty() || topic.chars().count() > 40)
-        || (feed == "following" && viewer_id.is_none())
+        || (matches!(feed, "following" | "bookmarks") && viewer_id.is_none())
     {
         return Err(SocialLoadError::InvalidPagination);
     }
@@ -5072,6 +5205,10 @@ async fn load_social_posts(
         let viewer = bind_text(viewer_id.unwrap_or_default());
         where_clauses.push(format!("EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = {viewer} AND f.followed_account_id = p.author_account_id)"));
     }
+    if feed == "bookmarks" {
+        let viewer = bind_text(viewer_id.unwrap_or_default());
+        where_clauses.push(format!("EXISTS (SELECT 1 FROM forum_bookmarks b WHERE b.account_id = {viewer} AND b.post_id = p.id)"));
+    }
     if let Some(viewer_id) = viewer_id {
         let viewer = bind_text(viewer_id);
         where_clauses.push(format!("NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = {viewer} AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = {viewer}))"));
@@ -5087,16 +5224,19 @@ async fn load_social_posts(
         .iter()
         .map(|value| D1Type::Text(value))
         .collect::<Vec<_>>();
-    params.push(D1Type::Integer((first + 1) as i32));
     let where_sql = where_clauses.join(" AND ");
     let order_sql = if feed == "hot" {
         "(SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) + (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) DESC, p.published_at DESC, p.id DESC"
     } else {
         "p.published_at DESC, p.id DESC"
     };
+    let viewer_value = viewer_id.unwrap_or("");
+    let viewer_param_index = params.len() + 1;
+    params.push(D1Type::Text(viewer_value));
+    let limit_param_index = params.len() + 1;
+    params.push(D1Type::Integer((first + 1) as i32));
     let sql = format!(
-        "SELECT p.id, p.author_account_id, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at FROM forum_posts p WHERE {where_sql} ORDER BY {order_sql} LIMIT ?{}",
-        params.len()
+        "SELECT p.id, p.author_account_id, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?{viewer_param_index}) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?{viewer_param_index}) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?{viewer_param_index}) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' WHERE {where_sql} ORDER BY {order_sql} LIMIT ?{limit_param_index}"
     );
     let result = database
         .prepare(&sql)
