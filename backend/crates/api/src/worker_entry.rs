@@ -681,6 +681,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/social/search" {
         return handle_social_search(request, &env).await;
     }
+    if path == "/social/preferences" {
+        return handle_social_preferences(request, &env).await;
+    }
     if let Some((handle, section)) = parse_social_profile_path(&path) {
         return handle_social_profile(request, &env, &handle, section).await;
     }
@@ -4609,6 +4612,127 @@ async fn handle_social_search(request: Request, env: &Env) -> Result<Response> {
     let mut response = Response::from_json(&SocialSearchResponse { posts, people })?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_social_preferences(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, PUT, OPTIONS");
+    }
+    if !matches!(request.method(), Method::Get | Method::Put) {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(user) = authenticated_user(&request, env).await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "UNAUTHENTICATED",
+            "entre na sua conta para acessar as preferências",
+        );
+    };
+    if !user.active {
+        return api_error(origin.as_deref(), 403, "ACCOUNT_INACTIVE", "conta inativa");
+    }
+
+    let database = env.d1("DB")?;
+    let account = worker::D1Type::Text(&user.account.id);
+    if request.method() == Method::Get {
+        let stored = database
+            .prepare("SELECT preferences_json FROM forum_social_preferences WHERE account_id = ?1")
+            .bind_refs([&account])?
+            .first::<String>(Some("preferences_json"))
+            .await?;
+        let preferences = match stored {
+            Some(value) => match serde_json::from_str::<serde_json::Value>(&value) {
+                Ok(value) if value.is_object() => value,
+                _ => {
+                    return api_error(
+                        origin.as_deref(),
+                        500,
+                        "INTERNAL_SERVER_ERROR",
+                        "preferências armazenadas inválidas",
+                    );
+                }
+            },
+            None => serde_json::json!({}),
+        };
+        let mut response = Response::from_json(&serde_json::json!({
+            "preferences": preferences,
+        }))?;
+        api_cors_headers(&mut response, origin.as_deref())?;
+        response
+            .headers_mut()
+            .set("Cache-Control", "private, no-store")?;
+        return Ok(response);
+    }
+
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > MAX_SOCIAL_WRITE_BYTES {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "PAYLOAD_TOO_LARGE",
+            "preferências acima do limite",
+        );
+    }
+    let preferences = match serde_json::from_slice::<serde_json::Value>(&body) {
+        Ok(value) if value.is_object() => value,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_PREFERENCES",
+                "as preferências devem ser um objeto JSON",
+            );
+        }
+    };
+    let serialized = match serde_json::to_string(&preferences) {
+        Ok(value) => value,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_PREFERENCES",
+                "preferências inválidas",
+            );
+        }
+    };
+    let json = worker::D1Type::Text(&serialized);
+    database
+        .prepare("INSERT INTO forum_social_preferences (account_id, preferences_json, updated_at) VALUES (?1, ?2, CURRENT_TIMESTAMP) ON CONFLICT(account_id) DO UPDATE SET preferences_json = excluded.preferences_json, updated_at = CURRENT_TIMESTAMP")
+        .bind_refs([&account, &json])?
+        .run()
+        .await?;
+
+    let mut response = Response::from_json(&serde_json::json!({
+        "preferences": preferences,
+    }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
     Ok(response)
 }
 
