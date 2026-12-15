@@ -9,7 +9,7 @@ metadata:
 
 ## Quando usar
 
-Use para uploads/downloads de assets, jogos, capas, anexos de fórum, URLs assinadas, políticas de bucket ou migração entre provedores.
+Use para uploads/downloads de assets, jogos, capas, anexos de rede social, URLs assinadas, políticas de bucket ou migração entre provedores.
 
 ## Direção do produto
 

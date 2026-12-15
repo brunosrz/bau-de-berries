@@ -32,22 +32,22 @@ impl SiteRole {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Permission {
-    ForumPostCreate,
-    ForumPostDeleteOwn,
-    ForumPostDeleteAny,
-    ForumCommentCreate,
-    ForumReportCreate,
-    ForumReportManage,
-    ForumMediaUpload,
-    ForumMediaReadOwn,
-    ForumProfileUpdateOwn,
-    ForumFollowsManage,
-    ForumReactionsManage,
-    ForumBookmarksManage,
-    ForumRepostsManage,
-    ForumRelationshipsManage,
-    ForumNotificationsReadOwn,
-    ForumNotificationsManageOwn,
+    SocialPostCreate,
+    SocialPostDeleteOwn,
+    SocialPostDeleteAny,
+    SocialCommentCreate,
+    SocialReportCreate,
+    SocialReportManage,
+    SocialMediaUpload,
+    SocialMediaReadOwn,
+    SocialProfileUpdateOwn,
+    SocialFollowsManage,
+    SocialReactionsManage,
+    SocialBookmarksManage,
+    SocialRepostsManage,
+    SocialRelationshipsManage,
+    SocialNotificationsReadOwn,
+    SocialNotificationsManageOwn,
     SiteAccountsRead,
     SiteAccountsDelete,
     SiteRolesManage,
@@ -57,22 +57,22 @@ pub enum Permission {
 impl Permission {
     pub fn from_database(value: &str) -> Option<Self> {
         match value {
-            "forum.posts.create" => Some(Self::ForumPostCreate),
-            "forum.posts.delete.own" => Some(Self::ForumPostDeleteOwn),
-            "forum.posts.delete.any" => Some(Self::ForumPostDeleteAny),
-            "forum.comments.create" => Some(Self::ForumCommentCreate),
-            "forum.reports.create" => Some(Self::ForumReportCreate),
-            "forum.reports.manage" => Some(Self::ForumReportManage),
-            "forum.media.upload" => Some(Self::ForumMediaUpload),
-            "forum.media.read.own" => Some(Self::ForumMediaReadOwn),
-            "forum.profile.update.own" => Some(Self::ForumProfileUpdateOwn),
-            "forum.follows.manage" => Some(Self::ForumFollowsManage),
-            "forum.reactions.manage" => Some(Self::ForumReactionsManage),
-            "forum.bookmarks.manage" => Some(Self::ForumBookmarksManage),
-            "forum.reposts.manage" => Some(Self::ForumRepostsManage),
-            "forum.relationships.manage" => Some(Self::ForumRelationshipsManage),
-            "forum.notifications.read.own" => Some(Self::ForumNotificationsReadOwn),
-            "forum.notifications.manage.own" => Some(Self::ForumNotificationsManageOwn),
+            "forum.posts.create" => Some(Self::SocialPostCreate),
+            "forum.posts.delete.own" => Some(Self::SocialPostDeleteOwn),
+            "forum.posts.delete.any" => Some(Self::SocialPostDeleteAny),
+            "forum.comments.create" => Some(Self::SocialCommentCreate),
+            "forum.reports.create" => Some(Self::SocialReportCreate),
+            "forum.reports.manage" => Some(Self::SocialReportManage),
+            "forum.media.upload" => Some(Self::SocialMediaUpload),
+            "forum.media.read.own" => Some(Self::SocialMediaReadOwn),
+            "forum.profile.update.own" => Some(Self::SocialProfileUpdateOwn),
+            "forum.follows.manage" => Some(Self::SocialFollowsManage),
+            "forum.reactions.manage" => Some(Self::SocialReactionsManage),
+            "forum.bookmarks.manage" => Some(Self::SocialBookmarksManage),
+            "forum.reposts.manage" => Some(Self::SocialRepostsManage),
+            "forum.relationships.manage" => Some(Self::SocialRelationshipsManage),
+            "forum.notifications.read.own" => Some(Self::SocialNotificationsReadOwn),
+            "forum.notifications.manage.own" => Some(Self::SocialNotificationsManageOwn),
             "site.accounts.read" => Some(Self::SiteAccountsRead),
             "site.accounts.delete" => Some(Self::SiteAccountsDelete),
             "site.roles.manage" => Some(Self::SiteRolesManage),
@@ -192,43 +192,43 @@ pub fn authorize(
             let Some(account) = account else {
                 return Decision::deny(DecisionReason::UnsupportedContext);
             };
-            if account.account_id == subject.account_id && has(Permission::ForumProfileUpdateOwn) {
+            if account.account_id == subject.account_id && has(Permission::SocialProfileUpdateOwn) {
                 Decision::allow(DecisionReason::AllowedByOwnership)
             } else {
                 Decision::deny(DecisionReason::MissingPermission)
             }
         }
-        Action::ManageFollows if has(Permission::ForumFollowsManage) => {
+        Action::ManageFollows if has(Permission::SocialFollowsManage) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
-        Action::ManageReactions if has(Permission::ForumReactionsManage) => {
+        Action::ManageReactions if has(Permission::SocialReactionsManage) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
-        Action::ManageBookmarks if has(Permission::ForumBookmarksManage) => {
+        Action::ManageBookmarks if has(Permission::SocialBookmarksManage) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
-        Action::ManageReposts if has(Permission::ForumRepostsManage) => {
+        Action::ManageReposts if has(Permission::SocialRepostsManage) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
-        Action::ManageRelationships if has(Permission::ForumRelationshipsManage) => {
+        Action::ManageRelationships if has(Permission::SocialRelationshipsManage) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
-        Action::ReadOwnNotifications if has(Permission::ForumNotificationsReadOwn) => {
+        Action::ReadOwnNotifications if has(Permission::SocialNotificationsReadOwn) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
-        Action::ManageOwnNotifications if has(Permission::ForumNotificationsManageOwn) => {
+        Action::ManageOwnNotifications if has(Permission::SocialNotificationsManageOwn) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
-        Action::CreatePost if has(Permission::ForumPostCreate) => {
+        Action::CreatePost if has(Permission::SocialPostCreate) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
-        Action::CreateComment if has(Permission::ForumCommentCreate) => {
+        Action::CreateComment if has(Permission::SocialCommentCreate) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
-        Action::CreateReport if has(Permission::ForumReportCreate) => {
+        Action::CreateReport if has(Permission::SocialReportCreate) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
-        Action::UploadMedia if has(Permission::ForumMediaUpload) => {
+        Action::UploadMedia if has(Permission::SocialMediaUpload) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
         Action::ReadAccounts if has(Permission::SiteAccountsRead) => {
@@ -244,10 +244,10 @@ pub fn authorize(
             if post.status != "published" {
                 return Decision::deny(DecisionReason::ResourceUnavailable);
             }
-            if has(Permission::ForumPostDeleteAny) {
+            if has(Permission::SocialPostDeleteAny) {
                 return Decision::allow(DecisionReason::AllowedByPermission);
             }
-            if has(Permission::ForumPostDeleteOwn)
+            if has(Permission::SocialPostDeleteOwn)
                 && post.owner_account_id == Some(subject.account_id.as_str())
             {
                 return Decision::allow(DecisionReason::AllowedByOwnership);
@@ -286,7 +286,9 @@ pub fn authorize_media_read(
     if !subject.active {
         return Decision::deny(DecisionReason::AccountInactive);
     }
-    if subject.permissions.contains(&Permission::ForumMediaReadOwn)
+    if subject
+        .permissions
+        .contains(&Permission::SocialMediaReadOwn)
         && subject.account_id == media.owner_account_id
     {
         Decision::allow(DecisionReason::AllowedByOwnership)
@@ -314,7 +316,7 @@ mod tests {
 
     #[test]
     fn permits_own_published_post_and_denies_other_owner() {
-        let owner = subject("account-a", &[Permission::ForumPostDeleteOwn]);
+        let owner = subject("account-a", &[Permission::SocialPostDeleteOwn]);
         let own = authorize(
             &owner,
             Action::DeletePost,
@@ -341,7 +343,7 @@ mod tests {
 
     #[test]
     fn denies_inactive_subjects_and_nonpublished_resources() {
-        let mut inactive = subject("account-a", &[Permission::ForumPostDeleteAny]);
+        let mut inactive = subject("account-a", &[Permission::SocialPostDeleteAny]);
         inactive.active = false;
         let decision = authorize(
             &inactive,
@@ -354,7 +356,7 @@ mod tests {
         );
         assert_eq!(decision.reason, DecisionReason::AccountInactive);
 
-        let moderator = subject("account-m", &[Permission::ForumPostDeleteAny]);
+        let moderator = subject("account-m", &[Permission::SocialPostDeleteAny]);
         let pending = authorize(
             &moderator,
             Action::DeletePost,
@@ -369,7 +371,7 @@ mod tests {
 
     #[test]
     fn site_account_actions_require_site_permissions() {
-        let member = subject("account-a", &[Permission::ForumPostCreate]);
+        let member = subject("account-a", &[Permission::SocialPostCreate]);
         let decision = authorize(&member, Action::ManageRoles, None, None);
         assert!(!decision.allowed);
         assert_eq!(decision.reason, DecisionReason::MissingPermission);
@@ -405,7 +407,7 @@ mod tests {
             )
             .allowed
         );
-        let owner = subject("account-a", &[Permission::ForumMediaReadOwn]);
+        let owner = subject("account-a", &[Permission::SocialMediaReadOwn]);
         assert!(
             authorize_media_read(
                 Some(&owner),

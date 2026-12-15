@@ -11,10 +11,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: quality-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   quality:
     name: Quality checks
@@ -37,7 +33,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Cache Turborepo outputs
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .turbo
           key: turbo-${{ runner.os }}-${{ github.ref }}-${{ github.sha }}
@@ -78,7 +74,7 @@ jobs:
         run: pnpm build
 
   mobile_android:
-    name: Build Capacitor Android app
+    name: Build Capacitor Android apps
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -94,21 +90,23 @@ jobs:
       - uses: pnpm/action-setup@v6.1.0
         with:
           version: 11.5.0
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools platforms;android-37.2 build-tools;37.0.0
-      - name: Install dependencies and build local app bundle
-        run: pnpm install --frozen-lockfile && pnpm --filter @baudeberries/mobile build && pnpm --filter @baudeberries/mobile cap:sync
-      - name: Assemble Android debug app
+      - name: Build local website and store bundles
+        run: pnpm install --frozen-lockfile && pnpm --filter @baudeberries/mobile capacitor:build && pnpm --filter @baudeberries/loja-mobile capacitor:build
+      - name: Assemble Android website app
         run: apps/mobile/android/gradlew --no-daemon --project-dir apps/mobile/android assembleDebug
+      - name: Assemble Android store app
+        run: apps/loja-mobile/android/gradlew --no-daemon --project-dir apps/loja-mobile/android assembleDebug
 
   mobile_ios:
-    name: Build Capacitor iOS app
-    runs-on: macos-15
+    name: Build Capacitor iOS apps
+    runs-on: macos-15-intel
     permissions:
       contents: read
     steps:
@@ -116,17 +114,18 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Setup Node and pnpm
+      - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: 26.13.1
-      - uses: pnpm/action-setup@v6.1.0
-        with:
-          version: 11.5.0
-      - name: Install dependencies and build local app bundle
-        run: pnpm install --frozen-lockfile && pnpm --filter @baudeberries/mobile build && pnpm --filter @baudeberries/mobile cap:sync
-      - name: Build iOS simulator app
+      - name: Install pnpm
+        run: npm install --global pnpm@11.5.0
+      - name: Build local website and store bundles
+        run: pnpm install --frozen-lockfile && pnpm --filter @baudeberries/mobile capacitor:build && pnpm --filter @baudeberries/loja-mobile capacitor:build
+      - name: Build website iOS simulator app
         run: xcodebuild -project apps/mobile/ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+      - name: Build store iOS simulator app
+        run: xcodebuild -project apps/loja-mobile/ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
 
   deploy_api_production:
     name: Deploy API to Cloudflare production
@@ -234,11 +233,11 @@ jobs:
             throw new Error('Production GraphQL response is invalid.');
           }
 
-          const forum = await fetch('https://api.baudeberries.com/forum/posts?first=1');
-          if (!forum.ok) throw new Error(`Production forum API returned ${forum.status}`);
-          const posts = await forum.json();
+          const social = await fetch('https://api.baudeberries.com/social/posts?first=1');
+          if (!social.ok) throw new Error(`Production social API returned ${social.status}`);
+          const posts = await social.json();
           if (!Array.isArray(posts.nodes) || !posts.pageInfo) {
-            throw new Error('Production forum response is invalid.');
+            throw new Error('Production social response is invalid.');
           }
-          console.log('Production GraphQL and forum endpoints are responding.');
+          console.log('Production GraphQL and social endpoints are responding.');
           NODE

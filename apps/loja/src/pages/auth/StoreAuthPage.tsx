@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import {
-  ForumApiError,
-  loginEmailForumAccount,
-  registerEmailForumAccount,
+  ApiError,
+  loginEmailAccount,
+  registerEmailAccount,
 } from "@baudeberries/api-client/graphql";
 import { m } from "../../paraglide/messages.js";
 import { localizeHref } from "../../paraglide/runtime.js";
@@ -18,6 +18,7 @@ const RETURN_TARGET_KEY = "baudeberries-store-auth-return";
 
 export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
   const isRegister = mode === "register";
+  const capacitorApp = import.meta.env.VITE_CAPACITOR_APP === "store";
   const location = useLocation();
   const navigate = useNavigate();
   const { currentUser, isAuthenticated, isLoading, refreshCurrentUser } = useAuth();
@@ -39,6 +40,9 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
       : readSavedReturnTarget(window.location.origin);
     setReturnTo(target);
     if (requested) saveReturnTarget(target);
+    if (new URLSearchParams(window.location.search).get("auth") === "failed") {
+      setError(m.account_oauth_failed());
+    }
   }, []);
 
   useEffect(() => {
@@ -53,9 +57,10 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
     const apiUrl = new URL(import.meta.env.VITE_API_URL ?? "http://localhost:8787/graphql");
     const apiPrefix = apiUrl.pathname.replace(/\/$/, "").replace(/\/graphql$/, "");
     const params = new URLSearchParams({
-      returnTo: origin,
+      returnTo: capacitorApp ? "https://loja.baudeberries.com" : origin,
       returnPath: localizeHref(isRegister ? "/register" : "/login"),
     });
+    if (capacitorApp) params.set("mobileApp", "store");
     if (isRegister) {
       params.set("ageConfirmed", "1");
       params.set("termsVersion", TERMS_VERSION);
@@ -64,7 +69,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
       google: `${apiUrl.origin}${apiPrefix}/auth/google/start?${params}`,
       github: `${apiUrl.origin}${apiPrefix}/auth/github/start?${params}`,
     };
-  }, [ageConfirmed, isRegister, origin, termsAccepted]);
+  }, [ageConfirmed, capacitorApp, isRegister, origin, termsAccepted]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,15 +81,15 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
 
     if (isRegister) {
       if (!ageConfirmed) {
-        setError(m.forum_age_required());
+        setError(m.social_age_required());
         return;
       }
       if (!termsAccepted) {
-        setError(m.forum_email_terms_required());
+        setError(m.social_email_terms_required());
         return;
       }
       if (password !== String(data.get("passwordConfirmation") ?? "")) {
-        setError(m.forum_password_confirmation_error());
+        setError(m.social_password_confirmation_error());
         return;
       }
     }
@@ -92,21 +97,27 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
     setIsSubmitting(true);
     try {
       if (isRegister) {
-        await registerEmailForumAccount({
+        await registerEmailAccount({
           email,
           password,
           displayName: String(data.get("displayName") ?? "").trim(),
           ageConfirmed: true,
           termsAccepted: true,
           termsVersion: TERMS_VERSION,
-          confirmationSubject: m.forum_email_confirmation_subject(),
-          confirmationBody: m.forum_email_confirmation_body({
+          confirmationSubject: m.social_email_confirmation_subject(),
+          confirmationBody: m.social_email_confirmation_body({
             verificationUrl: "{verificationUrl}",
           }),
+          ...(capacitorApp
+            ? {
+                mobileApp: "store" as const,
+                returnTo: "https://loja.baudeberries.com",
+              }
+            : {}),
         });
         setRegistrationSent(true);
       } else {
-        await loginEmailForumAccount({ email, password });
+        await loginEmailAccount({ email, password });
         await refreshCurrentUser();
         clearSavedReturnTarget();
         navigate(destinationFor(returnTo), { replace: true });
@@ -156,7 +167,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
 
           {authStatus === "failed" ? (
             <p className="auth-error" role="alert">
-              {m.forum_oauth_failed()}
+              {m.account_oauth_failed()}
             </p>
           ) : null}
 
@@ -168,7 +179,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
                   checked={ageConfirmed}
                   onChange={(event) => setAgeConfirmed(event.currentTarget.checked)}
                 />
-                <span>{m.forum_age_confirmation()}</span>
+                <span>{m.social_age_confirmation()}</span>
               </label>
               <label>
                 <input
@@ -177,8 +188,8 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
                   onChange={(event) => setTermsAccepted(event.currentTarget.checked)}
                 />
                 <span>
-                  {m.forum_terms_acceptance_prefix()} <a href={termsUrl}>{m.terms_page_title()}</a>
-                  {m.forum_terms_acceptance_middle()}{" "}
+                  {m.social_terms_acceptance_prefix()} <a href={termsUrl}>{m.terms_page_title()}</a>
+                  {m.social_terms_acceptance_middle()}{" "}
                   <a href={privacyUrl}>{m.privacy_page_title()}</a>.
                 </span>
               </label>
@@ -195,7 +206,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
                 if (!providerUrls) event.preventDefault();
               }}
             >
-              {isRegister ? m.forum_register_with_google() : m.forum_login_with_google()}
+              {isRegister ? m.social_register_with_google() : m.social_login_with_google()}
             </a>
             <a
               className="btn-outline"
@@ -206,7 +217,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
                 if (!providerUrls) event.preventDefault();
               }}
             >
-              {isRegister ? m.forum_register_with_github() : m.forum_login_with_github()}
+              {isRegister ? m.social_register_with_github() : m.social_login_with_github()}
             </a>
           </div>
 
@@ -249,7 +260,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
                 <button
                   type="button"
                   onClick={() => setShowPassword((visible) => !visible)}
-                  aria-label={showPassword ? m.forum_password_hide() : m.forum_password_show()}
+                  aria-label={showPassword ? m.social_password_hide() : m.social_password_show()}
                   aria-pressed={showPassword}
                 >
                   {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
@@ -274,8 +285,8 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
                     onClick={() => setShowConfirmation((visible) => !visible)}
                     aria-label={
                       showConfirmation
-                        ? m.forum_password_confirmation_hide()
-                        : m.forum_password_confirmation_show()
+                        ? m.social_password_confirmation_hide()
+                        : m.social_password_confirmation_show()
                     }
                     aria-pressed={showConfirmation}
                   >
@@ -291,7 +302,7 @@ export default function StoreAuthPage({ mode }: { mode: AuthMode }) {
             ) : null}
             {registrationSent ? (
               <p className="form-success" role="status" aria-live="polite">
-                {m.forum_email_sent()}
+                {m.social_email_sent()}
               </p>
             ) : null}
             <button
@@ -365,15 +376,15 @@ function clearSavedReturnTarget() {
 }
 
 function authErrorMessage(error: unknown): string {
-  if (error instanceof ForumApiError) {
+  if (error instanceof ApiError) {
     if (error.code === "INVALID_CREDENTIALS" || error.status === 401)
-      return m.forum_email_invalid_credentials();
-    if (error.code === "EMAIL_DELIVERY_UNAVAILABLE") return m.forum_email_delivery_error();
-    if (error.status === 429) return m.forum_email_rate_limit();
-    if (error.status === 400 || error.status === 413) return m.forum_email_input_error();
-    if (error.status === 403 || error.status === 404) return m.forum_email_configuration_error();
-    if (error.status >= 500) return m.forum_email_service_error();
+      return m.social_email_invalid_credentials();
+    if (error.code === "EMAIL_DELIVERY_UNAVAILABLE") return m.social_email_delivery_error();
+    if (error.status === 429) return m.social_email_rate_limit();
+    if (error.status === 400 || error.status === 413) return m.social_email_input_error();
+    if (error.status === 403 || error.status === 404) return m.social_email_configuration_error();
+    if (error.status >= 500) return m.social_email_service_error();
   }
-  if (error instanceof TypeError) return m.forum_email_network_error();
-  return m.forum_email_unexpected_error();
+  if (error instanceof TypeError) return m.social_email_network_error();
+  return m.social_email_unexpected_error();
 }

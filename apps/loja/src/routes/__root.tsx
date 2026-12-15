@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getLocale } from "../paraglide/runtime.js";
 import { m } from "../paraglide/messages.js";
 import App from "../App";
+import { installNativeAuth } from "@baudeberries/native-auth";
 import NotFoundPage from "../pages/NotFoundPage";
 import "../styles/index.css";
 
@@ -58,6 +59,7 @@ function RootDocument() {
       <body>
         <QueryClientProvider client={queryClient}>
           <App>
+            <NativeAuthBootstrap />
             <Outlet />
           </App>
         </QueryClientProvider>
@@ -65,4 +67,18 @@ function RootDocument() {
       </body>
     </html>
   );
+}
+
+function NativeAuthBootstrap() {
+  const capacitorApp = import.meta.env.VITE_CAPACITOR_APP === "store";
+
+  useEffect(() => {
+    if (!capacitorApp || typeof window === "undefined") return undefined;
+    return installNativeAuth({
+      app: "store",
+      apiUrl: import.meta.env.VITE_API_URL ?? "http://localhost:8787/graphql",
+    });
+  }, [capacitorApp]);
+
+  return null;
 }

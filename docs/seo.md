@@ -1,6 +1,6 @@
 # SEO, Google Analytics e Search Console
 
-O site oferece conteúdo em português e inglês nas rotas `/` e `/en`; sua navegação e sitemap permanecem em `apps/web/public/`. O app do fórum tem domínio, canonical e sitemap próprios em `apps/forum/public/`. Cada superfície indexável define título, descrição, URL canônica e alternates de idioma sem apontar para o domínio do outro app.
+O site oferece conteúdo em português e inglês nas rotas `/` e `/en`; sua navegação e sitemap permanecem em `apps/web/public/`. O app da rede social tem domínio, canonical e sitemap próprios em `apps/social/public/`. Cada superfície indexável define título, descrição, URL canônica e alternates de idioma sem apontar para o domínio do outro app.
 
 ## Assets de SEO e ilustrações
 

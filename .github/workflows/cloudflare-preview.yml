@@ -114,7 +114,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Cache Turborepo outputs
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .turbo
           key: turbo-${{ runner.os }}-pr-${{ steps.pr.outputs.number }}-${{ steps.pr.outputs.head_sha }}
@@ -213,7 +213,7 @@ jobs:
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                Origin: "https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app",
+                Origin: "https://bau-de-berries-git-feat-social-brunos-projects-3974b54d.vercel.app",
               },
               body: JSON.stringify({ query: "{ foundationStatus backendCapabilities { api } }" }),
             });

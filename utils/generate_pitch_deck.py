@@ -405,7 +405,7 @@ def add_ecosystem_slide(presentation, number):
     )
     nodes = [
         ("SITE", "Apresentação, conteúdo e direção.", "gold"),
-        ("FÓRUM", "Publicações, perfis, busca e participação.", "coral"),
+        ("REDE SOCIAL", "Publicações, perfis, busca e participação.", "coral"),
         ("LOJA", "Descoberta e publicação de jogos e assets.", "sage"),
         ("MOBILE", "Acesso móvel ao ecossistema.", "blue"),
     ]
@@ -502,7 +502,7 @@ def add_identity_slide(presentation, number):
         slide,
         "Identidade",
         "Uma conta Baú. Cada app com seu próprio contexto.",
-        "Cadastro, autenticação e identidade pertencem à plataforma; fórum e loja compartilham a mesma conta.",
+        "Cadastro, autenticação e identidade pertencem à plataforma; rede social e loja compartilham a mesma conta.",
         number,
         light=True,
     )
@@ -533,7 +533,7 @@ def add_identity_slide(presentation, number):
     add_box(slide, 6.65, 3.68, 0.02, 0.36, "#B5A28A")
     add_box(slide, 2.68, 4.03, 7.95, 0.02, "#B5A28A")
     for x, title, body, accent in [
-        (1.2, "FÓRUM", "Preferências e atividade social.", "coral"),
+        (1.2, "REDE SOCIAL", "Preferências e atividade social.", "coral"),
         (8.95, "LOJA", "Publicações e compras.", "sage"),
     ]:
         add_box(slide, x + 1.48, 4.05, 0.02, 0.35, "#B5A28A")
@@ -566,7 +566,7 @@ def add_architecture_slide(presentation, number):
     )
     apps = [
         ("apps/web", "Site"),
-        ("apps/forum", "Rede social"),
+        ("apps/social", "Rede social"),
         ("apps/loja", "Loja"),
         ("apps/mobile", "Cliente móvel"),
     ]
@@ -625,7 +625,11 @@ def add_status_slide(presentation, number):
     )
     points = [
         ("LANÇADO", "Site institucional público.", "sage"),
-        ("EM IMPLEMENTAÇÃO", "Monorepo e separação do fórum em app próprio.", "gold"),
+        (
+            "EM IMPLEMENTAÇÃO",
+            "Monorepo e separação da rede social em app próprio.",
+            "gold",
+        ),
         ("BASE CRIADA", "Apps próprios de loja e mobile no workspace.", "blue"),
         (
             "AINDA NÃO LANÇADO",
@@ -837,14 +841,14 @@ def build_deck(output: Path) -> None:
     slide = new_slide(presentation)
     add_header(
         slide,
-        "Fórum / rede social",
+        "Rede social / rede social",
         "Uma rede pública para acompanhar quem cria.",
         "O espaço de participação recorrente: conversa aberta, perfis persistentes e descoberta por busca.",
         7,
     )
     add_image(
         slide,
-        "images/platform/forum-feedback.png",
+        "images/platform/social-feedback.png",
         8.95,
         2.78,
         3.55,
@@ -1148,7 +1152,7 @@ def build_deck(output: Path) -> None:
         (
             "A SEGUIR",
             "Apps independentes",
-            "Site, fórum e loja com experiências próprias e identidade comum.",
+            "Site, rede social e loja com experiências próprias e identidade comum.",
         ),
         (
             "DEPOIS",

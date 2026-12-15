@@ -1,18 +1,22 @@
 import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { paraglideVitePlugin } from "@inlang/paraglide-js";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import { nitro } from "nitro/vite";
-import { resolveForumApiUrl } from "@baudeberries/api-client/deployment";
+import { resolveSocialApiUrl } from "@baudeberries/api-client/deployment";
 
 export default defineConfig(({ mode }) => {
+  const capacitorBuild = mode === "capacitor";
+  const appDirectory = fileURLToPath(new URL(".", import.meta.url));
+  const capacitorOutput = resolve(appDirectory, ".output-capacitor");
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const env = loadEnv(mode, root, "");
   const vercelEnvironment = process.env.VERCEL_ENV ?? env.VERCEL_ENV;
   const pullRequestId = process.env.VERCEL_GIT_PULL_REQUEST_ID ?? env.VERCEL_GIT_PULL_REQUEST_ID;
-  const apiUrl = resolveForumApiUrl({
+  const apiUrl = resolveSocialApiUrl({
     vercelEnvironment,
     pullRequestId,
     configuredApiUrl: env.VITE_API_URL,
@@ -23,6 +27,7 @@ export default defineConfig(({ mode }) => {
     envDir: root,
     define: {
       "import.meta.env.VITE_API_URL": JSON.stringify(apiUrl),
+      "import.meta.env.VITE_CAPACITOR_APP": JSON.stringify(capacitorBuild ? "store" : ""),
       "import.meta.env.VITE_ACCOUNT_APP_ORIGIN": JSON.stringify(
         branchHost ? pairSitePreviewHost(branchHost) : undefined
       ),
@@ -33,8 +38,32 @@ export default defineConfig(({ mode }) => {
         outdir: "./src/paraglide",
         strategy: ["url", "cookie", "baseLocale"],
       }),
-      tanstackStart({ srcDirectory: "src", router: { generatedRouteTree: "routeTree.gen.ts" } }),
-      nitro({ preset: "vercel" }),
+      tanstackStart({
+        srcDirectory: "src",
+        router: { generatedRouteTree: "routeTree.gen.ts" },
+        ...(capacitorBuild
+          ? {
+              spa: {
+                enabled: true,
+                prerender: { outputPath: "/index.html", crawlLinks: false },
+              },
+            }
+          : {}),
+      }),
+      nitro({
+        preset: capacitorBuild ? "static" : "vercel",
+        ...(capacitorBuild ? { prerender: { routes: ["/"], crawlLinks: false } } : {}),
+        ...(capacitorBuild
+          ? {
+              buildDir: resolve(appDirectory, "node_modules/.nitro-capacitor"),
+              output: {
+                dir: capacitorOutput,
+                serverDir: resolve(capacitorOutput, "server"),
+                publicDir: resolve(capacitorOutput, "public"),
+              },
+            }
+          : {}),
+      }),
       tailwindcss(),
       react(),
     ],

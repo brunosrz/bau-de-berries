@@ -4,12 +4,12 @@ use async_graphql::{EmptySubscription, ErrorExtensions, Object, Schema};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 
+pub mod account_auth;
 pub mod authorization;
 pub mod d1_operations;
-pub mod forum_auth;
-pub mod forum_domain;
-pub mod forum_media;
-pub mod forum_pagination;
+pub mod social_domain;
+pub mod social_media;
+pub mod social_pagination;
 
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn resend_confirmation_payload(
@@ -149,17 +149,20 @@ mod preview_path_tests {
     #[test]
     fn strips_only_the_matching_preview_prefix() {
         assert_eq!(
-            normalize_preview_path("/pr-42/forum/posts", "/pr-42"),
-            Some("/forum/posts")
+            normalize_preview_path("/pr-42/social/posts", "/pr-42"),
+            Some("/social/posts")
         );
         assert_eq!(normalize_preview_path("/pr-42", "/pr-42"), Some("/"));
         assert_eq!(
-            normalize_preview_path("/pr-420/forum/posts", "/pr-42"),
+            normalize_preview_path("/pr-420/social/posts", "/pr-42"),
             None
         );
-        assert_eq!(normalize_preview_path("/pr-42/forum/posts", "/pr-43"), None);
         assert_eq!(
-            normalize_preview_path("/preview/forum/posts", "/preview"),
+            normalize_preview_path("/pr-42/social/posts", "/pr-43"),
+            None
+        );
+        assert_eq!(
+            normalize_preview_path("/preview/social/posts", "/preview"),
             None
         );
     }
@@ -462,24 +465,24 @@ mod tests {
 
     #[test]
     fn preview_return_origin_accepts_allowed_vercel_preview_only() {
-        let allowlist = "https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app,https://bau-de-berries-forum-*-brunos-projects-3974b54d.vercel.app";
+        let allowlist = "https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app,https://bau-de-berries-social-*-brunos-projects-3974b54d.vercel.app";
         assert_eq!(
             validate_site_return_origin(
-                "https://bau-de-berries-git-feat-forum-i-c1f5ff-brunos-projects-3974b54d.vercel.app",
+                "https://bau-de-berries-git-feat-social-i-c1f5ff-brunos-projects-3974b54d.vercel.app",
                 allowlist,
                 "preview",
                 "https://www.baudeberries.com",
             ),
-            Some("https://bau-de-berries-git-feat-forum-i-c1f5ff-brunos-projects-3974b54d.vercel.app".to_owned())
+            Some("https://bau-de-berries-git-feat-social-i-c1f5ff-brunos-projects-3974b54d.vercel.app".to_owned())
         );
         assert_eq!(
             validate_site_return_origin(
-                "https://bau-de-berries-forum-git-feat-forum-app-extraction-brunos-projects-3974b54d.vercel.app",
+                "https://bau-de-berries-social-git-feat-social-app-extraction-brunos-projects-3974b54d.vercel.app",
                 allowlist,
                 "preview",
                 "https://www.baudeberries.com",
             ),
-            Some("https://bau-de-berries-forum-git-feat-forum-app-extraction-brunos-projects-3974b54d.vercel.app".to_owned())
+            Some("https://bau-de-berries-social-git-feat-social-app-extraction-brunos-projects-3974b54d.vercel.app".to_owned())
         );
         assert_eq!(
             validate_site_return_origin(
@@ -501,7 +504,7 @@ mod tests {
         );
         assert_eq!(
             validate_site_return_origin(
-                "https://bau-de-berries-forum-git-feature-evil.vercel.app",
+                "https://bau-de-berries-social-git-feature-evil.vercel.app",
                 allowlist,
                 "preview",
                 "https://www.baudeberries.com",
@@ -552,19 +555,19 @@ mod tests {
             allowlist
         ));
         assert!(origin_is_allowed(
-            Some("https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app"),
+            Some("https://bau-de-berries-git-feat-social-brunos-projects-3974b54d.vercel.app"),
             allowlist
         ));
         assert!(!origin_is_allowed(
-            Some("https://bau-de-berries-git-feat-forum.vercel.app"),
+            Some("https://bau-de-berries-git-feat-social.vercel.app"),
             allowlist
         ));
         assert!(!origin_is_allowed(
-            Some("https://bau-de-berries-git-feat-forum.vercel.app"),
+            Some("https://bau-de-berries-git-feat-social.vercel.app"),
             allowlist
         ));
         assert!(origin_is_allowed(
-            Some("https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app"),
+            Some("https://bau-de-berries-git-feat-social-brunos-projects-3974b54d.vercel.app"),
             "https://*.vercel.app"
         ));
         assert!(!origin_is_allowed(
@@ -573,7 +576,7 @@ mod tests {
         ));
         assert!(!origin_is_allowed(
             Some(
-                "https://bau-de-berries-git-feat-forum-brunos-projects-3974b54d.vercel.app.evil.test"
+                "https://bau-de-berries-git-feat-social-brunos-projects-3974b54d.vercel.app.evil.test"
             ),
             allowlist
         ));

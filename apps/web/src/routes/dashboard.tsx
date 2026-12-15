@@ -5,12 +5,12 @@ import { useEffect, useState } from 'react';
 import { SiteHeader } from '../components/SiteHeader.js';
 import {
   deleteSiteAccount,
-  getForumSession,
+  getAccountSession,
   getSiteAccounts,
-  logoutForumSession,
-  updateForumProfile,
+  logoutAccountSession,
+  updateSocialProfile,
   updateSiteAccountRoles,
-  type ForumSession,
+  type AccountSession,
   type SiteRole,
 } from '@baudeberries/api-client/graphql';
 import { m } from '../paraglide/messages.js';
@@ -23,7 +23,7 @@ export const Route = createFileRoute('/dashboard')({
     // A browser route guard avoids showing even the account shell to guests.
     // The API still authorizes every protected operation independently.
     if (typeof window === 'undefined') return;
-    const session = await getForumSession().catch(() => null);
+    const session = await getAccountSession().catch(() => null);
     if (!session?.account?.active)
       throw redirect({ to: '/login', search: { returnTo: '/dashboard' } });
   },
@@ -41,8 +41,8 @@ function DashboardPage() {
   const [location, setLocation] = useState('');
   const [locationSaved, setLocationSaved] = useState(false);
   const session = useQuery({
-    queryKey: ['forum-session'],
-    queryFn: getForumSession,
+    queryKey: ['account-session'],
+    queryFn: getAccountSession,
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
@@ -69,9 +69,9 @@ function DashboardPage() {
     retry: false,
   });
   const logout = useMutation({
-    mutationFn: (token: string) => logoutForumSession(token),
+    mutationFn: (token: string) => logoutAccountSession(token),
     onSuccess: () => {
-      queryClient.setQueryData<ForumSession>(['forum-session'], {
+      queryClient.setQueryData<AccountSession>(['account-session'], {
         account: null,
         csrfToken: null,
       });
@@ -80,9 +80,9 @@ function DashboardPage() {
   });
   const updateProfile = useMutation({
     mutationFn: ({ name, token }: { name: string; token: string }) =>
-      updateForumProfile({ displayName: name }, token),
+      updateSocialProfile({ displayName: name }, token),
     onSuccess: (value) => {
-      queryClient.setQueryData(['forum-session'], value);
+      queryClient.setQueryData(['account-session'], value);
     },
   });
   const updateRoles = useMutation({
@@ -102,7 +102,7 @@ function DashboardPage() {
       }));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['site-accounts'] }),
-        queryClient.invalidateQueries({ queryKey: ['forum-session'] }),
+        queryClient.invalidateQueries({ queryKey: ['account-session'] }),
       ]);
     },
   });
@@ -112,7 +112,7 @@ function DashboardPage() {
     onSuccess: async (_result, variables) => {
       queryClient.removeQueries({ queryKey: ['site-accounts'] });
       if (account?.id === variables.accountId) {
-        queryClient.setQueryData<ForumSession>(['forum-session'], {
+        queryClient.setQueryData<AccountSession>(['account-session'], {
           account: null,
           csrfToken: null,
         });
@@ -182,7 +182,7 @@ function DashboardPage() {
               </button>
               {logout.isError ? (
                 <p className="px-3 pt-2 text-sm text-rose-200" role="alert">
-                  {m.forum_action_error()}
+                  {m.social_action_error()}
                 </p>
               ) : null}
             </div>
@@ -219,7 +219,7 @@ function DashboardPage() {
                 to="/login"
                 className="mt-4 inline-flex rounded-full bg-white px-4 py-2 font-semibold text-zinc-950"
               >
-                {m.forum_header_login()}
+                {m.social_header_login()}
               </Link>
             </div>
           ) : section === 'user' ? (
@@ -272,7 +272,7 @@ function DashboardPage() {
                 </button>
                 {updateProfile.isError ? (
                   <p className="text-sm text-rose-200" role="alert">
-                    {m.forum_action_error()}
+                    {m.social_action_error()}
                   </p>
                 ) : updateProfile.isSuccess ? (
                   <p className="text-sm text-emerald-200" role="status">
@@ -363,7 +363,7 @@ function DashboardPage() {
                 deleteAccount.isError ||
                 updateRoles.isError ? (
                 <p className="mt-6 text-sm text-rose-200" role="alert">
-                  {m.forum_action_error()}
+                  {m.social_action_error()}
                 </p>
               ) : null}
               <ul className="mt-4 divide-y divide-white/10">

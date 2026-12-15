@@ -1,14 +1,14 @@
-# Metadados para lojas
+# Metadados do app móvel do site
 
-Este arquivo mantém textos de descoberta e apresentação do app nas lojas. A publicação ainda exige cadastrar os valores no App Store Connect e Google Play Console, enviar capturas de tela, configurar assinatura e preencher classificação etária e formulários próprios de cada loja.
+Textos para uma futura listagem. Publicar nas lojas ainda exige capturas, classificação etária, assinatura e preenchimento dos formulários oficiais.
 
 ## Português (Brasil)
 
 - Nome: Baú de Berries
-- Subtítulo: Comunidade de devs de jogos
-- Descrição curta: Compartilhe projetos, ideias e novidades sobre desenvolvimento de jogos.
-- Palavras-chave: desenvolvimento de jogos, jogos, game dev, comunidade, projetos, indie, fórum
-- Descrição: O Baú de Berries é a comunidade pública de quem cria jogos. Descubra publicações, acompanhe pessoas, compartilhe seus projetos com texto, links e imagens, comente e receba notificações das interações. Acesse perfis públicos e encontre conversas sobre desenvolvimento de jogos. A conta pode ser criada com e-mail, Google ou GitHub.
+- Subtítulo: Jogos, comunidade e criação
+- Descrição curta: Acesse a comunidade brasileira de desenvolvimento de jogos.
+- Palavras-chave: Baú de Berries, desenvolvimento de jogos, comunidade, jogos, indie
+- Descrição: Acesse o site Baú de Berries em uma experiência responsiva para celular. Entre com sua conta compartilhada, conheça a comunidade, acompanhe novidades sobre jogos e explore os apps do ecossistema.
 - URL de suporte: https://www.baudeberries.com/about
 - Política de privacidade: https://www.baudeberries.com/privacy
 - Termos de uso: https://www.baudeberries.com/terms
@@ -17,24 +17,11 @@ Este arquivo mantém textos de descoberta e apresentação do app nas lojas. A p
 ## English
 
 - Name: Berries Bounty
-- Subtitle: Game developers community
-- Short description: Share projects, ideas, and news about game development.
-- Keywords: game development, games, game dev, community, projects, indie, forum
-- Description: Berries Bounty is a public community for people who make games. Discover posts, follow people, share projects with text, links, and images, comment, and get notifications about interactions. Browse public profiles and find conversations about game development. Create an account with email, Google, or GitHub.
+- Subtitle: Games, community, and creation
+- Short description: Access the Brazilian game development community.
+- Keywords: Berries Bounty, game development, community, games, indie
+- Description: Access the Berries Bounty website in a responsive mobile experience. Sign in with your shared account, discover the community, follow game development news, and explore the ecosystem apps.
 - Support URL: https://www.baudeberries.com/about
 - Privacy policy: https://www.baudeberries.com/privacy
 - Terms of use: https://www.baudeberries.com/terms
 - Marketing URL: https://www.baudeberries.com/en
-
-## Identidade do app
-
-- Android application ID / iOS bundle ID: `com.baudeberries.mobile`
-- OAuth and email-verification callback: `baudeberries://auth/callback`
-- Nome português: Baú de Berries
-- Nome inglês: Berries Bounty
-- API: https://api.baudeberries.com
-- Conteúdo da WebView: bundle local empacotado; nenhum site remoto é carregado como aplicativo.
-
-## Dados ainda fornecidos pela conta de publicação
-
-Não colocar segredos neste repositório. A conta de publicação deve configurar certificados/chaves de assinatura, IDs de equipe Apple, contatos e dados fiscais, capturas por tamanho de dispositivo, classificação etária e respostas de privacidade. Para App Links/Universal Links verificados, a equipe também precisa cadastrar a impressão digital do certificado de release Android e o Team ID Apple nos arquivos de associação dos domínios.

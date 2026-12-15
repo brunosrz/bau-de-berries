@@ -6,7 +6,7 @@ import { localizeHref } from '../paraglide/runtime.js';
 import { SiteHeader } from './SiteHeader.js';
 
 type FeatureLandingProps = {
-  activePath: '/forum' | '/store' | '/compilado' | '/podcast';
+  activePath: '/social' | '/store' | '/compilado' | '/podcast';
   kicker: string;
   title: string;
   description: string;

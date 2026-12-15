@@ -33,13 +33,13 @@ repos:
         entry: pnpm exec prettier --write
         language: system
         files: \.(ts|tsx|js|jsx|mjs|json|md|yaml|yml|css)$
-        exclude: ^(apps/(web|forum|loja)/src/paraglide/|pnpm-lock\.yaml$|packages/i18n/project\.inlang/cache/)
+        exclude: ^(apps/(web|social|loja)/src/paraglide/|pnpm-lock\.yaml$|packages/i18n/project\.inlang/cache/)
       - id: oxlint
         name: Oxlint
         entry: pnpm exec oxlint --deny-warnings
         language: system
         files: \.(ts|tsx|js|jsx)$
-        exclude: ^(apps/(web|forum|loja)/src/paraglide/|apps/(web|forum|loja)/src/routeTree\.gen\.ts$)
+        exclude: ^(apps/(web|social|loja)/src/paraglide/|apps/(web|social|loja)/src/routeTree\.gen\.ts$)
       - id: typecheck
         name: TypeScript typecheck
         entry: pnpm run typecheck

@@ -31,7 +31,7 @@ type HomeFeature = {
   id: string;
   path:
     | '/about'
-    | '/forum'
+    | '/social'
     | '/store'
     | '/compilado'
     | '/podcast'
@@ -61,15 +61,15 @@ function Home() {
       accent: 'amber',
     },
     {
-      id: 'forum',
-      path: '/forum',
+      id: 'social',
+      path: '/social',
       number: '02',
-      title: m.home_forum_title(),
-      description: m.home_forum_copy(),
-      cta: m.home_forum_cta(),
-      image: '/images/platform/forum-feedback.webp',
-      pngFallback: '/images/platform/forum-feedback.png',
-      alt: m.home_forum_image_alt(),
+      title: m.home_social_title(),
+      description: m.home_social_copy(),
+      cta: m.home_social_cta(),
+      image: '/images/platform/social-feedback.webp',
+      pngFallback: '/images/platform/social-feedback.png',
+      alt: m.home_social_image_alt(),
       accent: 'sky',
     },
     {
@@ -254,8 +254,8 @@ function HomeFeatureSection({ feature }: { feature: HomeFeature }) {
             ? m.nav_store()
             : feature.id === 'apoio'
               ? m.contributions_page_name()
-              : feature.id === 'forum' || feature.id === 'publicacao'
-                ? m.nav_forum()
+              : feature.id === 'social' || feature.id === 'publicacao'
+                ? m.nav_social()
                 : feature.id === 'compilado'
                   ? m.nav_compilation()
                   : feature.id === 'podcast'

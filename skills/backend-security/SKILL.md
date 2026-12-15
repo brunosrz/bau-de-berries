@@ -9,7 +9,7 @@ metadata:
 
 ## Quando usar
 
-Use ao implementar ou revisar API, autenticação, autorização, sessão, fórum, publicação, moderação, arquivos, pagamentos, webhooks ou integração com provedores.
+Use ao implementar ou revisar API, autenticação, autorização, sessão, rede social, publicação, moderação, arquivos, pagamentos, webhooks ou integração com provedores.
 
 ## Regras do projeto
 

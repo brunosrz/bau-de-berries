@@ -4,7 +4,7 @@ export type ApiDeploymentEnvironment = {
   configuredApiUrl?: string;
 };
 
-export function resolveForumApiUrl({
+export function resolveSocialApiUrl({
   vercelEnvironment,
   pullRequestId,
   configuredApiUrl,

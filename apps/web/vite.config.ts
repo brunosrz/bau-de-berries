@@ -7,9 +7,12 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { nitro } from 'nitro/vite';
 import process from 'node:process';
-import { resolveForumApiUrl } from '@baudeberries/api-client/deployment';
+import { resolveSocialApiUrl } from '@baudeberries/api-client/deployment';
 
 export default defineConfig(({ mode }) => {
+  const capacitorBuild = mode === 'capacitor';
+  const appDirectory = fileURLToPath(new URL('.', import.meta.url));
+  const capacitorOutput = resolve(appDirectory, '.output-capacitor');
   const envDirectory = resolve(
     fileURLToPath(new URL('../../', import.meta.url)),
   );
@@ -24,7 +27,7 @@ export default defineConfig(({ mode }) => {
     process.env.VITE_VERCEL_GIT_PULL_REQUEST_ID ??
     env.VERCEL_GIT_PULL_REQUEST_ID ??
     env.VITE_VERCEL_GIT_PULL_REQUEST_ID;
-  const apiUrl = resolveForumApiUrl({
+  const apiUrl = resolveSocialApiUrl({
     vercelEnvironment,
     pullRequestId: previewId,
     configuredApiUrl: env.VITE_API_URL,
@@ -32,16 +35,19 @@ export default defineConfig(({ mode }) => {
   const branchHost = getVercelBranchHost(
     process.env.VERCEL_BRANCH_URL ?? env.VERCEL_BRANCH_URL,
   );
-  const forumPreviewOrigin = branchHost
-    ? pairPreviewHost(branchHost, 'forum')
+  const socialPreviewOrigin = branchHost
+    ? pairPreviewHost(branchHost, 'social')
     : undefined;
 
   return {
     envDir: envDirectory,
     define: {
       'import.meta.env.VITE_API_URL': JSON.stringify(apiUrl),
-      'import.meta.env.VITE_FORUM_APP_ORIGIN':
-        JSON.stringify(forumPreviewOrigin),
+      'import.meta.env.VITE_SOCIAL_APP_ORIGIN':
+        JSON.stringify(socialPreviewOrigin),
+      'import.meta.env.VITE_CAPACITOR_APP': JSON.stringify(
+        capacitorBuild ? 'site' : '',
+      ),
     },
     plugins: [
       paraglideVitePlugin({
@@ -51,8 +57,33 @@ export default defineConfig(({ mode }) => {
         outdir: './src/paraglide',
         strategy: ['url', 'cookie', 'baseLocale'],
       }),
-      tanstackStart({ srcDirectory: 'src' }),
-      nitro({ preset: 'vercel' }),
+      tanstackStart({
+        srcDirectory: 'src',
+        ...(capacitorBuild
+          ? {
+              spa: {
+                enabled: true,
+                prerender: { outputPath: '/index.html', crawlLinks: false },
+              },
+            }
+          : {}),
+      }),
+      nitro({
+        preset: capacitorBuild ? 'static' : 'vercel',
+        ...(capacitorBuild
+          ? { prerender: { routes: ['/'], crawlLinks: false } }
+          : {}),
+        ...(capacitorBuild
+          ? {
+              buildDir: resolve(appDirectory, 'node_modules/.nitro-capacitor'),
+              output: {
+                dir: capacitorOutput,
+                serverDir: resolve(capacitorOutput, 'server'),
+                publicDir: resolve(capacitorOutput, 'public'),
+              },
+            }
+          : {}),
+      }),
       tailwindcss(),
       react(),
     ],
@@ -71,14 +102,14 @@ function getVercelBranchHost(value: string | undefined): string | null {
 
 function pairPreviewHost(
   host: string,
-  target: 'site' | 'forum',
+  target: 'site' | 'social',
 ): string | undefined {
   const suffix = '-brunos-projects-3974b54d.vercel.app';
   if (!host.endsWith(suffix)) return undefined;
   const sourcePrefix =
-    target === 'forum' ? 'bau-de-berries-git-' : 'bau-de-berries-forum-git-';
+    target === 'social' ? 'bau-de-berries-git-' : 'bau-de-berries-social-git-';
   const targetPrefix =
-    target === 'forum' ? 'bau-de-berries-forum-git-' : 'bau-de-berries-git-';
+    target === 'social' ? 'bau-de-berries-social-git-' : 'bau-de-berries-git-';
   if (host.startsWith(targetPrefix)) return `https://${host}`;
   if (!host.startsWith(sourcePrefix)) return undefined;
   return `https://${host.replace(sourcePrefix, targetPrefix)}`;

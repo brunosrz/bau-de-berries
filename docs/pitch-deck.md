@@ -2,7 +2,7 @@
 
 O arquivo [pitch-ecossistema-bau-de-berries.pptx](pitch-ecossistema-bau-de-berries.pptx) é uma apresentação PowerPoint editável com 19 slides. Os textos, diagramas, formas e cores são elementos nativos do PowerPoint; as ilustrações são imagens do próprio site.
 
-O conteúdo apresenta a visão do ecossistema, público, problema a validar, site, fórum/rede social, identidade compartilhada, loja, arquitetura, segurança, sustentabilidade, estado atual, estratégia de validação e roadmap. Recursos em construção ou planejados aparecem identificados como tais. O material não presume métricas, metas ou datas de lançamento.
+O conteúdo apresenta a visão do ecossistema, público, problema a validar, site, rede social/rede social, identidade compartilhada, loja, arquitetura, segurança, sustentabilidade, estado atual, estratégia de validação e roadmap. Recursos em construção ou planejados aparecem identificados como tais. O material não presume métricas, metas ou datas de lançamento.
 
 ## Regenerar
 

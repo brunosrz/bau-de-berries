@@ -1,7 +1,7 @@
 import { createContext, useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { getForumSession, logoutForumSession } from "@baudeberries/api-client/graphql";
-import type { ForumSession } from "@baudeberries/api-client/graphql";
+import { getAccountSession, logoutAccountSession } from "@baudeberries/api-client/graphql";
+import type { AccountSession } from "@baudeberries/api-client/graphql";
 import type { Role, User } from "../types/user";
 
 interface AuthContextType {
@@ -18,7 +18,7 @@ interface AuthContextType {
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-function toStoreUser(session: ForumSession): User | null {
+function toStoreUser(session: AccountSession): User | null {
   const account = session.account;
   if (!account?.active) return null;
   const isAdmin = account.roles.includes("site_admin");
@@ -33,13 +33,13 @@ function toStoreUser(session: ForumSession): User | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<ForumSession | null>(null);
+  const [session, setSession] = useState<AccountSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSessionUnavailable, setIsSessionUnavailable] = useState(false);
 
   const refreshCurrentUser = useCallback(async () => {
     try {
-      const nextSession = await getForumSession();
+      const nextSession = await getAccountSession();
       setSession(nextSession);
       setIsSessionUnavailable(false);
     } catch (error) {
@@ -50,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    getForumSession()
+    getAccountSession()
       .then((value) => {
         if (active) {
           setSession(value);
@@ -69,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    if (session?.csrfToken) await logoutForumSession(session.csrfToken);
+    if (session?.csrfToken) await logoutAccountSession(session.csrfToken);
     setSession({ account: null, csrfToken: null });
     setIsSessionUnavailable(false);
   }, [session?.csrfToken]);

@@ -10,7 +10,7 @@ if (!Number.isInteger(testPort) || testPort < 1024 || testPort > 65535) {
   throw new Error('WORKER_TEST_PORT must be a valid TCP port');
 }
 const baseUrl = `http://127.0.0.1:${testPort}`;
-const persistDirectory = await mkdtemp(join(tmpdir(), 'bau-forum-worker-'));
+const persistDirectory = await mkdtemp(join(tmpdir(), 'bau-social-worker-'));
 const migration = spawnSync(
   process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
   [
@@ -50,7 +50,7 @@ const fixtures = spawnSync(
   { stdio: 'inherit' },
 );
 if (fixtures.status !== 0) {
-  throw new Error('Local D1 forum fixtures failed');
+  throw new Error('Local D1 social fixtures failed');
 }
 const expiredEmailTokenHash = createHash('sha256')
   .update('expired-email-confirmation-token-for-regression')
@@ -266,23 +266,27 @@ async function main() {
     throw new Error('GraphQL capability query failed');
   }
 
-  const forumPageResponse = await fetch(`${baseUrl}/forum/posts?first=1`);
-  const forumPage = await forumPageResponse.json();
-  const forumFirst = forumPage;
+  const socialPageResponse = await fetch(`${baseUrl}/social/posts?first=1`);
+  const socialPage = await socialPageResponse.json();
+  const socialFirst = socialPage;
   if (
-    forumFirst?.nodes?.length !== 1 ||
-    forumFirst.nodes[0].id !== '00000000-0000-4000-8000-000000000001' ||
-    forumFirst.nodes[0].authorAvatarUrl !==
+    socialFirst?.nodes?.length !== 1 ||
+    socialFirst.nodes[0].id !== '00000000-0000-4000-8000-000000000001' ||
+    socialFirst.nodes[0].authorAvatarUrl !==
       'https://avatars.example/test.png' ||
-    !forumFirst.pageInfo.hasNextPage ||
-    !forumFirst.pageInfo.endCursor
+    !socialFirst.pageInfo.hasNextPage ||
+    !socialFirst.pageInfo.endCursor
   ) {
     throw new Error(
-      `Public forum first page or profile fields failed: ${JSON.stringify(forumPage)}`,
+      `Public social first page or profile fields failed: ${JSON.stringify(socialPage)}`,
     );
   }
+  const removedForumPage = await fetch(`${baseUrl}/forum/posts?first=1`);
+  if (removedForumPage.status !== 404) {
+    throw new Error('Removed /forum API path must return 404');
+  }
   const searchResponse = await fetch(
-    `${baseUrl}/forum/posts?q=${encodeURIComponent('recente')}`,
+    `${baseUrl}/social/posts?q=${encodeURIComponent('recente')}`,
   );
   const searchPage = await searchResponse.json();
   if (
@@ -291,47 +295,47 @@ async function main() {
     searchPage.nodes[0].id !== '00000000-0000-4000-8000-000000000001'
   ) {
     throw new Error(
-      `Forum search did not find a public title/body match: ${JSON.stringify(searchPage)}`,
+      `Social search did not find a public title/body match: ${JSON.stringify(searchPage)}`,
     );
   }
   const hiddenSearchResponse = await fetch(
-    `${baseUrl}/forum/posts?q=${encodeURIComponent('oculta')}`,
+    `${baseUrl}/social/posts?q=${encodeURIComponent('oculta')}`,
   );
   const hiddenSearchPage = await hiddenSearchResponse.json();
   if (hiddenSearchPage.nodes.length !== 0) {
-    throw new Error('Forum search exposed a hidden post');
+    throw new Error('Social search exposed a hidden post');
   }
-  const tooShortSearch = await fetch(`${baseUrl}/forum/posts?q=x`);
+  const tooShortSearch = await fetch(`${baseUrl}/social/posts?q=x`);
   if (tooShortSearch.status !== 400) {
-    throw new Error('Forum search accepted a one-character query');
+    throw new Error('Social search accepted a one-character query');
   }
-  const forumNextResponse = await fetch(
-    `${baseUrl}/forum/posts?first=1&after=${encodeURIComponent(forumFirst.pageInfo.endCursor)}`,
+  const socialNextResponse = await fetch(
+    `${baseUrl}/social/posts?first=1&after=${encodeURIComponent(socialFirst.pageInfo.endCursor)}`,
   );
-  const forumNext = await forumNextResponse.json();
+  const socialNext = await socialNextResponse.json();
   if (
-    forumNext?.nodes?.[0]?.id !== '00000000-0000-4000-8000-000000000002' ||
-    forumNext.pageInfo.hasNextPage
+    socialNext?.nodes?.[0]?.id !== '00000000-0000-4000-8000-000000000002' ||
+    socialNext.pageInfo.hasNextPage
   ) {
-    throw new Error('Public forum cursor continuation failed');
+    throw new Error('Public social cursor continuation failed');
   }
-  const invalidForumPage = await fetch(`${baseUrl}/forum/posts?first=0`);
-  const invalidForumPageBody = await invalidForumPage.json();
+  const invalidSocialPage = await fetch(`${baseUrl}/social/posts?first=0`);
+  const invalidSocialPageBody = await invalidSocialPage.json();
   if (
-    invalidForumPage.status !== 400 ||
-    invalidForumPageBody.code !== 'INVALID_PAGINATION'
+    invalidSocialPage.status !== 400 ||
+    invalidSocialPageBody.code !== 'INVALID_PAGINATION'
   ) {
-    throw new Error('Forum accepted invalid page size');
+    throw new Error('Social accepted invalid page size');
   }
-  const invalidForumCursor = await fetch(
-    `${baseUrl}/forum/posts?after=invalid`,
+  const invalidSocialCursor = await fetch(
+    `${baseUrl}/social/posts?after=invalid`,
   );
-  const invalidForumCursorBody = await invalidForumCursor.json();
+  const invalidSocialCursorBody = await invalidSocialCursor.json();
   if (
-    invalidForumCursor.status !== 400 ||
-    invalidForumCursorBody.code !== 'INVALID_PAGINATION'
+    invalidSocialCursor.status !== 400 ||
+    invalidSocialCursorBody.code !== 'INVALID_PAGINATION'
   ) {
-    throw new Error('Forum accepted invalid cursor');
+    throw new Error('Social accepted invalid cursor');
   }
   const invalidOAuthCallback = await fetch(
     `${baseUrl}/auth/google/callback?state=forged-state&code=unused-code`,
@@ -416,7 +420,7 @@ async function main() {
     throw new Error('Expired email confirmation token was accepted');
   }
 
-  const unauthenticatedPost = await jsonRequest('/forum/posts', {
+  const unauthenticatedPost = await jsonRequest('/social/posts', {
     title: 'Post sem sessão',
     bodyMarkdown: 'Não deve publicar',
   });
@@ -424,21 +428,21 @@ async function main() {
     unauthenticatedPost.response.status !== 401 ||
     unauthenticatedPost.body.code !== 'UNAUTHENTICATED'
   ) {
-    throw new Error('Forum allowed a post without an account');
+    throw new Error('Social allowed a post without an account');
   }
   const unauthenticatedComment = await jsonRequest(
-    '/forum/posts/00000000-0000-4000-8000-000000000001/comments',
+    '/social/posts/00000000-0000-4000-8000-000000000001/comments',
     { bodyMarkdown: 'Sem conta' },
   );
   const unauthenticatedReport = await jsonRequest(
-    '/forum/posts/00000000-0000-4000-8000-000000000001/report',
+    '/social/posts/00000000-0000-4000-8000-000000000001/report',
     { reason: 'Denúncia sem conta' },
   );
   if (
     unauthenticatedComment.response.status !== 401 ||
     unauthenticatedReport.response.status !== 401
   ) {
-    throw new Error('Forum allowed an unauthenticated conversation action');
+    throw new Error('Social allowed an unauthenticated conversation action');
   }
 
   const emailWithoutAge = await jsonRequest('/auth/email/register', {
@@ -715,7 +719,7 @@ async function main() {
     throw new Error('Verified email/password login failed');
   }
   const emailPost = await jsonRequest(
-    '/forum/posts',
+    '/social/posts',
     { title: 'Projeto da conta de e-mail', bodyMarkdown: 'Conta verificada.' },
     { cookie: emailCookie, csrfToken: emailLogin.body.csrfToken },
   );
@@ -900,7 +904,7 @@ async function main() {
       `Concurrent store checkouts violated reward balance invariants: ${JSON.stringify({ concurrentCheckouts, rewards: rewardsAfterConcurrentCheckouts.body })}`,
     );
   }
-  const mediaPreflight = await fetch(`${baseUrl}/forum/media`, {
+  const mediaPreflight = await fetch(`${baseUrl}/social/media`, {
     method: 'OPTIONS',
     headers: {
       Origin: 'http://localhost:5173',
@@ -914,7 +918,7 @@ async function main() {
       .get('Access-Control-Allow-Headers')
       ?.includes('X-CSRF-Token')
   ) {
-    throw new Error('Forum media upload CORS preflight failed');
+    throw new Error('Social media upload CORS preflight failed');
   }
   const unauthenticatedMediaForm = new FormData();
   unauthenticatedMediaForm.set(
@@ -922,13 +926,13 @@ async function main() {
     new Blob(['x'], { type: 'image/png' }),
     'x.png',
   );
-  const unauthenticatedMedia = await fetch(`${baseUrl}/forum/media`, {
+  const unauthenticatedMedia = await fetch(`${baseUrl}/social/media`, {
     method: 'POST',
     headers: { Origin: 'http://localhost:5173' },
     body: unauthenticatedMediaForm,
   });
   if (unauthenticatedMedia.status !== 401) {
-    throw new Error('Forum accepted an image upload without an account');
+    throw new Error('Social accepted an image upload without an account');
   }
   const invalidImageForm = new FormData();
   invalidImageForm.set(
@@ -936,7 +940,7 @@ async function main() {
     new Blob(['not an image'], { type: 'image/png' }),
     'spoof.png',
   );
-  const invalidImage = await fetch(`${baseUrl}/forum/media`, {
+  const invalidImage = await fetch(`${baseUrl}/social/media`, {
     method: 'POST',
     headers: {
       Origin: 'http://localhost:5173',
@@ -946,7 +950,7 @@ async function main() {
     body: invalidImageForm,
   });
   if (invalidImage.status !== 415) {
-    throw new Error('Forum accepted an image with a spoofed MIME signature');
+    throw new Error('Social accepted an image with a spoofed MIME signature');
   }
   const oversizedImageForm = new FormData();
   const oversizedImageBytes = new Uint8Array(5 * 1024 * 1024 + 1);
@@ -956,7 +960,7 @@ async function main() {
     new Blob([oversizedImageBytes], { type: 'image/png' }),
     'too-large.png',
   );
-  const oversizedImage = await fetch(`${baseUrl}/forum/media`, {
+  const oversizedImage = await fetch(`${baseUrl}/social/media`, {
     method: 'POST',
     headers: {
       Origin: 'http://localhost:5173',
@@ -966,11 +970,11 @@ async function main() {
     body: oversizedImageForm,
   });
   if (oversizedImage.status !== 413) {
-    throw new Error('Forum accepted an image above the 5 MiB limit');
+    throw new Error('Social accepted an image above the 5 MiB limit');
   }
   const imageBytes = await readFile(
     new URL(
-      '../../apps/web/public/images/platform/forum-feedback.png',
+      '../../apps/web/public/images/platform/social-feedback.png',
       import.meta.url,
     ),
   );
@@ -978,9 +982,9 @@ async function main() {
   validImageForm.set(
     'file',
     new Blob([imageBytes], { type: 'image/png' }),
-    '../../forum-feedback.png',
+    '../../social-feedback.png',
   );
-  const validImageResponse = await fetch(`${baseUrl}/forum/media`, {
+  const validImageResponse = await fetch(`${baseUrl}/social/media`, {
     method: 'POST',
     headers: {
       Origin: 'http://localhost:5173',
@@ -994,12 +998,12 @@ async function main() {
     validImageResponse.status !== 200 ||
     uploadedImage.contentType !== 'image/png' ||
     uploadedImage.byteSize !== imageBytes.byteLength ||
-    uploadedImage.originalName !== 'forum-feedback.png' ||
+    uploadedImage.originalName !== 'social-feedback.png' ||
     !uploadedImage.sha256 ||
-    !uploadedImage.url.includes('/forum/media/')
+    !uploadedImage.url.includes('/social/media/')
   ) {
     throw new Error(
-      `Forum did not store a validated image: ${JSON.stringify(uploadedImage)}`,
+      `Social did not store a validated image: ${JSON.stringify(uploadedImage)}`,
     );
   }
   const privateImage = await fetch(
@@ -1007,10 +1011,10 @@ async function main() {
   );
   if (privateImage.status !== 404) {
     throw new Error(
-      `Unpublished forum media was available to anonymous visitors: ${privateImage.status} ${await privateImage.text()}\n${workerOutput}`,
+      `Unpublished social media was available to anonymous visitors: ${privateImage.status} ${await privateImage.text()}\n${workerOutput}`,
     );
   }
-  const aliceMediaLibrary = await fetch(`${baseUrl}/forum/media`, {
+  const aliceMediaLibrary = await fetch(`${baseUrl}/social/media`, {
     headers: {
       Origin: 'http://localhost:5173',
       Cookie: aliceCookie,
@@ -1026,7 +1030,7 @@ async function main() {
   }
 
   const invalidCsrf = await jsonRequest(
-    '/forum/posts',
+    '/social/posts',
     { title: 'Post CSRF', bodyMarkdown: 'Não deve publicar' },
     { cookie: aliceCookie, csrfToken: 'wrong-token' },
   );
@@ -1034,11 +1038,11 @@ async function main() {
     invalidCsrf.response.status !== 403 ||
     invalidCsrf.body.code !== 'CSRF_INVALID'
   ) {
-    throw new Error('Forum accepted a post without the session CSRF token');
+    throw new Error('Social accepted a post without the session CSRF token');
   }
 
   const alicePost = await jsonRequest(
-    '/forum/posts',
+    '/social/posts',
     {
       title: 'Jogo da Alice',
       bodyMarkdown: `## Protótipo\n\nProjeto **feito por Alice**.\n\n![Imagem enviada](${uploadedImage.url})`,
@@ -1059,11 +1063,13 @@ async function main() {
     !publicImage.headers.get('Cache-Control')?.includes('public') ||
     !publicImageBytes.equals(imageBytes)
   ) {
-    throw new Error('Published forum image did not stream from the R2 binding');
+    throw new Error(
+      'Published social image did not stream from the R2 binding',
+    );
   }
 
   const invalidProjectUrl = await jsonRequest(
-    '/forum/posts',
+    '/social/posts',
     {
       title: 'Projeto inválido',
       bodyMarkdown: 'Descrição',
@@ -1075,7 +1081,7 @@ async function main() {
     invalidProjectUrl.response.status !== 400 ||
     invalidProjectUrl.body.code !== 'INVALID_PROJECT_URL'
   ) {
-    throw new Error('Forum accepted an unsafe project URL');
+    throw new Error('Social accepted an unsafe project URL');
   }
 
   const bobLogin = await jsonRequest('/__local/test-session', {
@@ -1108,7 +1114,7 @@ async function main() {
     throw new Error('Store exposed an order receipt to another account');
   }
   const bobPost = await jsonRequest(
-    '/forum/posts',
+    '/social/posts',
     {
       title: 'Ferramenta do Beto',
       bodyMarkdown: 'Compartilhando **uma ferramenta**.',
@@ -1119,7 +1125,7 @@ async function main() {
     throw new Error('Bob could not publish a project using his account');
   }
   const aliceFollowsBob = await accountRequest(
-    `/forum/accounts/${bobSession.account.id}/follow`,
+    `/social/accounts/${bobSession.account.id}/follow`,
     {
       method: 'POST',
       cookie: aliceCookie,
@@ -1131,7 +1137,7 @@ async function main() {
   }
   const bobHandle = `member-${bobSession.account.id.replaceAll('-', '').slice(-12)}`;
   const bobPublicProfile = await accountRequest(
-    `/forum/profiles/${bobHandle}`,
+    `/social/profiles/${bobHandle}`,
     { cookie: aliceCookie },
   );
   if (
@@ -1147,7 +1153,7 @@ async function main() {
     );
   }
   const bobFollowers = await getJson(
-    `/forum/profiles/${bobHandle}/followers?first=1`,
+    `/social/profiles/${bobHandle}/followers?first=1`,
   );
   if (
     bobFollowers.nodes.length !== 1 ||
@@ -1157,7 +1163,7 @@ async function main() {
     throw new Error('Public profile follower list did not show Alice');
   }
   const invalidFollowerCursor = await accountRequest(
-    `/forum/profiles/${bobHandle}/followers?first=1&after=invalid`,
+    `/social/profiles/${bobHandle}/followers?first=1&after=invalid`,
   );
   if (
     invalidFollowerCursor.response.status !== 400 ||
@@ -1166,7 +1172,7 @@ async function main() {
     throw new Error('Follower pagination accepted a malformed cursor');
   }
   const aliceFollowingFeed = await accountRequest(
-    '/forum/posts?first=10&feed=following',
+    '/social/posts?first=10&feed=following',
     { cookie: aliceCookie },
   );
   if (
@@ -1176,11 +1182,11 @@ async function main() {
     throw new Error('Following feed did not include the followed account post');
   }
   const bobNotificationPreferences = await accountRequest(
-    '/forum/notifications/preferences',
+    '/social/notifications/preferences',
     { cookie: bobCookie },
   );
   const mobileFollow = await accountRequest(
-    `/forum/accounts/${bobSession.account.id}/follow`,
+    `/social/accounts/${bobSession.account.id}/follow`,
     {
       method: 'POST',
       cookie: mobileCookie,
@@ -1188,7 +1194,7 @@ async function main() {
     },
   );
   const bobNotifications = await accountRequest(
-    '/forum/notifications?first=1',
+    '/social/notifications?first=1',
     {
       cookie: bobCookie,
     },
@@ -1201,7 +1207,7 @@ async function main() {
     throw new Error('Following did not create an unread notification for Bob');
   }
   const bobNotificationPageTwo = await accountRequest(
-    `/forum/notifications?first=1&after=${encodeURIComponent(bobNotifications.body.pageInfo.endCursor)}`,
+    `/social/notifications?first=1&after=${encodeURIComponent(bobNotifications.body.pageInfo.endCursor)}`,
     { cookie: bobCookie },
   );
   const followNotice = [
@@ -1212,7 +1218,7 @@ async function main() {
       notice.kind === 'follow' && notice.actor?.id === aliceSession.account.id,
   );
   const savedNotificationPreferences = await accountRequest(
-    '/forum/notifications/preferences',
+    '/social/notifications/preferences',
     {
       method: 'PATCH',
       cookie: bobCookie,
@@ -1227,7 +1233,7 @@ async function main() {
     },
   );
   const mobileUnfollow = await accountRequest(
-    `/forum/accounts/${bobSession.account.id}/follow`,
+    `/social/accounts/${bobSession.account.id}/follow`,
     {
       method: 'DELETE',
       cookie: mobileCookie,
@@ -1235,7 +1241,7 @@ async function main() {
     },
   );
   const mutedFollow = await accountRequest(
-    `/forum/accounts/${bobSession.account.id}/follow`,
+    `/social/accounts/${bobSession.account.id}/follow`,
     {
       method: 'POST',
       cookie: mobileCookie,
@@ -1243,19 +1249,19 @@ async function main() {
     },
   );
   const bobUnreadNotifications = await accountRequest(
-    '/forum/notifications?filter=unread',
+    '/social/notifications?filter=unread',
     { cookie: bobCookie },
   );
   const bobHistoryNotifications = await accountRequest(
-    '/forum/notifications?filter=history',
+    '/social/notifications?filter=history',
     { cookie: bobCookie },
   );
   const invalidNotificationCursor = await accountRequest(
-    '/forum/notifications?after=invalid',
+    '/social/notifications?after=invalid',
     { cookie: bobCookie },
   );
   const invalidNotificationFilter = await accountRequest(
-    '/forum/notifications?filter=private',
+    '/social/notifications?filter=private',
     { cookie: bobCookie },
   );
   if (
@@ -1280,7 +1286,7 @@ async function main() {
       ...(bobNotifications.body.nodes ?? []),
       ...(bobNotificationPageTwo.body.nodes ?? []),
     ].map((notice) =>
-      accountRequest(`/forum/notifications/${notice.id}/read`, {
+      accountRequest(`/social/notifications/${notice.id}/read`, {
         method: 'PATCH',
         cookie: bobCookie,
         csrfToken: bobSession.csrfToken,
@@ -1289,13 +1295,13 @@ async function main() {
     ),
   );
   const readNotifications = await accountRequest(
-    '/forum/notifications?filter=unread',
+    '/social/notifications?filter=unread',
     {
       cookie: bobCookie,
     },
   );
   const bobReadHistory = await accountRequest(
-    '/forum/notifications?filter=history',
+    '/social/notifications?filter=history',
     { cookie: bobCookie },
   );
   if (
@@ -1447,7 +1453,7 @@ async function main() {
     throw new Error('A member could delete an account');
   }
   const moderationTarget = await jsonRequest(
-    '/forum/posts',
+    '/social/posts',
     {
       title: 'Post para testar papel de moderação',
       bodyMarkdown: 'Conteúdo de teste.',
@@ -1470,7 +1476,7 @@ async function main() {
     throw new Error('A site administrator could not grant the moderator role');
   }
   const moderatorCanDelete = await accountRequest(
-    `/forum/posts/${moderationTarget.body.id}`,
+    `/social/posts/${moderationTarget.body.id}`,
     {
       method: 'DELETE',
       cookie: aliceCookie,
@@ -1498,14 +1504,14 @@ async function main() {
     throw new Error('A site administrator could not revoke the moderator role');
   }
   const crossAccountDelete = await accountRequest(
-    `/forum/posts/${alicePost.body.id}`,
+    `/social/posts/${alicePost.body.id}`,
     { method: 'DELETE', cookie: bobCookie, csrfToken: bobSession.csrfToken },
   );
   if (crossAccountDelete.response.status !== 403) {
     throw new Error('A member could delete another member’s post');
   }
   const ownerCannotDeleteOtherPost = await accountRequest(
-    `/forum/posts/${bobPost.body.id}`,
+    `/social/posts/${bobPost.body.id}`,
     {
       method: 'DELETE',
       cookie: aliceCookie,
@@ -1516,7 +1522,7 @@ async function main() {
     throw new Error('Post ownership was not enforced for deletion');
   }
   const adminDeletePost = await accountRequest(
-    `/forum/posts/${bobPost.body.id}`,
+    `/social/posts/${bobPost.body.id}`,
     {
       method: 'DELETE',
       cookie: adminCookie,
@@ -1528,7 +1534,7 @@ async function main() {
   }
 
   const bobComment = await jsonRequest(
-    `/forum/posts/${alicePost.body.id}/comments`,
+    `/social/posts/${alicePost.body.id}/comments`,
     {
       bodyMarkdown: `Belo protótipo, @member-${aliceSession.account.id.replaceAll('-', '').slice(-12)}!`,
     },
@@ -1538,7 +1544,7 @@ async function main() {
     throw new Error('Bob could not comment on Alice’s post');
   }
   const aliceCommentsResponse = await fetch(
-    `${baseUrl}/forum/posts/${alicePost.body.id}/comments`,
+    `${baseUrl}/social/posts/${alicePost.body.id}/comments`,
     { headers: { Origin: 'http://localhost:5173' } },
   );
   const aliceComments = await aliceCommentsResponse.json();
@@ -1548,10 +1554,10 @@ async function main() {
     aliceComments[0].authorDisplayName !== 'Beto Teste'
   ) {
     throw new Error(
-      'Forum conversation did not show the other account’s comment',
+      'Social conversation did not show the other account’s comment',
     );
   }
-  const aliceNotifications = await accountRequest('/forum/notifications', {
+  const aliceNotifications = await accountRequest('/social/notifications', {
     cookie: aliceCookie,
   });
   const bobCommentNotice = aliceNotifications.body.nodes?.find(
@@ -1566,7 +1572,7 @@ async function main() {
     throw new Error('Comment and mention did not create social notifications');
   }
   const commentPreflight = await fetch(
-    `${baseUrl}/forum/posts/${alicePost.body.id}/comments`,
+    `${baseUrl}/social/posts/${alicePost.body.id}/comments`,
     {
       method: 'OPTIONS',
       headers: {
@@ -1577,7 +1583,7 @@ async function main() {
     },
   );
   const reportPreflight = await fetch(
-    `${baseUrl}/forum/posts/${alicePost.body.id}/report`,
+    `${baseUrl}/social/posts/${alicePost.body.id}/report`,
     {
       method: 'OPTIONS',
       headers: {
@@ -1595,11 +1601,11 @@ async function main() {
     reportPreflight.headers.get('Access-Control-Allow-Methods') !==
       'POST, OPTIONS'
   ) {
-    throw new Error('Forum conversation CORS preflight failed');
+    throw new Error('Social conversation CORS preflight failed');
   }
 
   const shortReport = await jsonRequest(
-    `/forum/posts/${alicePost.body.id}/report`,
+    `/social/posts/${alicePost.body.id}/report`,
     { reason: 'x' },
     { cookie: bobCookie, csrfToken: bobSession.csrfToken },
   );
@@ -1607,10 +1613,10 @@ async function main() {
     shortReport.response.status !== 400 ||
     shortReport.body.code !== 'INVALID_CONTENT'
   ) {
-    throw new Error('Forum accepted an empty/too-short report');
+    throw new Error('Social accepted an empty/too-short report');
   }
   const bobReport = await jsonRequest(
-    `/forum/posts/${alicePost.body.id}/report`,
+    `/social/posts/${alicePost.body.id}/report`,
     { reason: 'Link suspeito no projeto' },
     { cookie: bobCookie, csrfToken: bobSession.csrfToken },
   );
@@ -1636,15 +1642,15 @@ async function main() {
     );
   }
   const postAfterLogout = await jsonRequest(
-    '/forum/posts',
+    '/social/posts',
     { title: 'Post após logout', bodyMarkdown: 'Não deve publicar' },
     { cookie: bobCookie, csrfToken: bobSession.csrfToken },
   );
   if (postAfterLogout.response.status !== 401) {
-    throw new Error('A revoked forum session was still authorized');
+    throw new Error('A revoked social session was still authorized');
   }
   const ownerDelete = await accountRequest(
-    `/forum/posts/${emailPost.body.id}`,
+    `/social/posts/${emailPost.body.id}`,
     {
       method: 'DELETE',
       cookie: emailCookie,
@@ -1677,10 +1683,12 @@ async function main() {
     lastAdminDelete.response.status !== 409 ||
     lastAdminDelete.body.code !== 'LAST_ADMIN'
   ) {
-    throw new Error('Forum allowed deletion of its last administrator');
+    throw new Error('Social allowed deletion of its last administrator');
   }
 
-  const publishedPostsResponse = await fetch(`${baseUrl}/forum/posts?first=10`);
+  const publishedPostsResponse = await fetch(
+    `${baseUrl}/social/posts?first=10`,
+  );
   const publishedPosts = await publishedPostsResponse.json();
   const publishedNames = publishedPosts.nodes.map((post) => post.title);
   if (
@@ -1690,7 +1698,7 @@ async function main() {
     publishedNames.includes('Publicação oculta')
   ) {
     throw new Error(
-      'Forum publication visibility or cross-account regression failed',
+      'Social publication visibility or cross-account regression failed',
     );
   }
 
