@@ -419,6 +419,17 @@ struct CreatePostInput {
     quote_post_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdatePostInput {
+    title: String,
+    body_markdown: String,
+    project_url: Option<String>,
+    post_type: String,
+    topic: String,
+    quote_post_id: Option<String>,
+}
+
 fn default_post_type() -> String {
     "discussion".to_owned()
 }
@@ -687,7 +698,13 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some(post_id) = parse_social_post_path(&path) {
         return match request.method() {
-            Method::Delete | Method::Options => handle_delete_post(request, &env, &post_id).await,
+            Method::Get => handle_get_social_post(request, &env, &post_id).await,
+            Method::Patch => handle_update_social_post(request, &env, &post_id).await,
+            Method::Delete => handle_delete_post(request, &env, &post_id).await,
+            Method::Options => api_preflight(
+                request.headers().get("Origin")?.as_deref(),
+                "GET, PATCH, DELETE, OPTIONS",
+            ),
             _ => Response::error("method not allowed", 405),
         };
     }
@@ -2778,6 +2795,315 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
         );
     }
     let mut response = Response::from_json(&CreatedId { id: post_id })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_get_social_post(request: Request, env: &Env, post_id: &str) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let viewer = authenticated_user(&request, env).await.ok().flatten();
+    let viewer_id = viewer
+        .as_ref()
+        .map(|user| user.account.id.as_str())
+        .unwrap_or("");
+    let database = env.d1("DB")?;
+    let id = worker::D1Type::Text(post_id);
+    let viewer = worker::D1Type::Text(viewer_id);
+    let post = database
+        .prepare("SELECT p.id, p.author_account_id, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?2) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?2) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?2) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = q.author_account_id) OR (b.actor_account_id = q.author_account_id AND b.target_account_id = ?2)) WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2))")
+        .bind_refs([&id, &viewer])?
+        .first::<SocialPostRecord>(None)
+        .await?;
+    let Some(post) = post else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "POST_NOT_FOUND",
+            "publicação não encontrada",
+        );
+    };
+    let mut response = Response::from_json(&post)?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set(
+        "Cache-Control",
+        if viewer_id.is_empty() {
+            "public, max-age=30, s-maxage=60"
+        } else {
+            "private, no-store"
+        },
+    )?;
+    response
+        .headers_mut()
+        .set("X-Content-Type-Options", "nosniff")?;
+    Ok(response)
+}
+
+async fn handle_update_social_post(
+    mut request: Request,
+    env: &Env,
+    post_id: &str,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "PATCH, OPTIONS");
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let Some(user) = authenticated_user(&request, env).await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "UNAUTHENTICATED",
+            "entre na conta para editar a publicação",
+        );
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "envie JSON",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > MAX_SOCIAL_WRITE_BYTES {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "PAYLOAD_TOO_LARGE",
+            "publicação acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<UpdatePostInput>(&body) {
+        Ok(input) => input,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_INPUT",
+                "dados da publicação inválidos",
+            );
+        }
+    };
+    use crate::social_domain::{validate_markdown, validate_project_url, validate_title};
+    if validate_title(&input.title).is_err()
+        || validate_markdown(&input.body_markdown, 10_000).is_err()
+        || !["project", "insight", "question", "discussion"].contains(&input.post_type.as_str())
+        || input.topic.trim().is_empty()
+        || input.topic.trim().chars().count() > 40
+        || input.topic.chars().any(char::is_control)
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_CONTENT",
+            "título e texto são obrigatórios e têm limite de tamanho",
+        );
+    }
+    if input
+        .project_url
+        .as_deref()
+        .is_some_and(|url| validate_project_url(url).is_err())
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_PROJECT_URL",
+            "o link do projeto precisa usar HTTPS",
+        );
+    }
+    let database = env.d1("DB")?;
+    let id = worker::D1Type::Text(post_id);
+    let post = database
+        .prepare("SELECT author_account_id, body_markdown, status FROM forum_posts WHERE id = ?1")
+        .bind_refs([&id])?
+        .first::<PostOwnershipRecord>(None)
+        .await?;
+    let Some(post) = post else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "POST_NOT_FOUND",
+            "publicação não encontrada",
+        );
+    };
+    if !authorize_user(
+        &user,
+        AuthorizationAction::UpdatePost,
+        Some(PostAttributes {
+            owner_account_id: post.author_account_id.as_deref(),
+            status: &post.status,
+        }),
+        None,
+    ) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "FORBIDDEN",
+            "você não pode editar esta publicação",
+        );
+    }
+    let quote_post_id = match input.quote_post_id.as_deref() {
+        Some(value) => {
+            let Ok(parsed) = uuid::Uuid::parse_str(value) else {
+                return api_error(
+                    origin.as_deref(),
+                    400,
+                    "INVALID_QUOTE",
+                    "publicação citada inválida",
+                );
+            };
+            if parsed.to_string() != value || value == post_id {
+                return api_error(
+                    origin.as_deref(),
+                    400,
+                    "INVALID_QUOTE",
+                    "publicação citada inválida",
+                );
+            }
+            let quote_id = worker::D1Type::Text(value);
+            let actor = worker::D1Type::Text(&user.account.id);
+            let visible = database
+                .prepare("SELECT 1 AS visible FROM forum_posts p WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2)) AND NOT EXISTS (SELECT 1 FROM forum_mutes m WHERE m.actor_account_id = ?2 AND m.target_account_id = p.author_account_id)")
+                .bind_refs([&quote_id, &actor])?
+                .first::<i64>(Some("visible"))
+                .await?;
+            if visible.is_none() {
+                return api_error(
+                    origin.as_deref(),
+                    404,
+                    "QUOTE_NOT_FOUND",
+                    "publicação citada não encontrada",
+                );
+            }
+            Some(value.to_owned())
+        }
+        None => None,
+    };
+    let media_ids = match crate::social_media::media_ids_in_markdown(&input.body_markdown) {
+        Ok(ids) => ids,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_MEDIA_URL",
+                "o link de uma imagem da rede social é inválido",
+            );
+        }
+    };
+    for media_id in &media_ids {
+        let media = worker::D1Type::Text(media_id);
+        let owner = worker::D1Type::Text(&user.account.id);
+        let owned_media = database
+            .prepare("SELECT id FROM forum_media WHERE id = ?1 AND owner_account_id = ?2")
+            .bind_refs([&media, &owner])?
+            .first::<String>(Some("id"))
+            .await?;
+        if owned_media.is_none() {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "MEDIA_NOT_OWNED",
+                "selecione somente imagens da sua biblioteca",
+            );
+        }
+    }
+    let title = worker::D1Type::Text(input.title.trim());
+    let markdown = worker::D1Type::Text(&input.body_markdown);
+    let project_url = worker::D1Type::Text(input.project_url.as_deref().unwrap_or(""));
+    let post_type = worker::D1Type::Text(&input.post_type);
+    let topic = worker::D1Type::Text(input.topic.trim());
+    let quote_id = worker::D1Type::Text(quote_post_id.as_deref().unwrap_or(""));
+    let owner = worker::D1Type::Text(&user.account.id);
+    let changed = database
+        .prepare("UPDATE forum_posts SET title = ?1, body_markdown = ?2, project_url = NULLIF(?3, ''), post_type = ?4, topic = ?5, quote_post_id = NULLIF(?6, ''), updated_at = CURRENT_TIMESTAMP WHERE id = ?7 AND author_account_id = ?8 AND status = 'published'")
+        .bind_refs([&title, &markdown, &project_url, &post_type, &topic, &quote_id, &id, &owner])?
+        .run()
+        .await?
+        .meta()?
+        .and_then(|meta| meta.changes)
+        .is_some_and(|changes| changes > 0);
+    if !changed {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "POST_NOT_FOUND",
+            "publicação não encontrada",
+        );
+    }
+    for media_id in &media_ids {
+        let media = worker::D1Type::Text(media_id);
+        database
+            .prepare("UPDATE forum_media SET published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?1 AND owner_account_id = ?2")
+            .bind_refs([&media, &owner])?
+            .run()
+            .await?;
+    }
+    for media_id in crate::social_media::media_ids_in_markdown(&post.body_markdown)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|media_id| !media_ids.contains(media_id))
+    {
+        let media = worker::D1Type::Text(&media_id);
+        database
+            .prepare("UPDATE forum_media SET published_at = NULL WHERE id = ?1 AND owner_account_id = ?2 AND NOT EXISTS (SELECT 1 FROM forum_posts WHERE status = 'published' AND instr(body_markdown, ?1) > 0)")
+            .bind_refs([&media, &owner])?
+            .run()
+            .await?;
+    }
+    let mut response = Response::from_json(&CreatedId {
+        id: post_id.to_owned(),
+    })?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)

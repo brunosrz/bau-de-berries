@@ -1059,6 +1059,41 @@ async function main() {
   if (alicePost.response.status !== 200 || !alicePost.body.id) {
     throw new Error('Alice could not publish a valid project');
   }
+  const publicPostDetail = await accountRequest(
+    `/social/posts/${alicePost.body.id}`,
+  );
+  const anonymousPostDetail = await accountRequest(
+    `/social/posts/${alicePost.body.id}`,
+    { method: 'GET' },
+  );
+  const aliceEdit = await accountRequest(`/social/posts/${alicePost.body.id}`, {
+    method: 'PATCH',
+    cookie: aliceCookie,
+    csrfToken: aliceSession.csrfToken,
+    payload: {
+      title: 'Jogo da Alice atualizado',
+      bodyMarkdown: `## Protótipo atualizado\n\nProjeto **feito por Alice**.\n\n![Imagem enviada](${uploadedImage.url})`,
+      projectUrl: 'https://example.com/alice-game-v2',
+      postType: 'project',
+      topic: 'games',
+    },
+  });
+  const updatedPostDetail = await accountRequest(
+    `/social/posts/${alicePost.body.id}`,
+  );
+  if (
+    publicPostDetail.response.status !== 200 ||
+    publicPostDetail.body.title !== 'Jogo da Alice' ||
+    anonymousPostDetail.response.status !== 200 ||
+    aliceEdit.response.status !== 200 ||
+    updatedPostDetail.response.status !== 200 ||
+    updatedPostDetail.body.title !== 'Jogo da Alice atualizado' ||
+    updatedPostDetail.body.projectUrl !== 'https://example.com/alice-game-v2'
+  ) {
+    throw new Error(
+      `Social post read/edit endpoints violated their contract: ${JSON.stringify({ publicStatus: publicPostDetail.response.status, publicTitle: publicPostDetail.body.title, anonymousStatus: anonymousPostDetail.response.status, editStatus: aliceEdit.response.status, editBody: aliceEdit.body, updatedStatus: updatedPostDetail.response.status, updatedTitle: updatedPostDetail.body.title, updatedProjectUrl: updatedPostDetail.body.projectUrl })}\n${workerOutput.slice(-3000)}`,
+    );
+  }
   const publicImage = await fetch(
     uploadedImage.url.replace('localhost', '127.0.0.1'),
   );
@@ -1097,6 +1132,23 @@ async function main() {
     .get('set-cookie')
     ?.split(';', 1)[0];
   const bobSession = bobLogin.body;
+  const bobEditAttempt = await accountRequest(
+    `/social/posts/${alicePost.body.id}`,
+    {
+      method: 'PATCH',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+      payload: {
+        title: 'Tentativa de edição',
+        bodyMarkdown: 'Não sou o autor.',
+        postType: 'discussion',
+        topic: 'games',
+      },
+    },
+  );
+  if (bobEditAttempt.response.status !== 403) {
+    throw new Error('A member could edit another member’s post');
+  }
   if (
     bobLogin.response.status !== 200 ||
     bobSession.account?.displayName !== 'Beto Teste' ||
@@ -1900,7 +1952,7 @@ async function main() {
   const publishedPosts = await publishedPostsResponse.json();
   const publishedNames = publishedPosts.nodes.map((post) => post.title);
   if (
-    !publishedNames.includes('Jogo da Alice') ||
+    !publishedNames.includes('Jogo da Alice atualizado') ||
     publishedNames.includes('Ferramenta do Beto') ||
     publishedNames.includes('Rascunho privado') ||
     publishedNames.includes('Publicação oculta')
