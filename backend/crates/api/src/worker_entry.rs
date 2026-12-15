@@ -245,6 +245,32 @@ struct EmailRegisterInput {
 }
 
 #[derive(Deserialize)]
+struct AtprotoCreateAppPasswordInput {
+    name: String,
+    privileged: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct AtprotoRevokeAppPasswordInput {
+    name: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AtprotoAppPasswordRecord {
+    name: String,
+    created_at: String,
+    privileged: bool,
+}
+
+#[derive(Deserialize)]
+struct AtprotoAppPasswordRow {
+    name: String,
+    created_at: String,
+    privileged: i64,
+}
+
+#[derive(Deserialize)]
 struct EmailVerifyQuery {
     token: Option<String>,
     #[serde(rename = "returnTo")]
@@ -650,6 +676,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == AUTH_SESSION_PATH {
         return handle_auth_session(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.server.createAppPassword" {
+        return handle_atproto_create_app_password(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.server.listAppPasswords" {
+        return handle_atproto_list_app_passwords(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.server.revokeAppPassword" {
+        return handle_atproto_revoke_app_password(request, &env).await;
     }
     if path == "/auth/account" {
         return handle_update_account_profile(request, &env).await;
@@ -2321,6 +2356,271 @@ async fn handle_auth_session(request: Request, env: &Env) -> Result<Response> {
         account: user.as_ref().map(|value| value.account.clone()),
         csrf_token: user.map(|value| value.csrf_token),
     })?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_create_app_password(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(user) = authenticated_user(&request, env).await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "entre na sua conta",
+        );
+    };
+    if !user.active {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UnsupportedMediaType",
+            "use application/json",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > 2048 {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "InvalidRequest",
+            "requisição acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<AtprotoCreateAppPasswordInput>(&body) {
+        Ok(input) => input,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "senha de aplicativo inválida",
+            );
+        }
+    };
+    let name = input.name.trim();
+    if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "o nome deve ter de 1 a 100 caracteres",
+        );
+    }
+    let database = env.d1("DB")?;
+    let account = worker::D1Type::Text(&user.account.id);
+    let name_value = worker::D1Type::Text(name);
+    let already_exists = database
+        .prepare("SELECT id FROM atproto_app_passwords WHERE account_id = ?1 AND name = ?2 AND revoked_at IS NULL")
+        .bind_refs([&account, &name_value])?
+        .first::<String>(Some("id"))
+        .await?
+        .is_some();
+    if already_exists {
+        return api_error(
+            origin.as_deref(),
+            409,
+            "AppPasswordAlreadyExists",
+            "já existe uma senha ativa com esse nome",
+        );
+    }
+    let password = new_token();
+    let password_hash = hash_token(&password);
+    let password_hash_value = worker::D1Type::Text(&password_hash);
+    let id = worker::D1Type::Text(&uuid::Uuid::new_v4().to_string());
+    let privileged = worker::D1Type::Integer(i32::from(input.privileged.unwrap_or(false)));
+    if database
+        .prepare("INSERT INTO atproto_app_passwords (id, account_id, name, password_hash, privileged) VALUES (?1, ?2, ?3, ?4, ?5)")
+        .bind_refs([&id, &account, &name_value, &password_hash_value, &privileged])?
+        .run()
+        .await
+        .is_err()
+    {
+        return api_error(origin.as_deref(), 409, "AppPasswordAlreadyExists", "não foi possível criar a senha de aplicativo");
+    }
+    let created_at = database
+        .prepare("SELECT created_at FROM atproto_app_passwords WHERE id = ?1")
+        .bind_refs([&id])?
+        .first::<String>(Some("created_at"))
+        .await?
+        .unwrap_or_default();
+    let mut response = Response::from_json(&serde_json::json!({
+        "name": name,
+        "password": password,
+        "createdAt": created_at,
+        "privileged": input.privileged.unwrap_or(false),
+    }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_list_app_passwords(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(user) = authenticated_user(&request, env).await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "entre na sua conta",
+        );
+    };
+    if !user.active {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    let database = env.d1("DB")?;
+    let account = worker::D1Type::Text(&user.account.id);
+    let passwords = database
+        .prepare("SELECT name, created_at, privileged FROM atproto_app_passwords WHERE account_id = ?1 AND revoked_at IS NULL ORDER BY created_at DESC, id")
+        .bind_refs([&account])?
+        .all()
+        .await?
+        .results::<AtprotoAppPasswordRow>()?
+        .into_iter()
+        .map(|row| AtprotoAppPasswordRecord {
+            name: row.name,
+            created_at: row.created_at,
+            privileged: row.privileged > 0,
+        })
+        .collect::<Vec<_>>();
+    let mut response = Response::from_json(&serde_json::json!({ "passwords": passwords }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_revoke_app_password(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(user) = authenticated_user(&request, env).await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "entre na sua conta",
+        );
+    };
+    if !user.active {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "CSRF_INVALID",
+            "sessão inválida; atualize a página",
+        );
+    }
+    if !is_json_request(&request)? {
+        return api_error(
+            origin.as_deref(),
+            415,
+            "UnsupportedMediaType",
+            "use application/json",
+        );
+    }
+    let body = request.bytes().await?;
+    if body.len() > 1024 {
+        return api_error(
+            origin.as_deref(),
+            413,
+            "InvalidRequest",
+            "requisição acima do limite",
+        );
+    }
+    let input = match serde_json::from_slice::<AtprotoRevokeAppPasswordInput>(&body) {
+        Ok(input) => input,
+        Err(_) => return api_error(origin.as_deref(), 400, "InvalidRequest", "nome inválido"),
+    };
+    let name = worker::D1Type::Text(input.name.trim());
+    let account = worker::D1Type::Text(&user.account.id);
+    let database = env.d1("DB")?;
+    let result = database
+        .prepare("UPDATE atproto_app_passwords SET revoked_at = CURRENT_TIMESTAMP WHERE account_id = ?1 AND name = ?2 AND revoked_at IS NULL")
+        .bind_refs([&account, &name])?
+        .run()
+        .await?;
+    if result.meta()?.and_then(|meta| meta.changes).unwrap_or(0) == 0 {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "AppPasswordNotFound",
+            "senha de aplicativo não encontrada",
+        );
+    }
+    let mut response = Response::empty()?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
