@@ -274,6 +274,12 @@ async function main() {
     socialFirst.nodes[0].id !== '00000000-0000-4000-8000-000000000001' ||
     socialFirst.nodes[0].authorAvatarUrl !==
       'https://avatars.example/test.png' ||
+    socialFirst.nodes[0].reactionCount !== 0 ||
+    socialFirst.nodes[0].replyCount !== 0 ||
+    socialFirst.nodes[0].repostCount !== 0 ||
+    socialFirst.nodes[0].viewerReaction !== null ||
+    socialFirst.nodes[0].viewerHasBookmarked !== false ||
+    socialFirst.nodes[0].quotePostId !== null ||
     !socialFirst.pageInfo.hasNextPage ||
     !socialFirst.pageInfo.endCursor
   ) {
@@ -1124,6 +1130,138 @@ async function main() {
   if (bobPost.response.status !== 200 || !bobPost.body.id) {
     throw new Error('Bob could not publish a project using his account');
   }
+  const anonymousBookmarks = await fetch(
+    `${baseUrl}/social/posts?feed=bookmarks`,
+    { headers: { Origin: 'http://localhost:5173' } },
+  );
+  if (anonymousBookmarks.status !== 401) {
+    throw new Error('Anonymous visitors could access a private bookmarks feed');
+  }
+  const savedPost = await accountRequest(
+    `/social/posts/${alicePost.body.id}/bookmark`,
+    {
+      method: 'POST',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+    },
+  );
+  const duplicateSave = await accountRequest(
+    `/social/posts/${alicePost.body.id}/bookmark`,
+    {
+      method: 'POST',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+    },
+  );
+  const bobBookmarks = await accountRequest('/social/posts?feed=bookmarks', {
+    cookie: bobCookie,
+  });
+  if (
+    savedPost.response.status !== 200 ||
+    duplicateSave.response.status !== 200 ||
+    bobBookmarks.response.status !== 200 ||
+    !bobBookmarks.response.headers.get('Cache-Control')?.includes('no-store') ||
+    bobBookmarks.body.nodes?.length !== 1 ||
+    bobBookmarks.body.nodes[0].id !== alicePost.body.id ||
+    bobBookmarks.body.nodes[0].viewerHasBookmarked !== true
+  ) {
+    throw new Error('A member could not save and retrieve a post privately');
+  }
+  const reaction = await accountRequest(
+    `/social/posts/${alicePost.body.id}/reaction`,
+    {
+      method: 'POST',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+      payload: { reaction: 'like' },
+    },
+  );
+  const duplicateReaction = await accountRequest(
+    `/social/posts/${alicePost.body.id}/reaction`,
+    {
+      method: 'POST',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+      payload: { reaction: 'like' },
+    },
+  );
+  const repost = await accountRequest(
+    `/social/posts/${alicePost.body.id}/repost`,
+    {
+      method: 'POST',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+    },
+  );
+  const duplicateRepost = await accountRequest(
+    `/social/posts/${alicePost.body.id}/repost`,
+    {
+      method: 'POST',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+    },
+  );
+  const interactionFeed = await fetch(
+    `${baseUrl}/social/posts?q=${encodeURIComponent('Jogo da Alice')}`,
+    { headers: { Origin: 'http://localhost:5173', Cookie: bobCookie } },
+  );
+  const interactionFeedBody = await interactionFeed.json();
+  if (
+    reaction.response.status !== 200 ||
+    duplicateReaction.response.status !== 200 ||
+    repost.response.status !== 200 ||
+    duplicateRepost.response.status !== 200 ||
+    interactionFeedBody.nodes?.[0]?.reactionCount !== 1 ||
+    interactionFeedBody.nodes[0].repostCount !== 1 ||
+    interactionFeedBody.nodes[0].viewerReaction !== 'like' ||
+    interactionFeedBody.nodes[0].viewerHasReposted !== true ||
+    interactionFeedBody.nodes[0].viewerHasBookmarked !== true ||
+    !interactionFeed.headers.get('Cache-Control')?.includes('no-store')
+  ) {
+    throw new Error(
+      'Social post summaries omitted interaction state and counts',
+    );
+  }
+  const quotePost = await jsonRequest(
+    '/social/posts',
+    {
+      title: 'Uma citação da comunidade',
+      bodyMarkdown: 'Comentário sobre a publicação original.',
+      quotePostId: bobPost.body.id,
+    },
+    { cookie: aliceCookie, csrfToken: aliceSession.csrfToken },
+  );
+  const quoteFeed = await fetch(`${baseUrl}/social/posts?q=citação`, {
+    headers: { Origin: 'http://localhost:5173', Cookie: bobCookie },
+  });
+  const quoteFeedBody = await quoteFeed.json();
+  if (
+    quotePost.response.status !== 200 ||
+    !quotePost.body.id ||
+    quoteFeed.status !== 200 ||
+    quoteFeedBody.nodes?.[0]?.quotePostId !== bobPost.body.id ||
+    quoteFeedBody.nodes[0].quotePostTitle !== 'Ferramenta do Beto' ||
+    quoteFeedBody.nodes[0].quotePostAuthorDisplayName !== 'Beto Teste'
+  ) {
+    throw new Error(
+      `A quoted post did not retain its public source record: quoteStatus=${quotePost.response.status}, quote=${JSON.stringify(quotePost.body)}, feedStatus=${quoteFeed.status}, feed=${JSON.stringify(quoteFeedBody)}\n${workerOutput}`,
+    );
+  }
+  const invalidQuote = await jsonRequest(
+    '/social/posts',
+    {
+      title: 'Citação inválida',
+      bodyMarkdown: 'Não deve ser publicada.',
+      quotePostId: '00000000-0000-4000-8000-000000000004',
+    },
+    { cookie: bobCookie, csrfToken: bobSession.csrfToken },
+  );
+  if (
+    invalidQuote.response.status !== 404 ||
+    invalidQuote.body.code !== 'QUOTE_NOT_FOUND'
+  ) {
+    throw new Error('The social API allowed quoting a hidden post');
+  }
   const aliceFollowsBob = await accountRequest(
     `/social/accounts/${bobSession.account.id}/follow`,
     {
@@ -1530,7 +1668,9 @@ async function main() {
     },
   );
   if (adminDeletePost.response.status !== 204) {
-    throw new Error('Administrator could not delete another member’s post');
+    throw new Error(
+      `Administrator could not delete another member’s post: ${adminDeletePost.response.status} ${JSON.stringify(adminDeletePost.body)}`,
+    );
   }
 
   const bobComment = await jsonRequest(
@@ -1543,6 +1683,30 @@ async function main() {
   if (bobComment.response.status !== 200 || !bobComment.body.id) {
     throw new Error('Bob could not comment on Alice’s post');
   }
+  const aliceThreadReply = await jsonRequest(
+    `/social/posts/${alicePost.body.id}/comments`,
+    {
+      bodyMarkdown: 'Respondendo diretamente ao comentário do Beto.',
+      parentCommentId: bobComment.body.id,
+    },
+    { cookie: aliceCookie, csrfToken: aliceSession.csrfToken },
+  );
+  const invalidThreadReply = await jsonRequest(
+    `/social/posts/${alicePost.body.id}/comments`,
+    {
+      bodyMarkdown: 'Não deve responder a um comentário inexistente.',
+      parentCommentId: '00000000-0000-4000-8000-000000000099',
+    },
+    { cookie: aliceCookie, csrfToken: aliceSession.csrfToken },
+  );
+  if (
+    aliceThreadReply.response.status !== 200 ||
+    !aliceThreadReply.body.id ||
+    invalidThreadReply.response.status !== 404 ||
+    invalidThreadReply.body.code !== 'PARENT_COMMENT_NOT_FOUND'
+  ) {
+    throw new Error('Thread replies did not validate and attach to a parent');
+  }
   const aliceCommentsResponse = await fetch(
     `${baseUrl}/social/posts/${alicePost.body.id}/comments`,
     { headers: { Origin: 'http://localhost:5173' } },
@@ -1550,16 +1714,41 @@ async function main() {
   const aliceComments = await aliceCommentsResponse.json();
   if (
     aliceCommentsResponse.status !== 200 ||
-    aliceComments.length !== 1 ||
-    aliceComments[0].authorDisplayName !== 'Beto Teste'
+    aliceComments.length !== 2 ||
+    !aliceComments.some(
+      (comment) =>
+        comment.id === bobComment.body.id &&
+        comment.authorDisplayName === 'Beto Teste' &&
+        comment.parentCommentId === null,
+    ) ||
+    !aliceComments.some(
+      (comment) =>
+        comment.id === aliceThreadReply.body.id &&
+        comment.authorDisplayName === 'Alice Teste' &&
+        comment.parentCommentId === bobComment.body.id,
+    )
   ) {
     throw new Error(
       'Social conversation did not show the other account’s comment',
     );
   }
+  const replyCountResponse = await fetch(
+    `${baseUrl}/social/posts?q=${encodeURIComponent('Jogo da Alice')}`,
+    { headers: { Origin: 'http://localhost:5173', Cookie: aliceCookie } },
+  );
+  const replyCountPage = await replyCountResponse.json();
+  if (replyCountPage.nodes?.[0]?.replyCount !== 2) {
+    throw new Error('Social post summaries did not update their reply count');
+  }
   const aliceNotifications = await accountRequest('/social/notifications', {
     cookie: aliceCookie,
   });
+  const bobNotificationsForReply = await accountRequest(
+    '/social/notifications',
+    {
+      cookie: bobCookie,
+    },
+  );
   const bobCommentNotice = aliceNotifications.body.nodes?.find(
     (notice) =>
       notice.kind === 'comment' && notice.actor?.id === bobSession.account.id,
@@ -1568,8 +1757,16 @@ async function main() {
     (notice) =>
       notice.kind === 'mention' && notice.actor?.id === bobSession.account.id,
   );
-  if (!bobCommentNotice || !bobMentionNotice) {
-    throw new Error('Comment and mention did not create social notifications');
+  const aliceThreadReplyNotice = bobNotificationsForReply.body.nodes?.find(
+    (notice) =>
+      notice.kind === 'comment' &&
+      notice.actor?.id === aliceSession.account.id &&
+      notice.commentId === aliceThreadReply.body.id,
+  );
+  if (!bobCommentNotice || !bobMentionNotice || !aliceThreadReplyNotice) {
+    throw new Error(
+      'Comments, thread replies, and mentions did not notify participants',
+    );
   }
   const commentPreflight = await fetch(
     `${baseUrl}/social/posts/${alicePost.body.id}/comments`,
@@ -1670,6 +1867,17 @@ async function main() {
   );
   if (adminDeleteAccount.response.status !== 204) {
     throw new Error('Administrator could not delete a member account');
+  }
+  const quoteAfterSourceRemovalResponse = await fetch(
+    `${baseUrl}/social/posts?q=${encodeURIComponent('Uma citação da comunidade')}`,
+    { headers: { Origin: 'http://localhost:5173', Cookie: aliceCookie } },
+  );
+  const quoteAfterSourceRemoval = await quoteAfterSourceRemovalResponse.json();
+  if (
+    quoteAfterSourceRemoval.nodes?.[0]?.quotePostId !== null ||
+    quoteAfterSourceRemoval.nodes[0].quotePostTitle !== null
+  ) {
+    throw new Error('Removing a source post did not clear its public quotes');
   }
   const lastAdminDelete = await accountRequest(
     `/site/admin/accounts/${adminSession.account.id}`,
