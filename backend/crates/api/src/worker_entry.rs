@@ -325,6 +325,19 @@ struct AtprotoIdentityQuery {
     handle: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct AtprotoActorQuery {
+    actor: String,
+}
+
+#[derive(Deserialize)]
+struct AtprotoActorSearchQuery {
+    q: Option<String>,
+    term: Option<String>,
+    limit: Option<i32>,
+    cursor: Option<String>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AtprotoAppPasswordRecord {
@@ -386,6 +399,28 @@ struct AtprotoGraphCursor {
     rank: i64,
     created_at: String,
     account_id: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct AtprotoActorSearchCursor {
+    match_rank: i64,
+    handle: String,
+    account_id: String,
+}
+
+#[derive(Deserialize)]
+struct AtprotoProfileRow {
+    id: String,
+    atproto_did: String,
+    handle: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    bio: String,
+    website_url: Option<String>,
+    created_at: String,
+    posts_count: i64,
+    follows_count: i64,
+    followers_count: i64,
 }
 
 #[derive(Deserialize)]
@@ -852,6 +887,18 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/app.bsky.actor.getPreferences" {
         return handle_atproto_get_preferences(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.actor.getProfile" {
+        return handle_atproto_get_profile(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.actor.getProfiles" {
+        return handle_atproto_get_profiles(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.actor.searchActors" {
+        return handle_atproto_search_actors(request, &env, false).await;
+    }
+    if path == "/xrpc/app.bsky.actor.searchActorsTypeahead" {
+        return handle_atproto_search_actors_typeahead(request, &env).await;
     }
     if path == "/xrpc/app.bsky.actor.putPreferences" {
         return handle_atproto_put_preferences(request, &env).await;
@@ -3557,6 +3604,323 @@ fn valid_atproto_preferences(value: &serde_json::Value) -> bool {
                 })
             })
     })
+}
+
+async fn handle_atproto_get_profile(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let query = match request.query::<AtprotoActorQuery>() {
+        Ok(query) if !query.actor.trim().is_empty() && query.actor.len() <= 320 => query,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "actor obrigatório",
+            );
+        }
+    };
+    let Some(profile) = load_atproto_profile(env, &query.actor).await? else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "ActorNotFound",
+            "ator não encontrado",
+        );
+    };
+    let mut response = Response::from_json(&atproto_profile_view(&profile))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "public, max-age=60")?;
+    Ok(response)
+}
+
+async fn handle_atproto_get_profiles(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let actors = request
+        .url()?
+        .query_pairs()
+        .filter(|(key, _)| key == "actors")
+        .map(|(_, value)| value.into_owned())
+        .collect::<Vec<_>>();
+    if actors.is_empty()
+        || actors.len() > 25
+        || actors
+            .iter()
+            .any(|actor| actor.trim().is_empty() || actor.len() > 320)
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "actors deve conter de 1 a 25 identificadores",
+        );
+    }
+    let mut profiles = Vec::with_capacity(actors.len());
+    for actor in actors {
+        if let Some(profile) = load_atproto_profile(env, &actor).await? {
+            profiles.push(atproto_profile_view(&profile));
+        }
+    }
+    let mut response = Response::from_json(&serde_json::json!({ "profiles": profiles }))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "public, max-age=60")?;
+    Ok(response)
+}
+
+async fn load_atproto_profile(env: &Env, actor: &str) -> Result<Option<AtprotoProfileRow>> {
+    let identifier = if actor.starts_with("did:") {
+        actor.trim().to_owned()
+    } else {
+        protocol_handle_identifier(actor)
+    };
+    let identifier = worker::D1Type::Text(&identifier);
+    env.d1("DB")?
+        .prepare("SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, a.website_url, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS posts_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS follows_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS followers_count FROM forum_accounts a WHERE (a.id = ?1 OR a.atproto_did = ?1 OR a.handle = ?1) AND a.status = 'active' LIMIT 1")
+        .bind_refs([&identifier])?
+        .first::<AtprotoProfileRow>(None)
+        .await
+}
+
+fn atproto_profile_view(profile: &AtprotoProfileRow) -> serde_json::Value {
+    serde_json::json!({
+        "did": profile.atproto_did,
+        "handle": format!("{}.social.baudeberries.com", profile.handle),
+        "displayName": profile.display_name,
+        "description": profile.bio,
+        "avatar": profile.avatar_url,
+        "website": profile.website_url,
+        "createdAt": profile.created_at,
+        "indexedAt": profile.created_at,
+        "postsCount": profile.posts_count,
+        "followsCount": profile.follows_count,
+        "followersCount": profile.followers_count,
+    })
+}
+
+async fn handle_atproto_search_actors(
+    request: Request,
+    env: &Env,
+    typeahead: bool,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let query = match request.query::<AtprotoActorSearchQuery>() {
+        Ok(query) => query,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "consulta inválida",
+            );
+        }
+    };
+    let term = query.q.or(query.term).unwrap_or_default().trim().to_owned();
+    if term.is_empty() || term.len() > 120 || term.chars().any(char::is_control) {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "consulta inválida",
+        );
+    }
+    let default_limit = if typeahead { 10 } else { 25 };
+    let limit = query.limit.unwrap_or(default_limit);
+    if !(1..=100).contains(&limit) {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "limit deve estar entre 1 e 100",
+        );
+    }
+    let cursor = if typeahead {
+        None
+    } else {
+        match query.cursor.as_deref() {
+            Some(value) => match URL_SAFE_NO_PAD
+                .decode(value)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<AtprotoActorSearchCursor>(&bytes).ok())
+            {
+                Some(cursor)
+                    if (0..=3).contains(&cursor.match_rank)
+                        && !cursor.handle.is_empty()
+                        && cursor.handle.len() <= 64
+                        && !cursor.account_id.is_empty()
+                        && cursor.account_id.len() <= 64 =>
+                {
+                    Some(cursor)
+                }
+                _ => return api_error(origin.as_deref(), 400, "InvalidRequest", "cursor inválido"),
+            },
+            None => None,
+        }
+    };
+    let normalized = protocol_handle_identifier(&term);
+    let escaped = normalized
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    let pattern = format!("%{escaped}%");
+    let prefix = format!("{escaped}%");
+    let query_param = worker::D1Type::Text(&normalized);
+    let pattern_param = worker::D1Type::Text(&pattern);
+    let prefix_param = worker::D1Type::Text(&prefix);
+    let has_cursor = worker::D1Type::Integer(i32::from(cursor.is_some()));
+    let cursor_rank =
+        worker::D1Type::Integer(cursor.as_ref().map_or(0, |value| value.match_rank as i32));
+    let cursor_handle = worker::D1Type::Text(
+        cursor
+            .as_ref()
+            .map(|value| value.handle.as_str())
+            .unwrap_or(""),
+    );
+    let cursor_id = worker::D1Type::Text(
+        cursor
+            .as_ref()
+            .map(|value| value.account_id.as_str())
+            .unwrap_or(""),
+    );
+    let limit_param = worker::D1Type::Integer(limit + 1);
+    let rank = "CASE WHEN lower(a.handle) = lower(?1) THEN 0 WHEN lower(a.handle) LIKE lower(?3) ESCAPE '\\' THEN 1 WHEN lower(a.display_name) = lower(?1) THEN 2 ELSE 3 END";
+    let cursor_clause = if typeahead {
+        "1 = 1".to_owned()
+    } else {
+        format!(
+            "(?4 = 0 OR {rank} > ?5 OR ({rank} = ?5 AND (lower(a.handle) > lower(?6) OR (lower(a.handle) = lower(?6) AND a.id > ?7))))"
+        )
+    };
+    let sql = format!(
+        "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, a.website_url, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS posts_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS follows_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS followers_count, {rank} AS match_rank FROM forum_accounts a WHERE a.status = 'active' AND (lower(a.handle) LIKE lower(?2) ESCAPE '\\' OR lower(a.display_name) LIKE lower(?2) ESCAPE '\\') AND {cursor_clause} ORDER BY match_rank, lower(a.handle), a.id LIMIT ?8"
+    );
+    let mut rows = env
+        .d1("DB")?
+        .prepare(&sql)
+        .bind_refs([
+            &query_param,
+            &pattern_param,
+            &prefix_param,
+            &has_cursor,
+            &cursor_rank,
+            &cursor_handle,
+            &cursor_id,
+            &limit_param,
+        ])?
+        .all()
+        .await?
+        .results::<AtprotoProfileRow>()?;
+    let has_more = !typeahead && rows.len() > limit as usize;
+    rows.truncate(limit as usize);
+    let next_cursor = if has_more {
+        rows.last().and_then(|profile| {
+            let rank = if profile.handle.eq_ignore_ascii_case(&normalized) {
+                0
+            } else if profile
+                .handle
+                .to_ascii_lowercase()
+                .starts_with(&normalized.to_ascii_lowercase())
+            {
+                1
+            } else if profile.display_name.eq_ignore_ascii_case(&normalized) {
+                2
+            } else {
+                3
+            };
+            serde_json::to_vec(&AtprotoActorSearchCursor {
+                match_rank: rank,
+                handle: profile.handle.clone(),
+                account_id: profile.id.clone(),
+            })
+            .ok()
+            .map(|value| URL_SAFE_NO_PAD.encode(value))
+        })
+    } else {
+        None
+    };
+    let actors = rows.iter().map(atproto_profile_view).collect::<Vec<_>>();
+    let mut body = serde_json::json!({ "actors": actors });
+    if let Some(cursor) = next_cursor {
+        body["cursor"] = serde_json::Value::String(cursor);
+    }
+    let mut response = Response::from_json(&body)?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "public, max-age=30")?;
+    Ok(response)
+}
+
+async fn handle_atproto_search_actors_typeahead(request: Request, env: &Env) -> Result<Response> {
+    handle_atproto_search_actors(request, env, true).await
 }
 
 async fn handle_atproto_graph_list(

@@ -1653,6 +1653,21 @@ async function main() {
   const atprotoTopFollows = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollows?actor=${encodeURIComponent(aliceHandle)}&sort=top&limit=1`,
   );
+  const atprotoProfile = await xrpcRequest(
+    `/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(bobAtprotoHandle)}`,
+  );
+  const atprotoProfiles = await xrpcRequest(
+    `/xrpc/app.bsky.actor.getProfiles?actors=${encodeURIComponent(bobHandle)}&actors=${encodeURIComponent(aliceHandle)}&actors=missing.example`,
+  );
+  const atprotoActorSearch = await xrpcRequest(
+    `/xrpc/app.bsky.actor.searchActors?q=${encodeURIComponent(bobHandle)}&limit=5`,
+  );
+  const atprotoActorTypeahead = await xrpcRequest(
+    `/xrpc/app.bsky.actor.searchActorsTypeahead?q=${encodeURIComponent(bobHandle.slice(0, 8))}`,
+  );
+  const invalidAtprotoActorSearchCursor = await xrpcRequest(
+    `/xrpc/app.bsky.actor.searchActors?q=${encodeURIComponent(bobHandle)}&cursor=invalid`,
+  );
   const atprotoFollowers = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}&limit=1`,
   );
@@ -1690,6 +1705,29 @@ async function main() {
     !Number.isFinite(Date.parse(atprotoFollows.body.subject?.createdAt)) ||
     atprotoTopFollows.response.status !== 200 ||
     atprotoTopFollows.body.follows?.[0]?.handle !== bobAtprotoHandle ||
+    atprotoProfile.response.status !== 200 ||
+    atprotoProfile.body.handle !== bobAtprotoHandle ||
+    atprotoProfile.body.followersCount < 1 ||
+    atprotoProfiles.response.status !== 200 ||
+    atprotoProfiles.body.profiles?.length !== 2 ||
+    !atprotoProfiles.body.profiles.some(
+      (profile) =>
+        profile.did ===
+        `did:web:api.baudeberries.com:users:${bobSession.account.id}`,
+    ) ||
+    atprotoActorSearch.response.status !== 200 ||
+    !atprotoActorSearch.body.actors?.some(
+      (profile) =>
+        profile.did ===
+        `did:web:api.baudeberries.com:users:${bobSession.account.id}`,
+    ) ||
+    atprotoActorTypeahead.response.status !== 200 ||
+    !atprotoActorTypeahead.body.actors?.some(
+      (profile) =>
+        profile.did ===
+        `did:web:api.baudeberries.com:users:${bobSession.account.id}`,
+    ) ||
+    invalidAtprotoActorSearchCursor.response.status !== 400 ||
     atprotoFollowers.response.status !== 200 ||
     atprotoFollowers.body.subject?.handle !== bobAtprotoHandle ||
     atprotoFollowers.body.followers?.[0]?.handle !== aliceAtprotoHandle ||
@@ -1710,7 +1748,7 @@ async function main() {
     unknownAtprotoHandle.response.status !== 400
   ) {
     throw new Error(
-      `AT Protocol graph read APIs failed: ${JSON.stringify({ follows: atprotoFollows, followers: atprotoFollowers, invalidCursor: invalidAtprotoGraphCursor.response.status, invalidSort: invalidAtprotoGraphSort.response.status, unknownActor: unknownAtprotoGraphActor.response.status })}`,
+      `AT Protocol graph/profile read APIs failed: ${JSON.stringify({ follows: atprotoFollows.body, followers: atprotoFollowers.body, profile: { status: atprotoProfile.response.status, body: atprotoProfile.body }, profiles: { status: atprotoProfiles.response.status, body: atprotoProfiles.body }, actorSearch: { status: atprotoActorSearch.response.status, body: atprotoActorSearch.body }, typeahead: { status: atprotoActorTypeahead.response.status, body: atprotoActorTypeahead.body }, invalidCursor: invalidAtprotoGraphCursor.response.status, invalidSort: invalidAtprotoGraphSort.response.status, unknownActor: unknownAtprotoGraphActor.response.status })}`,
     );
   }
   const bobPublicProfile = await accountRequest(
