@@ -748,6 +748,48 @@ async function main() {
     throw new Error('Local Alice account session creation failed');
   }
 
+  const anonymousPreferences = await accountRequest('/social/preferences');
+  const emptySocialPreferences = await accountRequest('/social/preferences', {
+    cookie: aliceCookie,
+  });
+  const preferencesWithoutCsrf = await accountRequest('/social/preferences', {
+    method: 'PUT',
+    cookie: aliceCookie,
+    payload: { feedViewPrefs: { following: { hideReplies: true } } },
+  });
+  const savedSocialPreferences = await accountRequest('/social/preferences', {
+    method: 'PUT',
+    cookie: aliceCookie,
+    csrfToken: aliceSession.csrfToken,
+    payload: {
+      feedViewPrefs: { following: { hideReplies: true } },
+      adultContentEnabled: false,
+    },
+  });
+  const reloadedSocialPreferences = await accountRequest(
+    '/social/preferences',
+    {
+      cookie: aliceCookie,
+    },
+  );
+  if (
+    anonymousPreferences.response.status !== 401 ||
+    emptySocialPreferences.response.status !== 200 ||
+    Object.keys(emptySocialPreferences.body.preferences ?? {}).length !== 0 ||
+    preferencesWithoutCsrf.response.status !== 403 ||
+    savedSocialPreferences.response.status !== 200 ||
+    reloadedSocialPreferences.response.status !== 200 ||
+    reloadedSocialPreferences.body.preferences?.feedViewPrefs?.following
+      ?.hideReplies !== true ||
+    reloadedSocialPreferences.body.preferences?.adultContentEnabled !== false ||
+    reloadedSocialPreferences.response.headers.get('cache-control') !==
+      'private, no-store'
+  ) {
+    throw new Error(
+      'Social preferences did not enforce session/CSRF or persist privately',
+    );
+  }
+
   const publicStoreCatalog = await storeRequest(
     '/games/all?q=teste&genre=Aventura',
   );
