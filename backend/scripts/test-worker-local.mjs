@@ -174,6 +174,25 @@ async function accountRequest(
   return { response, body };
 }
 
+async function xrpcRequest(path, { method = 'GET', payload, token } = {}) {
+  const headers = { Origin: 'http://localhost:5173' };
+  if (payload !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = { error: text };
+  }
+  return { response, body };
+}
+
 async function storeRequest(
   path,
   {
@@ -747,6 +766,23 @@ async function main() {
   ) {
     throw new Error('Local Alice account session creation failed');
   }
+  const pdsDidDocument = await getJson('/.well-known/did.json');
+  const aliceDidDocument = await getJson(
+    `/users/${aliceSession.account.id}/did.json`,
+  );
+  if (
+    pdsDidDocument.id !== 'did:web:api.baudeberries.com' ||
+    aliceDidDocument.id !==
+      `did:web:api.baudeberries.com:users:${aliceSession.account.id}` ||
+    aliceDidDocument.alsoKnownAs?.[0] !==
+      'at://member-000000000101.social.baudeberries.com' ||
+    aliceDidDocument.service?.[0]?.serviceEndpoint !==
+      'https://api.baudeberries.com'
+  ) {
+    throw new Error(
+      'AT Protocol DID documents did not resolve shared accounts',
+    );
+  }
 
   const anonymousPreferences = await accountRequest('/social/preferences');
   const emptySocialPreferences = await accountRequest('/social/preferences', {
@@ -807,6 +843,92 @@ async function main() {
       payload: { name: 'Social CLI', privileged: true },
     },
   );
+  const appPasswordSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'member-000000000101',
+        password: createdAppPassword.body.password,
+      },
+    },
+  );
+  const appPasswordGetSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.getSession',
+    { token: appPasswordSession.body.accessJwt },
+  );
+  const actorPreferencesBeforeWrite = await xrpcRequest(
+    '/xrpc/app.bsky.actor.getPreferences',
+    { token: appPasswordSession.body.accessJwt },
+  );
+  const actorPreferencesWrite = await xrpcRequest(
+    '/xrpc/app.bsky.actor.putPreferences',
+    {
+      method: 'POST',
+      token: appPasswordSession.body.accessJwt,
+      payload: {
+        preferences: [
+          {
+            $type: 'app.bsky.actor.defs#adultContentPref',
+            enabled: false,
+          },
+        ],
+      },
+    },
+  );
+  const actorPreferencesAfterWrite = await xrpcRequest(
+    '/xrpc/app.bsky.actor.getPreferences',
+    { token: appPasswordSession.body.accessJwt },
+  );
+  const invalidActorPreferences = await xrpcRequest(
+    '/xrpc/app.bsky.actor.putPreferences',
+    {
+      method: 'POST',
+      token: appPasswordSession.body.accessJwt,
+      payload: { preferences: [{ $type: 'com.atproto.server.createSession' }] },
+    },
+  );
+  const socialPreferencesAfterAtprotoWrite = await accountRequest(
+    '/social/preferences',
+    { cookie: aliceCookie },
+  );
+  const rotatedAppPasswordSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.refreshSession',
+    { method: 'POST', token: appPasswordSession.body.refreshJwt },
+  );
+  const replayedRefreshSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.refreshSession',
+    { method: 'POST', token: appPasswordSession.body.refreshJwt },
+  );
+  const deletedAppPasswordSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.deleteSession',
+    { method: 'POST', token: rotatedAppPasswordSession.body.refreshJwt },
+  );
+  const sessionAfterDelete = await xrpcRequest(
+    '/xrpc/com.atproto.server.getSession',
+    { token: rotatedAppPasswordSession.body.accessJwt },
+  );
+  const sharedAccountPasswordSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'member@example.com',
+        password: 'Correct Horse Battery Staple!',
+      },
+    },
+  );
+  const authHeadersPreflight = await fetch(
+    `${baseUrl}/xrpc/com.atproto.server.getSession`,
+    {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'authorization',
+      },
+    },
+  );
   const listedAppPasswords = await accountRequest(
     '/xrpc/com.atproto.server.listAppPasswords',
     { cookie: aliceCookie },
@@ -847,6 +969,10 @@ async function main() {
       payload: { name: 'Social CLI' },
     },
   );
+  const sessionAfterPasswordRevoke = await xrpcRequest(
+    '/xrpc/com.atproto.server.getSession',
+    { token: rotatedAppPasswordSession.body.accessJwt },
+  );
   const appPasswordsAfterRevoke = await accountRequest(
     '/xrpc/com.atproto.server.listAppPasswords',
     { cookie: aliceCookie },
@@ -866,7 +992,34 @@ async function main() {
     bobAppPasswords.body.passwords?.length !== 0 ||
     revokeWithoutCsrf.response.status !== 403 ||
     revokedAppPassword.response.status !== 200 ||
-    appPasswordsAfterRevoke.body.passwords?.length !== 0
+    appPasswordsAfterRevoke.body.passwords?.length !== 0 ||
+    appPasswordSession.response.status !== 200 ||
+    !appPasswordSession.body.accessJwt ||
+    !appPasswordSession.body.refreshJwt ||
+    appPasswordGetSession.response.status !== 200 ||
+    appPasswordGetSession.body.did !== appPasswordSession.body.did ||
+    actorPreferencesBeforeWrite.response.status !== 200 ||
+    actorPreferencesBeforeWrite.body.preferences?.length !== 0 ||
+    actorPreferencesWrite.response.status !== 200 ||
+    actorPreferencesAfterWrite.response.status !== 200 ||
+    actorPreferencesAfterWrite.body.preferences?.[0]?.$type !==
+      'app.bsky.actor.defs#adultContentPref' ||
+    invalidActorPreferences.response.status !== 400 ||
+    socialPreferencesAfterAtprotoWrite.body.preferences?.adultContentEnabled !==
+      false ||
+    socialPreferencesAfterAtprotoWrite.body.preferences?.feedViewPrefs
+      ?.following?.hideReplies !== true ||
+    rotatedAppPasswordSession.response.status !== 200 ||
+    replayedRefreshSession.response.status !== 401 ||
+    deletedAppPasswordSession.response.status !== 200 ||
+    sessionAfterDelete.response.status !== 401 ||
+    sharedAccountPasswordSession.response.status !== 200 ||
+    !sharedAccountPasswordSession.body.accessJwt ||
+    sessionAfterPasswordRevoke.response.status !== 401 ||
+    !authHeadersPreflight.headers
+      .get('Access-Control-Allow-Headers')
+      ?.toLowerCase()
+      .includes('authorization')
   ) {
     throw new Error(
       `AT Protocol app-password create/list/revoke boundaries failed: ${JSON.stringify(
@@ -891,8 +1044,25 @@ async function main() {
             appPasswordsAfterRevoke.response.status,
             appPasswordsAfterRevoke.body,
           ],
+          session: [
+            appPasswordSession.response.status,
+            appPasswordGetSession.response.status,
+            rotatedAppPasswordSession.response.status,
+            replayedRefreshSession.response.status,
+            deletedAppPasswordSession.response.status,
+            sessionAfterDelete.response.status,
+            sessionAfterPasswordRevoke.response.status,
+          ],
+          actorPreferences: [
+            actorPreferencesBeforeWrite.response.status,
+            actorPreferencesWrite.response.status,
+            actorPreferencesAfterWrite.response.status,
+            invalidActorPreferences.response.status,
+          ],
+          sharedAccountPassword: sharedAccountPasswordSession.response.status,
+          authorizationPreflight: authHeadersPreflight.status,
         },
-      )}`,
+      )}\n${workerOutput}`,
     );
   }
 
@@ -1474,6 +1644,75 @@ async function main() {
     throw new Error('Alice could not follow Bob without an approval step');
   }
   const bobHandle = `member-${bobSession.account.id.replaceAll('-', '').slice(-12)}`;
+  const aliceHandle = `member-${aliceSession.account.id.replaceAll('-', '').slice(-12)}`;
+  const bobAtprotoHandle = `${bobHandle}.social.baudeberries.com`;
+  const aliceAtprotoHandle = `${aliceHandle}.social.baudeberries.com`;
+  const atprotoFollows = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getFollows?actor=${encodeURIComponent(aliceHandle)}&limit=1`,
+  );
+  const atprotoTopFollows = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getFollows?actor=${encodeURIComponent(aliceHandle)}&sort=top&limit=1`,
+  );
+  const atprotoFollowers = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}&limit=1`,
+  );
+  const invalidAtprotoGraphCursor = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getFollows?actor=${encodeURIComponent(aliceHandle)}&cursor=not-a-cursor`,
+  );
+  const invalidAtprotoGraphSort = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getFollows?actor=${encodeURIComponent(aliceHandle)}&sort=random`,
+  );
+  const invalidAtprotoGraphLimit = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getFollows?actor=${encodeURIComponent(aliceHandle)}&limit=101`,
+  );
+  const unknownAtprotoGraphActor = await xrpcRequest(
+    '/xrpc/app.bsky.graph.getFollowers?actor=missing.example',
+  );
+  const atprotoServerDescription = await xrpcRequest(
+    '/xrpc/com.atproto.server.describeServer',
+  );
+  const atprotoResolvedHandle = await xrpcRequest(
+    `/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(aliceAtprotoHandle)}`,
+  );
+  const atprotoResolvedDid = await xrpcRequest(
+    `/xrpc/com.atproto.identity.resolveDid?did=${encodeURIComponent(`did:web:api.baudeberries.com:users:${aliceSession.account.id}`)}`,
+  );
+  const atprotoResolvedIdentity = await xrpcRequest(
+    `/xrpc/com.atproto.identity.resolveIdentity?identifier=${encodeURIComponent(aliceAtprotoHandle)}`,
+  );
+  const unknownAtprotoHandle = await xrpcRequest(
+    '/xrpc/com.atproto.identity.resolveHandle?handle=missing.social.baudeberries.com',
+  );
+  if (
+    atprotoFollows.response.status !== 200 ||
+    atprotoFollows.body.subject?.handle !== aliceAtprotoHandle ||
+    atprotoFollows.body.follows?.[0]?.handle !== bobAtprotoHandle ||
+    !Number.isFinite(Date.parse(atprotoFollows.body.subject?.createdAt)) ||
+    atprotoTopFollows.response.status !== 200 ||
+    atprotoTopFollows.body.follows?.[0]?.handle !== bobAtprotoHandle ||
+    atprotoFollowers.response.status !== 200 ||
+    atprotoFollowers.body.subject?.handle !== bobAtprotoHandle ||
+    atprotoFollowers.body.followers?.[0]?.handle !== aliceAtprotoHandle ||
+    invalidAtprotoGraphCursor.response.status !== 400 ||
+    invalidAtprotoGraphSort.response.status !== 400 ||
+    invalidAtprotoGraphLimit.response.status !== 400 ||
+    unknownAtprotoGraphActor.response.status !== 404 ||
+    atprotoServerDescription.response.status !== 200 ||
+    atprotoServerDescription.body.did !== 'did:web:api.baudeberries.com' ||
+    atprotoResolvedHandle.response.status !== 200 ||
+    atprotoResolvedHandle.body.did !==
+      `did:web:api.baudeberries.com:users:${aliceSession.account.id}` ||
+    atprotoResolvedDid.response.status !== 200 ||
+    atprotoResolvedDid.body.didDoc?.id !==
+      `did:web:api.baudeberries.com:users:${aliceSession.account.id}` ||
+    atprotoResolvedIdentity.response.status !== 200 ||
+    atprotoResolvedIdentity.body.handle !== aliceAtprotoHandle ||
+    unknownAtprotoHandle.response.status !== 400
+  ) {
+    throw new Error(
+      `AT Protocol graph read APIs failed: ${JSON.stringify({ follows: atprotoFollows, followers: atprotoFollowers, invalidCursor: invalidAtprotoGraphCursor.response.status, invalidSort: invalidAtprotoGraphSort.response.status, unknownActor: unknownAtprotoGraphActor.response.status })}`,
+    );
+  }
   const bobPublicProfile = await accountRequest(
     `/social/profiles/${bobHandle}`,
     { cookie: aliceCookie },
@@ -1602,6 +1841,84 @@ async function main() {
     '/social/notifications?filter=private',
     { cookie: bobCookie },
   );
+  const bobAtprotoAppPassword = await accountRequest(
+    '/xrpc/com.atproto.server.createAppPassword',
+    {
+      method: 'POST',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+      payload: { name: 'Notification client', privileged: true },
+    },
+  );
+  const bobAtprotoSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'member-000000000102',
+        password: bobAtprotoAppPassword.body.password,
+      },
+    },
+  );
+  const authenticatedAtprotoFollowers = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}`,
+    { token: bobAtprotoSession.body.accessJwt },
+  );
+  const bobAtprotoNotificationPreferencesBefore = await xrpcRequest(
+    '/xrpc/app.bsky.notification.getPreferences',
+    { token: bobAtprotoSession.body.accessJwt },
+  );
+  const bobAtprotoNotificationPreferencesUpdated = await xrpcRequest(
+    '/xrpc/app.bsky.notification.putPreferencesV2',
+    {
+      method: 'POST',
+      token: bobAtprotoSession.body.accessJwt,
+      payload: {
+        follow: { include: 'follows', list: true, push: false },
+        like: { include: 'all', list: false, push: false },
+      },
+    },
+  );
+  const bobAtprotoNotificationPreferencesAfter = await xrpcRequest(
+    '/xrpc/app.bsky.notification.getPreferences',
+    { token: bobAtprotoSession.body.accessJwt },
+  );
+  const invalidAtprotoNotificationPreferences = await xrpcRequest(
+    '/xrpc/app.bsky.notification.putPreferencesV2',
+    {
+      method: 'POST',
+      token: bobAtprotoSession.body.accessJwt,
+      payload: { follow: { include: 'everyone', list: true, push: true } },
+    },
+  );
+  const socialNotificationPreferencesAfterAtprotoUpdate = await accountRequest(
+    '/social/notifications/preferences',
+    { cookie: bobCookie },
+  );
+  const legacyNotificationPriority = await xrpcRequest(
+    '/xrpc/app.bsky.notification.putPreferences',
+    {
+      method: 'POST',
+      token: bobAtprotoSession.body.accessJwt,
+      payload: { priority: false },
+    },
+  );
+  const bobUnreadCountBeforeSeen = await xrpcRequest(
+    '/xrpc/app.bsky.notification.getUnreadCount',
+    { token: bobAtprotoSession.body.accessJwt },
+  );
+  const bobNotificationSeen = await xrpcRequest(
+    '/xrpc/app.bsky.notification.updateSeen',
+    {
+      method: 'POST',
+      token: bobAtprotoSession.body.accessJwt,
+      payload: { seenAt: new Date().toISOString() },
+    },
+  );
+  const bobUnreadCountAfterSeen = await xrpcRequest(
+    '/xrpc/app.bsky.notification.getUnreadCount',
+    { token: bobAtprotoSession.body.accessJwt },
+  );
   if (
     bobNotificationPageTwo.response.status !== 200 ||
     bobNotificationPageTwo.body.nodes?.length !== 1 ||
@@ -1615,9 +1932,38 @@ async function main() {
     bobUnreadNotifications.body.nodes?.length !== 2 ||
     bobHistoryNotifications.body.nodes?.length !== 0 ||
     invalidNotificationCursor.response.status !== 400 ||
-    invalidNotificationFilter.response.status !== 400
+    invalidNotificationFilter.response.status !== 400 ||
+    bobAtprotoAppPassword.response.status !== 200 ||
+    bobAtprotoSession.response.status !== 200 ||
+    authenticatedAtprotoFollowers.response.status !== 200 ||
+    !authenticatedAtprotoFollowers.body.followers?.some(
+      (profile) => profile.handle === aliceAtprotoHandle,
+    ) ||
+    bobUnreadCountBeforeSeen.response.status !== 200 ||
+    bobUnreadCountBeforeSeen.body.count < 1 ||
+    bobNotificationSeen.response.status !== 200 ||
+    bobUnreadCountAfterSeen.response.status !== 200 ||
+    bobUnreadCountAfterSeen.body.count !== 0 ||
+    bobAtprotoNotificationPreferencesBefore.response.status !== 200 ||
+    bobAtprotoNotificationPreferencesBefore.body.preferences?.follow?.list !==
+      false ||
+    bobAtprotoNotificationPreferencesUpdated.response.status !== 200 ||
+    bobAtprotoNotificationPreferencesAfter.body.preferences?.follow?.push !==
+      false ||
+    bobAtprotoNotificationPreferencesAfter.body.preferences?.follow?.include !==
+      'follows' ||
+    bobAtprotoNotificationPreferencesAfter.body.preferences?.like?.list !==
+      false ||
+    invalidAtprotoNotificationPreferences.response.status !== 400 ||
+    socialNotificationPreferencesAfterAtprotoUpdate.body.followsEnabled !==
+      true ||
+    socialNotificationPreferencesAfterAtprotoUpdate.body.reactionsEnabled !==
+      false ||
+    legacyNotificationPriority.response.status !== 200
   ) {
-    throw new Error('Notification pagination, filters, or preferences failed');
+    throw new Error(
+      `Notification pagination, preferences, or AT Protocol seen state failed: ${JSON.stringify({ before: bobUnreadCountBeforeSeen.body, after: bobUnreadCountAfterSeen.body, seen: bobNotificationSeen.response.status, preferencesBefore: bobAtprotoNotificationPreferencesBefore.body, preferencesUpdateStatus: bobAtprotoNotificationPreferencesUpdated.response.status, preferencesAfter: bobAtprotoNotificationPreferencesAfter.body, invalidPreferences: invalidAtprotoNotificationPreferences.response.status, socialPreferences: socialNotificationPreferencesAfterAtprotoUpdate.body, legacyPriority: legacyNotificationPriority.response.status, authenticatedGraph: { status: authenticatedAtprotoFollowers.response.status, handles: authenticatedAtprotoFollowers.body.followers?.map((profile) => profile.handle) }, followNotifications: { first: bobNotifications.body.nodes?.length, second: bobNotificationPageTwo.body.nodes?.length, followNotice: Boolean(followNotice) } })}`,
+    );
   }
   const markedNotifications = await Promise.all(
     [

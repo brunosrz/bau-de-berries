@@ -4,6 +4,8 @@ GOOGLE_OAUTH_CLIENT_ID=
 GOOGLE_OAUTH_CLIENT_SECRET=
 GITHUB_OAUTH_CLIENT_ID=
 GITHUB_OAUTH_CLIENT_SECRET=
+# Em dev o Worker usa uma chave local isolada se esta variável estiver ausente.
+ATPROTO_JWT_SECRET=
 # Chave do Resend usada pelo backend para enviar confirmação de e-mail.
 RESEND_API_KEY=
 EMAIL_FROM="Baú de Berries <contato@baudeberries.com>"

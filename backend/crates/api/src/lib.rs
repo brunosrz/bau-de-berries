@@ -5,6 +5,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 
 pub mod account_auth;
+pub mod atproto_auth;
 pub mod authorization;
 pub mod d1_operations;
 pub mod social_domain;
