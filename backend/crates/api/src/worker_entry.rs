@@ -319,6 +319,13 @@ struct AtprotoGraphQuery {
 }
 
 #[derive(Deserialize)]
+struct AtprotoKnownFollowersQuery {
+    actor: String,
+    limit: Option<i32>,
+    cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct AtprotoIdentityQuery {
     identifier: Option<String>,
     did: Option<String>,
@@ -929,6 +936,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/app.bsky.graph.getMutes" {
         return handle_atproto_relationship_list(request, &env, false).await;
+    }
+    if path == "/xrpc/app.bsky.graph.getKnownFollowers" {
+        return handle_atproto_known_followers(request, &env).await;
     }
     if path == "/xrpc/com.atproto.identity.resolveHandle" {
         return handle_atproto_resolve_identity(request, &env, "handle").await;
@@ -4367,6 +4377,177 @@ async fn handle_atproto_relationship_list(
         .collect::<Vec<_>>();
     let field = if blocks { "blocks" } else { "mutes" };
     let mut body = serde_json::json!({ field: actors });
+    if let Some(cursor) = next_cursor {
+        body["cursor"] = serde_json::Value::String(cursor);
+    }
+    let mut response = Response::from_json(&body)?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+async fn handle_atproto_known_followers(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let query = match request.query::<AtprotoKnownFollowersQuery>() {
+        Ok(query) if !query.actor.trim().is_empty() && query.actor.len() <= 320 => query,
+        _ => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "InvalidRequest",
+                "actor obrigatório",
+            );
+        }
+    };
+    let limit = query.limit.unwrap_or(50);
+    if !(1..=100).contains(&limit) {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "limit deve estar entre 1 e 100",
+        );
+    }
+    let cursor = match query.cursor.as_deref() {
+        Some(value) => match URL_SAFE_NO_PAD
+            .decode(value)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<AtprotoGraphCursor>(&bytes).ok())
+        {
+            Some(cursor)
+                if cursor.rank == 0
+                    && !cursor.created_at.is_empty()
+                    && cursor.created_at.len() <= 64
+                    && !cursor.account_id.is_empty()
+                    && cursor.account_id.len() <= 64 =>
+            {
+                Some(cursor)
+            }
+            _ => return api_error(origin.as_deref(), 400, "InvalidRequest", "cursor inválido"),
+        },
+        None => None,
+    };
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthMissing",
+            "autenticação necessária",
+        );
+    };
+    let Some(viewer) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "InvalidToken",
+            "token inválido ou expirado",
+        );
+    };
+    if viewer.status != "active" {
+        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+    }
+    let database = env.d1("DB")?;
+    let actor = protocol_handle_identifier(&query.actor);
+    let actor_param = worker::D1Type::Text(&actor);
+    let subject = database
+        .prepare("SELECT id, atproto_did, handle, display_name, avatar_url, bio, website_url, strftime('%Y-%m-%dT%H:%M:%fZ', created_at) AS created_at, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS posts_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS follows_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS followers_count FROM forum_accounts a WHERE (a.id = ?1 OR a.atproto_did = ?1 OR a.handle = ?1) AND a.status = 'active' LIMIT 1")
+        .bind_refs([&actor_param])?
+        .first::<AtprotoProfileRow>(None)
+        .await?;
+    let Some(subject) = subject else {
+        return api_error(
+            origin.as_deref(),
+            404,
+            "ActorNotFound",
+            "ator não encontrado",
+        );
+    };
+    let viewer_id = worker::D1Type::Text(&viewer.account_id);
+    let subject_id = worker::D1Type::Text(&subject.id);
+    let limit_param = worker::D1Type::Integer(limit + 1);
+    let has_cursor = worker::D1Type::Integer(i32::from(cursor.is_some()));
+    let cursor_created_at = worker::D1Type::Text(
+        cursor
+            .as_ref()
+            .map(|value| value.created_at.as_str())
+            .unwrap_or(""),
+    );
+    let cursor_account_id = worker::D1Type::Text(
+        cursor
+            .as_ref()
+            .map(|value| value.account_id.as_str())
+            .unwrap_or(""),
+    );
+    let mut followers = database
+        .prepare("SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, subject_follow.created_at AS relationship_created_at, 0 AS rank FROM forum_follows subject_follow JOIN forum_follows viewer_follow ON viewer_follow.followed_account_id = subject_follow.follower_account_id AND viewer_follow.follower_account_id = ?1 JOIN forum_accounts a ON a.id = subject_follow.follower_account_id WHERE subject_follow.followed_account_id = ?2 AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1) OR (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) AND (?3 = 0 OR subject_follow.created_at < ?4 OR (subject_follow.created_at = ?4 AND a.id < ?5)) ORDER BY subject_follow.created_at DESC, a.id DESC LIMIT ?6")
+        .bind_refs([
+            &viewer_id,
+            &subject_id,
+            &has_cursor,
+            &cursor_created_at,
+            &cursor_account_id,
+            &limit_param,
+        ])?
+        .all()
+        .await?
+        .results::<AtprotoGraphAccountRow>()?;
+    let has_more = followers.len() > limit as usize;
+    followers.truncate(limit as usize);
+    let next_cursor = if has_more {
+        followers.last().and_then(|row| {
+            serde_json::to_vec(&AtprotoGraphCursor {
+                rank: 0,
+                created_at: row.relationship_created_at.clone(),
+                account_id: row.id.clone(),
+            })
+            .ok()
+            .map(|bytes| URL_SAFE_NO_PAD.encode(bytes))
+        })
+    } else {
+        None
+    };
+    let followers = followers
+        .into_iter()
+        .map(|row| {
+            serde_json::json!({
+                "did": row.atproto_did,
+                "handle": format!("{}.social.baudeberries.com", row.handle),
+                "displayName": row.display_name,
+                "avatar": row.avatar_url,
+                "description": row.bio,
+                "createdAt": row.created_at,
+                "indexedAt": row.created_at,
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut body = serde_json::json!({
+        "subject": atproto_profile_view(&subject),
+        "followers": followers,
+    });
     if let Some(cursor) = next_cursor {
         body["cursor"] = serde_json::Value::String(cursor);
     }
