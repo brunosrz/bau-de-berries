@@ -5777,6 +5777,20 @@ ${workerOutput}`,
       recordRead.body.value?.text !== 'private' || recordUpdated.body.cid === recordCreated.body.cid ||
       recordList.body.records?.length !== 1 || recordDeleted.response.status !== 200)
     throw new Error('Space records failed: ' + JSON.stringify([recordCreated.body, duplicateSpaceRecord.body, recordRead.body, recordUpdated.body, recordList.body, recordDeleted.body]));
+  const spaceTestBatchWrites = await spaceCall('applyWrites', { space: spaceUri, repo: spaceRecordInput.repo, writes: [
+    { $type: 'com.atproto.space.applyWrites#create', collection: 'com.example.note', rkey: 'batch-a', value: spaceRecordInput.record },
+    { $type: 'com.atproto.space.applyWrites#create', collection: 'com.example.note', rkey: 'batch-b', value: spaceRecordInput.record },
+  ] }, memberCredentialSession.body.accessJwt);
+  const spaceTestFailedBatch = await spaceCall('applyWrites', { space: spaceUri, repo: spaceRecordInput.repo, writes: [
+    { $type: 'com.atproto.space.applyWrites#create', collection: 'com.example.note', rkey: 'batch-c', value: spaceRecordInput.record },
+    { $type: 'com.atproto.space.applyWrites#update', collection: 'com.example.note', rkey: 'missing', value: spaceRecordInput.record },
+  ] }, memberCredentialSession.body.accessJwt);
+  const spaceTestBeforeClear = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
+  const spaceTestCleared = await spaceCall('clearRecords', { space: spaceUri, repo: spaceRecordInput.repo }, memberCredentialSession.body.accessJwt);
+  const spaceTestAfterClear = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
+  if (spaceTestBatchWrites.body.results?.length !== 2 || spaceTestFailedBatch.body.error !== 'RecordNotFound' ||
+      spaceTestBeforeClear.body.records?.length !== 2 || spaceTestCleared.response.status !== 200 || spaceTestAfterClear.body.records?.length !== 0)
+    throw new Error('Space batch failed: ' + JSON.stringify([spaceTestBatchWrites.body, spaceTestFailedBatch.body, spaceTestBeforeClear.body, spaceTestCleared.body, spaceTestAfterClear.body]));
   const switched = await spaceCall('updateSpace', { space: spaceUri, policy: { $type: 'com.atproto.personalspace.policy' } });
   const mismatch = await xrpcRequest('/xrpc/com.atproto.memberspace.listMembers?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
   const spaceDeleted = await spaceCall('deleteSpace', { space: spaceUri });
