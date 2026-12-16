@@ -1003,6 +1003,22 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == AUTH_SESSION_PATH {
         return handle_auth_session(request, &env).await;
     }
+    if let Some(
+        method @ ("getSuggestedUsers"
+        | "getSuggestedOnboardingUsers"
+        | "getSuggestedUsersForDiscover"
+        | "getSuggestedUsersForExplore"
+        | "getSuggestedUsersForSeeMore"
+        | "getSuggestedUsersSkeleton"
+        | "getOnboardingSuggestedUsersSkeleton"
+        | "getSuggestedUsersForDiscoverSkeleton"
+        | "getSuggestedUsersForExploreSkeleton"
+        | "getSuggestedUsersForSeeMoreSkeleton"),
+    ) = path.strip_prefix("/xrpc/app.bsky.unspecced.")
+    {
+        return atproto_suggestions::unspecced_users(request, &env, method.ends_with("Skeleton"))
+            .await;
+    }
     if path == "/xrpc/app.bsky.unspecced.getPopularFeedGenerators" {
         return atproto_feeds::handle(request, &env, "getPopularFeedGenerators").await;
     }

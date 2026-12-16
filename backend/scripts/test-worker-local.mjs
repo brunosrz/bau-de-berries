@@ -4622,6 +4622,25 @@ ${workerOutput}`,
           contactStatus.body,
         ]),
     );
+  const suggestedUsers = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getSuggestedUsersForDiscover?limit=2',
+    { token: chatToken },
+  );
+  const suggestedSkeleton = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getSuggestedUsersForDiscoverSkeleton?limit=2',
+    { token: chatToken },
+  );
+  const forgedViewer = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getSuggestedUsersSkeleton?viewer=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa',
+  );
+  if (
+    suggestedUsers.response.status !== 200 ||
+    suggestedSkeleton.response.status !== 200 ||
+    JSON.stringify(suggestedUsers.body.actors.map((a) => a.did)) !==
+      JSON.stringify(suggestedSkeleton.body.dids) ||
+    forgedViewer.response.status !== 403
+  )
+    throw new Error('Suggested users contracts failed');
   const chatStatus = await xrpcRequest('/xrpc/chat.bsky.actor.getStatus', {
     token: chatToken,
   });
