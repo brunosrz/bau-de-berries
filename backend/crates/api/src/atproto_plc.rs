@@ -52,10 +52,14 @@ fn encode(op: &Operation) -> Result<Vec<u8>, PlcError> {
 fn valid_key(key: &str) -> bool {
     key.strip_prefix("did:key:").is_some_and(|k| {
         multibase::decode(k).is_ok_and(|(base, bytes)| {
-            base == multibase::Base::Base58Btc
-                && bytes.len() == 35
-                && bytes[..2] == [0xe7, 0x01]
-                && k256::ecdsa::VerifyingKey::from_sec1_bytes(&bytes[2..]).is_ok()
+            if base != multibase::Base::Base58Btc || bytes.len() != 35 {
+                return false;
+            }
+            match &bytes[..2] {
+                [0xe7, 0x01] => k256::ecdsa::VerifyingKey::from_sec1_bytes(&bytes[2..]).is_ok(),
+                [0x80, 0x24] => p256::ecdsa::VerifyingKey::from_sec1_bytes(&bytes[2..]).is_ok(),
+                _ => false,
+            }
         })
     })
 }
@@ -114,15 +118,32 @@ pub fn verify_operation(op: &Operation, trusted_key: &str) -> Result<(), PlcErro
     if URL_SAFE_NO_PAD.encode(&raw) != *sig {
         return Err(PlcError::Signature);
     }
-    let signature = k256::ecdsa::Signature::from_slice(&raw).map_err(|_| PlcError::Signature)?;
-    if signature.normalize_s().is_some() {
-        return Err(PlcError::Signature);
-    }
     let (_, key) = multibase::decode(trusted_key.trim_start_matches("did:key:"))
         .map_err(|_| PlcError::Invalid)?;
     let mut unsigned = op.clone();
     unsigned.sig = None;
-    verify_commit_signature(&key[2..], &encode(&unsigned)?, &raw).map_err(|_| PlcError::Signature)
+    let bytes = encode(&unsigned)?;
+    match &key[..2] {
+        [0xe7, 0x01] => {
+            let signature =
+                k256::ecdsa::Signature::from_slice(&raw).map_err(|_| PlcError::Signature)?;
+            if signature.normalize_s().is_some() {
+                return Err(PlcError::Signature);
+            }
+            verify_commit_signature(&key[2..], &bytes, &raw).map_err(|_| PlcError::Signature)
+        }
+        [0x80, 0x24] => {
+            use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+            let signature = Signature::from_slice(&raw).map_err(|_| PlcError::Signature)?;
+            if signature.normalize_s().is_some() {
+                return Err(PlcError::Signature);
+            }
+            let key = VerifyingKey::from_sec1_bytes(&key[2..]).map_err(|_| PlcError::Invalid)?;
+            key.verify(&bytes, &signature)
+                .map_err(|_| PlcError::Signature)
+        }
+        _ => Err(PlcError::Invalid),
+    }
 }
 
 /// Returns the DID of a signed genesis operation.
@@ -147,6 +168,39 @@ pub fn operation_cid(op: &Operation) -> Result<String, PlcError> {
     let hash = Multihash::<64>::wrap(0x12, &Sha256::digest(encode(op)?))
         .map_err(|_| PlcError::Encoding)?;
     Ok(Cid::new_v1(0x71, hash).to_string())
+}
+
+/// Validates a linear PLC operation chain against its expected DID and the
+/// rotation keys authorized by each previous operation.
+pub fn verify_chain(did: &str, operations: &[Operation]) -> Result<(), PlcError> {
+    let Some(first) = operations.first() else {
+        return Err(PlcError::Invalid);
+    };
+    if genesis_did(first)? != did || first.prev.is_some() {
+        return Err(PlcError::Invalid);
+    }
+    if !first
+        .rotation_keys
+        .iter()
+        .any(|key| verify_operation(first, key).is_ok())
+    {
+        return Err(PlcError::Signature);
+    }
+    for pair in operations.windows(2) {
+        let previous = &pair[0];
+        let current = &pair[1];
+        if current.prev.as_deref() != Some(operation_cid(previous)?.as_str()) {
+            return Err(PlcError::Invalid);
+        }
+        if !previous
+            .rotation_keys
+            .iter()
+            .any(|key| verify_operation(current, key).is_ok())
+        {
+            return Err(PlcError::Signature);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -189,5 +243,78 @@ mod tests {
         assert_ne!(genesis_did(&tampered).unwrap(), did);
         tampered.prev = Some(operation_cid(&signed).unwrap());
         assert!(genesis_did(&tampered).is_err());
+    }
+    #[test]
+    fn chain_requires_previous_rotation_authority_and_exact_cid() {
+        let first_key = SigningKey::from_slice(&[1; 32]).unwrap();
+        let next_key = SigningKey::from_slice(&[2; 32]).unwrap();
+        let first_did = format!("did:key:{}", repository_public_key_multibase(&first_key));
+        let next_did = format!("did:key:{}", repository_public_key_multibase(&next_key));
+        let genesis = sign_operation(
+            Operation {
+                kind: "plc_operation".into(),
+                rotation_keys: vec![first_did.clone()],
+                verification_methods: BTreeMap::from([("atproto".into(), next_did.clone())]),
+                also_known_as: vec!["at://alice.example.com".into()],
+                services: BTreeMap::from([(
+                    "atproto_pds".into(),
+                    Service {
+                        kind: "AtprotoPersonalDataServer".into(),
+                        endpoint: "https://api.example.com".into(),
+                    },
+                )]),
+                prev: None,
+                sig: None,
+            },
+            &first_key,
+        )
+        .unwrap();
+        let did = genesis_did(&genesis).unwrap();
+        let mut update = genesis.clone();
+        update.prev = Some(operation_cid(&genesis).unwrap());
+        update.rotation_keys = vec![next_did];
+        update.sig = None;
+        let forged = sign_operation(update.clone(), &next_key).unwrap();
+        assert_eq!(
+            verify_chain(&did, &[genesis.clone(), forged]),
+            Err(PlcError::Signature)
+        );
+        let signed = sign_operation(update, &first_key).unwrap();
+        assert!(verify_chain(&did, &[genesis.clone(), signed.clone()]).is_ok());
+        let mut wrong_prev = signed;
+        wrong_prev.prev = None;
+        assert!(verify_chain(&did, &[genesis, wrong_prev]).is_err());
+    }
+
+    #[test]
+    fn verifies_p256_rotation_keys() {
+        use p256::ecdsa::{Signature, SigningKey as P256Key, signature::Signer};
+        let key = P256Key::from_slice(&[3; 32]).unwrap();
+        let mut encoded = vec![0x80, 0x24];
+        encoded.extend_from_slice(key.verifying_key().to_encoded_point(true).as_bytes());
+        let did_key = format!(
+            "did:key:{}",
+            multibase::encode(multibase::Base::Base58Btc, encoded)
+        );
+        let mut op = Operation {
+            kind: "plc_operation".into(),
+            rotation_keys: vec![did_key.clone()],
+            verification_methods: BTreeMap::from([("atproto".into(), did_key.clone())]),
+            also_known_as: vec!["at://alice.example.com".into()],
+            services: BTreeMap::from([(
+                "atproto_pds".into(),
+                Service {
+                    kind: "AtprotoPersonalDataServer".into(),
+                    endpoint: "https://api.example.com".into(),
+                },
+            )]),
+            prev: None,
+            sig: None,
+        };
+        let signature: Signature = key.sign(&encode(&op).unwrap());
+        let signature = signature.normalize_s().unwrap_or(signature);
+        op.sig = Some(URL_SAFE_NO_PAD.encode(signature.to_bytes()));
+        assert!(verify_operation(&op, &did_key).is_ok());
+        assert!(verify_chain(&genesis_did(&op).unwrap(), &[op]).is_ok());
     }
 }
