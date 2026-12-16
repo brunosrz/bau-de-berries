@@ -48,6 +48,8 @@ mod atproto_feeds;
 mod atproto_graph_lists;
 #[path = "atproto_handles.rs"]
 mod atproto_handles;
+#[path = "atproto_interactions.rs"]
+mod atproto_interactions;
 #[path = "atproto_labels.rs"]
 mod atproto_labels;
 #[path = "atproto_moderation.rs"]
@@ -864,6 +866,11 @@ pub async fn scheduled(
     if let Err(error) = atproto_federation::refresh_next(&env).await {
         worker::console_error!("Remote repository refresh failed: {}", error);
     }
+    if let Ok(db) = env.d1("DB") {
+        if let Err(error) = db.prepare("DELETE FROM atproto_feed_interactions WHERE updated_at < datetime('now','-30 days')").run().await {
+            worker::console_error!("Feed feedback cleanup failed: {}", error);
+        }
+    }
     if let Err(error) = atproto_push::deliver(&env).await {
         worker::console_error!("Push delivery failed: {}", error);
     }
@@ -983,6 +990,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.convo.") {
         return atproto_chat::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/app.bsky.feed.sendInteractions" {
+        return atproto_interactions::handle(request, &env).await;
     }
     if let Some(
         method @ ("describeFeedGenerator"

@@ -136,8 +136,23 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
                 return fail("UnknownFeed", 400);
             }
             let cursor = params.get("cursor").map_or("", String::as_str);
-            let rows=db.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || n.rkey AS uri,p.published_at || '/' || p.id AS position FROM atproto_native_posts n JOIN forum_posts p ON p.id=n.post_id JOIN forum_accounts a ON a.id=n.account_id WHERE p.status='published' AND a.status='active' AND (?1='' OR p.published_at || '/' || p.id<?1) AND (?2='' OR NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=a.id) OR (b.target_account_id=?2 AND b.actor_account_id=a.id))) AND (?2='' OR NOT EXISTS(SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id=?2 AND m.target_account_id=a.id)) ORDER BY p.published_at DESC,p.id DESC LIMIT ?3")
-          .bind_refs([&D1Type::Text(cursor),&D1Type::Text(&viewer),&D1Type::Integer(limit+1)])?.all().await?.results::<Value>()?;
+            let rows = db.prepare("WITH candidates AS (
+              SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || n.rkey AS uri,
+                p.published_at,p.id,
+                EXISTS(SELECT 1 FROM atproto_feed_interactions i WHERE i.account_id=?2 AND (i.feed='' OR i.feed=?4)
+                  AND i.item='at://' || a.atproto_did || '/app.bsky.feed.post/' || n.rkey
+                  AND i.event='app.bsky.feed.defs#requestMore') AS preferred
+              FROM atproto_native_posts n JOIN forum_posts p ON p.id=n.post_id JOIN forum_accounts a ON a.id=n.account_id
+              WHERE p.status='published' AND a.status='active'
+                AND (?2='' OR NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=a.id) OR (b.target_account_id=?2 AND b.actor_account_id=a.id)))
+                AND (?2='' OR NOT EXISTS(SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id=?2 AND m.target_account_id=a.id))
+                AND (?2='' OR NOT EXISTS(SELECT 1 FROM atproto_feed_interactions i WHERE i.account_id=?2 AND (i.feed='' OR i.feed=?4)
+                  AND i.item='at://' || a.atproto_did || '/app.bsky.feed.post/' || n.rkey AND i.event='app.bsky.feed.defs#requestLess'))
+            ) SELECT uri,preferred || '/' || published_at || '/' || id AS position FROM candidates
+              WHERE (?1='' OR preferred || '/' || published_at || '/' || id<?1)
+              ORDER BY preferred DESC,published_at DESC,id DESC LIMIT ?3")
+              .bind_refs([&D1Type::Text(cursor), &D1Type::Text(&viewer), &D1Type::Integer(limit+1), &D1Type::Text(uri)])?
+              .all().await?.results::<Value>()?;
             let next = if rows.len() > limit as usize {
                 rows[limit as usize - 1]["position"].as_str()
             } else {
