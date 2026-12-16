@@ -5783,6 +5783,12 @@ ${workerOutput}`,
   const ozoneCapabilities = await xrpcRequest('/xrpc/tools.ozone.server.getCapabilities', { token: adminToken });
   const ozoneConfig = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: adminToken });
   const ozoneConfigDenied = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: memberCredentialSession.body.accessJwt });
+  const ozonePreferences = await xrpcRequest('/xrpc/tools.ozone.moderation.getAccountPreferences?' + new URLSearchParams({ did: repoDid }), { token: adminToken });
+  const ozoneTimeline = await xrpcRequest('/xrpc/tools.ozone.moderation.getAccountTimeline?' + new URLSearchParams({ did: repoDid }), { token: adminToken });
+  const ozonePreferencesDenied = await xrpcRequest('/xrpc/tools.ozone.moderation.getAccountPreferences?' + new URLSearchParams({ did: repoDid }), { token: memberCredentialSession.body.accessJwt });
+  if (!Array.isArray(ozonePreferences.body.preferences) || !Array.isArray(ozoneTimeline.body.timeline) ||
+      ozonePreferencesDenied.response.status !== 403)
+    throw new Error('Ozone account views failed: ' + JSON.stringify([ozonePreferences.body, ozoneTimeline.body, ozonePreferencesDenied.body]));
   if (!ozoneCapabilities.body.notifications?.channels?.includes('inApp') ||
       ozoneConfig.body.viewer?.role !== 'tools.ozone.team.defs#roleAdmin' ||
       ozoneConfigDenied.response.status !== 403)
