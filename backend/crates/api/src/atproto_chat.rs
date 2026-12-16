@@ -1,4 +1,7 @@
 //! Private conversation API. Every read and mutation is scoped to the authenticated member.
+#[path = "atproto_chat_groups.rs"]
+mod groups;
+pub(super) use groups::handle_group;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use worker::{D1Type, Env, Method, Request, Response, Result};
@@ -69,9 +72,12 @@ async fn convo_view(env: &Env, id: &str, viewer: &str) -> Result<Option<Value>> 
     let row = db.prepare("SELECT c.id,c.updated_at,m.status,m.muted,m.read_seq,(SELECT COUNT(*) FROM atproto_chat_messages x WHERE x.convo_id=c.id AND x.seq>m.read_seq AND x.sender_id<>?2 AND NOT EXISTS(SELECT 1 FROM atproto_chat_hidden h WHERE h.message_id=x.id AND h.account_id=?2)) AS unread,(SELECT x.id FROM atproto_chat_messages x WHERE x.convo_id=c.id AND NOT EXISTS(SELECT 1 FROM atproto_chat_hidden h WHERE h.message_id=x.id AND h.account_id=?2) ORDER BY x.seq DESC LIMIT 1) AS last_id FROM atproto_chat_convos c JOIN atproto_chat_members m ON m.convo_id=c.id WHERE c.id=?1 AND m.account_id=?2 AND m.status<>'left'")
         .bind_refs([&D1Type::Text(id),&D1Type::Text(viewer)])?.first::<Value>(None).await?;
     let Some(row) = row else { return Ok(None) };
-    let members = db.prepare("SELECT a.id,a.atproto_did,a.handle,a.display_name,a.avatar_url FROM atproto_chat_members m JOIN forum_accounts a ON a.id=m.account_id WHERE m.convo_id=?1 ORDER BY a.id")
+    let members = db.prepare("SELECT a.id,a.atproto_did,a.handle,a.display_name,a.avatar_url FROM atproto_chat_members m JOIN forum_accounts a ON a.id=m.account_id WHERE m.convo_id=?1 AND m.status<>'left' ORDER BY a.id")
         .bind_refs([&D1Type::Text(id)])?.all().await?.results::<Member>()?;
     let mut view = json!({"id":id,"rev":row["updated_at"],"kind":{"$type":"chat.bsky.convo.defs#directConvo"},"members":members.iter().map(profile).collect::<Vec<_>>(),"muted":row["muted"] == 1,"status":row["status"],"unreadCount":row["unread"]});
+    if let Some(kind) = groups::group_kind(env, id).await? {
+        view["kind"] = kind;
+    }
     if let Some(last) = row["last_id"].as_str() {
         if let Some(m) = message(env, id, last, viewer).await? {
             view["lastMessage"] = m;
