@@ -15,6 +15,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
+import { probeBlueskyContracts } from './probe-bluesky-contracts.mjs';
 
 const testPort = Number(process.env.WORKER_TEST_PORT ?? 8787);
 if (!Number.isInteger(testPort) || testPort < 1024 || testPort > 65535) {
@@ -105,6 +106,9 @@ const remoteFixture = spawnSync(
     `INSERT INTO atproto_federated_repos(did,pds,rev,commit_cid,indexed_at) VALUES ('did:plc:abcdefghijklmnopqrstuvwx','https://pds.example.com','3jzfcijpj2z2a','bafytest','2026-12-01T00:00:00.000Z');
   INSERT INTO atproto_federated_repos(did,pds,rev,commit_cid,indexed_at) VALUES ('did:plc:bcdefghijklmnopqrstuvwxy','https://pds.example.com','3jzfcijpj2z2b','bafytest2','2026-12-01T00:00:00.000Z');
   INSERT INTO atproto_federated_records(did,collection,rkey,cid,value_json) VALUES
+  ('did:plc:abcdefghijklmnopqrstuvwx','site.standard.publication','pub','bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvy','{"$type":"site.standard.publication","url":"https://example.com/blog","name":"Publication"}'),
+  ('did:plc:abcdefghijklmnopqrstuvwx','site.standard.document','doc','bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvy','{"$type":"site.standard.document","site":"at://did:plc:abcdefghijklmnopqrstuvwx/site.standard.publication/pub","path":"/article","title":"Article","publishedAt":"2026-12-01T00:00:00Z"}'),
+  ('did:plc:abcdefghijklmnopqrstuvwx','place.stream.livestream','live','bafylive','{"$type":"place.stream.livestream","title":"Stream","createdAt":"2026-01-01T00:00:00Z","canonicalUrl":"https://example.com/live"}'),
   ('did:plc:abcdefghijklmnopqrstuvwx','app.bsky.actor.profile','self','bafyprofile','{"$type":"app.bsky.actor.profile","displayName":"Remote Tester"}'),
   ('did:plc:abcdefghijklmnopqrstuvwx','app.bsky.feed.post','abc','bafypost','{"$type":"app.bsky.feed.post","text":"Remote post","createdAt":"2026-12-01T00:00:00.000Z"}'),
   ('did:plc:bcdefghijklmnopqrstuvwxy','app.bsky.actor.profile','self','bafyprofile2','{"$type":"app.bsky.actor.profile","displayName":"Remote Follower"}'),
@@ -1380,6 +1384,77 @@ async function main() {
     },
   );
   const adminToken = adminProtocolSession.body.accessJwt;
+  const externalUri = 'at://did:plc:abcdefghijklmnopqrstuvwx/site.standard.document/doc';
+  const externalPath = '/xrpc/app.bsky.unspecced.getAtmosphereRecordView';
+  const external = await xrpcRequest(externalPath + '?' + new URLSearchParams({ uri: externalUri }), { token: adminToken });
+  const externalPinned = await xrpcRequest(externalPath + '?' + new URLSearchParams({ uri: externalUri, cid: 'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454' }), { token: adminToken });
+  const externalAnonymous = await xrpcRequest(externalPath + '?' + new URLSearchParams({ uri: externalUri }));
+  const invalidPin = await xrpcRequest(externalPath + '?' + new URLSearchParams({ uri: externalUri, cid: 'invalid' }), { token: adminToken });
+  if (invalidPin.response.status !== 400) throw new Error('Invalid CID was accepted');
+  const externalBatch = await xrpcRequest('/xrpc/app.bsky.unspecced.getAtmosphereRecordViews', {
+    method: 'POST', token: adminToken, payload: { records: [{ uri: externalUri }, { uri: externalUri, cid: 'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454' }, { uri: externalUri }] },
+  });
+  if (external.body.view?.uri !== 'https://example.com/blog/article' ||
+      external.body.associatedRefs?.length !== 2 || external.body.associatedRecords?.length !== 2 ||
+      Object.keys(externalPinned.body).length !== 0 || externalAnonymous.response.status !== 401 ||
+      externalBatch.body.views?.length !== 3 || Object.keys(externalBatch.body.views[1]).length !== 0 ||
+      externalBatch.body.views[2].view?.title !== 'Article')
+    throw new Error('External record hydration or pinned version isolation failed');
+  const stream = await xrpcRequest(externalPath + '?' + new URLSearchParams({
+    uri: 'at://did:plc:abcdefghijklmnopqrstuvwx/place.stream.livestream/live',
+  }), { token: adminToken });
+  if (stream.body.view?.$type !== 'app.bsky.embed.external#viewLivestream' ||
+      stream.body.view.uri !== 'https://example.com/live' || stream.body.view.active !== false)
+    throw new Error('Livestream view hydration failed');
+  const embedPath = '/xrpc/app.bsky.embed.getEmbedExternalView?';
+  const embed = await xrpcRequest(embedPath + new URLSearchParams({
+    url: 'https://example.com/blog/article?source=test', canonicalUri: externalUri,
+  }));
+  const embedMismatch = await xrpcRequest(embedPath + new URLSearchParams({
+    url: 'https://example.com/blog/articles', canonicalUri: externalUri,
+  }));
+  const embedLegacy = await xrpcRequest(embedPath + new URLSearchParams([
+    ['url', 'https://example.com/blog/article'], ['uris', 'at://did:plc:abcdefghijklmnopqrstuvwx/site.standard.publication/pub'],
+    ['uris', externalUri],
+  ]));
+  if (embed.body.data?.title !== 'Article' || embed.body.view?.external?.associatedRefs?.length !== 2 ||
+      embedMismatch.body.validationErrors?.[0]?.code !== 'UrlMismatch' || embedMismatch.body.data ||
+      embedLegacy.body.data?.title !== 'Article')
+    throw new Error('External embed validation or legacy selection failed');
+  const taggedPath = '/xrpc/com.baudeberries.admin.putTaggedSuggestions';
+  const taggedRead = '/xrpc/app.bsky.unspecced.getTaggedSuggestions';
+  const taggedDenied = await xrpcRequest(taggedPath, { method: 'POST', payload: { suggestions: [] } });
+  const taggedItem = { tag: 'games', subjectType: 'actor', subject: adminProtocolSession.body.did };
+  const taggedWrite = await xrpcRequest(taggedPath, {
+    method: 'POST', token: adminToken, payload: { suggestions: [taggedItem] },
+  });
+  const taggedInvalid = await xrpcRequest(taggedPath, {
+    method: 'POST', token: adminToken,
+    payload: { suggestions: [{ ...taggedItem, subject: 'did:plc:missing' }] },
+  });
+  const taggedAfter = await xrpcRequest(taggedRead);
+  const taggedReset = await xrpcRequest(taggedPath, {
+    method: 'POST', token: adminToken, payload: { suggestions: [] },
+  });
+  if (taggedDenied.response.status !== 401 || taggedWrite.response.status !== 200 ||
+      taggedInvalid.response.status !== 400 || taggedReset.response.status !== 200 ||
+      taggedAfter.body.suggestions?.[0]?.subject !== taggedItem.subject)
+    throw new Error('Tagged suggestions authorization or atomic validation failed');
+  const ageConfig = await xrpcRequest('/xrpc/app.bsky.ageassurance.getConfig');
+  const ageState = await xrpcRequest('/xrpc/app.bsky.ageassurance.getState?countryCode=BR', { token: adminToken });
+  const ageStateAnonymous = await xrpcRequest('/xrpc/app.bsky.ageassurance.getState?countryCode=BR');
+  const ageStateInvalid = await xrpcRequest('/xrpc/app.bsky.ageassurance.getState?countryCode=bad', { token: adminToken });
+  const ageBegin = await xrpcRequest('/xrpc/app.bsky.ageassurance.begin', {
+    method: 'POST', token: adminToken, payload: { email: 'admin@example.test', language: 'pt-BR', countryCode: 'BR' },
+  });
+  const ageLegacy = await xrpcRequest('/xrpc/app.bsky.unspecced.getAgeAssuranceState', { token: adminToken });
+  const runtimeConfig = await xrpcRequest('/xrpc/app.bsky.unspecced.getConfig');
+  if (ageConfig.response.status !== 200 || !Array.isArray(ageConfig.body.regions) ||
+      ageState.body.state?.status !== 'unknown' || ageState.body.state?.access !== 'unknown' ||
+      !ageState.body.metadata?.accountCreatedAt || ageStateAnonymous.response.status !== 401 ||
+      ageStateInvalid.response.status !== 400 || ageBegin.response.status !== 501 ||
+      ageLegacy.body.status !== 'unknown' || runtimeConfig.body.checkEmailConfirmed !== true)
+    throw new Error('Age assurance must not treat signup declarations as verified');
   const inviteDenied = await xrpcRequest(
     '/xrpc/com.atproto.server.createInviteCode',
     {
@@ -1930,6 +2005,13 @@ async function main() {
         ]),
     );
   }
+  const labelFeed = await xrpcRequest('/xrpc/com.atproto.temp.fetchLabels?since=0&limit=250');
+  if (labelFeed.response.status !== 200 ||
+      !labelFeed.body.labels?.some((l) => l.val === 'test-label' && l.neg))
+    throw new Error('Historical label feed failed');
+  const labelCursor = await xrpcRequest('/xrpc/com.atproto.temp.fetchLabels?since=999999999&limit=1');
+  if (labelCursor.response.status !== 200 || labelCursor.body.labels?.length !== 0)
+    throw new Error('Historical label cursor failed');
   const labelFrame = await new Promise((resolve, reject) => {
     const socket = new WebSocket(
       `${baseUrl.replace(/^http/, 'ws')}/xrpc/com.atproto.label.subscribeLabels?cursor=0`,
@@ -7007,6 +7089,13 @@ ${workerOutput}`,
     throw new Error('GraphQL accepted a body above its configured limit');
   }
 
+  if (process.env.BACKEND_CONTRACT_PROBE) {
+    const results = await probeBlueskyContracts(baseUrl, process.env.BACKEND_CONTRACT_PROBE);
+    const counts = Object.groupBy(results, (r) => r.outcome);
+    process.stdout.write('Contract probe: ' + JSON.stringify(Object.fromEntries(
+      Object.entries(counts).map(([key, values]) => [key, values.length]),
+    )) + '\n');
+  }
   process.stdout.write(
     'Local Worker, store catalog/checkout/RBAC, GraphQL guards, D1 migration/batch/idempotency, and R2 checks passed.\n',
   );

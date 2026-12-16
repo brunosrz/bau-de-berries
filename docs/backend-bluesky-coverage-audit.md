@@ -211,3 +211,58 @@ Continuam pendentes a validação cruzada com PDS/AppView/Ozone independentes, t
 - A migração 0104 registra a criação de conversas. Para conversas antigas, a data é estimada pela primeira mensagem disponível ou pela última atualização.
 - O CSV atualizado contém 391 contratos, dos quais 32 continuam sem evidência estática. O levantamento inclui contratos experimentais, internos e de serviços externos. A contagem de despachos não mede equivalência funcional.
 - A entrega real por FCM e Cloudflare Stream e o comportamento sob falhas de infraestrutura dependem de testes com provedores configurados. A suíte local não certifica esses serviços.
+
+## Validação do Worker e lacunas restantes
+
+Em 16/12/2026, a referência local `atproto` estava no commit
+`a0c2f47a56d4fb335e5f93a60a6cab85a19a0b7d`. O inventário
+`backend-bluesky-contracts.csv` contém os métodos encontrados nos Lexicons.
+`backend-bluesky-runtime.csv` registra a sondagem no Worker local após as
+correções desta rodada. O comando para repetir é
+
+```bash
+BACKEND_CONTRACT_PROBE=/caminho/saida.json pnpm cf:test:local
+```
+
+A sondagem faz GET anônimo ou POST inválido sem credenciais. Ela mede
+despacho e resposta dos guardas, com 32 respostas 200, 72 respostas 400,
+260 respostas 401, 21 respostas 404 e três respostas 503. Três subscriptions
+exigem WebSocket e não entram nessa sondagem. Os testes de integração
+abrem os streams de repositórios e labels e verificam os frames. Uma resposta
+401 ou 400 não demonstra que a operação autenticada funciona. Os três 503
+são operações PLC que dependem da configuração de provisionamento.
+
+Foram acrescentados leitura de estado de idade sem declarar verificação
+inexistente, sugestões curadas com escrita administrativa, hidratação de
+documentos/publicações e de livestreams, seleção por CID e validação de
+URLs de embeds Standard.site. A leitura histórica de labels agora inclui
+a coluna exigida pelo tipo Rust. O provedor de verificação de idade ainda
+não está configurado. A hidratação externa não cobre toda a apresentação
+upstream, incluindo galerias, imagens, perfis relacionados, contagens e
+estados de interação. A validação de embeds de galerias e transmissões
+exige política de domínios confiáveis ainda não implementada.
+
+### Classificação dos 404
+
+| Contratos | Responsabilidade e situação |
+|---|---|
+| `app.bsky.contact.sendNotification` | O AppView upstream recebe chamadas internas e grava no Stash/Rolodex. Falta o fluxo equivalente de notificação interna de contatos no Baú. |
+| `getAtmosphereActivityRecommendations`, `getAtmosphereExploreArticleRecommendations`, `getAtmosphereExploreGalleryRecommendations`, `getAtmosphereExplorePublicationRecommendations` | Contratos de origem de recomendações chamados pelo AppView através do Iris. Não há serviço Iris equivalente configurado. |
+| `getAtmosphereRecommendations`, `getAtmosphereRecommendedActivity` | Endpoints do AppView dependentes do Iris e de suas regras de feedback. A integração e o ranking equivalente ainda faltam. |
+| `getAtmosphereApps`, `getAtmosphereExploreTab` | AppView condicionado a feature gate e configuração externa do Explore. Curadoria e configuração equivalente não foram implementadas. |
+| `getAtmosphereTimelineV2` | Timeline autenticada com hidratação, agrupamento e cursor vinculado ao usuário. Falta implementação equivalente. |
+| `chat.bsky.actor.deleteAccount`, `chat.bsky.actor.exportAccountData` | Operações do serviço de chat. A exclusão da conta compartilhada existe no Baú; os contratos específicos de exportação e exclusão de chat não foram demonstrados. |
+| `chat.bsky.moderation.getMessageContext`, `updateActorAccess`, `subscribeModEvents` | Moderação de chat. Faltam contexto condicionado a denúncia, controle de acesso e stream autorizado de eventos. |
+| `com.atproto.admin.updateAccountSigningKey` | Rotação administrativa da chave de assinatura. A derivação atual não demonstra rotação por conta com atualização do DID. |
+| `com.atproto.managedspace.checkAccess`, `com.atproto.space.confirmRegistration`, `com.atproto.space.notifySpaceUpdate` | Contratos de autoridade remota de espaços. Há clientes de sincronização no Baú; a interoperabilidade com autoridades independentes ainda precisa ser validada. |
+| `com.atproto.temp.dereferenceScope` | Resolução de referência OAuth. A expansão de permission sets existe no fluxo de autorização, mas a consulta pública específica não está implementada. |
+| `internal.bsky.actor.getProfiles`, `internal.bsky.feed.getPosts` | Contratos internos do upstream. O Baú tem consultas públicas de perfis e posts; a interface interna e seus controles não foram reproduzidos. |
+
+### Critério de conclusão
+
+Ainda não há comprovação de paridade integral. Para cada operação aplicável,
+é necessário comparar entradas, saídas, efeitos persistidos e autorização com
+o upstream, incluindo erros, paginação e concorrência. Para os serviços externos,
+é necessário testar autenticação entre serviços, indisponibilidade, retomada,
+ordenação, duplicatas e interoperabilidade. A sondagem de despacho e os testes
+locais existentes não substituem essas evidências.

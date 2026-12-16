@@ -15,6 +15,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use worker::{Context, Env, Method, Request, Response, Result};
+#[path = "age_assurance.rs"]
+mod age_assurance;
+#[path = "tagged_suggestions.rs"]
+mod tagged_suggestions;
+#[path = "external_records.rs"]
+mod external_records;
 #[path = "chat_moderation.rs"]
 mod chat_moderation;
 
@@ -1432,6 +1438,30 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/app.bsky.unspecced.searchPostsSkeleton" {
         return social_views::handle(request, &env, "searchPostsSkeleton").await;
+    }
+    if path == "/xrpc/app.bsky.embed.getEmbedExternalView" {
+        return external_records::embed(request, &env).await;
+    }
+    if let Some(method @ ("getAtmosphereRecordView" | "getAtmosphereRecordViews")) =
+        path.strip_prefix("/xrpc/app.bsky.unspecced.")
+    {
+        return external_records::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/app.bsky.unspecced.getTaggedSuggestions" {
+        return tagged_suggestions::handle(request, &env, false).await;
+    }
+    if path == "/xrpc/com.baudeberries.admin.putTaggedSuggestions" {
+        return tagged_suggestions::handle(request, &env, true).await;
+    }
+    if let Some(method @ ("getConfig" | "getState" | "begin")) =
+        path.strip_prefix("/xrpc/app.bsky.ageassurance.")
+    {
+        return age_assurance::handle(request, &env, method).await;
+    }
+    if let Some(method @ ("getAgeAssuranceState" | "initAgeAssurance" | "getConfig")) =
+        path.strip_prefix("/xrpc/app.bsky.unspecced.")
+    {
+        return age_assurance::handle(request, &env, method).await;
     }
     if let Some(method @ ("getActorMetadata" | "getConvo" | "getConvos" | "getConvoMembers")) =
         path.strip_prefix("/xrpc/chat.bsky.moderation.")

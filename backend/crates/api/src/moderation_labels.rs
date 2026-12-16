@@ -301,7 +301,7 @@ pub(super) async fn fetch_labels(request: Request, env: &Env) -> Result<Response
     let p: BTreeMap<_,_> = request.url()?.query_pairs().into_owned().collect();
     let Some(limit) = p.get("limit").map_or(Some(50), |v| v.parse::<i32>().ok()).filter(|v| (1..=250).contains(v)) else { return error("InvalidRequest", 400); };
     let Some(since) = p.get("since").map_or(Some(0), |v| v.parse::<i64>().ok()).filter(|v| *v >= 0) else { return error("InvalidRequest", 400); };
-    let rows = env.d1("DB")?.prepare("SELECT label_json FROM atproto_label_events WHERE seq>?1 ORDER BY seq LIMIT ?2")
+    let rows = env.d1("DB")?.prepare("SELECT seq,label_json FROM atproto_label_events WHERE seq>CAST(?1 AS INTEGER) ORDER BY seq LIMIT ?2")
         .bind_refs([&D1Type::Text(&since.to_string()),&D1Type::Integer(limit)])?.all().await?.results::<Row>()?;
     let labels = rows.into_iter().map(|r| serde_json::from_str::<Value>(&r.label_json))
         .collect::<std::result::Result<Vec<_>,_>>().map_err(|e| worker::Error::RustError(e.to_string()))?;
