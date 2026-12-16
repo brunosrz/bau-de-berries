@@ -747,7 +747,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         let scope = env
             .d1("DB")?
             .prepare(
-                "SELECT scope FROM atproto_oauth_sessions WHERE access_hash = ?1 AND revoked = 0",
+                "SELECT coalesce(effective_scope,scope) AS scope FROM atproto_oauth_sessions WHERE access_hash = ?1 AND revoked = 0",
             )
             .bind_refs([&D1Type::Text(&hash)])?
             .first::<super::atproto_oauth_worker::ResourceGrant>(None)
@@ -1200,13 +1200,16 @@ pub(super) async fn import_repo(mut request: Request, env: &Env) -> Result<Respo
     let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
         return error("InvalidToken", 401);
     };
-    if actor.status != "active" { return error("Forbidden", 403); }
+    if actor.status != "active" {
+        return error("Forbidden", 403);
+    }
     if token.starts_with("bdbat_") {
         let hash = super::hash_token(&token);
-        let grant = env.d1("DB")?.prepare("SELECT scope FROM atproto_oauth_sessions WHERE access_hash=?1 AND revoked=0 AND access_expires_at>?2")
+        let grant = env.d1("DB")?.prepare("SELECT coalesce(effective_scope,scope) AS scope FROM atproto_oauth_sessions WHERE access_hash=?1 AND revoked=0 AND access_expires_at>?2")
             .bind_refs([&D1Type::Text(&hash), &D1Type::Integer(super::unix_timestamp() as i32)])?
             .first::<super::atproto_oauth_worker::ResourceGrant>(None).await?;
-        if !grant.is_some_and(|g| crate::atproto_oauth::permits_account(&g.scope, "repo", "manage")) {
+        if !grant.is_some_and(|g| crate::atproto_oauth::permits_account(&g.scope, "repo", "manage"))
+        {
             return error("InsufficientScope", 403);
         }
     } else if actor.privileged != 1 || actor.app_password_id.is_some() {

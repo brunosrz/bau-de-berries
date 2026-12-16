@@ -79,13 +79,17 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     else {
         return error(origin.as_deref(), "AuthenticationRequired", 401);
     };
-    if session.status != "active" { return error(origin.as_deref(), "Forbidden", 403); }
+    if session.status != "active" {
+        return error(origin.as_deref(), "Forbidden", 403);
+    }
     if token.starts_with("bdbat_") {
         let hash = super::hash_token(&token);
-        let grant = env.d1("DB")?.prepare("SELECT scope FROM atproto_oauth_sessions WHERE access_hash=?1 AND revoked=0 AND access_expires_at>?2")
+        let grant = env.d1("DB")?.prepare("SELECT coalesce(effective_scope,scope) AS scope FROM atproto_oauth_sessions WHERE access_hash=?1 AND revoked=0 AND access_expires_at>?2")
             .bind_refs([&D1Type::Text(&hash), &D1Type::Integer(super::unix_timestamp() as i32)])?
             .first::<super::atproto_oauth_worker::ResourceGrant>(None).await?;
-        if !grant.is_some_and(|g| crate::atproto_oauth::permits_account(&g.scope, "email", "manage")) {
+        if !grant
+            .is_some_and(|g| crate::atproto_oauth::permits_account(&g.scope, "email", "manage"))
+        {
             return error(origin.as_deref(), "InsufficientScope", 403);
         }
     } else if session.privileged != 1 || session.app_password_id.is_some() {

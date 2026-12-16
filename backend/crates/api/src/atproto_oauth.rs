@@ -269,8 +269,12 @@ pub fn verify_client_assertion(
 }
 
 pub fn verify_client_jwt(
-    assertion: &str, jwks: &serde_json::Value, client_id: &str, issuer: &str,
-    now: i64, typ: Option<&str>,
+    assertion: &str,
+    jwks: &serde_json::Value,
+    client_id: &str,
+    issuer: &str,
+    now: i64,
+    typ: Option<&str>,
 ) -> Option<(String, String)> {
     use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
     if assertion.len() > 8192 {
@@ -285,7 +289,8 @@ pub fn verify_client_jwt(
     let claims: serde_json::Value =
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[1]).ok()?).ok()?;
     let kid = header["kid"].as_str();
-    if (typ.is_none() && kid.is_none()) || typ.is_some_and(|t| header["typ"] != t)
+    if (typ.is_none() && kid.is_none())
+        || typ.is_some_and(|t| header["typ"] != t)
         || header["alg"] != "ES256"
         || header.get("jwk").is_some()
         || header.get("crit").is_some()
@@ -308,10 +313,13 @@ pub fn verify_client_jwt(
         return None;
     }
     let keys = jwks["keys"].as_array()?;
-    let matching: Vec<_> = keys.iter().filter(|key| match kid {
-        Some(id) => key["kid"] == id,
-        None => keys.len() == 1,
-    }).collect();
+    let matching: Vec<_> = keys
+        .iter()
+        .filter(|key| match kid {
+            Some(id) => key["kid"] == id,
+            None => keys.len() == 1,
+        })
+        .collect();
     if matching.len() != 1 {
         return None;
     }
@@ -398,7 +406,9 @@ pub fn account_permission(scope: &str) -> Option<(&str, &str)> {
     let attr = resource.strip_prefix("account:")?;
     let mut action = None;
     for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
-        if key != "action" || action.is_some() { return None; }
+        if key != "action" || action.is_some() {
+            return None;
+        }
         action = Some(value.into_owned());
     }
     match (attr, action.as_deref().unwrap_or("read")) {
@@ -411,8 +421,11 @@ pub fn account_permission(scope: &str) -> Option<(&str, &str)> {
 }
 
 pub fn permits_account(scope: &str, attr: &str, action: &str) -> bool {
-    scope.split_whitespace().any(|s| account_permission(s).is_some_and(|(a, granted)|
-        a == attr && (granted == action || granted == "manage" && action == "read")))
+    scope.split_whitespace().any(|s| {
+        account_permission(s).is_some_and(|(a, granted)| {
+            a == attr && (granted == action || granted == "manage" && action == "read")
+        })
+    })
 }
 
 /// Parse a blob permission without accepting unknown parameters.
@@ -425,24 +438,420 @@ pub fn blob_permission(scope: &str) -> Option<Vec<String>> {
         return None;
     }
     for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
-        if key != "accept" { return None; }
+        if key != "accept" {
+            return None;
+        }
         accepts.push(value.into_owned());
     }
-    if accepts.is_empty() || accepts.len() > 32 || accepts.iter().any(|mime| {
-        let Some((kind, subtype)) = mime.split_once('/') else { return true; };
-        let token = |s: &str| !s.is_empty() && s.bytes().all(|c|
-            c.is_ascii_lowercase() || c.is_ascii_digit() || b"!#$&^_.+-".contains(&c));
-        !(mime == "*/*" || (token(kind) && (subtype == "*" || token(subtype))))
-    }) { return None; }
+    if accepts.is_empty()
+        || accepts.len() > 32
+        || accepts.iter().any(|mime| {
+            let Some((kind, subtype)) = mime.split_once('/') else {
+                return true;
+            };
+            let token = |s: &str| {
+                !s.is_empty()
+                    && s.bytes().all(|c| {
+                        c.is_ascii_lowercase() || c.is_ascii_digit() || b"!#$&^_.+-".contains(&c)
+                    })
+            };
+            !(mime == "*/*" || (token(kind) && (subtype == "*" || token(subtype))))
+        })
+    {
+        return None;
+    }
     Some(accepts)
 }
 
 pub fn permits_blob(scope: &str, mime: &str) -> bool {
-    scope.split_whitespace().any(|permission| permission == "transition:generic" ||
-        blob_permission(permission).is_some_and(|types| types.iter().any(|pattern|
-            pattern == "*/*" || pattern == mime ||
-            pattern.strip_suffix("/*").is_some_and(|kind|
-                mime.split_once('/').is_some_and(|(actual, _)| actual == kind)))))
+    scope.split_whitespace().any(|permission| {
+        permission == "transition:generic"
+            || blob_permission(permission).is_some_and(|types| {
+                types.iter().any(|pattern| {
+                    pattern == "*/*"
+                        || pattern == mime
+                        || pattern.strip_suffix("/*").is_some_and(|kind| {
+                            mime.split_once('/')
+                                .is_some_and(|(actual, _)| actual == kind)
+                        })
+                })
+            })
+    })
+}
+
+/// Parse an include scope and its optional inherited RPC audience.
+pub fn include_scope(scope: &str) -> Option<(&str, Option<String>)> {
+    let (resource, query) = scope.split_once('?').unwrap_or((scope, ""));
+    let nsid = resource.strip_prefix("include:")?;
+    if !crate::atproto_data::valid_nsid(nsid) {
+        return None;
+    }
+    let mut audience = None;
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        if key != "aud"
+            || audience.is_some()
+            || !value.starts_with("did:")
+            || !value.contains('#')
+            || value.len() > 2048
+        {
+            return None;
+        }
+        audience = Some(value.into_owned());
+    }
+    Some((nsid, audience))
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpacePermission {
+    pub space_type: String,
+    pub authority: String,
+    pub skey: String,
+    pub collections: Vec<String>,
+    pub actions: Vec<String>,
+    pub manage: Vec<String>,
+}
+
+pub fn space_permission(scope: &str) -> Option<SpacePermission> {
+    let (resource, query) = scope.split_once('?').unwrap_or((scope, ""));
+    let mut types = Vec::new();
+    if let Some(t) = resource.strip_prefix("space:") {
+        types.push(t.to_owned());
+    } else if resource != "space" {
+        return None;
+    }
+    let mut authority = None;
+    let mut skey = None;
+    let mut collections = Vec::new();
+    let mut actions = Vec::new();
+    let mut manage = Vec::new();
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        match key.as_ref() {
+            "spaceType" if resource == "space" => types.push(value.into_owned()),
+            "authority" if authority.is_none() => authority = Some(value.into_owned()),
+            "skey" if skey.is_none() => skey = Some(value.into_owned()),
+            "collection" => collections.push(value.into_owned()),
+            "action" => actions.push(value.into_owned()),
+            "manage" => manage.push(value.into_owned()),
+            _ => return None,
+        }
+    }
+    if types.len() != 1
+        || !(types[0] == "*" || crate::atproto_data::valid_nsid(&types[0]))
+        || collections.len() > 128
+        || actions.len() > 5
+        || manage.len() > 3
+        || collections
+            .iter()
+            .any(|c| c != "*" && !crate::atproto_data::valid_nsid(c))
+        || actions.iter().any(|a| {
+            !matches!(
+                a.as_str(),
+                "read" | "read_self" | "create" | "update" | "delete"
+            )
+        })
+        || manage
+            .iter()
+            .any(|a| !matches!(a.as_str(), "create" | "update" | "delete"))
+    {
+        return None;
+    }
+    let authority = authority.unwrap_or_else(|| "self".into());
+    let skey = skey.unwrap_or_else(|| "*".into());
+    if !(matches!(authority.as_str(), "self" | "*")
+        || crate::atproto_data::document_url(&authority).is_some())
+        || !(skey == "*"
+            || crate::atproto_data::valid_rkey(&skey) && !matches!(skey.as_str(), "." | ".."))
+    {
+        return None;
+    }
+    Some(SpacePermission {
+        space_type: types.remove(0),
+        authority,
+        skey,
+        collections,
+        actions,
+        manage,
+    })
+}
+
+/// Check one operation against one complete grant, without combining constraints
+/// from unrelated grants. An absent collection list requires the declared type collections.
+pub fn permits_space(
+    scope: &str,
+    kind: &str,
+    authority: &str,
+    actor: &str,
+    key: &str,
+    action: &str,
+    collection: Option<&str>,
+    declared: &[String],
+    management: bool,
+) -> bool {
+    scope.split_whitespace().any(|s| {
+        space_permission(s).is_some_and(|p| {
+            (p.space_type == "*" || p.space_type == kind)
+                && (p.authority == "*"
+                    || p.authority == authority
+                    || p.authority == "self" && authority == actor)
+                && (p.skey == "*" || p.skey == key)
+                && if management {
+                    p.manage.iter().any(|a| a == action)
+                } else {
+                    let action_ok = p.actions.is_empty()
+                        || p.actions
+                            .iter()
+                            .any(|a| a == action || a == "read" && action == "read_self");
+                    let collection_ok = collection.is_none_or(|c| {
+                        let allowed = if p.collections.is_empty() {
+                            declared
+                        } else {
+                            &p.collections
+                        };
+                        allowed.iter().any(|v| v == "*" || v == c)
+                    });
+                    action_ok && collection_ok
+                }
+        })
+    })
+}
+
+/// A listing must be covered in its entirety by a grant, including its filters.
+pub fn permits_space_listing(scope: &str, actor: &str, kind: Option<&str>, authority: Option<&str>) -> bool {
+    scope.split_whitespace().filter_map(space_permission).any(|p| {
+        let granted_authority = if p.authority == "self" { actor } else { &p.authority };
+        (p.space_type == "*" || kind.is_some_and(|k| k == p.space_type))
+            && (granted_authority == "*" || authority.is_some_and(|a| a == granted_authority))
+            && p.skey == "*"
+            && (p.actions.is_empty() || p.actions.iter().any(|a| matches!(a.as_str(), "read" | "read_self")))
+    })
+}
+
+/// Identity permissions cannot be bundled in permission sets.
+pub fn permits_identity(scope: &str, attribute: &str) -> bool {
+    scope.split_whitespace().any(|s| {
+        s == "transition:generic"
+            || s.split_once('?')
+                .map_or(
+                    s,
+                    |(resource, query)| {
+                        if query.is_empty() { resource } else { "" }
+                    },
+                )
+                .strip_prefix("identity:")
+                .is_some_and(|attr| attr == "*" || attr == attribute)
+    })
+}
+
+/// Parse an RPC permission, requiring a service audience.
+pub fn rpc_permission(scope: &str) -> Option<(Vec<String>, String)> {
+    let (resource, query) = scope.split_once('?').unwrap_or((scope, ""));
+    let mut methods = Vec::new();
+    if let Some(method) = resource.strip_prefix("rpc:") {
+        methods.push(method.to_owned());
+    } else if resource != "rpc" {
+        return None;
+    }
+    let mut audience = None;
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        match key.as_ref() {
+            "lxm" if resource == "rpc" => methods.push(value.into_owned()),
+            "aud" if audience.is_none() => audience = Some(value.into_owned()),
+            _ => return None,
+        }
+    }
+    let aud = audience?;
+    if methods.is_empty()
+        || methods.len() > 64
+        || methods
+            .iter()
+            .any(|m| m != "*" && !crate::atproto_data::valid_nsid(m))
+        || !(aud == "*" || aud.starts_with("did:") && aud.contains('#') && aud.len() <= 2048)
+        || aud == "*" && methods.iter().any(|m| m == "*")
+    {
+        return None;
+    }
+    Some((methods, aud))
+}
+
+pub fn permits_rpc(scope: &str, method: &str, audience: &str) -> bool {
+    scope.split_whitespace().any(|s| {
+        s == "transition:generic"
+            || rpc_permission(s).is_some_and(|(methods, aud)| {
+                (aud == "*" || aud == audience) && methods.iter().any(|m| m == "*" || m == method)
+            })
+    })
+}
+
+/// Compile only fully understood permissions within the publisher's NSID namespace.
+pub fn permission_set_scopes(
+    nsid: &str,
+    schema: &serde_json::Value,
+    inherited_aud: Option<&str>,
+) -> Option<Vec<String>> {
+    if schema["id"] != nsid
+        || schema["lexicon"] != 1
+        || schema["defs"]["main"]["type"] != "permission-set"
+    {
+        return None;
+    }
+    let namespace = nsid.rsplit_once('.')?.0;
+    let permissions = schema["defs"]["main"]["permissions"].as_array()?;
+    if permissions.len() > 1024 {
+        return None;
+    }
+    let mut scopes = Vec::new();
+    for permission in permissions {
+        let Some(obj) = permission.as_object() else {
+            continue;
+        };
+        if permission["type"] == "permission" && permission["resource"] == "space" {
+            if obj.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "type"
+                        | "resource"
+                        | "spaceType"
+                        | "authority"
+                        | "skey"
+                        | "collection"
+                        | "action"
+                        | "manage"
+                )
+            }) {
+                continue;
+            }
+            let Some(kind) = permission["spaceType"].as_str().filter(|v| {
+                crate::atproto_data::valid_nsid(v)
+                    && v.strip_prefix(namespace)
+                        .is_some_and(|tail| tail.starts_with('.'))
+            }) else {
+                continue;
+            };
+            let mut scope = format!("space:{kind}");
+            let mut pairs = url::form_urlencoded::Serializer::new(String::new());
+            let mut valid = true;
+            for key in ["authority", "skey", "collection", "action", "manage"] {
+                if let Some(value) = permission.get(key) {
+                    if key == "authority" || key == "skey" {
+                        if let Some(v) = value.as_str() {
+                            pairs.append_pair(key, v);
+                        } else {
+                            valid = false;
+                        }
+                    } else if let Some(values) = value.as_array().filter(|v| !v.is_empty()) {
+                        for v in values {
+                            if let Some(v) = v.as_str().filter(|v| *v != "*") {
+                                pairs.append_pair(key, v);
+                            } else {
+                                valid = false;
+                            }
+                        }
+                    } else {
+                        valid = false;
+                    }
+                }
+            }
+            let query = pairs.finish();
+            if !query.is_empty() {
+                scope.push('?');
+                scope.push_str(&query);
+            }
+            if valid && space_permission(&scope).is_some() {
+                scopes.push(scope);
+            }
+            continue;
+        }
+        if permission["type"] == "permission" && permission["resource"] == "rpc" {
+            if obj.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "type" | "resource" | "lxm" | "aud" | "inheritAud"
+                )
+            }) {
+                continue;
+            }
+            let audience = if permission["inheritAud"] == true && permission.get("aud").is_none() {
+                inherited_aud
+            } else if permission.get("inheritAud").is_none_or(|v| v == false)
+                && permission["aud"] == "*"
+            {
+                Some("*")
+            } else {
+                None
+            };
+            let Some(audience) = audience else {
+                continue;
+            };
+            let Some(methods) = permission["lxm"].as_array().filter(|v| !v.is_empty()) else {
+                continue;
+            };
+            if methods.iter().any(|v| {
+                !v.as_str().is_some_and(|m| {
+                    crate::atproto_data::valid_nsid(m)
+                        && m.strip_prefix(namespace)
+                            .is_some_and(|tail| tail.starts_with('.'))
+                })
+            }) {
+                continue;
+            }
+            for method in methods.iter().filter_map(|v| v.as_str()) {
+                let query = url::form_urlencoded::Serializer::new(String::new())
+                    .append_pair("aud", audience)
+                    .finish();
+                scopes.push(format!("rpc:{method}?{query}"));
+            }
+            continue;
+        }
+        if permission["type"] != "permission"
+            || permission["resource"] != "repo"
+            || obj
+                .keys()
+                .any(|k| !matches!(k.as_str(), "type" | "resource" | "collection" | "action"))
+        {
+            continue;
+        }
+        let Some(collections) = permission["collection"]
+            .as_array()
+            .filter(|v| !v.is_empty())
+        else {
+            continue;
+        };
+        let actions = match permission.get("action") {
+            None => Vec::new(),
+            Some(v) => {
+                let Some(values) = v.as_array() else {
+                    continue;
+                };
+                if values.is_empty()
+                    || values
+                        .iter()
+                        .any(|v| !matches!(v.as_str(), Some("create" | "update" | "delete")))
+                {
+                    continue;
+                }
+                values.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>()
+            }
+        };
+        if collections.iter().any(|v| {
+            !v.as_str().is_some_and(|s| {
+                crate::atproto_data::valid_nsid(s)
+                    && s.strip_prefix(namespace)
+                        .is_some_and(|tail| tail.starts_with('.'))
+            })
+        }) {
+            continue;
+        }
+        for collection in collections.iter().filter_map(|v| v.as_str()) {
+            let mut scope = format!("repo:{collection}");
+            for action in &actions {
+                scope.push(if scope.contains('?') { '&' } else { '?' });
+                scope.push_str("action=");
+                scope.push_str(action);
+            }
+            scopes.push(scope);
+        }
+    }
+    Some(scopes)
 }
 
 fn supported_scope(scope: &str) -> bool {
@@ -453,7 +862,13 @@ fn supported_scope(scope: &str) -> bool {
             | "transition:email"
             | "transition:chat.bsky"
             | "account:email"
-    ) || repo_permission(scope).is_some() || blob_permission(scope).is_some() || account_permission(scope).is_some()
+    ) || repo_permission(scope).is_some()
+        || blob_permission(scope).is_some()
+        || account_permission(scope).is_some()
+        || include_scope(scope).is_some()
+        || rpc_permission(scope).is_some()
+        || matches!(scope, "identity:handle" | "identity:*")
+        || space_permission(scope).is_some()
 }
 
 #[cfg(test)]
@@ -461,11 +876,156 @@ mod permission_tests {
     use super::*;
 
     #[test]
+    fn space_listing_requires_coverage_of_filters() {
+        assert!(!permits_space_listing("space:app.example.forum", "did:plc:alice", None, None));
+        assert!(permits_space_listing("space:app.example.forum", "did:plc:alice", Some("app.example.forum"), Some("did:plc:alice")));
+        assert!(permits_space_listing("space:*?authority=*&action=read_self", "did:plc:alice", None, None));
+        assert!(!permits_space_listing("space:*?authority=*&skey=one", "did:plc:alice", None, None));
+    }
+
+    #[test]
+    fn space_grants_keep_authority_key_action_and_collection_together() {
+        let scope = "space:app.example.forum?authority=*&skey=one&collection=app.example.post&action=create&manage=update";
+        assert!(permits_space(
+            scope,
+            "app.example.forum",
+            "did:plc:a",
+            "did:plc:b",
+            "one",
+            "create",
+            Some("app.example.post"),
+            &[],
+            false
+        ));
+        assert!(!permits_space(
+            scope,
+            "app.example.forum",
+            "did:plc:a",
+            "did:plc:b",
+            "two",
+            "create",
+            Some("app.example.post"),
+            &[],
+            false
+        ));
+        assert!(!permits_space(
+            scope,
+            "app.example.forum",
+            "did:plc:a",
+            "did:plc:b",
+            "one",
+            "delete",
+            Some("app.example.post"),
+            &[],
+            false
+        ));
+        assert!(permits_space(
+            scope,
+            "app.example.forum",
+            "did:plc:a",
+            "did:plc:b",
+            "one",
+            "update",
+            None,
+            &[],
+            true
+        ));
+        assert!(!permits_space(
+            "space:app.example.forum",
+            "app.example.forum",
+            "did:plc:a",
+            "did:plc:b",
+            "one",
+            "read",
+            None,
+            &[],
+            false
+        ));
+        assert!(space_permission("space:app.example.*").is_none());
+    }
+
+    #[test]
+    fn identity_permissions_are_explicit() {
+        assert!(permits_identity("atproto identity:handle", "handle"));
+        assert!(permits_identity("atproto identity:*", "handle"));
+        assert!(!permits_identity("atproto repo:*", "handle"));
+        assert!(!permits_identity("identity:handle?action=manage", "handle"));
+        assert!(!supported_scope("identity:unknown"));
+    }
+
+    #[test]
+    fn rpc_permissions_bind_method_and_audience() {
+        let scope = "rpc:app.example.getFeed?aud=did:web:api.example%23appview";
+        assert!(permits_rpc(
+            scope,
+            "app.example.getFeed",
+            "did:web:api.example#appview"
+        ));
+        assert!(!permits_rpc(
+            scope,
+            "app.example.getFeed",
+            "did:web:other.example#appview"
+        ));
+        assert!(!permits_rpc(
+            scope,
+            "app.example.delete",
+            "did:web:api.example#appview"
+        ));
+        assert!(rpc_permission("rpc:*?aud=*").is_none());
+        let schema = serde_json::json!({"lexicon":1,"id":"app.example.authFull","defs":{"main":{
+          "type":"permission-set","permissions":[{"type":"permission","resource":"rpc",
+          "inheritAud":true,"lxm":["app.example.getFeed"]}]}}});
+        assert!(
+            permission_set_scopes("app.example.authFull", &schema, None)
+                .unwrap()
+                .is_empty()
+        );
+        let scopes = permission_set_scopes(
+            "app.example.authFull",
+            &schema,
+            Some("did:web:api.example#appview"),
+        )
+        .unwrap();
+        assert!(permits_rpc(
+            &scopes[0],
+            "app.example.getFeed",
+            "did:web:api.example#appview"
+        ));
+    }
+
+    #[test]
+    fn permission_sets_cannot_grant_outside_their_namespace() {
+        let schema = serde_json::json!({"lexicon":1,"id":"app.example.authFull","defs":{"main":{
+        "type":"permission-set","permissions":[
+            {"type":"permission","resource":"repo","collection":["app.example.post"],"action":["create"]},
+            {"type":"permission","resource":"repo","collection":["app.other.post"]},
+            {"type":"permission","resource":"repo","collection":["*"]},
+            {"type":"permission","resource":"repo","collection":["app.example.like"],"unknown":true}
+        ]}}});
+        let scopes = permission_set_scopes("app.example.authFull", &schema, None).unwrap();
+        assert_eq!(scopes, vec!["repo:app.example.post?action=create"]);
+        assert!(permits_record(&scopes[0], "app.example.post", "create"));
+        assert!(!permits_record(&scopes[0], "app.example.post", "delete"));
+        assert!(include_scope("include:app.example.authFull?unknown=x").is_none());
+        assert!(
+            include_scope("include:app.example.authFull?aud=did:web:api.example%23svc").is_some()
+        );
+    }
+
+    #[test]
     fn account_management_is_distinct_from_record_writes() {
-        assert!(permits_account("atproto account:repo?action=manage", "repo", "manage"));
+        assert!(permits_account(
+            "atproto account:repo?action=manage",
+            "repo",
+            "manage"
+        ));
         assert!(!permits_account("account:repo", "repo", "manage"));
         assert!(!permits_account("repo:*", "repo", "manage"));
-        assert!(permits_account("account:email?action=manage", "email", "read"));
+        assert!(permits_account(
+            "account:email?action=manage",
+            "email",
+            "read"
+        ));
         assert!(account_permission("account:repo?action=manage&extra=1").is_none());
     }
 
@@ -473,7 +1033,10 @@ mod permission_tests {
     fn blob_scopes_are_mime_limited_and_fail_closed() {
         assert!(permits_blob("atproto blob:image/*", "image/png"));
         assert!(!permits_blob("atproto blob:image/*", "video/mp4"));
-        assert!(permits_blob("blob?accept=image%2Fpng&accept=video%2Fmp4", "video/mp4"));
+        assert!(permits_blob(
+            "blob?accept=image%2Fpng&accept=video%2Fmp4",
+            "video/mp4"
+        ));
         assert!(!permits_blob("blob:*/*?unknown=yes", "image/png"));
         assert!(blob_permission("blob:*/png").is_none());
         assert!(blob_permission("blob:image/png?unknown=yes").is_none());
@@ -522,14 +1085,31 @@ mod client_attestation_tests {
         let jwks = serde_json::json!({"keys":[{"kty":"EC","crv":"P-256",
             "x":URL_SAFE_NO_PAD.encode(point.x().unwrap()),
             "y":URL_SAFE_NO_PAD.encode(point.y().unwrap())}]});
-        let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256","typ":"atproto-client-attestation+jwt"}"#);
+        let header =
+            URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256","typ":"atproto-client-attestation+jwt"}"#);
         let payload = URL_SAFE_NO_PAD.encode(br#"{"iss":"https://app.example/client","sub":"https://app.example/client","aud":"did:web:example.com#atproto_pds","iat":100,"exp":160,"jti":"unique"}"#);
         let input = format!("{header}.{payload}");
         let sig: p256::ecdsa::Signature = key.sign(input.as_bytes());
         let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()));
-        let check = |aud, typ| verify_client_jwt(&token, &jwks, "https://app.example/client", aud, 120, Some(typ)).is_some();
-        assert!(check("did:web:example.com#atproto_pds", "atproto-client-attestation+jwt"));
-        assert!(!check("did:web:other#atproto_pds", "atproto-client-attestation+jwt"));
+        let check = |aud, typ| {
+            verify_client_jwt(
+                &token,
+                &jwks,
+                "https://app.example/client",
+                aud,
+                120,
+                Some(typ),
+            )
+            .is_some()
+        };
+        assert!(check(
+            "did:web:example.com#atproto_pds",
+            "atproto-client-attestation+jwt"
+        ));
+        assert!(!check(
+            "did:web:other#atproto_pds",
+            "atproto-client-attestation+jwt"
+        ));
         assert!(!check("did:web:example.com#atproto_pds", "JWT"));
     }
 }

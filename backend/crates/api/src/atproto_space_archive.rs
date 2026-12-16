@@ -19,7 +19,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, import: bool) -> Result<
     if !super::is_local(env) && !super::rate_limit_allowed(&req, env).await { return fail("RateLimitExceeded", 429); }
     let Some(token) = super::bearer_token(&req)? else { return fail("AuthenticationRequired", 401); };
     let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await? else { return fail("InvalidToken", 401); };
-    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() { return fail("NotAuthorized", 403); }
+    if actor.status != "active" || (!token.starts_with("bdbat_") && (actor.privileged != 1 || actor.app_password_id.is_some())) { return fail("NotAuthorized", 403); }
     let db = env.d1("DB")?;
     if import {
         let bytes = req.bytes().await?;
@@ -29,6 +29,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, import: bool) -> Result<
         let Some(uri) = meta["space"].as_str() else { return fail("InvalidSpaceMeta", 400); };
         let Some((authority, kind, skey)) = super::atproto_spaces::parse_ref(uri) else { return fail("InvalidSpaceMeta", 400); };
         if authority != actor.atproto_did { return fail("NotAuthorized", 403); }
+        if !super::atproto_spaces::access(env, &token, &actor, uri, "create", None, true).await?
+            || !super::atproto_spaces::access(env, &token, &actor, uri, "update", None, true).await? {
+            return fail("NotAuthorized", 403);
+        }
         let Some((first, rest)) = pairs.split_first() else { return fail("InvalidSpaceMeta", 400); };
         if first.0 != "policy" { return fail("InvalidSpaceMeta", 400); }
         let policy = &first.1;
@@ -80,6 +84,9 @@ pub(super) async fn handle(mut req: Request, env: &Env, import: bool) -> Result<
     let Some(uri) = params.get("space") else { return fail("InvalidSpaceUri", 400); };
     let Some((authority, _, _)) = super::atproto_spaces::parse_ref(uri) else { return fail("InvalidSpaceUri", 400); };
     if authority != actor.atproto_did { return fail("NotAuthorized", 403); }
+    if !super::atproto_spaces::access(env, &token, &actor, uri, "read_self", None, false).await? {
+        return fail("NotAuthorized", 403);
+    }
     let Some(row) = db.prepare("SELECT policy_json FROM atproto_spaces WHERE uri=?1 AND authority_id=?2")
         .bind_refs([&D1Type::Text(uri),&D1Type::Text(&actor.account_id)])?.first::<Value>(None).await? else { return fail("SpaceNotFound", 400); };
     let policy: Value = serde_json::from_str(row["policy_json"].as_str().unwrap_or("null")).map_err(|e| worker::Error::RustError(e.to_string()))?;
@@ -164,10 +171,13 @@ pub(super) async fn get_repo(req: Request, env: &Env) -> Result<Response> {
     if req.method() != Method::Get { return fail("MethodNotAllowed", 405); }
     let Some(token) = super::bearer_token(&req)? else { return fail("AuthenticationRequired", 401); };
     let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await? else { return fail("InvalidToken", 401); };
-    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() { return fail("NotAuthorized", 403); }
+    if actor.status != "active" || (!token.starts_with("bdbat_") && (actor.privileged != 1 || actor.app_password_id.is_some())) { return fail("NotAuthorized", 403); }
     let p: std::collections::BTreeMap<_,_> = req.url()?.query_pairs().into_owned().collect();
     let Some(uri) = p.get("space") else { return fail("InvalidSpaceUri", 400); };
     if super::atproto_spaces::parse_ref(uri).is_none() || p.get("repo") != Some(&actor.atproto_did) { return fail("NotAuthorized", 403); }
+    if !super::atproto_spaces::access(env, &token, &actor, uri, "read_self", None, false).await? {
+        return fail("NotAuthorized", 403);
+    }
     repo_response(&req, env, uri, &actor.atproto_did, false).await
 }
 
@@ -178,7 +188,7 @@ pub(super) async fn import_repo(mut req: Request, env: &Env) -> Result<Response>
     if !super::is_local(env) && !super::rate_limit_allowed(&req, env).await { return fail("RateLimitExceeded", 429); }
     let Some(token) = super::bearer_token(&req)? else { return fail("AuthenticationRequired", 401); };
     let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await? else { return fail("InvalidToken", 401); };
-    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() { return fail("NotAuthorized", 403); }
+    if actor.status != "active" || (!token.starts_with("bdbat_") && (actor.privileged != 1 || actor.app_password_id.is_some())) { return fail("NotAuthorized", 403); }
     let bytes = req.bytes().await?;
     if bytes.len() > 16 * 1024 * 1024 { return fail("InvalidRepoFile", 413); }
     let Some((meta, pairs)) = read(&bytes) else { return fail("InvalidRepoFile", 400); };
@@ -186,6 +196,16 @@ pub(super) async fn import_repo(mut req: Request, env: &Env) -> Result<Response>
     if meta["repo"] != actor.atproto_did { return fail("RepoMismatch", 400); }
     let Some(uri) = meta["space"].as_str() else { return fail("InvalidRepoFile", 400); };
     let Some((authority, _, _)) = super::atproto_spaces::parse_ref(uri) else { return fail("InvalidRepoFile", 400); };
+    if token.starts_with("bdbat_") {
+        if !super::atproto_spaces::access(env, &token, &actor, uri, "read", None, false).await? {
+            return fail("NotAuthorized", 403);
+        }
+        for action in ["create", "update", "delete"] {
+            if !super::atproto_spaces::access(env, &token, &actor, uri, action, Some("__all__"), false).await? {
+                return fail("NotAuthorized", 403);
+            }
+        }
+    }
     if !meta["rev"].as_str().is_some_and(valid_tid) { return fail("InvalidRepoFile", 400); }
     let db = env.d1("DB")?;
     let Some(space) = db.prepare("SELECT policy_json,policy_type,revision FROM atproto_spaces WHERE uri=?1")
@@ -290,9 +310,12 @@ pub(super) async fn get_blob(req: Request, env: &Env, list: bool) -> Result<Resp
     if req.method() != Method::Get { return fail("MethodNotAllowed", 405); }
     let Some(token) = super::bearer_token(&req)? else { return fail("AuthenticationRequired", 401); };
     let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await? else { return fail("InvalidToken", 401); };
-    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() { return fail("NotAuthorized", 403); }
+    if actor.status != "active" || (!token.starts_with("bdbat_") && (actor.privileged != 1 || actor.app_password_id.is_some())) { return fail("NotAuthorized", 403); }
     let p: std::collections::BTreeMap<_,_> = req.url()?.query_pairs().into_owned().collect();
     let Some(uri) = p.get("space") else { return fail("InvalidSpaceUri", 400); };
     if super::atproto_spaces::parse_ref(uri).is_none() || p.get("repo") != Some(&actor.atproto_did) { return fail("NotAuthorized", 403); }
+    if !super::atproto_spaces::access(env, &token, &actor, uri, "read_self", None, false).await? {
+        return fail("NotAuthorized", 403);
+    }
     blob_query(&req, env, uri, &actor.atproto_did, list).await
 }
