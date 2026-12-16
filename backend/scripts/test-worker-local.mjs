@@ -3,6 +3,8 @@ import {
   createHash,
   createHmac,
   createPublicKey,
+  createPrivateKey,
+  createECDH,
   ECDH,
   verify,
   generateKeyPairSync,
@@ -5770,6 +5772,16 @@ ${workerOutput}`,
   const unauthorizedSpace = await xrpcRequest('/xrpc/com.atproto.space.getSpace?' + new URLSearchParams({ space: spaceUri }), { token: memberCredentialSession.body.accessJwt });
   const memberAdded = await xrpcRequest('/xrpc/com.atproto.memberspace.putMembers', { method: 'POST', token: adminToken,
     payload: { space: spaceUri, members: [{ did: memberCredentialSession.body.did, read: true, write: true }] } });
+  const syncRequest = (payload) => xrpcRequest('/xrpc/com.atproto.space.authorizeSpaceSync', { method: 'POST', payload });
+  const syncKey = 'did:key:zDnaepsL7AXenJkVYdkh5KuKsSU7Ykh7kyXaLLU7auN9FWSiZ';
+  const syncDenied = await syncRequest({ space: spaceUri, credentialKey: syncKey });
+  const syncAllowed = await syncRequest({ space: spaceUri, credentialKey: syncKey, delegationToken: delegation.body.token });
+  const syncReplay = await syncRequest({ space: spaceUri, credentialKey: syncKey, delegationToken: delegation.body.token });
+  const syncParts = syncAllowed.body.credential?.split('.');
+  const syncClaims = syncParts && JSON.parse(Buffer.from(syncParts[1], 'base64url'));
+  if (syncDenied.body.error !== 'SpaceNotFound' || syncClaims?.cnf?.kid !== syncKey || syncClaims?.sub !== spaceUri ||
+      syncClaims?.iss !== adminProtocolSession.body.did || syncReplay.body.error !== 'InvalidDelegationToken')
+    throw new Error('Space sync authorization failed: ' + JSON.stringify([syncDenied.body, syncAllowed.body, syncReplay.body]));
   const publishedSpacePolicy = await xrpcRequest('/xrpc/com.atproto.space.getRecord?' + new URLSearchParams({
     space: spaceUri, repo: adminProtocolSession.body.did, collection: 'com.atproto.space.policy', rkey: 'self',
   }), { token: adminToken });
@@ -5786,6 +5798,29 @@ ${workerOutput}`,
   const duplicateSpaceRecord = await spaceCall('createRecord', spaceRecordInput, memberCredentialSession.body.accessJwt);
   const spaceRecordQuery = new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo, collection: spaceRecordInput.collection, rkey: spaceRecordInput.rkey });
   const recordRead = await xrpcRequest('/xrpc/com.atproto.space.getRecord?' + spaceRecordQuery, { token: memberCredentialSession.body.accessJwt });
+  {
+  const proofKey = createECDH('prime256v1');
+  const privateScalar = Buffer.alloc(32); privateScalar[31] = 1;
+  proofKey.setPrivateKey(privateScalar);
+  const point = proofKey.getPublicKey();
+  const proofSigner = createPrivateKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256',
+    d: privateScalar.toString('base64url'), x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url') } });
+  const authorization = 'Atproto-Space-Credential ' + syncAllowed.body.credential;
+  const audience = spaceRecordInput.repo;
+  const signatureParams = '("authorization" "atproto-space-audience");tag="atproto-space-credential"';
+  const signatureBase = `"authorization": ${authorization}\n"atproto-space-audience": ${audience}\n"@signature-params": ${signatureParams}`;
+  const proof = sign('sha256', Buffer.from(signatureBase), { key: proofSigner, dsaEncoding: 'ieee-p1363' }).toString('base64');
+  const proofHeaders = { Authorization: authorization, 'Atproto-Space-Audience': audience,
+    'Signature-Input': 'sig=' + signatureParams, Signature: 'sig=:' + proof + ':',
+    'Accept-Signature': `mac=("atproto-space-record";sf);keyid="${syncKey}";tag="atproto-space-record"` };
+  const credentialReadUrl = baseUrl + '/xrpc/com.atproto.space.getRecord?' + spaceRecordQuery;
+  const credentialRead = await fetch(credentialReadUrl, { headers: proofHeaders });
+  const credentialBody = await credentialRead.json();
+  const badProof = await fetch(credentialReadUrl, { headers: { ...proofHeaders, Signature: 'sig=:AAAA:' } });
+  if (credentialRead.status !== 200 || credentialBody.cid !== recordCreated.body.cid ||
+      !credentialRead.headers.get('Signature') || !credentialRead.headers.get('Atproto-Space-Record') || badProof.status !== 401)
+    throw new Error('Credential read failed: ' + JSON.stringify([credentialBody, badProof.status]));
+  }
   const recordUpdated = await spaceCall('putRecord', { ...spaceRecordInput, record: { ...spaceRecordInput.record, text: 'updated' } }, memberCredentialSession.body.accessJwt);
   const recordList = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
   const recordDeleted = await spaceCall('deleteRecord', spaceRecordInput, memberCredentialSession.body.accessJwt);

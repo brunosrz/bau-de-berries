@@ -47,6 +47,12 @@ fn build_provision(
         "atproto".into(),
         format!("did:key:{}", repository_public_key_multibase(&key)),
     );
+    let kem = crate::atproto_space_kem::derive_kem_key(repo_master, &did)
+        .ok_or("could not derive space KEM key")?;
+    update.verification_methods.insert(
+        "atproto_kem".into(),
+        crate::atproto_space_kem::public_did(&kem.public_key()),
+    );
     let update = plc::sign_operation(update, rotation_key).map_err(|e| e.to_string())?;
     plc::verify_chain(&did, &[genesis.clone(), update.clone()]).map_err(|e| e.to_string())?;
     Ok(Provision {

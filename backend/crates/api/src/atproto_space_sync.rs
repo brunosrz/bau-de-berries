@@ -1,0 +1,364 @@
+//! Space synchronization authorization and credential issuance.
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use worker::{D1Type, Env, Method, Request, Response, Result};
+
+#[derive(Deserialize)]
+struct Space {
+    policy_json: String,
+    policy_type: String,
+    revision: String,
+    authority_id: String,
+}
+
+pub(super) async fn authorize(mut req: Request, env: &Env) -> Result<Response> {
+    let origin = req.headers().get("Origin")?;
+    let o = origin.as_deref();
+    let reply = |v: Value, status| {
+        let mut r = super::api_cors_response(Response::from_json(&v)?.with_status(status), o)?;
+        r.headers_mut().set("Cache-Control", "private, no-store")?;
+        Ok(r)
+    };
+    let fail = |e: &str, status| reply(json!({"error":e}), status);
+    if !super::request_origin_allowed(o, env) {
+        return fail("OriginNotAllowed", 403);
+    }
+    if req.method() == Method::Options {
+        return super::api_preflight(o, "POST, OPTIONS");
+    }
+    if req.method() != Method::Post {
+        return fail("MethodNotAllowed", 405);
+    }
+    if !super::is_local(env) && !super::rate_limit_allowed(&req, env).await {
+        return fail("RateLimitExceeded", 429);
+    }
+    let bytes = req.bytes().await?;
+    if bytes.len() > 16384 {
+        return fail("InvalidRequest", 413);
+    }
+    let Ok(p) = serde_json::from_slice::<Value>(&bytes) else {
+        return fail("InvalidRequest", 400);
+    };
+    let Some(uri) = p["space"].as_str() else {
+        return fail("InvalidSpaceUri", 400);
+    };
+    let Some((authority, _, _)) = super::atproto_spaces::parse_ref(uri) else {
+        return fail("InvalidSpaceUri", 400);
+    };
+    let Some(key_id) = p["credentialKey"]
+        .as_str()
+        .filter(|k| crate::atproto_space_kem::parse_did(k).is_some())
+    else {
+        return fail("InvalidRequest", 400);
+    };
+    // Do not silently ignore attestations or unconfirmed callback registrations.
+    if !p["clientAttestation"].is_null() {
+        return fail("InvalidClientAttestation", 400);
+    }
+    if !p["notify"].is_null() {
+        return fail("RegistrationNotConfirmed", 400);
+    }
+    let db = env.d1("DB")?;
+    let account = db
+        .prepare("SELECT id,status FROM forum_accounts WHERE atproto_did=?1")
+        .bind_refs([&D1Type::Text(authority)])?
+        .first::<Value>(None)
+        .await?;
+    let Some(account) = account else {
+        return fail("SpaceNotFound", 400);
+    };
+    if account["status"] != "active" {
+        return fail("RepoDeactivated", 400);
+    }
+    let space = db
+        .prepare(
+            "SELECT policy_json,policy_type,revision,authority_id FROM atproto_spaces WHERE uri=?1",
+        )
+        .bind_refs([&D1Type::Text(uri)])?
+        .first::<Space>(None)
+        .await?;
+    let Some(space) = space else {
+        return fail("SpaceNotFound", 400);
+    };
+    let policy: Value = serde_json::from_str(&space.policy_json)
+        .map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let now = super::unix_timestamp();
+    let mut delegation = None;
+    if let Some(token) = p.get("delegationToken").filter(|v| !v.is_null()) {
+        let Some(token) = token.as_str() else {
+            return fail("InvalidDelegationToken", 400);
+        };
+        // The unverified issuer is used only to locate a local key.
+        let issuer = token
+            .split('.')
+            .nth(1)
+            .and_then(|v| URL_SAFE_NO_PAD.decode(v).ok())
+            .and_then(|v| serde_json::from_slice::<Value>(&v).ok())
+            .and_then(|v| v["iss"].as_str().map(str::to_owned));
+        let Some(issuer) = issuer.filter(|s| s.len() <= 2048) else {
+            return fail("InvalidDelegationToken", 400);
+        };
+        let exists = db
+            .prepare("SELECT id FROM forum_accounts WHERE atproto_did=?1 AND status='active'")
+            .bind_refs([&D1Type::Text(&issuer)])?
+            .first::<Value>(None)
+            .await?
+            .is_some();
+        if !exists {
+            return fail("InvalidDelegationToken", 400);
+        }
+        let key = super::atproto_repository_signing_key(env, &issuer)?;
+        let Some(claims) = crate::atproto_space_kem::verify_token(
+            token,
+            key.verifying_key().to_encoded_point(true).as_bytes(),
+            "atproto-space-delegation+jwt",
+            now,
+        ) else {
+            return fail("InvalidDelegationToken", 400);
+        };
+        if claims.iss != issuer
+            || claims.sub != uri
+            || claims.aud.as_deref() != Some(&format!("{authority}#atproto_pds"))
+            || claims.cnf.is_some()
+        {
+            return fail("InvalidDelegationToken", 400);
+        }
+        delegation = Some(claims);
+    }
+    let repo = delegation.as_ref().map(|c| c.iss.as_str());
+    let authorized = if repo == Some(authority) {
+        true
+    } else if space.policy_type == "members" {
+        if policy["publicRead"] == true {
+            true
+        } else if let Some(did) = repo {
+            db.prepare("SELECT can_read FROM atproto_space_members WHERE space_uri=?1 AND did=?2")
+                .bind_refs([&D1Type::Text(uri), &D1Type::Text(did)])?
+                .first::<Value>(None)
+                .await?
+                .is_some_and(|m| m["can_read"] == 1)
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    if !authorized {
+        return fail("SpaceNotFound", 400);
+    }
+    if space.policy_type == "members" && policy.get("allowedApps").is_some_and(|v| !v.is_null()) {
+        return fail("AppNotAuthorized", 400);
+    }
+    if let Some(claims) = delegation {
+        let used = db.prepare("INSERT OR IGNORE INTO atproto_space_delegations_used(issuer,jti,expires_at) SELECT ?1,?2,?3 WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?4 AND revision=?5)")
+            .bind_refs([&D1Type::Text(&claims.iss), &D1Type::Text(&claims.jti), &D1Type::Text(&claims.exp.to_string()), &D1Type::Text(uri), &D1Type::Text(&space.revision)])?.run().await?;
+        if used.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+            return fail("InvalidDelegationToken", 400);
+        }
+    }
+    let key = super::atproto_repository_signing_key(env, authority)?;
+    let Some(credential) = crate::atproto_space_kem::space_credential(
+        &key,
+        authority,
+        uri,
+        key_id,
+        now,
+        &uuid::Uuid::new_v4().to_string(),
+    ) else {
+        return fail("InternalError", 500);
+    };
+    // Recheck policy revision before releasing the credential.
+    let current = db
+        .prepare("SELECT revision FROM atproto_spaces WHERE uri=?1 AND authority_id=?2")
+        .bind_refs([&D1Type::Text(uri), &D1Type::Text(&space.authority_id)])?
+        .first::<Value>(None)
+        .await?;
+    if !current.is_some_and(|r| r["revision"] == space.revision) {
+        return fail("ConcurrentWrite", 409);
+    }
+    reply(
+        json!({"credential":credential,"spaceRev":space.revision}),
+        200,
+    )
+}
+
+#[derive(Deserialize)]
+struct SpaceRecord {
+    collection: String,
+    rkey: String,
+    cid: String,
+    value_json: String,
+}
+
+/// Read a writer's repository using an authority-issued, key-bound credential.
+pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Response> {
+    let origin = req.headers().get("Origin")?;
+    let o = origin.as_deref();
+    let reply = |v: Value, status| {
+        let mut r = super::api_cors_response(Response::from_json(&v)?.with_status(status), o)?;
+        r.headers_mut().set("Cache-Control", "private, no-store")?;
+        r.headers_mut()
+            .set("Vary", "Authorization, Accept-Signature, Origin")?;
+        Ok(r)
+    };
+    let fail = |e: &str, status| reply(json!({"error":e}), status);
+    if !super::request_origin_allowed(o, env) {
+        return fail("OriginNotAllowed", 403);
+    }
+    if req.method() != Method::Get {
+        return fail("MethodNotAllowed", 405);
+    }
+    if !super::is_local(env) && !super::rate_limit_allowed(&req, env).await {
+        return fail("RateLimitExceeded", 429);
+    }
+    let Some(authorization) = req.headers().get("Authorization")? else {
+        return fail("AuthenticationRequired", 401);
+    };
+    let Some(token) = authorization.strip_prefix("Atproto-Space-Credential ") else {
+        return fail("InvalidToken", 401);
+    };
+    let p: std::collections::BTreeMap<_, _> = req.url()?.query_pairs().into_owned().collect();
+    let Some(uri) = p.get("space") else {
+        return fail("InvalidSpaceUri", 400);
+    };
+    let Some((authority, _, _)) = super::atproto_spaces::parse_ref(uri) else {
+        return fail("InvalidSpaceUri", 400);
+    };
+    let Some(repo) = p
+        .get("repo")
+        .filter(|s| s.starts_with("did:") && s.len() <= 2048)
+    else {
+        return fail("InvalidRequest", 400);
+    };
+    let Some(audience) = req.headers().get("Atproto-Space-Audience")? else {
+        return fail("InvalidCredential", 401);
+    };
+    let Some(input) = req.headers().get("Signature-Input")? else {
+        return fail("InvalidCredential", 401);
+    };
+    let Some(signature) = req.headers().get("Signature")? else {
+        return fail("InvalidCredential", 401);
+    };
+    if &audience != repo {
+        return fail("BadSpaceAudience", 401);
+    }
+    let db = env.d1("DB")?;
+    let active = db
+        .prepare("SELECT id FROM forum_accounts WHERE atproto_did=?1 AND status='active'")
+        .bind_refs([&D1Type::Text(authority)])?
+        .first::<Value>(None)
+        .await?
+        .is_some();
+    if !active {
+        return fail("InvalidCredential", 401);
+    }
+    let key = super::atproto_repository_signing_key(env, authority)?;
+    let Some(claims) = crate::atproto_space_kem::verify_token(
+        token,
+        key.verifying_key().to_encoded_point(true).as_bytes(),
+        "atproto-space-credential+jwt",
+        super::unix_timestamp(),
+    ) else {
+        return fail("InvalidCredential", 401);
+    };
+    if claims.iss != authority || claims.sub != *uri || claims.aud.is_some() {
+        return fail("InvalidCredential", 401);
+    }
+    let Some(cnf) = claims.cnf else {
+        return fail("InvalidCredential", 401);
+    };
+    if !crate::atproto_space_kem::verify_credential_proof(
+        &authorization,
+        &audience,
+        &input,
+        &signature,
+        &cnf.kid,
+    ) {
+        return fail("InvalidCredential", 401);
+    }
+    let exists = db
+        .prepare("SELECT uri FROM atproto_spaces WHERE uri=?1")
+        .bind_refs([&D1Type::Text(uri)])?
+        .first::<Value>(None)
+        .await?
+        .is_some();
+    if !exists {
+        return fail("SpaceNotFound", 400);
+    }
+    let available = db
+        .prepare("SELECT id FROM forum_accounts WHERE atproto_did=?1 AND status='active'")
+        .bind_refs([&D1Type::Text(repo)])?
+        .first::<Value>(None)
+        .await?
+        .is_some();
+    if !available {
+        return fail("RepoNotFound", 400);
+    }
+    let collection = p.get("collection").map(String::as_str).unwrap_or("");
+    let rkey = p.get("rkey").map(String::as_str).unwrap_or("");
+    if (!collection.is_empty() && !crate::atproto_data::valid_nsid(collection))
+        || (method == "getRecord"
+            && (collection.is_empty()
+                || !crate::atproto_data::valid_rkey(rkey)
+                || matches!(rkey, "." | "..")))
+    {
+        return fail("InvalidRequest", 400);
+    }
+    if method == "getRecord" {
+        let Some(accept) = req.headers().get("Accept-Signature")? else {
+            return fail("InvalidSpaceMac", 400);
+        };
+        let row = db.prepare("SELECT collection,rkey,cid,value_json FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 AND collection=?3 AND rkey=?4")
+            .bind_refs([&D1Type::Text(uri),&D1Type::Text(repo),&D1Type::Text(collection),&D1Type::Text(rkey)])?
+            .first::<SpaceRecord>(None).await?;
+        let Some(row) = row else {
+            return fail("RecordNotFound", 400);
+        };
+        let record_uri = format!("{uri}/{repo}/{collection}/{rkey}");
+        let kem = super::atproto_space_kem_key(env, repo)?;
+        let Some((covered, input, signature)) =
+            crate::atproto_space_kem::record_mac(&accept, &kem, &record_uri, &row.cid)
+        else {
+            return fail("InvalidSpaceMac", 400);
+        };
+        let mut res = reply(
+            json!({"uri":record_uri,"cid":row.cid,"value":serde_json::from_str::<Value>(&row.value_json).unwrap_or(Value::Null)}),
+            200,
+        )?;
+        res.headers_mut().set("Atproto-Space-Record", &covered)?;
+        res.headers_mut().set("Signature-Input", &input)?;
+        res.headers_mut().set("Signature", &signature)?;
+        res.headers_mut().set(
+            "Access-Control-Expose-Headers",
+            "Atproto-Space-Record, Signature-Input, Signature",
+        )?;
+        return Ok(res);
+    }
+    let Some(limit) = p
+        .get("limit")
+        .map_or(Some(50), |s| s.parse::<i32>().ok())
+        .filter(|n| (1..=1000).contains(n))
+    else {
+        return fail("InvalidRequest", 400);
+    };
+    let cursor = p.get("cursor").map(String::as_str).unwrap_or("");
+    let rows = db.prepare("SELECT collection,rkey,cid,value_json FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 AND (?3='' OR collection=?3) AND (collection || '/' || rkey)>?4 ORDER BY collection,rkey LIMIT ?5")
+        .bind_refs([&D1Type::Text(uri),&D1Type::Text(repo),&D1Type::Text(collection),&D1Type::Text(cursor),&D1Type::Integer(limit+1)])?
+        .all().await?.results::<SpaceRecord>()?;
+    let mut out = json!({"records":rows.iter().take(limit as usize).map(|r| {
+        let mut v=json!({"collection":r.collection,"rkey":r.rkey,"cid":r.cid});
+        if p.get("excludeValues").is_none_or(|s| s != "true") { v["value"]=serde_json::from_str(&r.value_json).unwrap_or(Value::Null); }
+        v
+    }).collect::<Vec<_>>()});
+    if rows.len() > limit as usize {
+        let r = &rows[limit as usize - 1];
+        out["cursor"] = json!(format!(
+            "{}/{}/{}",
+            uri,
+            repo,
+            format!("{}/{}", r.collection, r.rkey)
+        ));
+    }
+    reply(out, 200)
+}

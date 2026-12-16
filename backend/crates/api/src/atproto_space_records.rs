@@ -19,6 +19,14 @@ struct Record {
 }
 
 pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<Response> {
+    if matches!(method, "getRecord" | "listRecords")
+        && req
+            .headers()
+            .get("Authorization")?
+            .is_some_and(|s| s.starts_with("Atproto-Space-Credential "))
+    {
+        return super::atproto_space_sync::read(req, env, method).await;
+    }
     let origin = req.headers().get("Origin")?;
     let o = origin.as_deref();
     let reply = |v: Value, s| {
@@ -154,10 +162,32 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
             let Some(r) = rows.into_iter().next() else {
                 return fail("RecordNotFound", 400);
             };
-            return reply(
-                json!({"uri":format!("{uri}/{}/{}/{}",actor.atproto_did,r.collection,r.rkey),"cid":r.cid,"value":serde_json::from_str::<Value>(&r.value_json).unwrap_or(Value::Null)}),
+            let record_uri = format!("{uri}/{}/{}/{}", actor.atproto_did, r.collection, r.rkey);
+            let mut response = reply(
+                json!({"uri":record_uri,"cid":r.cid,"value":serde_json::from_str::<Value>(&r.value_json).unwrap_or(Value::Null)}),
                 200,
-            );
+            )?;
+            response
+                .headers_mut()
+                .set("Vary", "Authorization, Accept-Signature, Origin")?;
+            if let Some(accept) = req.headers().get("Accept-Signature")? {
+                let kem = super::atproto_space_kem_key(env, &actor.atproto_did)?;
+                let Some((covered, input, signature)) =
+                    crate::atproto_space_kem::record_mac(&accept, &kem, &record_uri, &r.cid)
+                else {
+                    return fail("InvalidSpaceMac", 400);
+                };
+                response
+                    .headers_mut()
+                    .set("Atproto-Space-Record", &covered)?;
+                response.headers_mut().set("Signature-Input", &input)?;
+                response.headers_mut().set("Signature", &signature)?;
+                response.headers_mut().set(
+                    "Access-Control-Expose-Headers",
+                    "Atproto-Space-Record, Signature-Input, Signature",
+                )?;
+            }
+            return Ok(response);
         }
         let limit = p["limit"]
             .as_str()
