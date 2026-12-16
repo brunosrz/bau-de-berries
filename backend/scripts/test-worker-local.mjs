@@ -4622,6 +4622,21 @@ ${workerOutput}`,
           contactStatus.body,
         ]),
     );
+  const suggestedPacks = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getSuggestedStarterPacks?limit=2',
+    { token: chatToken },
+  );
+  const packSkeleton = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getSuggestedStarterPacksSkeleton?limit=2',
+    { token: chatToken },
+  );
+  if (
+    suggestedPacks.response.status !== 200 ||
+    packSkeleton.response.status !== 200 ||
+    JSON.stringify(suggestedPacks.body.starterPacks.map((p) => p.uri)) !==
+      JSON.stringify(packSkeleton.body.starterPacks)
+  )
+    throw new Error('Suggested starter pack contracts failed');
   const suggestedUsers = await xrpcRequest(
     '/xrpc/app.bsky.unspecced.getSuggestedUsersForDiscover?limit=2',
     { token: chatToken },

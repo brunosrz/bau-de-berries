@@ -1019,6 +1019,16 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return atproto_suggestions::unspecced_users(request, &env, method.ends_with("Skeleton"))
             .await;
     }
+    if let Some(
+        method @ ("getSuggestedStarterPacks"
+        | "getSuggestedStarterPacksSkeleton"
+        | "getOnboardingSuggestedStarterPacks"
+        | "getOnboardingSuggestedStarterPacksSkeleton"),
+    ) = path.strip_prefix("/xrpc/app.bsky.unspecced.")
+    {
+        return atproto_graph_lists::suggested_packs(request, &env, method.ends_with("Skeleton"))
+            .await;
+    }
     if path == "/xrpc/app.bsky.unspecced.getPopularFeedGenerators" {
         return atproto_feeds::handle(request, &env, "getPopularFeedGenerators").await;
     }
