@@ -5786,6 +5786,24 @@ ${workerOutput}`,
   const updatedTemplate = await templateCall('updateTemplate', { id: templateId, disabled: true });
   const templates = await xrpcRequest('/xrpc/tools.ozone.communication.listTemplates', { token: adminToken });
   const deletedTemplate = await templateCall('deleteTemplate', { id: templateId });
+  const safelinkCall = (method, payload, token = adminToken) =>
+    xrpcRequest('/xrpc/tools.ozone.safelink.' + method, { method: 'POST', token, payload });
+  const ruleInput = { url: 'example.com', pattern: 'domain', action: 'warn', reason: 'spam' };
+  const rule = await safelinkCall('addRule', ruleInput);
+  const duplicateRule = await safelinkCall('addRule', ruleInput);
+  const deniedRule = await safelinkCall('removeRule', ruleInput, memberCredentialSession.body.accessJwt);
+  const updatedRule = await safelinkCall('updateRule', { ...ruleInput, action: 'block' });
+  const rules = await safelinkCall('queryRules', { urls: ['example.com'] });
+  const blockedPost = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
+    method: 'POST', token: integrationToken, payload: { repo: repoDid, collection: 'app.bsky.feed.post',
+      record: { $type: 'app.bsky.feed.post', text: 'https://example.com/unsafe', createdAt: new Date().toISOString() } },
+  });
+  const removedRule = await safelinkCall('removeRule', ruleInput);
+  if (rule.body.eventType !== 'addRule' || duplicateRule.body.error !== 'RuleAlreadyExists' ||
+      deniedRule.response.status !== 403 || updatedRule.body.eventType !== 'updateRule' ||
+      rules.body.rules?.[0]?.action !== 'block' || blockedPost.body.error !== 'UnsafeLink' ||
+      removedRule.body.eventType !== 'removeRule')
+    throw new Error('Ozone safelink failed: ' + JSON.stringify([rule.body, duplicateRule.body, deniedRule.body, updatedRule.body, rules.body, removedRule.body]));
   const ozoneCapabilities = await xrpcRequest('/xrpc/tools.ozone.server.getCapabilities', { token: adminToken });
   const ozoneConfig = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: adminToken });
   const ozoneConfigDenied = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: memberCredentialSession.body.accessJwt });

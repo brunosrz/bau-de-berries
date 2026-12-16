@@ -889,6 +889,24 @@ pub(super) async fn write_records(
             results.push(json!({"$type": "com.atproto.repo.applyWrites#deleteResult"}));
         } else if matches!(action, "create" | "update" | "put") {
             let value = &write["value"];
+            if collection == "app.bsky.feed.post" {
+                let mut text = value["text"].as_str().unwrap_or("").to_owned();
+                if let Some(facets) = value["facets"].as_array() {
+                    for facet in facets {
+                        for feature in facet["features"].as_array().into_iter().flatten() {
+                            if feature["$type"] == "app.bsky.richtext.facet#link" {
+                                if let Some(uri) = feature["uri"].as_str() {
+                                    text.push(' ');
+                                    text.push_str(uri);
+                                }
+                            }
+                        }
+                    }
+                }
+                if super::ozone_safelink::blocked(&db, &text).await? {
+                    return error("UnsafeLink", 400);
+                }
+            }
             if !valid_interaction_gate(collection, &rkey, did, value) {
                 return error("InvalidRecord", 400);
             }
