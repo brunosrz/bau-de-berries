@@ -13,6 +13,8 @@ fn reply(origin: Option<&str>, body: Value, status: u16) -> Result<Response> {
 struct Report {
     report_number: i64,
     queue_id: Option<i64>,
+    is_muted: i32,
+    is_escalated: i32,
     assigned_did: Option<String>,
     assigned_at: Option<String>,
     event_id: i64,
@@ -25,7 +27,7 @@ struct Report {
     updated_at: String,
 }
 
-const REPORT_SELECT: &str = "SELECT r.report_number,r.queue_id,
+const REPORT_SELECT: &str = "SELECT r.report_number,r.queue_id,r.is_muted,r.is_escalated,
       (SELECT moderator_did FROM moderation_report_assignments a WHERE a.report_number=r.report_number AND a.end_at IS NULL) AS assigned_did,
       (SELECT strftime('%Y-%m-%dT%H:%M:%fZ',start_at) FROM moderation_report_assignments a WHERE a.report_number=r.report_number AND a.end_at IS NULL) AS assigned_at,
       e.id AS event_id,r.subject_json,r.reason_type,r.reason,r.status,e.actor_did AS reporter_did,strftime('%Y-%m-%dT%H:%M:%fZ',r.created_at) AS created_at,strftime('%Y-%m-%dT%H:%M:%fZ',coalesce(r.reviewed_at,r.created_at)) AS updated_at FROM forum_reports r JOIN moderation_report_events e ON e.report_number=r.report_number AND e.kind='created' WHERE e.actor_did IS NOT NULL AND r.subject_json IS NOT NULL";
@@ -43,6 +45,7 @@ fn subject_view(subject: Value) -> Option<Value> {
 fn view(r: Report) -> Option<Value> {
     let subject = subject_view(serde_json::from_str(r.subject_json.as_deref()?).ok()?)?;
     let status = match r.status.as_str() {
+        "open" if r.is_escalated != 0 => "escalated",
         "open" if r.queue_id.is_some() => "queued",
         "open" => "open",
         "reviewing" => "assigned",
@@ -54,6 +57,9 @@ fn view(r: Report) -> Option<Value> {
       "createdAt":r.created_at,"updatedAt":r.updated_at});
     if let (Some(did), Some(at)) = (r.assigned_did, r.assigned_at) {
         v["assigned"] = json!({"did":did,"assignedAt":at});
+    }
+    if r.is_muted != 0 {
+        v["isMuted"] = json!(true);
     }
     if let Some(reason) = r.reason {
         v["comment"] = json!(reason);
@@ -210,9 +216,11 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             _ => return reply(o, json!({"error":"InvalidRequest"}), 400),
         },
     };
-    if p.get("isMuted").is_some_and(|v| v != "false") {
-        return reply(o, json!({"reports":[]}), 200);
-    }
+    let muted = match p.get("isMuted").map(String::as_str) {
+        None | Some("false") => 0,
+        Some("true") => 1,
+        _ => return reply(o, json!({"error":"InvalidRequest"}), 400),
+    };
     let admin = crate::authorization::authorize(
         &principal,
         crate::authorization::Action::ManageAccountCredentials,
@@ -221,10 +229,11 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     )
     .allowed;
     let state = match status {
-        "open" => "r.status='open' AND r.queue_id IS NULL",
-        "queued" => "r.status='open' AND r.queue_id IS NOT NULL",
+        "open" => "r.status='open' AND r.queue_id IS NULL AND r.is_escalated=0",
+        "queued" => "r.status='open' AND r.queue_id IS NOT NULL AND r.is_escalated=0",
         "assigned" => "r.status='reviewing'",
         "closed" => "r.status IN ('resolved','dismissed')",
+        "escalated" => "r.status='open' AND r.is_escalated=1",
         _ => "0",
     };
     // Sort by the immutable report ID for stable pagination. Updated ordering uses an offset cursor.
@@ -242,6 +251,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
       AND (?11=1 OR r.queue_id IS NULL OR NOT EXISTS(SELECT 1 FROM moderation_queues q WHERE q.id=r.queue_id AND q.strict_access=1)
         OR EXISTS(SELECT 1 FROM moderation_queue_assignments qa WHERE qa.queue_id=r.queue_id AND qa.moderator_did=?12 AND qa.end_at IS NULL))
       AND (?13=0 OR (?13=-1 AND r.queue_id IS NULL) OR r.queue_id=?13)
+      AND r.is_muted=?14
       AND (?10='' OR EXISTS(SELECT 1 FROM moderation_report_assignments m WHERE m.report_number=r.report_number AND m.moderator_did=?10 AND m.end_at IS NULL))
       AND (?6='' OR julianday(r.created_at)>julianday(?6)) AND (?7='' OR julianday(r.created_at)<julianday(?7))
       ORDER BY {order} {direction},r.report_number {direction} LIMIT ?8 OFFSET ?9");
@@ -261,6 +271,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             &D1Type::Integer(i32::from(admin)),
             &D1Type::Text(&actor.atproto_did),
             &D1Type::Integer(queue_filter),
+            &D1Type::Integer(muted),
         ])?
         .all()
         .await?
@@ -563,9 +574,25 @@ async fn close_reports(
             None => return reply(o, json!({"error":"InvalidRequest"}), 400),
         },
     };
-    // Event links require a moderation action event, not a report creation event.
-    if input.get("actionEventId").is_some() {
-        return reply(o, json!({"error":"InvalidActionEvent"}), 400);
+    let action_id = match input.get("actionEventId") {
+        None => 0,
+        Some(v) => match v
+            .as_i64()
+            .and_then(|n| i32::try_from(n).ok())
+            .filter(|n| *n > 0)
+        {
+            Some(n) => n,
+            None => return reply(o, json!({"error":"InvalidActionEvent"}), 400),
+        },
+    };
+    if action_id > 0 {
+        let valid=db.prepare("SELECT 1 AS found FROM ozone_moderation_events WHERE id=?1 AND state='applied'
+          AND event_type IN ('modEventTakedown','modEventAcknowledge','modEventResolveAppeal')
+          AND (subject_key=?2 OR (?3=0 AND json_extract(subject_json,'$.did') IS NOT NULL AND substr(?2,1,length(subject_key)+6)='at://' || subject_key || '/'))")
+          .bind_refs([&D1Type::Integer(action_id),&D1Type::Text(subject),&D1Type::Integer(i32::from(all))])?.first::<Value>(None).await?.is_some();
+        if !valid {
+            return reply(o, json!({"error":"InvalidActionEvent"}), 400);
+        }
     }
     let array = |key: &str| -> Option<String> {
         match input.get(key) {
@@ -605,10 +632,12 @@ async fn close_reports(
       AND (json_extract(r.subject_json,'$.did')=?5 OR json_extract(r.subject_json,'$.uri')=?5 OR (?6=1 AND substr(json_extract(r.subject_json,'$.uri'),1,length(?5)+5)='at://' || ?5 || '/'))
       AND (json_array_length(?8)=0 OR r.reason_type NOT IN (SELECT value FROM json_each(?8)))
       AND ((?7>0 AND r.report_number=?7) OR
-        (r.status='open' AND NOT EXISTS(SELECT 1 FROM moderation_report_assignments a WHERE a.report_number=r.report_number AND a.end_at IS NULL)
+        (r.status='open' AND r.is_escalated=0 AND r.is_muted=0 AND NOT EXISTS(SELECT 1 FROM moderation_report_assignments a WHERE a.report_number=r.report_number AND a.end_at IS NULL)
           AND (json_array_length(?9)=0 OR r.reason_type IN (SELECT value FROM json_each(?9)))))";
     db.batch(vec![
       db.prepare(select).bind_refs([&D1Type::Text(&op),&D1Type::Text(actor),&D1Type::Text(note),&D1Type::Integer(automated),&D1Type::Text(subject),&D1Type::Integer(i32::from(all)),&D1Type::Integer(id),&D1Type::Text(&excluded),&D1Type::Text(&types)])?,
+      db.prepare("INSERT OR IGNORE INTO ozone_event_reports(event_id,report_number) SELECT ?2,report_number FROM moderation_report_closures WHERE operation_id=?1 AND ?2>0")
+        .bind_refs([&D1Type::Text(&op),&D1Type::Integer(action_id)])?,
       db.prepare("UPDATE forum_reports SET status='resolved',reviewed_by=?2,reviewed_at=CURRENT_TIMESTAMP WHERE report_number IN (SELECT report_number FROM moderation_report_closures WHERE operation_id=?1)")
         .bind_refs([&D1Type::Text(&op),&D1Type::Text(actor)])?,
     ]).await?;

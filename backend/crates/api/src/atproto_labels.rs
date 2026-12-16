@@ -12,7 +12,13 @@ pub(super) fn key(env: &Env) -> Result<k256::ecdsa::SigningKey> {
     super::atproto_repository_signing_key(env, "did:web:api.baudeberries.com#atproto_label")
 }
 
-fn signed_label(env: &Env, uri: &str, val: &str, neg: bool, timestamp: &str) -> Result<Value> {
+pub(super) fn signed_label(
+    env: &Env,
+    uri: &str,
+    val: &str,
+    neg: bool,
+    timestamp: &str,
+) -> Result<Value> {
     let mut label = json!({"ver":1,"src":SOURCE,"uri":uri,"val":val,"cts":timestamp});
     if neg {
         label["neg"] = json!(true);
@@ -30,7 +36,7 @@ fn error(name: &str, status: u16) -> Result<Response> {
     Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
 }
 
-fn valid_value(value: &str) -> bool {
+pub(super) fn valid_value(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
         && (matches!(
