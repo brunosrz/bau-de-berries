@@ -879,8 +879,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == AUTH_SESSION_PATH {
         return handle_auth_session(request, &env).await;
     }
-    if let Some(method @ ("getPosts" | "getAuthorFeed" | "getTimeline" | "searchPosts")) =
-        path.strip_prefix("/xrpc/app.bsky.feed.")
+    if let Some(
+        method @ ("getPosts" | "getPostThread" | "getAuthorFeed" | "getTimeline" | "searchPosts"),
+    ) = path.strip_prefix("/xrpc/app.bsky.feed.")
     {
         return atproto_appview::handle(request, &env, method).await;
     }
@@ -901,6 +902,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     ) = path.strip_prefix("/xrpc/com.atproto.repo.")
     {
         return atproto_records_worker::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/com.atproto.server.getServiceAuth" {
+        return handle_atproto_service_auth(request, &env).await;
     }
     if path == "/xrpc/com.atproto.server.createAppPassword" {
         return handle_atproto_create_app_password(request, &env).await;
@@ -3278,6 +3282,150 @@ async fn handle_atproto_create_session(mut request: Request, env: &Env) -> Resul
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
+}
+
+async fn handle_atproto_service_auth(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if origin
+        .as_deref()
+        .is_some_and(|value| !request_origin_allowed(Some(value), env))
+    {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "MethodNotAllowed",
+            "método não permitido",
+        );
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "token obrigatório",
+        );
+    };
+    let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return api_error(origin.as_deref(), 401, "InvalidToken", "token inválido");
+    };
+    if session.status != "active" || session.privileged == 0 {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "InsufficientScope",
+            "acesso insuficiente",
+        );
+    }
+    let url = request.url()?;
+    let params: Vec<_> = url.query_pairs().into_owned().collect();
+    let get = |name: &str| {
+        params
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    };
+    let aud = get("aud").unwrap_or("");
+    let lxm = get("lxm");
+    if !valid_service_audience(aud)
+        || lxm.is_some_and(|value| {
+            !valid_service_method(value)
+                || value.starts_with("com.atproto.admin.")
+                || value.starts_with("com.atproto.server.")
+        })
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "audiência ou método inválido",
+        );
+    }
+    let now = unix_timestamp();
+    let exp = match get("exp").map(str::parse::<u64>).transpose() {
+        Ok(value) => value.unwrap_or(now + 60),
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "BadExpiration",
+                "expiração inválida",
+            );
+        }
+    };
+    if exp <= now || exp > now + if lxm.is_some() { 3600 } else { 60 } {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "BadExpiration",
+            "expiração inválida",
+        );
+    }
+    let key = atproto_repository_signing_key(env, &session.atproto_did)?;
+    let mut claims = serde_json::json!({"iss": session.atproto_did, "aud": aud, "iat": now, "exp": exp, "jti": uuid::Uuid::new_v4().to_string()});
+    if let Some(method) = lxm {
+        claims["lxm"] = method.into();
+    }
+    let header = URL_SAFE_NO_PAD.encode(br##"{"alg":"ES256K","typ":"JWT","kid":"#atproto"}"##);
+    let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).expect("JSON claims"));
+    let input = format!("{header}.{payload}");
+    let signature = crate::atproto_crypto::sign_commit(&key, input.as_bytes());
+    let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature));
+    let mut response = Response::from_json(&serde_json::json!({"token": token}))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+fn valid_service_audience(value: &str) -> bool {
+    let (did, fragment) = value
+        .split_once('#')
+        .map_or((value, None), |(did, fragment)| (did, Some(fragment)));
+    let Some((method, id)) = did
+        .strip_prefix("did:")
+        .and_then(|rest| rest.split_once(':'))
+    else {
+        return false;
+    };
+    !method.is_empty()
+        && method
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && !id.is_empty()
+        && did.len() <= 2048
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".-_:%%".contains(&c))
+        && fragment.is_none_or(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        })
+}
+
+fn valid_service_method(value: &str) -> bool {
+    let parts: Vec<_> = value.split('.').collect();
+    value.len() <= 317
+        && parts.len() >= 3
+        && parts.iter().all(|part| {
+            !part.is_empty() && part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+        && parts
+            .last()
+            .is_some_and(|part| part.as_bytes()[0].is_ascii_alphabetic())
 }
 
 async fn handle_atproto_get_session(request: Request, env: &Env) -> Result<Response> {
@@ -7444,14 +7592,49 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
             .map(|(parent_id, _)| parent_id.as_str())
             .unwrap_or(""),
     );
-    if database
-        .prepare("INSERT INTO forum_comments (id, post_id, author_account_id, body_markdown, parent_comment_id) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''))")
-        .bind_refs([&id, &post, &account, &markdown, &parent])?
-        .run()
-        .await
-        .is_err()
-    {
-        return api_error(origin.as_deref(), 500, "INTERNAL_SERVER_ERROR", "não foi possível comentar agora");
+    let insert = database.prepare("INSERT INTO forum_comments (id, post_id, author_account_id, body_markdown, parent_comment_id) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''))")
+        .bind_refs([&id, &post, &account, &markdown, &parent])?;
+    #[derive(Deserialize)]
+    struct ReplyIdentity {
+        actor_did: String,
+        root_uri: String,
+        root_cid: String,
+        parent_uri: String,
+        parent_cid: String,
+        created_at: String,
+    }
+    let reply_identity = database.prepare("SELECT a.atproto_did AS actor_did, 'at://' || root.atproto_did || '/app.bsky.feed.post/' || l.rkey AS root_uri, r.cid AS root_cid, CASE WHEN ?3 = '' THEN 'at://' || root.atproto_did || '/app.bsky.feed.post/' || l.rkey ELSE 'at://' || ca.atproto_did || '/app.bsky.feed.post/' || cl.rkey END AS parent_uri, CASE WHEN ?3 = '' THEN r.cid ELSE cr.cid END AS parent_cid, strftime('%Y-%m-%dT%H:%M:%fZ', CURRENT_TIMESTAMP) AS created_at FROM atproto_native_posts l JOIN forum_accounts root ON root.id = l.account_id JOIN atproto_repo_records r ON r.account_id = l.account_id AND r.rkey = l.rkey AND r.collection = 'app.bsky.feed.post' JOIN forum_accounts a ON a.id = ?1 LEFT JOIN atproto_native_comments cl ON cl.comment_id = ?3 LEFT JOIN forum_accounts ca ON ca.id = cl.account_id LEFT JOIN atproto_repo_records cr ON cr.account_id = cl.account_id AND cr.rkey = cl.rkey AND cr.collection = 'app.bsky.feed.post' WHERE l.post_id = ?2 AND (?3 = '' OR cl.comment_id IS NOT NULL)")
+        .bind_refs([&account, &post, &parent])?.first::<ReplyIdentity>(None).await?;
+    let stored = if let Some(identity) = reply_identity {
+        let random = uuid::Uuid::new_v4();
+        let clock = u16::from_be_bytes([random.as_bytes()[0], random.as_bytes()[1]]);
+        let rkey = atproto_records_worker::tid(worker::Date::now().as_millis() * 1000, "", clock)
+            .ok_or_else(|| worker::Error::RustError("Invalid timestamp".into()))?;
+        let text = if input.body_markdown.chars().count() > 300 {
+            format!(
+                "{}…",
+                input.body_markdown.chars().take(299).collect::<String>()
+            )
+        } else {
+            input.body_markdown.clone()
+        };
+        let record = serde_json::json!({"$type":"app.bsky.feed.post", "text":text, "createdAt":identity.created_at,
+            "reply":{"root":{"uri":identity.root_uri,"cid":identity.root_cid},"parent":{"uri":identity.parent_uri,"cid":identity.parent_cid}}});
+        let mapping = database.prepare("INSERT INTO atproto_native_comments (comment_id, account_id, rkey) VALUES (?1, ?2, ?3)")
+            .bind_refs([&id, &account, &worker::D1Type::Text(&rkey)])?;
+        let response = atproto_records_worker::write_records(env, &user.account.id, &identity.actor_did, serde_json::json!({}),
+            vec![serde_json::json!({"action":"create", "collection":"app.bsky.feed.post", "rkey":rkey, "value":record})], "createRecord", None, vec![insert, mapping]).await?;
+        response.status_code() < 300
+    } else {
+        insert.run().await.is_ok()
+    };
+    if !stored {
+        return api_error(
+            origin.as_deref(),
+            500,
+            "INTERNAL_SERVER_ERROR",
+            "não foi possível comentar agora",
+        );
     }
     let post_author = database
         .prepare("SELECT COALESCE(author_account_id, '') AS author_account_id FROM forum_posts WHERE id = ?1")
