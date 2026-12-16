@@ -32,6 +32,8 @@ const LOCAL_OPERATIONS_PATH: &str = "/__local/operations";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
 const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
+#[path = "atproto_records_worker.rs"]
+mod atproto_records_worker;
 #[path = "store.rs"]
 mod store;
 
@@ -874,6 +876,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == AUTH_SESSION_PATH {
         return handle_auth_session(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.sync.getRepo" {
+        return atproto_records_worker::get_repo(request, &env).await;
+    }
+    if let Some(
+        method @ ("getRecord" | "listRecords" | "createRecord" | "putRecord" | "deleteRecord"),
+    ) = path.strip_prefix("/xrpc/com.atproto.repo.")
+    {
+        return atproto_records_worker::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.server.createAppPassword" {
         return handle_atproto_create_app_password(request, &env).await;

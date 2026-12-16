@@ -864,6 +864,82 @@ async function main() {
     '/xrpc/com.atproto.server.getSession',
     { token: appPasswordSession.body.accessJwt },
   );
+  const repoDid = appPasswordSession.body.did;
+  const repoToken = appPasswordSession.body.accessJwt;
+  const recordInput = {
+    repo: repoDid,
+    collection: 'com.example.test',
+    rkey: 'test-record',
+    record: { $type: 'com.example.test', text: 'registro de teste' },
+  };
+  const deniedRecord = await xrpcRequest(
+    '/xrpc/com.atproto.repo.createRecord',
+    {
+      method: 'POST',
+      payload: recordInput,
+    },
+  );
+  const createdRecord = await xrpcRequest(
+    '/xrpc/com.atproto.repo.createRecord',
+    {
+      method: 'POST',
+      token: repoToken,
+      payload: recordInput,
+    },
+  );
+  const recordQuery = new URLSearchParams({
+    repo: repoDid,
+    collection: recordInput.collection,
+    rkey: recordInput.rkey,
+  });
+  const loadedRecord = await xrpcRequest(
+    `/xrpc/com.atproto.repo.getRecord?${recordQuery}`,
+  );
+  const staleRecord = await xrpcRequest('/xrpc/com.atproto.repo.putRecord', {
+    method: 'POST',
+    token: repoToken,
+    payload: { ...recordInput, swapRecord: 'invalid' },
+  });
+  const carResponse = await fetch(
+    `${baseUrl}/xrpc/com.atproto.sync.getRepo?${new URLSearchParams({ did: repoDid })}`,
+  );
+  const carBytes = new Uint8Array(await carResponse.arrayBuffer());
+  if (
+    deniedRecord.response.status !== 401 ||
+    createdRecord.response.status !== 200 ||
+    loadedRecord.body.cid !== createdRecord.body.cid ||
+    loadedRecord.body.value?.text !== recordInput.record.text ||
+    staleRecord.response.status !== 400 ||
+    carResponse.status !== 200 ||
+    carResponse.headers.get('content-type') !== 'application/vnd.ipld.car' ||
+    carBytes.length < 100
+  ) {
+    throw new Error(
+      `AT Protocol repository failed: ${JSON.stringify({ denied: deniedRecord.response.status, created: createdRecord.response.status, createError: createdRecord.body?.error, loaded: loadedRecord.response.status, stale: staleRecord.response.status, car: carResponse.status, carType: carResponse.headers.get('content-type'), carLength: carBytes.length })}\n${workerOutput.slice(-2500)}`,
+    );
+  }
+  const deletedRecord = await xrpcRequest(
+    '/xrpc/com.atproto.repo.deleteRecord',
+    {
+      method: 'POST',
+      token: repoToken,
+      payload: {
+        repo: repoDid,
+        collection: recordInput.collection,
+        rkey: recordInput.rkey,
+        swapRecord: createdRecord.body.cid,
+      },
+    },
+  );
+  const missingRecord = await xrpcRequest(
+    `/xrpc/com.atproto.repo.getRecord?${recordQuery}`,
+  );
+  if (
+    deletedRecord.response.status !== 200 ||
+    missingRecord.response.status !== 400
+  ) {
+    throw new Error('AT Protocol repository deletion did not persist');
+  }
   const actorPreferencesBeforeWrite = await xrpcRequest(
     '/xrpc/app.bsky.actor.getPreferences',
     { token: appPasswordSession.body.accessJwt },
