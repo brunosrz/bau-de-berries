@@ -142,7 +142,7 @@ pub(crate) fn valid_nsid(value: &str) -> bool {
         })
 }
 
-fn valid_rkey(value: &str) -> bool {
+pub(crate) fn valid_rkey(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 512
         && value.bytes().all(|byte| {

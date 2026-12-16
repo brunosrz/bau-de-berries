@@ -882,6 +882,16 @@ pub(super) async fn write_records(
             return error("InvalidSwap", 400);
         }
         let uri = format!("at://{}/{path}", did);
+        if collection == "app.bsky.graph.verification" && extra.is_empty() && old.is_some() {
+            let managed = db
+                .prepare("SELECT uri FROM ozone_verifications WHERE uri=?1 AND revoked_at IS NULL")
+                .bind_refs([&D1Type::Text(&uri)])?
+                .first::<String>(Some("uri"))
+                .await?;
+            if managed.is_some() {
+                return error("Forbidden", 403);
+            }
+        }
         if action == "delete" {
             entries.remove(&path);
             operations.push(json!({"action": "delete", "path": path, "cid": null, "prev": old.map(|c| c.to_string())}));
