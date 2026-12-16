@@ -1029,6 +1029,14 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return atproto_graph_lists::suggested_packs(request, &env, method.ends_with("Skeleton"))
             .await;
     }
+    if let Some(method @ ("getSuggestedFeeds" | "getSuggestedFeedsSkeleton")) =
+        path.strip_prefix("/xrpc/app.bsky.unspecced.")
+    {
+        return atproto_feeds::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/app.bsky.unspecced.getSuggestionsSkeleton" {
+        return atproto_suggestions::suggestions_skeleton(request, &env).await;
+    }
     if path == "/xrpc/app.bsky.unspecced.getPostThreadV2" {
         return atproto_appview::thread_v2(request, &env, false).await;
     }
