@@ -5721,6 +5721,25 @@ ${workerOutput}`,
   if (!activityCreated.body.activity?.id || !activityList.body.activities?.some((a) => a.id === activityCreated.body.activity.id) ||
       !latestReport.body.report?.id)
     throw new Error('Ozone report activity failed: ' + JSON.stringify([activityCreated.body, activityList.body, latestReport.body]));
+  const activityQuery = new URLSearchParams({ sortDirection: 'asc', limit: '1',
+    createdAfter: '2000-01-01T00:00:00.000Z', createdBefore: '2100-01-01T00:00:00.000Z' });
+  const activityPage = await xrpcRequest('/xrpc/tools.ozone.report.queryActivities?' + activityQuery, { token: adminToken });
+  if (!activityPage.body.activities?.length || !activityPage.body.cursor)
+    throw new Error('Activity query failed: ' + JSON.stringify(activityPage.body));
+  activityQuery.set('cursor', activityPage.body.cursor);
+  const activityNext = await xrpcRequest('/xrpc/tools.ozone.report.queryActivities?' + activityQuery, { token: adminToken });
+  if (!activityNext.body.activities?.length || activityNext.body.activities[0].id === activityPage.body.activities[0].id)
+    throw new Error('Activity query pagination failed: ' + JSON.stringify(activityNext.body));
+  const moderatorQuery = new URLSearchParams({ moderator: adminProtocolSession.body.did,
+    createdAfter: '2000-01-01T00:00:00.000Z', createdBefore: '2100-01-01T00:00:00.000Z', limit: '1' });
+  const moderatorPage = await xrpcRequest('/xrpc/tools.ozone.report.queryModeratorActivity?' + moderatorQuery, { token: adminToken });
+  if (!moderatorPage.body.rows?.length || !moderatorPage.body.cursor)
+    throw new Error('Moderator activity failed: ' + JSON.stringify(moderatorPage.body));
+  moderatorQuery.set('cursor', moderatorPage.body.cursor);
+  const moderatorNext = await xrpcRequest('/xrpc/tools.ozone.report.queryModeratorActivity?' + moderatorQuery, { token: adminToken });
+  if (!moderatorNext.body.rows?.length || (moderatorNext.body.rows[0].source === moderatorPage.body.rows[0].source &&
+      moderatorNext.body.rows[0].id === moderatorPage.body.rows[0].id))
+    throw new Error('Moderator activity pagination failed: ' + JSON.stringify(moderatorNext.body));
   const inboxCall = (method, token = integrationToken) => xrpcRequest('/xrpc/tools.ozone.inbox.' + method, { token });
   const inboxLabel = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
     method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subject: ozoneSubject,

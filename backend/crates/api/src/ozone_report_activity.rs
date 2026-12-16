@@ -157,11 +157,20 @@ pub(super) async fn handle(
     else {
         return err("InvalidRequest");
     };
-    let cursor = one("cursor")
-        .map_or(Some(i64::MAX), |s| s.parse::<i64>().ok())
-        .filter(|n| *n > 0);
-    let Some(cursor) = cursor else {
+    let direction = one("sortDirection").unwrap_or("desc");
+    if !matches!(direction, "asc" | "desc") {
         return err("InvalidRequest");
+    }
+    let asc = direction == "asc";
+    let cursor = match one("cursor") {
+        None => None,
+        Some(s) => match s
+            .split_once("::")
+            .and_then(|(a, b)| Some((a.parse::<i64>().ok()?, b.parse::<i64>().ok()?)))
+        {
+            Some((ms, id)) if ms >= 0 && id > 0 => Some((ms, id)),
+            _ => return err("InvalidRequest"),
+        },
     };
     let report = one("reportId")
         .map_or(Some(0), |s| s.parse::<i32>().ok())
@@ -179,15 +188,64 @@ pub(super) async fn handle(
             .collect::<Vec<_>>()
     )
     .to_string();
-    let rows=db.prepare(&format!("{SELECT} WHERE (?1=0 OR report_number=?1) AND id<cast(?2 AS INTEGER)
- AND (json_array_length(?3)=0 OR kind IN (SELECT value FROM json_each(?3))) ORDER BY id DESC LIMIT ?4"))
- .bind_refs([&D1Type::Integer(report),&D1Type::Text(&cursor.to_string()),&D1Type::Text(&types),&D1Type::Integer(limit+1)])?.all().await?.results::<Row>()?;
+    let (ms, id) = cursor.unwrap_or((0, 0));
+    let (dir, op) = if asc && method == "queryActivities" {
+        ("ASC", ">")
+    } else {
+        ("DESC", "<")
+    };
+    let time = "cast(round((julianday(created_at)-2440587.5)*86400000) as integer)";
+    let sql = format!(
+        "{SELECT} WHERE (?1=0 OR report_number=?1)
+      AND (json_array_length(?2)=0 OR kind IN (SELECT value FROM json_each(?2)))
+      AND (?3='' OR julianday(created_at)>=julianday(?3))
+      AND (?4='' OR julianday(created_at)<=julianday(?4))
+      AND (?5=0 OR ({time},id){op}(cast(?6 as integer),cast(?7 as integer)))
+      ORDER BY {time} {dir},id {dir} LIMIT ?8"
+    );
+    let rows = db
+        .prepare(&sql)
+        .bind_refs([
+            &D1Type::Integer(report),
+            &D1Type::Text(&types),
+            &D1Type::Text(one("createdAfter").unwrap_or("")),
+            &D1Type::Text(one("createdBefore").unwrap_or("")),
+            &D1Type::Integer(i32::from(cursor.is_some())),
+            &D1Type::Text(&ms.to_string()),
+            &D1Type::Text(&id.to_string()),
+            &D1Type::Integer(limit + 1),
+        ])?
+        .all()
+        .await?
+        .results::<Row>()?;
     let more = rows.len() > limit as usize;
-    let next = rows.iter().take(limit as usize).last().map(|r| r.id);
+    let next = rows
+        .iter()
+        .take(limit as usize)
+        .last()
+        .map(|r| (r.id, r.created_at.clone()));
     let mut out =
         json!({"activities":rows.into_iter().take(limit as usize).map(view).collect::<Vec<_>>()});
-    if more && let Some(n) = next {
-        out["cursor"] = json!(n.to_string());
+    if more && let Some((id, at)) = next {
+        let stamp = db
+            .prepare("SELECT cast(round((julianday(?1)-2440587.5)*86400000) as integer) ms")
+            .bind_refs([&D1Type::Text(&at)])?
+            .first::<i64>(Some("ms"))
+            .await?
+            .unwrap_or(0);
+        out["cursor"] = json!(format!("{stamp}::{id}"));
     }
     reply(out, 200)
+}
+
+pub(super) async fn views_by_ids(db: &D1Database, ids: &str) -> Result<Vec<Value>> {
+    let rows = db
+        .prepare(&format!(
+            "{SELECT} WHERE id IN (SELECT value FROM json_each(?1))"
+        ))
+        .bind_refs([&D1Type::Text(ids)])?
+        .all()
+        .await?
+        .results::<Row>()?;
+    Ok(rows.into_iter().map(view).collect())
 }
