@@ -6,7 +6,7 @@ export const Route = createFileRoute('/store')({
   beforeLoad: ({ location }) => {
     const localizedPath = localizeHref('/', { locale: getLocale() });
     throw redirect({
-      href: `${getStoreAppOrigin()}${localizedPath}${location.search}${location.hash}`,
+      href: `${getStoreAppOrigin()}${localizedPath}${location.searchStr}${location.hash}`,
     });
   },
 });
