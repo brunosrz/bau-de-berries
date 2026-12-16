@@ -537,6 +537,74 @@ pub fn verify_repository_car(
     })
 }
 
+/// Select the nodes on the search path, including a proof of absence if the key is missing.
+pub fn mst_proof(
+    root: Cid,
+    blocks: &Blocks,
+    path: &str,
+) -> Result<(Blocks, Option<Cid>), RepoError> {
+    let mut proof = Blocks::new();
+    let mut current = Some(root);
+    let mut found = None;
+    while let Some(cid) = current {
+        if proof.len() > 128 || proof.contains_key(&cid) {
+            return Err(RepoError::Limit);
+        }
+        let bytes = blocks.get(&cid).ok_or(RepoError::InvalidCar)?;
+        proof.insert(cid, bytes.clone());
+        let node: Ipld = serde_ipld_dagcbor::from_slice(bytes).map_err(|_| RepoError::Encoding)?;
+        let Ipld::Map(node) = node else {
+            return Err(RepoError::InvalidEntry);
+        };
+        let Some(Ipld::List(entries)) = node.get("e") else {
+            return Err(RepoError::InvalidEntry);
+        };
+        let link = |v: &Ipld| match v {
+            Ipld::Null => Ok(None),
+            Ipld::Link(cid) => Ok(Some(*cid)),
+            _ => Err(RepoError::InvalidEntry),
+        };
+        current = link(node.get("l").ok_or(RepoError::InvalidEntry)?)?;
+        let mut previous = Vec::<u8>::new();
+        for entry in entries {
+            let Ipld::Map(entry) = entry else {
+                return Err(RepoError::InvalidEntry);
+            };
+            let (
+                Some(Ipld::Integer(prefix)),
+                Some(Ipld::Bytes(suffix)),
+                Some(Ipld::Link(value)),
+                Some(tree),
+            ) = (
+                entry.get("p"),
+                entry.get("k"),
+                entry.get("v"),
+                entry.get("t"),
+            )
+            else {
+                return Err(RepoError::InvalidEntry);
+            };
+            let prefix = usize::try_from(*prefix).map_err(|_| RepoError::InvalidEntry)?;
+            if prefix > previous.len() {
+                return Err(RepoError::InvalidEntry);
+            }
+            let mut key = previous[..prefix].to_vec();
+            key.extend(suffix);
+            match key.as_slice().cmp(path.as_bytes()) {
+                std::cmp::Ordering::Equal => {
+                    found = Some(*value);
+                    current = None;
+                    break;
+                }
+                std::cmp::Ordering::Greater => break,
+                std::cmp::Ordering::Less => current = link(tree)?,
+            }
+            previous = key;
+        }
+    }
+    Ok((proof, found))
+}
+
 fn read_mst(
     cid: Cid,
     blocks: &Blocks,
@@ -726,6 +794,28 @@ mod tests {
         let mut restored = BTreeMap::new();
         walk(empty.root, &empty.blocks, &mut restored);
         assert!(restored.is_empty());
+    }
+
+    #[test]
+    fn proofs_select_only_the_search_path_for_present_and_absent_records() {
+        let value = cid_for(b"record").unwrap();
+        let entries: BTreeMap<_, _> = (0..500)
+            .map(|i| (format!("app.bsky.feed.post/{i:013}"), value))
+            .collect();
+        let mst = build_mst(&entries).unwrap();
+        for path in entries.keys() {
+            let (proof, found) = mst_proof(mst.root, &mst.blocks, path).unwrap();
+            assert_eq!(found, Some(value));
+            assert!(proof.contains_key(&mst.root));
+            assert!(proof.len() < mst.blocks.len());
+        }
+        for path in [
+            "app.bsky.feed.post/!",
+            "app.bsky.feed.post/0000000000200a",
+            "app.bsky.feed.post/zzzz",
+        ] {
+            assert_eq!(mst_proof(mst.root, &mst.blocks, path).unwrap().1, None);
+        }
     }
 
     #[test]

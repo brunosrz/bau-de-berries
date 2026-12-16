@@ -1183,6 +1183,46 @@ async function main() {
     token: repoToken,
     payload: { ...recordInput, swapRecord: 'invalid' },
   });
+  const described = await xrpcRequest(
+    `/xrpc/com.atproto.repo.describeRepo?${new URLSearchParams({ repo: repoDid })}`,
+  );
+  const collectionRepos = await xrpcRequest(
+    `/xrpc/com.atproto.sync.listReposByCollection?${new URLSearchParams({ collection: recordInput.collection })}`,
+  );
+  const existingProof = await fetch(
+    `${baseUrl}/xrpc/com.atproto.sync.getRecord?${new URLSearchParams({
+      did: repoDid,
+      collection: recordInput.collection,
+      rkey: createdRecord.body.uri.split('/').at(-1),
+    })}`,
+  );
+  if (
+    described.response.status !== 200 ||
+    described.body.did !== repoDid ||
+    !described.body.collections?.includes(recordInput.collection) ||
+    !collectionRepos.body.repos?.some((r) => r.did === repoDid) ||
+    existingProof.status !== 200 ||
+    (await existingProof.arrayBuffer()).byteLength < 100
+  ) {
+    throw new Error(
+      'Repository description or proof failed: ' +
+        JSON.stringify([described.body, collectionRepos.body]),
+    );
+  }
+  const proofResponse = await fetch(
+    `${baseUrl}/xrpc/com.atproto.sync.getRecord?${new URLSearchParams({
+      did: repoDid,
+      collection: 'app.bsky.feed.post',
+      rkey: '3jzfcijpj2z2a',
+    })}`,
+  );
+  if (
+    proofResponse.status !== 200 ||
+    proofResponse.headers.get('content-type') !== 'application/vnd.ipld.car' ||
+    (await proofResponse.arrayBuffer()).byteLength < 50
+  ) {
+    throw new Error('Repository absence proof failed');
+  }
   const carResponse = await fetch(
     `${baseUrl}/xrpc/com.atproto.sync.getRepo?${new URLSearchParams({ did: repoDid })}`,
   );
