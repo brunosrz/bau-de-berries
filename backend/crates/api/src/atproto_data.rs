@@ -1,0 +1,243 @@
+//! Canonical AT Protocol record encoding and URI validation.
+//!
+//! This module is the shared encoding boundary for repository records, CAR
+//! blocks, and XRPC record responses. JSON links are represented at the wire
+//! boundary as `{ "$link": "<cid>" }` and encoded as DAG-CBOR links here.
+
+use cid::{Cid, multihash::Multihash};
+use ipld_core::ipld::Ipld;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use thiserror::Error;
+
+const DAG_CBOR_CODEC: u64 = 0x71;
+const SHA2_256_CODE: u64 = 0x12;
+
+#[derive(Debug, Error, Eq, PartialEq)]
+pub enum AtprotoDataError {
+    #[error("record must be a JSON object")]
+    RecordMustBeObject,
+    #[error("record has no valid $type for the requested collection")]
+    RecordTypeMismatch,
+    #[error("invalid DAG-CBOR link")]
+    InvalidLink,
+    #[error("DAG-CBOR encoding failed")]
+    Encoding,
+    #[error("invalid AT URI")]
+    InvalidAtUri,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AtUri {
+    pub authority: String,
+    pub collection: String,
+    pub rkey: String,
+}
+
+/// Encodes a Lexicon record using deterministic DAG-CBOR.
+pub fn encode_record(record: &Value, collection: &str) -> Result<Vec<u8>, AtprotoDataError> {
+    let object = record
+        .as_object()
+        .ok_or(AtprotoDataError::RecordMustBeObject)?;
+    if object.get("$type").and_then(Value::as_str) != Some(collection) {
+        return Err(AtprotoDataError::RecordTypeMismatch);
+    }
+    let ipld = json_to_ipld(record)?;
+    serde_ipld_dagcbor::to_vec(&ipld).map_err(|_| AtprotoDataError::Encoding)
+}
+
+/// Computes the CIDv1 DAG-CBOR/SHA-256 identifier for an encoded record.
+pub fn record_cid(record: &Value, collection: &str) -> Result<Cid, AtprotoDataError> {
+    let encoded = encode_record(record, collection)?;
+    let digest = Sha256::digest(encoded);
+    let multihash =
+        Multihash::<64>::wrap(SHA2_256_CODE, &digest).map_err(|_| AtprotoDataError::Encoding)?;
+    Ok(Cid::new_v1(DAG_CBOR_CODEC, multihash))
+}
+
+/// Parses an AT URI of the form `at://authority/collection/rkey`.
+pub fn parse_at_uri(value: &str) -> Result<AtUri, AtprotoDataError> {
+    let path = value
+        .strip_prefix("at://")
+        .ok_or(AtprotoDataError::InvalidAtUri)?;
+    let mut parts = path.split('/');
+    let (Some(authority), Some(collection), Some(rkey), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(AtprotoDataError::InvalidAtUri);
+    };
+    if !valid_authority(authority) || !valid_nsid(collection) || !valid_rkey(rkey) {
+        return Err(AtprotoDataError::InvalidAtUri);
+    }
+    Ok(AtUri {
+        authority: authority.to_owned(),
+        collection: collection.to_owned(),
+        rkey: rkey.to_owned(),
+    })
+}
+
+fn valid_authority(authority: &str) -> bool {
+    if authority.starts_with("did:") {
+        return authority
+            .split(':')
+            .all(|segment| !segment.is_empty() && segment.bytes().all(is_authority_byte));
+    }
+    authority.len() <= 253
+        && authority.split('.').count() >= 2
+        && authority
+            .split('.')
+            .all(|label| !label.is_empty() && label.bytes().all(is_authority_byte))
+}
+
+fn is_authority_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+}
+
+fn valid_nsid(value: &str) -> bool {
+    let segments = value.split('.').collect::<Vec<_>>();
+    segments.len() >= 3
+        && segments.iter().all(|segment| {
+            !segment.is_empty()
+                && segment.as_bytes()[0].is_ascii_alphabetic()
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+}
+
+fn valid_rkey(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 512
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b'~' | b':')
+        })
+}
+
+fn json_to_ipld(value: &Value) -> Result<Ipld, AtprotoDataError> {
+    match value {
+        Value::Null => Ok(Ipld::Null),
+        Value::Bool(value) => Ok(Ipld::Bool(*value)),
+        Value::Number(value) => {
+            if let Some(integer) = value.as_i64() {
+                Ok(Ipld::Integer(i128::from(integer)))
+            } else if let Some(integer) = value.as_u64() {
+                Ok(Ipld::Integer(i128::from(integer)))
+            } else {
+                value
+                    .as_f64()
+                    .filter(|number| number.is_finite())
+                    .map(Ipld::Float)
+                    .ok_or(AtprotoDataError::Encoding)
+            }
+        }
+        Value::String(value) => Ok(Ipld::String(value.clone())),
+        Value::Array(values) => values
+            .iter()
+            .map(json_to_ipld)
+            .collect::<Result<Vec<_>, _>>()
+            .map(Ipld::List),
+        Value::Object(values) => {
+            if let Some(link) = values.get("$link") {
+                if values.len() != 1 {
+                    return Err(AtprotoDataError::InvalidLink);
+                }
+                let cid = link
+                    .as_str()
+                    .ok_or(AtprotoDataError::InvalidLink)?
+                    .parse::<Cid>()
+                    .map_err(|_| AtprotoDataError::InvalidLink)?;
+                return Ok(Ipld::Link(cid));
+            }
+            values
+                .iter()
+                .map(|(key, value)| Ok((key.clone(), json_to_ipld(value)?)))
+                .collect::<Result<BTreeMap<_, _>, AtprotoDataError>>()
+                .map(Ipld::Map)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AtprotoDataError, encode_record, parse_at_uri, record_cid};
+    use ipld_core::ipld::Ipld;
+    use serde_ipld_dagcbor::from_slice;
+
+    #[test]
+    fn encodes_lexicon_records_as_canonical_dag_cbor() {
+        let record = serde_json::json!({
+            "createdAt": "2024-01-01T00:00:00.000Z",
+            "text": "hello",
+            "$type": "app.bsky.feed.post"
+        });
+        let first = encode_record(&record, "app.bsky.feed.post").unwrap();
+        let second = encode_record(&record, "app.bsky.feed.post").unwrap();
+        assert_eq!(first, second);
+        let decoded: ipld_core::ipld::Ipld = from_slice(&first).unwrap();
+        let ipld_core::ipld::Ipld::Map(fields) = decoded else {
+            panic!("record did not encode as a map");
+        };
+        assert_eq!(fields.len(), 3);
+    }
+
+    #[test]
+    fn record_cid_is_stable_and_uses_dag_cbor_sha256() {
+        let record = serde_json::json!({ "$type": "app.bsky.feed.post", "text": "hello" });
+        let first = record_cid(&record, "app.bsky.feed.post").unwrap();
+        let second = record_cid(&record, "app.bsky.feed.post").unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first.version(), cid::Version::V1);
+        assert_eq!(first.codec(), 0x71);
+        assert_eq!(first.hash().code(), 0x12);
+        assert_eq!(first.hash().digest().len(), 32);
+    }
+
+    #[test]
+    fn encodes_json_link_markers_as_dag_cbor_links() {
+        let linked_record = serde_json::json!({
+            "$type": "app.bsky.feed.post",
+            "text": "linked"
+        });
+        let cid = record_cid(&linked_record, "app.bsky.feed.post").unwrap();
+        let record = serde_json::json!({
+            "$type": "app.bsky.feed.post",
+            "text": "contains a strong link",
+            "link": { "$link": cid.to_string() }
+        });
+        let encoded = encode_record(&record, "app.bsky.feed.post").unwrap();
+        let decoded: Ipld = from_slice(&encoded).unwrap();
+        let Ipld::Map(fields) = decoded else {
+            panic!("record did not encode as a map");
+        };
+        assert_eq!(fields.get("link"), Some(&Ipld::Link(cid)));
+    }
+
+    #[test]
+    fn rejects_records_that_do_not_match_the_declared_collection() {
+        let record = serde_json::json!({ "$type": "app.bsky.feed.like", "subject": {} });
+        assert_eq!(
+            encode_record(&record, "app.bsky.feed.post"),
+            Err(AtprotoDataError::RecordTypeMismatch)
+        );
+        assert_eq!(
+            encode_record(&serde_json::json!([1, 2]), "app.bsky.feed.post"),
+            Err(AtprotoDataError::RecordMustBeObject)
+        );
+    }
+
+    #[test]
+    fn parses_valid_at_uris_and_rejects_extra_or_invalid_segments() {
+        let uri = parse_at_uri(
+            "at://did:web:api.baudeberries.com:users:abc/app.bsky.feed.post/3jzfcijpj2z2a",
+        )
+        .unwrap();
+        assert_eq!(uri.authority, "did:web:api.baudeberries.com:users:abc");
+        assert_eq!(uri.collection, "app.bsky.feed.post");
+        assert_eq!(uri.rkey, "3jzfcijpj2z2a");
+        assert!(parse_at_uri("https://api.baudeberries.com/app.bsky.feed.post/x").is_err());
+        assert!(parse_at_uri("at://did:web:example.com/app.bsky.feed.post/a/b").is_err());
+        assert!(parse_at_uri("at://did:web:example.com/not-a-collection/a").is_err());
+        assert!(parse_at_uri("at://did:web:example.com/app.bsky.feed.post/bad%20key").is_err());
+    }
+}
