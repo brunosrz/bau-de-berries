@@ -90,6 +90,186 @@ fn query(request: &Request) -> Result<BTreeMap<String, String>> {
     Ok(request.url()?.query_pairs().into_owned().collect())
 }
 
+/// Read-only synchronization endpoints for repository consumers.
+pub async fn sync_query(request: Request, env: &Env, method: &str) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return error("MethodNotAllowed", 405);
+    }
+    let params = query(&request)?;
+    let db = env.d1("DB")?;
+    if method == "listRepos" {
+        #[derive(Deserialize)]
+        struct RepoRow {
+            id: String,
+            atproto_did: String,
+            rev: String,
+            commit_cid: String,
+        }
+        let limit = params
+            .get("limit")
+            .map_or(Some(500), |v| v.parse::<i32>().ok())
+            .filter(|v| (1..=1000).contains(v));
+        let Some(limit) = limit else {
+            return error("InvalidRequest", 400);
+        };
+        let cursor = params.get("cursor").map(String::as_str).unwrap_or("");
+        let rows = db.prepare("SELECT a.id, a.atproto_did, h.rev, h.commit_cid FROM forum_accounts a JOIN atproto_repo_heads h ON h.account_id = a.id WHERE a.status = 'active' AND h.rev <> '' AND a.id > ?1 ORDER BY a.id LIMIT ?2")
+            .bind_refs([&D1Type::Text(cursor), &D1Type::Integer(limit + 1)])?.all().await?.results::<RepoRow>()?;
+        let more = rows.len() > limit as usize;
+        let mut repos = Vec::new();
+        let mut next = None;
+        for row in rows.into_iter().take(limit as usize) {
+            next = Some(row.id);
+            repos.push(json!({"did": row.atproto_did, "head": row.commit_cid, "rev": row.rev, "active": true}));
+        }
+        return response(
+            &json!({"repos": repos, "cursor": if more { next } else { None }}),
+            origin.as_deref(),
+        );
+    }
+    let Some(did) = params.get("did").filter(|d| d.starts_with("did:")) else {
+        return error("InvalidRequest", 400);
+    };
+    let Some(account) = account(env, did).await? else {
+        return error("RepoNotFound", 400);
+    };
+    if method == "getBlocks" {
+        let cids: Vec<_> = request
+            .url()?
+            .query_pairs()
+            .filter(|(k, _)| k == "cids")
+            .map(|(_, v)| v.parse::<Cid>())
+            .collect::<std::result::Result<_, _>>()
+            .map_err(|_| worker::Error::RustError("Invalid CID".into()))?;
+        if cids.is_empty() || cids.len() > 500 {
+            return error("InvalidRequest", 400);
+        }
+        let unique: std::collections::BTreeSet<_> = cids.into_iter().collect();
+        let names: Vec<_> = unique.iter().map(ToString::to_string).collect();
+        let names =
+            serde_json::to_string(&names).map_err(|e| worker::Error::RustError(e.to_string()))?;
+        #[derive(Deserialize)]
+        struct Block {
+            cid: String,
+            bytes_base64: String,
+        }
+        let rows = db.prepare("SELECT DISTINCT b.cid, b.bytes_base64 FROM atproto_repo_blocks b JOIN atproto_repo_event_blocks eb ON eb.cid = b.cid JOIN atproto_repo_events e ON e.seq = eb.event_seq WHERE e.account_id = ?1 AND b.cid IN (SELECT value FROM json_each(?2))")
+            .bind_refs([&D1Type::Text(&account.id), &D1Type::Text(&names)])?.all().await?.results::<Block>()?;
+        if rows.len() != unique.len() {
+            return error("BlockNotFound", 400);
+        }
+        let mut blocks = crate::atproto_repo::Blocks::new();
+        for row in rows {
+            let cid = row
+                .cid
+                .parse()
+                .map_err(|_| worker::Error::RustError("Invalid stored CID".into()))?;
+            let bytes = STANDARD
+                .decode(row.bytes_base64)
+                .map_err(|_| worker::Error::RustError("Invalid stored block".into()))?;
+            blocks.insert(cid, bytes);
+        }
+        let car = crate::atproto_repo::export_car_with_roots(&[], &blocks)
+            .map_err(|e| worker::Error::RustError(e.to_string()))?;
+        let mut result = Response::from_bytes(car)?;
+        result
+            .headers_mut()
+            .set("Content-Type", "application/vnd.ipld.car")?;
+        return super::api_cors_response(result, origin.as_deref());
+    }
+    let head = ensure_head(env, &account).await?;
+    match method {
+        "getLatestCommit" => response(
+            &json!({"cid": head.commit_cid, "rev": head.rev}),
+            origin.as_deref(),
+        ),
+        "getRepoStatus" => response(
+            &json!({"did": account.atproto_did, "active": true, "rev": head.rev}),
+            origin.as_deref(),
+        ),
+        _ => error("MethodNotAllowed", 405),
+    }
+}
+
+fn encode_event_blocks(blocks: &crate::atproto_repo::Blocks) -> Result<String> {
+    let rows: Vec<_> = blocks
+        .iter()
+        .map(|(cid, bytes)| json!({"cid": cid.to_string(), "bytes": STANDARD.encode(bytes)}))
+        .collect();
+    let encoded =
+        serde_json::to_string(&rows).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    if encoded.len() > 1_000_000 {
+        return Err(worker::Error::RustError(
+            "Repository event exceeds D1 size limit".into(),
+        ));
+    }
+    Ok(encoded)
+}
+
+async fn ensure_head(env: &Env, account: &Account) -> Result<Head> {
+    let db = env.d1("DB")?;
+    let id = D1Type::Text(&account.id);
+    db.prepare("INSERT OR IGNORE INTO atproto_repo_heads (account_id) VALUES (?1)")
+        .bind_refs([&id])?
+        .run()
+        .await?;
+    let Some(mut head) = db
+        .prepare(
+            "SELECT rev, commit_cid, commit_bytes FROM atproto_repo_heads WHERE account_id = ?1",
+        )
+        .bind_refs([&id])?
+        .first::<Head>(None)
+        .await?
+    else {
+        return Err(worker::Error::RustError(
+            "Repository head unavailable".into(),
+        ));
+    };
+    if head.rev.is_empty() {
+        let Some(rev) = tid(worker::Date::now().as_millis() * 1000, "", 0) else {
+            return Err(worker::Error::RustError("Invalid revision".into()));
+        };
+        let mst =
+            build_mst(&BTreeMap::new()).map_err(|e| worker::Error::RustError(e.to_string()))?;
+        let key = atproto_repository_signing_key(env, &account.atproto_did)?;
+        let commit = sign_repository_commit(&key, &account.atproto_did, &rev, mst.root)
+            .map_err(|e| worker::Error::RustError(e.to_string()))?;
+        let cid = commit.cid.to_string();
+        let bytes = STANDARD.encode(&commit.bytes);
+        let mut blocks = mst.blocks;
+        blocks.insert(commit.cid, commit.bytes);
+        let encoded_blocks = encode_event_blocks(&blocks)?;
+        let result = db.batch(vec![
+            db.prepare("INSERT INTO atproto_repo_events (account_id, previous_rev, rev, commit_cid, commit_bytes, operations_json) VALUES (?1, '', ?2, ?3, ?4, '[]')")
+                .bind_refs([&id, &D1Type::Text(&rev), &D1Type::Text(&cid), &D1Type::Text(&bytes)])?,
+            db.prepare("INSERT OR IGNORE INTO atproto_repo_blocks (cid, bytes_base64) SELECT json_extract(value, '$.cid'), json_extract(value, '$.bytes') FROM json_each(?1)")
+                .bind_refs([&D1Type::Text(&encoded_blocks)])?,
+            db.prepare("INSERT INTO atproto_repo_event_blocks (event_seq, cid) SELECT seq, json_extract(value, '$.cid') FROM atproto_repo_events, json_each(?3) WHERE account_id = ?1 AND rev = ?2")
+                .bind_refs([&id, &D1Type::Text(&rev), &D1Type::Text(&encoded_blocks)])?,
+        ]).await;
+        if result.is_err() {
+            let current = db.prepare("SELECT rev, commit_cid, commit_bytes FROM atproto_repo_heads WHERE account_id = ?1")
+                .bind_refs([&id])?.first::<Head>(None).await?;
+            return current
+                .filter(|h| !h.rev.is_empty())
+                .ok_or_else(|| worker::Error::RustError("Repository conflict".into()));
+        }
+        head = Head {
+            rev,
+            commit_cid: cid,
+            commit_bytes: bytes,
+        };
+    }
+    Ok(head)
+}
+
 /// Returns a complete signed CAR snapshot of the public repository.
 pub async fn get_repo(request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
@@ -109,44 +289,9 @@ pub async fn get_repo(request: Request, env: &Env) -> Result<Response> {
     let Some(account) = account(env, did).await? else {
         return error("RepoNotFound", 400);
     };
+    let mut head = ensure_head(env, &account).await?;
     let db = env.d1("DB")?;
     let id = D1Type::Text(&account.id);
-    db.prepare("INSERT OR IGNORE INTO atproto_repo_heads (account_id) VALUES (?1)")
-        .bind_refs([&id])?
-        .run()
-        .await?;
-    let Some(mut head) = db
-        .prepare(
-            "SELECT rev, commit_cid, commit_bytes FROM atproto_repo_heads WHERE account_id = ?1",
-        )
-        .bind_refs([&id])?
-        .first::<Head>(None)
-        .await?
-    else {
-        return error("RepoNotFound", 400);
-    };
-    if head.rev.is_empty() {
-        let Some(rev) = tid(worker::Date::now().as_millis() * 1000, "", 0) else {
-            return error("InternalServerError", 500);
-        };
-        let mst =
-            build_mst(&BTreeMap::new()).map_err(|e| worker::Error::RustError(e.to_string()))?;
-        let key = atproto_repository_signing_key(env, &account.atproto_did)?;
-        let commit = sign_repository_commit(&key, &account.atproto_did, &rev, mst.root)
-            .map_err(|e| worker::Error::RustError(e.to_string()))?;
-        let cid = commit.cid.to_string();
-        let bytes = STANDARD.encode(commit.bytes);
-        let result = db.prepare("INSERT INTO atproto_repo_events (account_id, previous_rev, rev, commit_cid, commit_bytes, operations_json) VALUES (?1, '', ?2, ?3, ?4, '[]')")
-            .bind_refs([&id, &D1Type::Text(&rev), &D1Type::Text(&cid), &D1Type::Text(&bytes)])?.run().await;
-        if result.is_err() {
-            return error("RepoConflict", 409);
-        }
-        head = Head {
-            rev,
-            commit_cid: cid,
-            commit_bytes: bytes,
-        };
-    }
     // Read the head and records in one D1 batch to avoid exporting mixed revisions.
     let results = db.batch(vec![
         db.prepare("SELECT rev, commit_cid, commit_bytes FROM atproto_repo_heads WHERE account_id = ?1").bind_refs([&id])?,
@@ -305,8 +450,24 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     {
         return error("Forbidden", 403);
     }
-    let Some(collection) = input["collection"].as_str() else {
-        return error("InvalidRequest", 400);
+    let writes = if method == "applyWrites" {
+        let Some(writes) = input["writes"].as_array() else {
+            return error("InvalidRequest", 400);
+        };
+        if writes.is_empty() || writes.len() > 200 {
+            return error("InvalidRequest", 400);
+        }
+        writes.clone()
+    } else {
+        let action = match method {
+            "createRecord" => "create",
+            "putRecord" => "put",
+            "deleteRecord" => "delete",
+            _ => return error("MethodNotAllowed", 405),
+        };
+        vec![
+            json!({"action": action, "collection": input["collection"], "rkey": input["rkey"], "value": input["record"], "swapRecord": input.get("swapRecord")}),
+        ]
     };
     let db = env.d1("DB")?;
     let id = D1Type::Text(&viewer.account_id);
@@ -330,27 +491,11 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     {
         return error("InvalidSwap", 400);
     }
-    let clock = u16::from_be_bytes([
-        uuid::Uuid::new_v4().as_bytes()[0],
-        uuid::Uuid::new_v4().as_bytes()[1],
-    ]);
-    let Some(rev) = tid(worker::Date::now().as_millis() * 1000, &head.rev, clock) else {
-        return error("InternalServerError", 500);
-    };
-    let rkey = if method == "createRecord" && input.get("rkey").is_none() {
-        rev.clone()
-    } else {
-        input["rkey"].as_str().unwrap_or("").to_owned()
-    };
-    if !valid_path(collection, &rkey) {
-        return error("InvalidRequest", 400);
-    }
     let rows = db.prepare("SELECT collection, rkey, cid, value_json FROM atproto_repo_records WHERE account_id = ?1 ORDER BY collection, rkey LIMIT 100001")
         .bind_refs([&id])?.all().await?.results::<Record>()?;
     if rows.len() > 100000 {
         return error("RepoTooLarge", 400);
     }
-    let path = format!("{collection}/{rkey}");
     let mut entries = BTreeMap::<String, Cid>::new();
     for row in &rows {
         let cid: Cid = row
@@ -359,31 +504,90 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             .map_err(|_| worker::Error::RustError("Invalid stored CID".into()))?;
         entries.insert(format!("{}/{}", row.collection, row.rkey), cid);
     }
-    let old = entries.get(&path).copied();
-    if method == "createRecord" && old.is_some() {
-        return error("RecordAlreadyExists", 400);
-    }
-    if method == "deleteRecord" && old.is_none() {
-        return error("RecordNotFound", 400);
-    }
-    if let Some(swap) = input.get("swapRecord")
-        && swap.as_str() != old.as_ref().map(ToString::to_string).as_deref()
-    {
-        return error("InvalidSwap", 400);
-    }
-    let new_cid = if method == "deleteRecord" {
-        entries.remove(&path);
-        None
-    } else {
-        let value = &input["record"];
-        if encode_record(value, collection).is_err() {
-            return error("InvalidRecord", 400);
-        }
-        let Ok(cid) = record_cid(value, collection) else {
-            return error("InvalidRecord", 400);
+    let mut blocks = crate::atproto_repo::Blocks::new();
+    let mut operations = Vec::new();
+    let mut mutations = Vec::new();
+    let mut results = Vec::new();
+    let mut touched = std::collections::BTreeSet::new();
+    let mut next_tid = head.rev.clone();
+    let now = worker::Date::now().as_millis() * 1000;
+    let random = uuid::Uuid::new_v4();
+    let clock = u16::from_be_bytes([random.as_bytes()[0], random.as_bytes()[1]]);
+    for write in writes {
+        let action = if method == "applyWrites" {
+            match write["$type"].as_str() {
+                Some("com.atproto.repo.applyWrites#create") => "create",
+                Some("com.atproto.repo.applyWrites#update") => "update",
+                Some("com.atproto.repo.applyWrites#delete") => "delete",
+                _ => return error("InvalidRequest", 400),
+            }
+        } else {
+            write["action"].as_str().unwrap_or("")
         };
-        entries.insert(path.clone(), cid);
-        Some(cid)
+        let Some(collection) = write["collection"].as_str() else {
+            return error("InvalidRequest", 400);
+        };
+        let rkey = match write["rkey"].as_str() {
+            Some(key) => key.to_owned(),
+            None if action == "create" => {
+                let Some(key) = tid(now, &next_tid, clock) else {
+                    return error("InternalServerError", 500);
+                };
+                next_tid = key.clone();
+                key
+            }
+            None => return error("InvalidRequest", 400),
+        };
+        if !valid_path(collection, &rkey) {
+            return error("InvalidRequest", 400);
+        }
+        let path = format!("{collection}/{rkey}");
+        if !touched.insert(path.clone()) {
+            return error("InvalidRequest", 400);
+        }
+        let old = entries.get(&path).copied();
+        if action == "create" && old.is_some() {
+            return error("RecordAlreadyExists", 400);
+        }
+        if matches!(action, "update" | "delete") && old.is_none() {
+            return error("RecordNotFound", 400);
+        }
+        if let Some(swap) = write.get("swapRecord").filter(|v| !v.is_null())
+            && swap.as_str() != old.as_ref().map(ToString::to_string).as_deref()
+        {
+            return error("InvalidSwap", 400);
+        }
+        let uri = format!("at://{}/{path}", viewer.atproto_did);
+        if action == "delete" {
+            entries.remove(&path);
+            operations.push(json!({"action": "delete", "path": path, "cid": null, "prev": old.map(|c| c.to_string())}));
+            mutations.push(json!({"action": "delete", "collection": collection, "rkey": rkey}));
+            results.push(json!({"$type": "com.atproto.repo.applyWrites#deleteResult"}));
+        } else if matches!(action, "create" | "update" | "put") {
+            let value = &write["value"];
+            let Ok(bytes) = encode_record(value, collection) else {
+                return error("InvalidRecord", 400);
+            };
+            let Ok(cid) = record_cid(value, collection) else {
+                return error("InvalidRecord", 400);
+            };
+            blocks.insert(cid, bytes);
+            entries.insert(path.clone(), cid);
+            let op = if old.is_some() { "update" } else { "create" };
+            operations.push(json!({"action": op, "path": path, "cid": cid.to_string(), "prev": old.map(|c| c.to_string())}));
+            mutations.push(json!({"action": "put", "collection": collection, "rkey": rkey, "cid": cid.to_string(), "value": value}));
+            let tag = if op == "create" {
+                "com.atproto.repo.applyWrites#createResult"
+            } else {
+                "com.atproto.repo.applyWrites#updateResult"
+            };
+            results.push(json!({"$type": tag, "uri": uri, "cid": cid.to_string()}));
+        } else {
+            return error("InvalidRequest", 400);
+        }
+    }
+    let Some(rev) = tid(now, &next_tid, clock) else {
+        return error("InternalServerError", 500);
     };
     let Ok(mst) = build_mst(&entries) else {
         return error("InvalidRecord", 400);
@@ -392,34 +596,42 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     let commit = sign_repository_commit(&key, &viewer.atproto_did, &rev, mst.root)
         .map_err(|e| worker::Error::RustError(e.to_string()))?;
     let commit_cid = commit.cid.to_string();
-    let commit_bytes = STANDARD.encode(commit.bytes);
-    let action = if new_cid.is_none() {
-        "delete"
-    } else if old.is_some() {
-        "update"
-    } else {
-        "create"
-    };
+    let commit_bytes = STANDARD.encode(&commit.bytes);
+    blocks.extend(mst.blocks);
+    blocks.insert(commit.cid, commit.bytes);
+    let encoded_blocks = encode_event_blocks(&blocks)?;
     let operations =
-        json!([{"action": action, "path": path, "cid": new_cid.map(|c| c.to_string())}])
-            .to_string();
-    let mut statements = vec![db.prepare("INSERT INTO atproto_repo_events (account_id, previous_rev, rev, commit_cid, commit_bytes, operations_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
-        .bind_refs([&id, &D1Type::Text(&head.rev), &D1Type::Text(&rev), &D1Type::Text(&commit_cid), &D1Type::Text(&commit_bytes), &D1Type::Text(&operations)])?];
-    let col = D1Type::Text(collection);
-    let key = D1Type::Text(&rkey);
-    if let Some(cid) = new_cid {
-        let cid = cid.to_string();
-        let value = input["record"].to_string();
-        statements.push(db.prepare("INSERT INTO atproto_repo_records (account_id, collection, rkey, cid, value_json) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(account_id, collection, rkey) DO UPDATE SET cid=excluded.cid, value_json=excluded.value_json")
-            .bind_refs([&id, &col, &key, &D1Type::Text(&cid), &D1Type::Text(&value)])?);
-    } else {
-        statements.push(db.prepare("DELETE FROM atproto_repo_records WHERE account_id = ?1 AND collection = ?2 AND rkey = ?3").bind_refs([&id, &col, &key])?);
-    }
+        serde_json::to_string(&operations).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let mutations =
+        serde_json::to_string(&mutations).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let statements = vec![
+        db.prepare("INSERT INTO atproto_repo_events (account_id, previous_rev, rev, commit_cid, commit_bytes, operations_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
+            .bind_refs([&id, &D1Type::Text(&head.rev), &D1Type::Text(&rev), &D1Type::Text(&commit_cid), &D1Type::Text(&commit_bytes), &D1Type::Text(&operations)])?,
+        db.prepare("INSERT OR IGNORE INTO atproto_repo_blocks (cid, bytes_base64) SELECT json_extract(value, '$.cid'), json_extract(value, '$.bytes') FROM json_each(?1)")
+            .bind_refs([&D1Type::Text(&encoded_blocks)])?,
+        db.prepare("INSERT INTO atproto_repo_event_blocks (event_seq, cid) SELECT seq, json_extract(value, '$.cid') FROM atproto_repo_events, json_each(?3) WHERE account_id = ?1 AND rev = ?2")
+            .bind_refs([&id, &D1Type::Text(&rev), &D1Type::Text(&encoded_blocks)])?,
+        db.prepare("DELETE FROM atproto_repo_records WHERE account_id = ?1 AND (collection, rkey) IN (SELECT json_extract(value, '$.collection'), json_extract(value, '$.rkey') FROM json_each(?2) WHERE json_extract(value, '$.action') = 'delete')")
+            .bind_refs([&id, &D1Type::Text(&mutations)])?,
+        db.prepare("INSERT INTO atproto_repo_records (account_id, collection, rkey, cid, value_json) SELECT ?1, json_extract(value, '$.collection'), json_extract(value, '$.rkey'), json_extract(value, '$.cid'), json_extract(value, '$.value') FROM json_each(?2) WHERE json_extract(value, '$.action') = 'put' ON CONFLICT(account_id, collection, rkey) DO UPDATE SET cid=excluded.cid, value_json=excluded.value_json")
+            .bind_refs([&id, &D1Type::Text(&mutations)])?,
+    ];
     if db.batch(statements).await.is_err() {
         return error("InvalidSwap", 409);
     }
+    let meta = json!({"cid": commit_cid, "rev": rev});
+    if method == "applyWrites" {
+        return response(
+            &json!({"commit": meta, "results": results}),
+            origin.as_deref(),
+        );
+    }
+    let result = &results[0];
+    if method == "deleteRecord" {
+        return response(&json!({"commit": meta}), origin.as_deref());
+    }
     response(
-        &json!({"uri": format!("at://{}/{}/{}", viewer.atproto_did, collection, rkey), "cid": new_cid.map(|c| c.to_string()), "commit": {"cid": commit_cid, "rev": rev}}),
+        &json!({"uri": result["uri"], "cid": result["cid"], "commit": meta}),
         origin.as_deref(),
     )
 }

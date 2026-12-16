@@ -40,6 +40,14 @@ binding = "OBJECTS"
 bucket_name = "bau-de-berries-objects"
 preview_bucket_name = "bau-de-berries-preview"
 
+[[durable_objects.bindings]]
+name = "ATPROTO_FIREHOSE"
+class_name = "AtprotoFirehose"
+
+[[migrations]]
+tag = "atproto-firehose-v1"
+new_sqlite_classes = ["AtprotoFirehose"]
+
 [[ratelimits]]
 name = "GRAPHQL_RATE_LIMITER"
 namespace_id = "1001"
@@ -82,6 +90,10 @@ migrations_dir = "backend/migrations"
 [[env.local.r2_buckets]]
 binding = "OBJECTS"
 bucket_name = "bau-de-berries-local"
+
+[[env.local.durable_objects.bindings]]
+name = "ATPROTO_FIREHOSE"
+class_name = "AtprotoFirehose"
 
 [[env.local.ratelimits]]
 name = "GRAPHQL_RATE_LIMITER"

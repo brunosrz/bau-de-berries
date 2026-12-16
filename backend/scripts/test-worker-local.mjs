@@ -940,6 +940,91 @@ async function main() {
   ) {
     throw new Error('AT Protocol repository deletion did not persist');
   }
+  const batchWrites = ['first', 'second'].map((rkey) => ({
+    $type: 'com.atproto.repo.applyWrites#create',
+    collection: 'com.example.test',
+    rkey,
+    value: { $type: 'com.example.test', text: rkey },
+  }));
+  const rejectedBatch = await xrpcRequest(
+    '/xrpc/com.atproto.repo.applyWrites',
+    {
+      method: 'POST',
+      token: repoToken,
+      payload: {
+        repo: repoDid,
+        writes: [...batchWrites, { $type: 'invalid' }],
+      },
+    },
+  );
+  const emptyBatchList = await xrpcRequest(
+    `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: repoDid, collection: 'com.example.test' })}`,
+  );
+  const appliedBatch = await xrpcRequest('/xrpc/com.atproto.repo.applyWrites', {
+    method: 'POST',
+    token: repoToken,
+    payload: { repo: repoDid, writes: batchWrites },
+  });
+  const batchList = await xrpcRequest(
+    `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: repoDid, collection: 'com.example.test' })}`,
+  );
+  if (
+    rejectedBatch.response.status !== 400 ||
+    emptyBatchList.body.records?.length !== 0 ||
+    appliedBatch.response.status !== 200 ||
+    appliedBatch.body.results?.length !== 2 ||
+    batchList.body.records?.length !== 2
+  ) {
+    throw new Error('AT Protocol batch writes were not atomic');
+  }
+  const latestCommit = await xrpcRequest(
+    `/xrpc/com.atproto.sync.getLatestCommit?${new URLSearchParams({ did: repoDid })}`,
+  );
+  const repoStatus = await xrpcRequest(
+    `/xrpc/com.atproto.sync.getRepoStatus?${new URLSearchParams({ did: repoDid })}`,
+  );
+  const listedRepos = await xrpcRequest('/xrpc/com.atproto.sync.listRepos');
+  const blockResponse = await fetch(
+    `${baseUrl}/xrpc/com.atproto.sync.getBlocks?${new URLSearchParams({ did: repoDid, cids: latestCommit.body.cid })}`,
+  );
+  const historicalBlock = await fetch(
+    `${baseUrl}/xrpc/com.atproto.sync.getBlocks?${new URLSearchParams({ did: repoDid, cids: createdRecord.body.cid })}`,
+  );
+  if (
+    latestCommit.body.cid !== appliedBatch.body.commit?.cid ||
+    repoStatus.body.rev !== latestCommit.body.rev ||
+    !listedRepos.body.repos?.some((repo) => repo.did === repoDid) ||
+    blockResponse.status !== 200 ||
+    blockResponse.headers.get('content-type') !== 'application/vnd.ipld.car' ||
+    historicalBlock.status !== 200
+  ) {
+    throw new Error(
+      'AT Protocol synchronization did not return the signed history',
+    );
+  }
+  // A reconnecting relay can replay a signed repository commit over WebSocket.
+  const streamFrame = await new Promise((resolve, reject) => {
+    const socket = new WebSocket(
+      `${baseUrl.replace(/^http/, 'ws')}/xrpc/com.atproto.sync.subscribeRepos?cursor=0`,
+    );
+    socket.binaryType = 'arraybuffer';
+    const timeout = setTimeout(() => {
+      socket.close();
+      reject(new Error('Timed out waiting for a repository stream frame'));
+    }, 15000);
+    socket.onmessage = (event) => {
+      clearTimeout(timeout);
+      socket.close();
+      resolve(new Uint8Array(event.data));
+    };
+    socket.onerror = () => {
+      clearTimeout(timeout);
+      reject(new Error('Repository stream connection failed'));
+    };
+  });
+  if (streamFrame.length < 20 || !new TextDecoder().decode(streamFrame).includes('#commit')) {
+    throw new Error('Repository stream did not deliver a commit frame');
+  }
   const actorPreferencesBeforeWrite = await xrpcRequest(
     '/xrpc/app.bsky.actor.getPreferences',
     { token: appPasswordSession.body.accessJwt },
