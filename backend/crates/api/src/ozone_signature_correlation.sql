@@ -1,0 +1,1 @@
+SELECT s.property,s.value FROM ozone_threat_signatures s JOIN forum_accounts a ON a.id=s.account_id WHERE a.atproto_did IN (SELECT value FROM json_each(?1)) AND s.observed_at>=unixepoch()-2592000 GROUP BY s.property,s.value HAVING count(DISTINCT a.atproto_did)=?2 ORDER BY s.property,s.value

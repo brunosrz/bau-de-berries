@@ -450,6 +450,7 @@ pub(super) async fn authorize(mut request: Request, env: &Env) -> Result<Respons
         else {
             return Response::error("Invalid credentials", 401);
         };
+        super::ozone_signatures::record(&request, &env, &account.id).await;
         let session = new_token();
         super::create_session(&db, &account.id, &session, &new_token()).await?;
         let mut target = url.clone();

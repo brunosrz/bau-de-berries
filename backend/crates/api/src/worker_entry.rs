@@ -156,6 +156,8 @@ mod ozone_settings;
 mod ozone_subjects;
 #[path = "ozone_team.rs"]
 mod ozone_team;
+#[path = "ozone_signatures.rs"]
+mod ozone_signatures;
 #[path = "ozone_verifications.rs"]
 mod ozone_verifications;
 #[path = "store.rs"]
@@ -952,6 +954,9 @@ pub async fn scheduled(
     if let Err(error) = atproto_space_sync::deliver_notifications(&env).await {
         worker::console_error!("Space notification delivery failed: {}", error);
     }
+    if let Err(error) = ozone_signatures::maintain(&env).await {
+        worker::console_error!("Threat signature cleanup failed: {}", error);
+    }
     if let Err(error) = ozone_scheduled::maintain(&env).await {
         worker::console_error!("Scheduled moderation failed: {}", error);
     }
@@ -1485,6 +1490,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         && let Some(response) = ozone_team::guard(&request, &env, &path).await?
     {
         return Ok(response);
+    }
+    if let Some(method @ ("findCorrelation" | "findRelatedAccounts" | "searchAccounts")) = path.strip_prefix("/xrpc/tools.ozone.signature.") {
+        return ozone_signatures::handle(request, &env, method).await;
     }
     if let Some(method @ ("listOptions" | "upsertOption" | "removeOptions")) =
         path.strip_prefix("/xrpc/tools.ozone.setting.")
@@ -3070,6 +3078,7 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
             "e-mail ou senha inválidos",
         );
     }
+    ozone_signatures::record(&request, env, &account.id).await;
     let (roles, _permissions) = account_roles_and_permissions(&database, &account.id).await?;
     let session_token = new_token();
     let csrf_token = new_token();
@@ -4109,6 +4118,9 @@ async fn handle_atproto_create_session(mut request: Request, env: &Env) -> Resul
         .bind_refs([&session, &account_id, &password_id, &refresh_hash])?
         .run()
         .await?;
+    if primary_password_valid && app_password_id.is_none() && !self_deactivated {
+        ozone_signatures::record(&request, env, &account.id).await;
+    }
     let mut response = Response::from_json(&atproto_session_response(
         env,
         account,

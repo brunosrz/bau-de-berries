@@ -33,6 +33,25 @@ class ProtocolSqlTests(unittest.TestCase):
         self.db.execute("DELETE FROM atproto_handle_updates WHERE account_id='alice'")
         self.db.execute("UPDATE forum_accounts SET handle='alice' WHERE id='bob'")
 
+    def test_signature_correlation_requires_all_accounts_and_excludes_expired(self):
+        for name in ("alice", "bob", "carol"):
+            self.account(name)
+        dids = dict(self.db.execute("SELECT id,atproto_did FROM forum_accounts"))
+        self.db.executemany(
+            "INSERT INTO ozone_threat_signatures(account_id,property,value) VALUES (?,'loginIpHmacV1',?)",
+            [("alice", "shared"), ("bob", "shared"), ("carol", "other")]
+        )
+        self.db.execute(
+            "INSERT INTO ozone_threat_signatures(account_id,property,value,observed_at) VALUES ('alice','loginIpHmacV1','old',0)"
+        )
+        self.db.execute(
+            "INSERT INTO ozone_threat_signatures(account_id,property,value) VALUES ('bob','loginIpHmacV1','old')"
+        )
+        sql = (ROOT / "crates/api/src/ozone_signature_correlation.sql").read_text()
+        self.assertEqual(self.db.execute(sql, (json.dumps([dids["alice"], dids["bob"]]), 2)).fetchall(),
+                         [("loginIpHmacV1", "shared")])
+        self.assertEqual(self.db.execute(sql, (json.dumps(list(dids.values())), 3)).fetchall(), [])
+
     def test_topic_prefix_counts_unique_posts_and_respects_takedown(self):
         for did in ("did:plc:one", "did:plc:two"):
             self.db.execute(
