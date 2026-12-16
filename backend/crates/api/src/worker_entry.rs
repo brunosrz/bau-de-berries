@@ -54,6 +54,8 @@ mod atproto_graph_lists;
 mod atproto_handles;
 #[path = "atproto_interactions.rs"]
 mod atproto_interactions;
+#[path = "atproto_invites.rs"]
+mod atproto_invites;
 #[path = "atproto_labelers.rs"]
 mod atproto_labelers;
 #[path = "atproto_labels.rs"]
@@ -1306,6 +1308,20 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/app.bsky.unspecced.searchPostsSkeleton" {
         return atproto_appview::handle(request, &env, "searchPostsSkeleton").await;
+    }
+    if let Some(method @ ("createInviteCode" | "createInviteCodes")) =
+        path.strip_prefix("/xrpc/com.atproto.server.")
+    {
+        return atproto_invites::handle(request, &env, method).await;
+    }
+    if let Some(
+        method @ ("getInviteCodes"
+        | "disableInviteCodes"
+        | "disableAccountInvites"
+        | "enableAccountInvites"),
+    ) = path.strip_prefix("/xrpc/com.atproto.admin.")
+    {
+        return atproto_invites::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.admin.updateAccountPassword" {
         return atproto_admin_accounts::update_password(request, &env).await;
