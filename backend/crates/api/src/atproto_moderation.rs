@@ -198,7 +198,7 @@ pub(super) async fn review(mut request: Request, env: &Env, path: &str) -> Resul
         };
         let update = db.prepare("UPDATE forum_reports SET status = ?2, reviewed_by = ?3, reviewed_at = CURRENT_TIMESTAMP WHERE report_number = ?1")
             .bind_refs([&D1Type::Integer(id), &D1Type::Text(status), &D1Type::Text(&user.account.id)])?.run().await?;
-        if update.meta()?.and_then(|m| m.changes).unwrap_or(0) != 1 {
+        if update.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
             return super::api_error(
                 origin.as_deref(),
                 404,

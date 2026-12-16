@@ -5618,6 +5618,51 @@ ${workerOutput}`,
   ) {
     throw new Error('Local admin role was not loaded from the account record');
   }
+  const ozoneReport = await xrpcRequest('/xrpc/tools.ozone.report.getReport?' + new URLSearchParams({ id: String(report.body.id) }), { token: adminToken });
+  const ozoneOpen = await xrpcRequest('/xrpc/tools.ozone.report.queryReports?status=open&limit=100', { token: adminToken });
+  const ozoneDenied = await xrpcRequest('/xrpc/tools.ozone.report.getReport?' + new URLSearchParams({ id: String(report.body.id) }), { token: memberCredentialSession.body.accessJwt });
+  if (ozoneReport.response.status !== 200 || ozoneReport.body.reportedBy !== repoDid ||
+      !Number.isInteger(ozoneReport.body.eventId) || !ozoneOpen.body.reports?.some((r) => r.id === report.body.id) || ozoneDenied.response.status !== 403)
+    throw new Error('Ozone report projection failed: ' + JSON.stringify([ozoneReport.body, ozoneOpen.body, ozoneDenied.body]));
+  const ozoneAssign = await xrpcRequest('/xrpc/tools.ozone.report.assignModerator', {
+    method: 'POST', token: adminToken, payload: { reportId: report.body.id, isPermanent: true },
+  });
+  const ozoneAssignments = await xrpcRequest('/xrpc/tools.ozone.report.getAssignments?' + new URLSearchParams({ reportIds: String(report.body.id) }), { token: adminToken });
+  const ozoneAssigned = await xrpcRequest('/xrpc/tools.ozone.report.queryReports?status=assigned', { token: adminToken });
+  const ozoneUnassign = await xrpcRequest('/xrpc/tools.ozone.report.unassignModerator', {
+    method: 'POST', token: adminToken, payload: { reportId: report.body.id },
+  });
+  if (ozoneAssign.response.status !== 200 || !ozoneAssignments.body.assignments?.some((a) => a.reportId === report.body.id) ||
+      !ozoneAssigned.body.reports?.some((r) => r.id === report.body.id) || !ozoneUnassign.body.endAt)
+    throw new Error('Ozone assignment failed: ' + JSON.stringify([ozoneAssign.body, ozoneAssignments.body, ozoneAssigned.body, ozoneUnassign.body]));
+  const closeFixture = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
+    method: 'POST', token: integrationToken, payload: reportInput,
+  });
+  const ozoneClosed = await xrpcRequest('/xrpc/tools.ozone.report.closeReports', {
+    method: 'POST', token: adminToken, payload: { subject: repoDid, reportId: closeFixture.body.id, reportTypes: ['never-matches'] },
+  });
+  if (!ozoneClosed.body.reportIds?.includes(closeFixture.body.id))
+    throw new Error('Ozone closure failed: ' + JSON.stringify(ozoneClosed.body));
+  const createdOzoneQueue = await xrpcRequest('/xrpc/tools.ozone.queue.createQueue', {
+    method: 'POST', token: adminToken, payload: { name: 'Spam de teste', reportTypes: [reportInput.reasonType], strictAccess: true },
+  });
+  const queueId = createdOzoneQueue.body.queue?.id;
+  if (!queueId) throw new Error('Ozone queue creation failed: ' + JSON.stringify(createdOzoneQueue.body));
+  const routedReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
+    method: 'POST', token: integrationToken, payload: reportInput,
+  });
+  const queuedReports = await xrpcRequest('/xrpc/tools.ozone.report.queryReports?' + new URLSearchParams({ status: 'queued', queueId: String(queueId) }), { token: adminToken });
+  const listedQueues = await xrpcRequest('/xrpc/tools.ozone.queue.listQueues', { token: adminToken });
+  const unroute = await xrpcRequest('/xrpc/tools.ozone.report.reassignQueue', {
+    method: 'POST', token: adminToken, payload: { reportId: routedReport.body.id, queueId: -1, comment: 'Revisão' },
+  });
+  const deletedQueue = await xrpcRequest('/xrpc/tools.ozone.queue.deleteQueue', {
+    method: 'POST', token: adminToken, payload: { queueId },
+  });
+  if (!queuedReports.body.reports?.some((r) => r.id === routedReport.body.id && r.queue?.id === queueId) ||
+      !listedQueues.body.queues?.some((q) => q.id === queueId) || unroute.body.report?.queue ||
+      deletedQueue.body.deleted !== true)
+    throw new Error('Ozone queue routing failed: ' + JSON.stringify([queuedReports.body, listedQueues.body, unroute.body, deletedQueue.body]));
   const reportQueue = await accountRequest('/site/admin/moderation/reports', {
     cookie: adminCookie,
   });
