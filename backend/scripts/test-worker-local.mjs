@@ -5734,6 +5734,31 @@ ${workerOutput}`,
   if (!scheduled.body.succeeded?.includes(repoDid) || !scheduledList.body.actions?.some((a) => a.did === repoDid) ||
       !cancelledSchedule.body.succeeded?.includes(repoDid) || !cancelledList.body.actions?.some((a) => a.did === repoDid))
     throw new Error('Scheduled moderation failed: ' + JSON.stringify([scheduled.body, scheduledList.body, cancelledSchedule.body, cancelledList.body]));
+  const ozoneRepo = await xrpcRequest('/xrpc/tools.ozone.moderation.getRepo?' + new URLSearchParams({ did: repoDid }), { token: adminToken });
+  const ozoneRepos = await xrpcRequest('/xrpc/tools.ozone.moderation.getRepos?' + new URLSearchParams([['dids', repoDid], ['dids', 'did:plc:abcdefghijklmnopqrstuvwx']]), { token: adminToken });
+  const ozoneSearch = await xrpcRequest('/xrpc/tools.ozone.moderation.searchRepos?' + new URLSearchParams({ q: repoDid }), { token: adminToken });
+  const ozoneStatuses = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses?' + new URLSearchParams({ subject: repoDid }), { token: adminToken });
+  const ozoneRecordFixture = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
+    method: 'POST', token: integrationToken, payload: { repo: repoDid, collection: 'app.bsky.feed.post',
+      record: { $type: 'app.bsky.feed.post', text: 'Ozone subject fixture', createdAt: new Date().toISOString() } },
+  });
+  const ozoneSubjects = await xrpcRequest('/xrpc/tools.ozone.moderation.getSubjects?' + new URLSearchParams([
+    ['subjects', repoDid], ['subjects', ozoneRecordFixture.body.uri],
+  ]), { token: adminToken });
+  const ozoneTagged = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses?' + new URLSearchParams({
+    subject: repoDid, tags: 'integration', sortField: 'priorityScore', sortDirection: 'asc',
+  }), { token: adminToken });
+  const ozoneStatusDenied = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses', { token: memberCredentialSession.body.accessJwt });
+  if (ozoneRepo.body.did !== repoDid || !ozoneRepo.body.moderation?.subjectStatus ||
+      ozoneRepos.body.repos?.length !== 2 || !ozoneSearch.body.repos?.some((r) => r.did === repoDid) ||
+      !ozoneStatuses.body.subjectStatuses?.some((r) => r.subject?.did === repoDid) ||
+      !ozoneSubjects.body.subjects?.some((s) => s.record?.uri === ozoneRecordFixture.body.uri) ||
+      !ozoneTagged.body.subjectStatuses?.some((s) => s.tags?.includes('integration')) || ozoneStatusDenied.response.status !== 403)
+    throw new Error('Ozone subject views failed: ' + JSON.stringify([ozoneRepo.body, ozoneRepos.body, ozoneSearch.body, ozoneStatuses.body, ozoneSubjects.body, ozoneTagged.body, ozoneStatusDenied.body]));
+  await xrpcRequest('/xrpc/com.atproto.repo.deleteRecord', {
+    method: 'POST', token: integrationToken, payload: { repo: repoDid, collection: 'app.bsky.feed.post',
+      rkey: ozoneRecordFixture.body.uri.split('/').at(-1) },
+  });
   const reportQueue = await accountRequest('/site/admin/moderation/reports', {
     cookie: adminCookie,
   });
@@ -6394,6 +6419,9 @@ ${workerOutput}`,
 
 try {
   await main();
+} catch (error) {
+  process.stderr.write(workerOutput + '\n');
+  throw error;
 } finally {
   stopWorker();
   if (worker.exitCode === null && worker.signalCode === null) {
