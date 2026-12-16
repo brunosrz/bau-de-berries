@@ -120,6 +120,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
                 .as_ref()
                 .map_or(policy["publicWrite"] == true, |m| m["can_write"] == 1)
         }
+    } else if space.policy_type == "managed" {
+        let Some((can_read, can_write)) = super::atproto_space_sync::managed_access(
+            env, authority, &policy, uri, Some(&actor.atproto_did), None,
+        ).await else { return fail("UpstreamFailure", 502); };
+        if read { can_read } else { can_write }
     } else {
         false
     };

@@ -191,6 +191,11 @@ pub(super) async fn authorize(mut req: Request, env: &Env) -> Result<Response> {
         } else {
             false
         }
+    } else if space.policy_type == "managed" {
+        let Some((read, _)) = managed_access(env, authority, &policy, uri, repo, client_id.as_deref()).await else {
+            return fail("UpstreamFailure", 502);
+        };
+        read
     } else {
         false
     };
@@ -631,4 +636,58 @@ async fn list_writers(
         out["cursor"] = json!(last.space_rev);
     }
     reply(out, 200)
+}
+
+/// Consult the managing application's DID service for a managed space's access decision.
+/// A failed lookup is distinct from a denial so callers can retry without revoking access.
+pub(super) async fn managed_access(
+    env: &Env, authority: &str, policy: &Value, space: &str,
+    repo: Option<&str>, client_id: Option<&str>,
+) -> Option<(bool, bool)> {
+    let service = policy["managingApp"].as_str()?;
+    let (did, fragment) = service.split_once('#')?;
+    if fragment.is_empty() { return None; }
+    let url = crate::atproto_data::document_url(did)?;
+    let doc: Value = serde_json::from_slice(&super::atproto_federation::fetch_bytes(&url, 65536).await?).ok()?;
+    if doc["id"] != did { return None; }
+    let endpoint = doc["service"].as_array()?.iter().find(|s|
+        s["id"] == service || s["id"] == format!("#{fragment}")
+    )?["serviceEndpoint"].as_str()?;
+    let mut target = crate::atproto_oauth::public_https_url(endpoint)?;
+    if target.query().is_some() { return None; }
+    let path = format!("{}/xrpc/com.atproto.managedspace.checkAccess", target.path().trim_end_matches('/'));
+    target.set_path(&path);
+    {
+        let mut q = target.query_pairs_mut();
+        q.append_pair("space", space);
+        if let Some(repo) = repo { q.append_pair("repo", repo); }
+        if let Some(client_id) = client_id { q.append_pair("clientId", client_id); }
+    }
+    let now = super::unix_timestamp();
+    let key = super::atproto_repository_signing_key(env, authority).ok()?;
+    let claims = json!({"iss":authority,"aud":service,"lxm":"com.atproto.managedspace.checkAccess",
+        "iat":now,"exp":now+60,"jti":uuid::Uuid::new_v4().to_string()});
+    let header = URL_SAFE_NO_PAD.encode(br##"{"alg":"ES256K","typ":"JWT","kid":"#atproto"}"##);
+    let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).ok()?);
+    let input = format!("{header}.{payload}");
+    let signature = crate::atproto_crypto::sign_commit(&key, input.as_bytes());
+    let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature));
+    let headers = worker::Headers::new();
+    headers.set("Authorization", &format!("Bearer {token}")).ok()?;
+    let mut init = worker::RequestInit::new();
+    init.with_headers(headers);
+    init.with_redirect(worker::RequestRedirect::Error);
+    let request = Request::new_with_init(target.as_str(), &init).ok()?;
+    let mut response = worker::Fetch::Request(request).send().await.ok()?;
+    if response.status_code() != 200 { return None; }
+    let mut stream = response.stream().ok()?;
+    use futures_util::StreamExt;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.ok()?;
+        if chunk.len() > 65536usize.saturating_sub(bytes.len()) { return None; }
+        bytes.extend_from_slice(&chunk);
+    }
+    let result: Value = serde_json::from_slice(&bytes).ok()?;
+    Some((result["read"].as_bool()?, result["write"].as_bool()?))
 }
