@@ -302,6 +302,53 @@ async fn ensure_head(env: &Env, account: &Account) -> Result<Head> {
     Ok(head)
 }
 
+/// Reports the authenticated account's repository and blob inventory.
+pub(super) async fn account_status(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return error("MethodNotAllowed", 405);
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return error("AuthenticationRequired", 401);
+    };
+    let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return error("InvalidToken", 401);
+    };
+    if session.status != "active" || session.privileged == 0 && !token.starts_with("bdbat_") {
+        return error("Forbidden", 403);
+    }
+    let Some(account) = account(env, &session.atproto_did).await? else {
+        return error("AccountNotFound", 404);
+    };
+    let head = ensure_head(env, &account).await?;
+    let (_, _, blocks) = snapshot(env, &account).await?;
+    let counts=env.d1("DB")?.prepare("SELECT
+      (SELECT COUNT(*) FROM atproto_repo_records WHERE account_id=?1) AS records,
+      (SELECT COUNT(DISTINCT cid) FROM atproto_record_blobs WHERE account_id=?1) AS expected,
+      (SELECT COUNT(*) FROM atproto_blobs WHERE account_id=?1) AS imported,
+      (SELECT COUNT(*) FROM atproto_drafts WHERE account_id=?1)+(SELECT COUNT(*) FROM forum_bookmarks WHERE account_id=?1) AS private_values")
+      .bind_refs([&D1Type::Text(&account.id)])?.first::<Value>(None).await?;
+    let Some(counts) = counts else {
+        return error("RepositoryUnavailable", 500);
+    };
+    let mut result = response(
+        &json!({"activated":true,"validDid":true,"repoCommit":head.commit_cid,
+      "repoRev":head.rev,"repoBlocks":blocks.len(),"indexedRecords":counts["records"],
+      "privateStateValues":counts["private_values"],"expectedBlobs":counts["expected"],"importedBlobs":counts["imported"]}),
+        origin.as_deref(),
+    )?;
+    result
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(result)
+}
+
 /// Returns a complete signed CAR snapshot of the public repository.
 pub async fn get_repo(request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
