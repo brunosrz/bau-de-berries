@@ -61,6 +61,18 @@ async fn records(
     after: &str,
     limit: i32,
 ) -> Result<Vec<Record>> {
+    search_records(env, collection, uri, actor, after, limit, "").await
+}
+
+async fn search_records(
+    env: &Env,
+    collection: &str,
+    uri: &str,
+    actor: &str,
+    after: &str,
+    limit: i32,
+    query: &str,
+) -> Result<Vec<Record>> {
     let sql = "WITH records AS (
         SELECT 'at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey AS uri,
           r.cid, r.value_json, a.atproto_did AS did, a.handle, a.display_name, a.avatar_url,
@@ -69,6 +81,7 @@ async fn records(
         WHERE r.collection = ?1 AND a.status = 'active'
           AND (?2 = '' OR ('at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey) = ?2)
           AND (?3 = '' OR a.atproto_did = ?3 OR a.handle = ?3 OR a.handle || '.social.baudeberries.com' = ?3)
+          AND (?6 = '' OR instr(lower(COALESCE(json_extract(r.value_json,'$.name'),'') || ' ' || COALESCE(json_extract(r.value_json,'$.description'),'')),lower(?6))>0)
     ) SELECT r.*, (SELECT COUNT(DISTINCT json_extract(i.value_json, '$.subject')) FROM atproto_repo_records i
         WHERE i.collection = 'app.bsky.graph.listitem' AND json_extract(i.value_json, '$.list') =
           CASE WHEN ?1 = 'app.bsky.graph.starterpack' THEN json_extract(r.value_json,'$.list') ELSE r.uri END
@@ -82,6 +95,7 @@ async fn records(
             &D1Type::Text(actor),
             &D1Type::Text(after),
             &D1Type::Integer(limit),
+            &D1Type::Text(query),
         ])?
         .all()
         .await?
@@ -219,6 +233,29 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
         return error("InvalidRequest", 400);
     }
     let result = match method {
+        "searchStarterPacks" | "searchStarterPacksV2" => {
+            let Some(query) = params
+                .get("q")
+                .filter(|q| !q.trim().is_empty() && q.len() <= 1000)
+            else {
+                return error("InvalidRequest", 400);
+            };
+            let mut rows = search_records(
+                env,
+                "app.bsky.graph.starterpack",
+                "",
+                "",
+                after,
+                limit + 1,
+                query,
+            )
+            .await?;
+            let more = rows.len() > limit as usize;
+            rows.truncate(limit as usize);
+            let cursor = more.then(|| rows.last().map(|r| r.uri.clone())).flatten();
+            let packs: Vec<_> = rows.iter().map(|r| view(r, false)).collect();
+            json!({"starterPacks":packs,"cursor":cursor})
+        }
         "getListsWithMembership" | "getStarterPacksWithMembership" => {
             let Some(viewer) = viewer.as_deref() else {
                 return error("AuthenticationRequired", 401);

@@ -956,6 +956,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         | "getLists"
         | "getStarterPack"
         | "getStarterPacks"
+        | "searchStarterPacks"
+        | "searchStarterPacksV2"
         | "getActorStarterPacks"),
     ) = path.strip_prefix("/xrpc/app.bsky.graph.")
     {
