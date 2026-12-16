@@ -244,6 +244,21 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             .map(|(_, v)| v.as_str())
             .collect::<Vec<_>>()
     };
+    if method == "getRecord" {
+        let Some(uri) = one("uri").filter(|uri| crate::atproto_data::parse_at_uri(uri).is_ok())
+        else {
+            return reply(o, json!({"error":"InvalidRequest"}), 400);
+        };
+        let record = subject_view(&db, uri, can_read_accounts)
+            .await?
+            .and_then(|subject| subject.get("record").cloned());
+        return match record {
+            Some(record) if one("cid").is_none_or(|cid| record["cid"] == cid) => {
+                reply(o, record, 200)
+            }
+            _ => reply(o, json!({"error":"RecordNotFound"}), 400),
+        };
+    }
     if method == "getRecords" {
         let uris = many("uris");
         if uris.is_empty()

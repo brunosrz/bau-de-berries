@@ -1161,6 +1161,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/chat.bsky.actor.getStatus" {
         return social_chat::actor_status(request, &env).await;
     }
+    if path == "/xrpc/chat.bsky.notification.getPreferences" || path == "/xrpc/chat.bsky.notification.putPreferences" {
+        return social_chat::notification_preferences(request, &env, path.ends_with(".putPreferences")).await;
+    }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.group.") {
         return social_chat::handle_group(request, &env, method).await;
     }
@@ -1196,6 +1199,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return social_views::handle(request, &env, method).await;
     }
+    if path == "/xrpc/app.bsky.graph.muteActor" || path == "/xrpc/app.bsky.graph.unmuteActor" {
+        return social_lists::mute_actor(request, &env, path.ends_with(".muteActor")).await;
+    }
     if path == "/xrpc/app.bsky.graph.muteThread" || path == "/xrpc/app.bsky.graph.unmuteThread" {
         return social_drafts::mute_thread(request, &env, path.ends_with(".muteThread")).await;
     }
@@ -1219,6 +1225,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     ) = path.strip_prefix("/xrpc/app.bsky.graph.")
     {
         return social_lists::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/app.bsky.unspecced.searchStarterPacksSkeleton" {
+        return social_lists::handle(request, &env, "searchStarterPacksSkeleton").await;
     }
     if let Some(method) = path.strip_prefix("/xrpc/app.bsky.bookmark.")
         && matches!(method, "createBookmark" | "deleteBookmark" | "getBookmarks")
@@ -1511,7 +1520,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return ozone_verifications::handle(request, &env, method).await;
     }
-    if let Some(method @ ("addRule" | "updateRule" | "removeRule" | "queryRules" | "syncSource")) =
+    if let Some(method @ ("addRule" | "updateRule" | "removeRule" | "queryRules" | "queryEvents" | "syncSource")) =
         path.strip_prefix("/xrpc/tools.ozone.safelink.")
     {
         return ozone_safelink::handle(request, &env, method).await;
@@ -1528,7 +1537,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return ozone_communication::handle(request, &env, method).await;
     }
     if let Some(
-        method @ ("createQueue" | "updateQueue" | "deleteQueue" | "listQueues" | "assignModerator"
+        method @ ("createQueue" | "updateQueue" | "deleteQueue" | "listQueues" | "getAssignments" | "assignModerator"
         | "unassignModerator" | "routeReports"),
     ) = path.strip_prefix("/xrpc/tools.ozone.queue.")
     {
@@ -1542,7 +1551,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return ozone_sets::handle(request, &env, method).await;
     }
     if let Some(
-        method @ ("getRepo" | "getRepos" | "getRecords" | "searchRepos" | "getSubjects"
+        method @ ("getRepo" | "getRepos" | "getRecord" | "getRecords" | "searchRepos" | "getSubjects"
         | "queryStatuses"),
     ) = path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
@@ -4730,10 +4739,21 @@ async fn handle_atproto_get_profile(request: Request, env: &Env) -> Result<Respo
             );
         }
     };
+    let viewer = if let Some(token) = bearer_token(&request)? {
+        let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+            return api_error(origin.as_deref(), 401, "InvalidToken", "sessão inválida");
+        };
+        Some(session.account_id)
+    } else { None };
     let Some(profile) = load_atproto_profile(env, &query.actor).await? else {
         if let Some(mut profile) = atproto_federation::profile_view(env, &query.actor).await? {
             ozone_verifications::attach(env, &mut profile).await?;
-            return api_cors_response(Response::from_json(&profile)?, origin.as_deref());
+            if let Some(viewer) = viewer.as_deref() {
+                social_lists::attach_profile_viewer(env, viewer, &mut profile).await?;
+            }
+            let mut response = api_cors_response(Response::from_json(&profile)?, origin.as_deref())?;
+            response.headers_mut().set("Cache-Control", "private, no-store")?;
+            return Ok(response);
         }
         return api_error(
             origin.as_deref(),
@@ -4744,11 +4764,14 @@ async fn handle_atproto_get_profile(request: Request, env: &Env) -> Result<Respo
     };
     let mut view = atproto_profile_view(&profile);
     ozone_verifications::attach(env, &mut view).await?;
+    if let Some(viewer) = viewer.as_deref() {
+        social_lists::attach_profile_viewer(env, viewer, &mut view).await?;
+    }
     let mut response = Response::from_json(&view)?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response
         .headers_mut()
-        .set("Cache-Control", "public, max-age=60")?;
+        .set("Cache-Control", if viewer.is_some() { "private, no-store" } else { "public, max-age=60" })?;
     Ok(response)
 }
 
@@ -4795,6 +4818,12 @@ async fn handle_atproto_get_profiles(request: Request, env: &Env) -> Result<Resp
             "actors deve conter de 1 a 25 identificadores",
         );
     }
+    let viewer = if let Some(token) = bearer_token(&request)? {
+        let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+            return api_error(origin.as_deref(), 401, "InvalidToken", "sessão inválida");
+        };
+        Some(session.account_id)
+    } else { None };
     let mut profiles = Vec::with_capacity(actors.len());
     for actor in actors {
         if let Some(profile) = load_atproto_profile(env, &actor).await? {
@@ -4805,12 +4834,15 @@ async fn handle_atproto_get_profiles(request: Request, env: &Env) -> Result<Resp
     }
     for profile in &mut profiles {
         ozone_verifications::attach(env, profile).await?;
+        if let Some(viewer) = viewer.as_deref() {
+            social_lists::attach_profile_viewer(env, viewer, profile).await?;
+        }
     }
     let mut response = Response::from_json(&serde_json::json!({ "profiles": profiles }))?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response
         .headers_mut()
-        .set("Cache-Control", "public, max-age=60")?;
+        .set("Cache-Control", if viewer.is_some() { "private, no-store" } else { "public, max-age=60" })?;
     Ok(response)
 }
 
@@ -5494,14 +5526,14 @@ async fn handle_atproto_relationship_list(
             .unwrap_or(""),
     );
     let limit_param = worker::D1Type::Integer(limit + 1);
-    let table = if blocks {
-        "forum_blocks"
-    } else {
-        "forum_mutes"
+    let sql = if blocks { format!(
+        "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, r.created_at AS relationship_created_at, 0 AS rank FROM forum_blocks r JOIN forum_accounts a ON a.id = r.target_account_id WHERE r.actor_account_id = ?1 AND a.status = 'active' AND (?2 = 0 OR r.created_at < ?3 OR (r.created_at = ?3 AND a.id < ?4)) ORDER BY r.created_at DESC, a.id DESC LIMIT ?5"
+    ) } else {
+        "SELECT a.did AS id,a.did AS atproto_did,replace(a.handle,'.social.baudeberries.com','') AS handle,a.display_name,a.avatar_url,a.bio,a.created_at,r.created_at AS relationship_created_at,0 AS rank
+         FROM atproto_actor_mutes r JOIN atproto_public_actors a ON a.did=r.target_did
+         WHERE r.account_id=?1 AND (?2=0 OR r.created_at<?3 OR (r.created_at=?3 AND a.did<?4))
+         ORDER BY r.created_at DESC,a.did DESC LIMIT ?5".to_owned()
     };
-    let sql = format!(
-        "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, r.created_at AS relationship_created_at, 0 AS rank FROM {table} r JOIN forum_accounts a ON a.id = r.target_account_id WHERE r.actor_account_id = ?1 AND a.status = 'active' AND (?2 = 0 OR r.created_at < ?3 OR (r.created_at = ?3 AND a.id < ?4)) ORDER BY r.created_at DESC, a.id DESC LIMIT ?5"
-    );
     let mut rows = env
         .d1("DB")?
         .prepare(&sql)
@@ -5535,7 +5567,7 @@ async fn handle_atproto_relationship_list(
         .map(|row| {
             serde_json::json!({
                 "did": row.atproto_did,
-                "handle": format!("{}.social.baudeberries.com", row.handle),
+                "handle": if row.handle.contains('.') { row.handle } else { format!("{}.social.baudeberries.com", row.handle) },
                 "displayName": row.display_name,
                 "avatar": row.avatar_url,
                 "description": row.bio,
@@ -9548,12 +9580,22 @@ async fn handle_social_relationship(
     }
     let actor_id = worker::D1Type::Text(&user.account.id);
     let method = request.method();
-    let table = match relationship {
-        "follow" => "forum_follows",
-        "block" => "forum_blocks",
-        "mute" => "forum_mutes",
-        _ => return api_error(origin.as_deref(), 404, "NOT_FOUND", "relação inválida"),
-    };
+    if relationship == "mute" {
+        let did = database.prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1")
+            .bind_refs([&target])?.first::<String>(Some("atproto_did")).await?;
+        let Some(did) = did else {
+            return api_error(origin.as_deref(), 404, "ACCOUNT_NOT_FOUND", "conta não encontrada");
+        };
+        social_lists::set_actor_mute(&database, &user.account.id, &did,
+            (method == Method::Post).then_some((false, false))).await?;
+        let mut response = Response::from_json(&serde_json::json!({"ok":true}))?;
+        api_cors_headers(&mut response, origin.as_deref())?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        return Ok(response);
+    }
+    if !matches!(relationship, "follow" | "block") {
+        return api_error(origin.as_deref(), 404, "NOT_FOUND", "relação inválida");
+    }
     if relationship == "follow" && method == Method::Post {
         let blocked = database.prepare("SELECT 1 FROM forum_blocks WHERE (actor_account_id = ?1 AND target_account_id = ?2) OR (actor_account_id = ?2 AND target_account_id = ?1) LIMIT 1").bind_refs([&actor_id, &target])?.first::<i32>(None).await?.is_some();
         if blocked {
@@ -9648,67 +9690,7 @@ async fn handle_social_relationship(
         response.headers_mut().set("Cache-Control", "no-store")?;
         return Ok(response);
     }
-    let mutation = if method == Method::Post {
-        database
-            .prepare(&format!(
-                "INSERT OR IGNORE INTO {table} ({}account_id, {}account_id) VALUES (?1, ?2)",
-                if relationship == "follow" {
-                    "follower_"
-                } else {
-                    "actor_"
-                },
-                if relationship == "follow" {
-                    "followed_"
-                } else {
-                    "target_"
-                }
-            ))
-            .bind_refs([&actor_id, &target])?
-            .run()
-            .await
-    } else {
-        database
-            .prepare(&format!(
-                "DELETE FROM {table} WHERE {}account_id = ?1 AND {}account_id = ?2",
-                if relationship == "follow" {
-                    "follower_"
-                } else {
-                    "actor_"
-                },
-                if relationship == "follow" {
-                    "followed_"
-                } else {
-                    "target_"
-                }
-            ))
-            .bind_refs([&actor_id, &target])?
-            .run()
-            .await
-    };
-    let mutation = match mutation {
-        Ok(mutation) => mutation,
-        Err(_) => {
-            return api_error(
-                origin.as_deref(),
-                500,
-                "INTERNAL_SERVER_ERROR",
-                "não foi possível atualizar a relação",
-            );
-        }
-    };
-    if method == Method::Post
-        && relationship == "follow"
-        && mutation.meta()?.and_then(|meta| meta.changes).unwrap_or(0) > 0
-    {
-        create_follow_notification(&database, target_id, &user.account.id).await?;
-    }
-    if relationship == "block" && method == Method::Post {
-        let _ = database.prepare("DELETE FROM forum_follows WHERE (follower_account_id = ?1 AND followed_account_id = ?2) OR (follower_account_id = ?2 AND followed_account_id = ?1)").bind_refs([&actor_id, &target])?.run().await;
-    }
-    let mut response = Response::from_json(&serde_json::json!({ "ok": true }))?;
-    api_cors_headers(&mut response, origin.as_deref())?;
-    response.headers_mut().set("Cache-Control", "no-store")?;
-    Ok(response)
+    api_error(origin.as_deref(), 404, "NOT_FOUND", "relação inválida")
 }
 
 #[derive(Deserialize)]

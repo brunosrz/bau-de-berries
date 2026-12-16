@@ -961,6 +961,8 @@ async fn federated_search(
                 JOIN atproto_public_actors a ON a.did=r.actor
                 WHERE (a.id=?1 OR EXISTS (SELECT 1 FROM atproto_public_follows f
                   WHERE f.follower_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND f.target_did=a.did))
+                  AND NOT EXISTS (SELECT 1 FROM atproto_actor_mutes m WHERE m.account_id=?1 AND m.target_did=a.did
+                    AND (m.only_reposts=1 OR (m.only_reposts=0 AND m.only_quoteposts=0)))
                   AND NOT EXISTS (SELECT 1 FROM atproto_public_blocks b WHERE
                     (b.actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND b.target_did=a.did)
                     OR (b.actor_did=a.did AND b.target_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1)))
@@ -989,6 +991,11 @@ async fn federated_search(
     } else {
         ""
     };
+    let mute_filter = if timeline {
+        "AND NOT EXISTS (SELECT 1 FROM atproto_actor_mutes m WHERE m.account_id=?1 AND m.target_did=c.did
+          AND ((m.only_reposts=0 AND m.only_quoteposts=0) OR (m.only_quoteposts=1 AND
+          (json_extract(c.value_json,'$.embed.record.uri') IS NOT NULL OR json_extract(c.value_json,'$.embed.record.record.uri') IS NOT NULL))))"
+    } else { "" };
     let sql = format!("WITH candidates AS (
       SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,
         r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url AS avatar,
@@ -1030,7 +1037,7 @@ async fn federated_search(
     SELECT {projection} FROM {source}
     WHERE instr(lower(c.title || ' ' || c.body_markdown),lower(?12))>0
       AND {cursor_filter}
-      {quote_filter} {filter_sql} {extra}
+      {mute_filter} {quote_filter} {filter_sql} {extra}
     ORDER BY {order} LIMIT ?8");
     let time = cursor.as_ref().map_or("", |c| c.0.as_str());
     let id = cursor.as_ref().map_or("", |c| c.1.as_str());

@@ -12,6 +12,46 @@ fn error(name: &str, status: u16) -> Result<Response> {
 fn response(value: Value, origin: Option<&str>) -> Result<Response> {
     super::api_cors_response(Response::from_json(&value)?, origin)
 }
+
+pub(super) async fn notification_preferences(mut request: Request, env: &Env, write: bool) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) { return error("OriginNotAllowed", 403); }
+    if request.method() == Method::Options { return super::api_preflight(origin.as_deref(), "GET, POST, OPTIONS"); }
+    if request.method() != if write { Method::Post } else { Method::Get } { return error("MethodNotAllowed", 405); }
+    let Some(token) = super::bearer_token(&request)? else { return error("AuthenticationRequired", 401) };
+    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await? else { return error("InvalidToken", 401) };
+    if actor.status != "active" || (actor.privileged == 0 && !token.starts_with("bdbat_")) { return error("Forbidden", 403); }
+    if write && !super::is_local(env) && !super::rate_limit_allowed(&request, env).await { return error("RateLimitExceeded", 429); }
+    let db = env.d1("DB")?;
+    let default = json!({"include":"all","push":false});
+    let row = db.prepare("SELECT chat_json,chat_request_json FROM atproto_chat_notification_preferences WHERE account_id=?1")
+      .bind_refs([&D1Type::Text(&actor.account_id)])?.first::<Value>(None).await?;
+    let mut prefs = json!({"chat":default,"chatRequest":{"include":"all","push":false}});
+    if let Some(row) = row {
+        for (key, column) in [("chat","chat_json"),("chatRequest","chat_request_json")] {
+            if let Some(v) = row[column].as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()) { prefs[key] = v; }
+        }
+    }
+    if write {
+        let bytes = request.bytes().await?;
+        if bytes.len() > 4096 { return error("PayloadTooLarge", 413); }
+        let Ok(patch) = serde_json::from_slice::<Value>(&bytes) else { return error("InvalidRequest", 400) };
+        if !patch.is_object() { return error("InvalidRequest", 400); }
+        for key in ["chat", "chatRequest"] {
+            if let Some(v) = patch.get(key) {
+                if !matches!(v["include"].as_str(), Some("all" | "follows")) || !v["push"].is_boolean() { return error("InvalidRequest", 400); }
+                prefs[key] = json!({"include":v["include"],"push":v["push"]});
+            }
+        }
+        let chat = prefs["chat"].to_string();
+        let request = prefs["chatRequest"].to_string();
+        db.prepare("INSERT INTO atproto_chat_notification_preferences(account_id,chat_json,chat_request_json) VALUES (?1,?2,?3) ON CONFLICT(account_id) DO UPDATE SET chat_json=excluded.chat_json,chat_request_json=excluded.chat_request_json")
+          .bind_refs([&D1Type::Text(&actor.account_id),&D1Type::Text(&chat),&D1Type::Text(&request)])?.run().await?;
+    }
+    let mut response = response(json!({"preferences":prefs}), origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
 #[derive(Deserialize)]
 struct Member {
     atproto_did: String,

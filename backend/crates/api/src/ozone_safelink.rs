@@ -269,6 +269,61 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
             200,
         );
     }
+    if method == "queryEvents" {
+        let limit = input.get("limit").map_or(Some(50), Value::as_i64);
+        let cursor = input
+            .get("cursor")
+            .map_or(Some(0), |v| v.as_str()?.parse::<i64>().ok());
+        let (Some(limit), Some(cursor)) = (limit, cursor) else {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        };
+        if !(1..=100).contains(&limit) || !(0..=i32::MAX as i64).contains(&cursor) {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        }
+        let urls = match input.get("urls") {
+            None => json!([]),
+            Some(v)
+                if v.as_array().is_some_and(|a| {
+                    a.len() <= 100
+                        && a.iter()
+                            .all(|u| u.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 2048))
+                }) =>
+            {
+                v.clone()
+            }
+            _ => return reply(json!({"error":"InvalidRequest"}), 400),
+        };
+        let pattern = input["patternType"].as_str().unwrap_or("");
+        if !matches!(pattern, "" | "domain" | "url") {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        }
+        let order = match input["sortDirection"].as_str().unwrap_or("desc") {
+            "asc" => "ASC",
+            "desc" => "DESC",
+            _ => return reply(json!({"error":"InvalidRequest"}), 400),
+        };
+        let rows = db
+            .prepare(&format!(
+                "SELECT * FROM ozone_safelink_events
+            WHERE (json_array_length(?1)=0 OR url IN (SELECT value FROM json_each(?1)))
+            AND (?2='' OR pattern=?2) ORDER BY id {order} LIMIT ?3 OFFSET ?4"
+            ))
+            .bind_refs([
+                &D1Type::Text(&urls.to_string()),
+                &D1Type::Text(pattern),
+                &D1Type::Integer((limit + 1) as i32),
+                &D1Type::Integer(cursor as i32),
+            ])?
+            .all()
+            .await?
+            .results::<Event>()?;
+        let more = rows.len() > limit as usize;
+        let mut out = json!({"events":rows.into_iter().take(limit as usize).map(event_view).collect::<Vec<_>>()});
+        if more {
+            out["cursor"] = json!((cursor + limit).to_string());
+        }
+        return reply(out, 200);
+    }
     if method == "queryRules" {
         let limit = input["limit"].as_i64().unwrap_or(50);
         let offset = input["cursor"]

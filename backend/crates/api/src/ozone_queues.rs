@@ -87,7 +87,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     if !super::request_origin_allowed(o, env) {
         return reply(o, json!({"error":"OriginNotAllowed"}), 403);
     }
-    let read = method == "listQueues";
+    let read = matches!(method, "listQueues" | "getAssignments");
     if request.method() == Method::Options {
         return super::api_preflight(o, "GET, POST, OPTIONS");
     }
@@ -136,6 +136,81 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     if read {
         let p: Vec<_> = request.url()?.query_pairs().into_owned().collect();
         let one = |k: &str| p.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        if method == "getAssignments" {
+            let Some(limit) = one("limit")
+                .map_or(Some(50), |v| v.parse::<i32>().ok())
+                .filter(|n| (1..=100).contains(n))
+            else {
+                return reply(o, json!({"error":"InvalidRequest"}), 400);
+            };
+            let Some(cursor) = one("cursor")
+                .map_or(Some(0), |v| v.parse::<i32>().ok())
+                .filter(|n| *n >= 0)
+            else {
+                return reply(o, json!({"error":"InvalidRequest"}), 400);
+            };
+            let active = match one("onlyActive") {
+                None | Some("true") => 1,
+                Some("false") => 0,
+                _ => return reply(o, json!({"error":"InvalidRequest"}), 400),
+            };
+            let ids = p
+                .iter()
+                .filter(|(k, _)| k == "queueIds")
+                .map(|(_, v)| v.parse::<i64>())
+                .collect::<std::result::Result<Vec<_>, _>>();
+            let Ok(ids) = ids else {
+                return reply(o, json!({"error":"InvalidRequest"}), 400);
+            };
+            let dids: Vec<_> = p
+                .iter()
+                .filter(|(k, _)| k == "dids")
+                .map(|(_, v)| v)
+                .collect();
+            if ids.len() > 100
+                || ids.iter().any(|id| *id <= 0)
+                || dids.len() > 100
+                || dids.iter().any(|d| !d.starts_with("did:"))
+            {
+                return reply(o, json!({"error":"InvalidRequest"}), 400);
+            }
+            let rows = db.prepare("SELECT a.id,a.queue_id,a.moderator_did,strftime('%Y-%m-%dT%H:%M:%fZ',a.start_at) start_at,strftime('%Y-%m-%dT%H:%M:%fZ',a.end_at) end_at
+                FROM moderation_queue_assignments a JOIN moderation_queues q ON q.id=a.queue_id
+                WHERE a.id>?1 AND (?2=0 OR a.end_at IS NULL)
+                AND (json_array_length(?3)=0 OR a.queue_id IN (SELECT value FROM json_each(?3)))
+                AND (json_array_length(?4)=0 OR a.moderator_did IN (SELECT value FROM json_each(?4)))
+                AND (?5=1 OR q.strict_access=0 OR EXISTS(SELECT 1 FROM moderation_queue_assignments mine WHERE mine.queue_id=q.id AND mine.moderator_did=?6 AND mine.end_at IS NULL))
+                ORDER BY a.id LIMIT ?7")
+                .bind_refs([&D1Type::Integer(cursor), &D1Type::Integer(active), &D1Type::Text(&json!(ids).to_string()), &D1Type::Text(&json!(dids).to_string()), &D1Type::Integer(i32::from(admin)), &D1Type::Text(&actor.atproto_did), &D1Type::Integer(limit+1)])?
+                .all().await?.results::<Value>()?;
+            let more = rows.len() > limit as usize;
+            let next = rows
+                .get((limit - 1) as usize)
+                .and_then(|r| r["id"].as_i64());
+            let queue_ids: Vec<_> = rows.iter().filter_map(|r| r["queue_id"].as_i64()).collect();
+            let queues = views(&db, &queue_ids).await?;
+            let mut assignments = Vec::new();
+            for row in rows.into_iter().take(limit as usize) {
+                let Some(queue) = row["queue_id"].as_i64().and_then(|id| queues.get(&id)) else {
+                    continue;
+                };
+                let mut item = json!({"id":row["id"],"did":row["moderator_did"],"queue":queue,"startAt":row["start_at"]});
+                if !row["end_at"].is_null() {
+                    item["endAt"] = row["end_at"].clone();
+                }
+                if let Some(did) = row["moderator_did"].as_str() {
+                    if let Some(member) = super::ozone_team::member_by_did(&db, did).await? {
+                        item["moderator"] = member;
+                    }
+                }
+                assignments.push(item);
+            }
+            let mut out = json!({"assignments":assignments});
+            if more {
+                out["cursor"] = json!(next.map(|n| n.to_string()));
+            }
+            return reply(o, out, 200);
+        }
         let Some(limit) = one("limit")
             .map_or(Some(50), |v| v.parse::<i32>().ok())
             .filter(|v| (1..=100).contains(v))
