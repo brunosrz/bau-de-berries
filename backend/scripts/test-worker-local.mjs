@@ -5693,6 +5693,23 @@ ${workerOutput}`,
       deniedEvent.response.status !== 403 || bulkEvents.body.events?.length !== 1 || bulkEvents.body.failedEvents?.length !== 1 ||
       acknowledged.response.status !== 200 || targetView.body.status !== 'closed')
     throw new Error('Ozone moderation events failed: ' + JSON.stringify([emitted.body, duplicateEvent.body, eventView.body, bulkEvents.body, acknowledged.body, targetView.body]));
+  const inboxCall = (method, token = integrationToken) => xrpcRequest('/xrpc/tools.ozone.inbox.' + method, { token });
+  const inboxUnread = await inboxCall('getUnreadCount');
+  const inboxList = await inboxCall('listNotifications?section=reports');
+  const inboxPreviewDenied = await inboxCall('getUnreadCount?' + new URLSearchParams({ did: adminProtocolSession.body.did }), memberCredentialSession.body.accessJwt);
+  const inboxPreview = await inboxCall('getUnreadCount?' + new URLSearchParams({ did: repoDid }), adminToken);
+  const inboxPrefs = await xrpcRequest('/xrpc/tools.ozone.inbox.putNotificationPreferences', { method: 'POST', token: integrationToken, payload: { reports: false } });
+  const inboxPrefsPartial = await xrpcRequest('/xrpc/tools.ozone.inbox.putNotificationPreferences', { method: 'POST', token: integrationToken, payload: { labels: false } });
+  const inboxSeen = await xrpcRequest('/xrpc/tools.ozone.inbox.updateSeen', { method: 'POST', token: integrationToken, payload: { sections: ['reports'] } });
+  const inboxRead = await inboxCall('listNotifications?section=reports&unreadOnly=true');
+  const inboxAfter = await inboxCall('getUnreadCount?section=reports');
+  if (!inboxList.body.notifications?.some((n) => n.reason === 'reportResolved' && n.target.reportId === targetReport.body.id) ||
+      inboxUnread.body.unreadCounts?.reports < 1 || inboxPreviewDenied.response.status !== 403 ||
+      inboxPreview.body.unreadCounts?.total !== inboxUnread.body.unreadCounts?.total ||
+      inboxPrefs.body.preferences?.reports !== false || inboxPrefsPartial.body.preferences?.reports !== false ||
+      inboxPrefsPartial.body.preferences?.labels !== false || inboxSeen.response.status !== 200 ||
+      inboxRead.body.notifications?.length !== 0 || inboxAfter.body.unreadCounts?.total !== 0)
+    throw new Error('Ozone inbox failed: ' + JSON.stringify([inboxUnread.body, inboxList.body, inboxPreviewDenied.body, inboxPreview.body, inboxPrefs.body, inboxPrefsPartial.body, inboxSeen.body, inboxRead.body, inboxAfter.body]));
   const emailEvent = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
     method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subject: { $type: 'com.atproto.admin.defs#repoRef', did: fixtureSession.body.did },
       event: { $type: 'tools.ozone.moderation.defs#modEventEmail', subjectLine: 'Teste', content: 'Aviso de moderação' } },
