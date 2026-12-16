@@ -172,6 +172,10 @@ pub async fn sync_query(request: Request, env: &Env, method: &str) -> Result<Res
     let Some(account) = account(env, did).await? else {
         return error("RepoNotFound", 400);
     };
+    if method == "getHead" {
+        let head = ensure_head(env, &account).await?;
+        return response(&json!({"root":head.commit_cid}), origin.as_deref());
+    }
     if method == "getBlocks" {
         let cids: Vec<_> = request
             .url()?

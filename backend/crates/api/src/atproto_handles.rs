@@ -190,3 +190,71 @@ pub(super) async fn recommended_credentials(
     }
     reply(result, 200)
 }
+
+/// Check availability within the managed namespace without exposing account details.
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn availability(
+    request: worker::Request,
+    env: &worker::Env,
+) -> worker::Result<worker::Response> {
+    use serde_json::{Value, json};
+    use worker::{D1Type, Method, Response};
+    let origin = request.headers().get("Origin")?;
+    let reply = |value: Value, status| {
+        super::api_cors_response(
+            Response::from_json(&value)?.with_status(status),
+            origin.as_deref(),
+        )
+    };
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return reply(json!({"error":"OriginNotAllowed"}), 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return reply(json!({"error":"MethodNotAllowed"}), 405);
+    }
+    if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
+        return reply(json!({"error":"RateLimitExceeded"}), 429);
+    }
+    let pairs: std::collections::BTreeMap<_, _> =
+        request.url()?.query_pairs().into_owned().collect();
+    if pairs
+        .get("email")
+        .is_some_and(|e| crate::account_auth::normalize_email(e).is_none())
+    {
+        return reply(json!({"error":"InvalidEmail"}), 400);
+    }
+    let Some(handle) = pairs.get("handle").filter(|h| h.len() <= 253) else {
+        return reply(json!({"error":"InvalidRequest"}), 400);
+    };
+    let Some(label) = managed_label(handle) else {
+        return reply(json!({"error":"InvalidHandle"}), 400);
+    };
+    let db = env.d1("DB")?;
+    let existing: Option<String> = db
+        .prepare("SELECT handle FROM forum_accounts WHERE handle=?1")
+        .bind_refs([&D1Type::Text(label)])?
+        .first(Some("handle"))
+        .await?;
+    let result = if existing.is_none() {
+        json!({"$type":"com.atproto.temp.checkHandleAvailability#resultAvailable"})
+    } else {
+        let base = label
+            .chars()
+            .take(56)
+            .collect::<String>()
+            .trim_end_matches('-')
+            .to_owned();
+        let candidates: Vec<_> = (2..=12).map(|n| format!("{base}-{n}")).collect();
+        let encoded = json!(candidates).to_string();
+        let used = db.prepare("SELECT handle FROM forum_accounts WHERE handle IN (SELECT value FROM json_each(?1))")
+            .bind_refs([&D1Type::Text(&encoded)])?.all().await?.results::<Value>()?;
+        let suggestions: Vec<_> = candidates.into_iter()
+            .filter(|candidate| !used.iter().any(|r| r["handle"] == *candidate))
+            .take(5).map(|candidate| json!({"handle":format!("{candidate}.social.baudeberries.com"),"method":"numericSuffix"})).collect();
+        json!({"$type":"com.atproto.temp.checkHandleAvailability#resultUnavailable","suggestions":suggestions})
+    };
+    reply(json!({"handle":handle,"result":result}), 200)
+}
