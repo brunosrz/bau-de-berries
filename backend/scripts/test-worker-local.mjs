@@ -84,6 +84,30 @@ const expiredEmailToken = spawnSync(
 if (expiredEmailToken.status !== 0) {
   throw new Error('Could not seed an expired email confirmation token');
 }
+// Projection fixture represents a separately verified remote repository.
+const remoteFixture = spawnSync(
+  process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+  [
+    'exec',
+    'wrangler',
+    'd1',
+    'execute',
+    'DB',
+    '--local',
+    '--env',
+    'local',
+    '--persist-to',
+    persistDirectory,
+    '--command',
+    `INSERT INTO atproto_federated_repos(did,pds,rev,commit_cid,indexed_at) VALUES ('did:plc:abcdefghijklmnopqrstuvwx','https://pds.example.com','3jzfcijpj2z2a','bafytest','2026-12-01T00:00:00.000Z');
+  INSERT INTO atproto_federated_records(did,collection,rkey,cid,value_json) VALUES
+  ('did:plc:abcdefghijklmnopqrstuvwx','app.bsky.actor.profile','self','bafyprofile','{"$type":"app.bsky.actor.profile","displayName":"Remote Tester"}'),
+  ('did:plc:abcdefghijklmnopqrstuvwx','app.bsky.feed.post','abc','bafypost','{"$type":"app.bsky.feed.post","text":"Remote post","createdAt":"2026-12-01T00:00:00.000Z"}');`,
+  ],
+  { stdio: 'ignore' },
+);
+if (remoteFixture.status !== 0)
+  throw new Error('Remote projection fixture failed');
 const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 const worker = spawn(
   command,
@@ -262,6 +286,24 @@ async function main() {
       `Local Wrangler Worker did not become ready.\n${workerOutput}`,
     );
   }
+  const remoteDid = 'did:plc:abcdefghijklmnopqrstuvwx';
+  const remoteUri = `at://${remoteDid}/app.bsky.feed.post/abc`;
+  const remoteProfile = await xrpcRequest(
+    `/xrpc/app.bsky.actor.getProfile?${new URLSearchParams({ actor: remoteDid })}`,
+  );
+  const remoteFeed = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: remoteDid })}`,
+  );
+  const remotePosts = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getPosts?${new URLSearchParams({ uris: remoteUri })}`,
+  );
+  if (
+    remoteProfile.body.displayName !== 'Remote Tester' ||
+    remoteFeed.body.feed?.[0]?.post?.uri !== remoteUri ||
+    remotePosts.body.posts?.[0]?.record?.text !== 'Remote post'
+  )
+    throw new Error('Remote AppView projection failed');
+
   const forbiddenBindings = [
     'CLOUDFLARE_ACCOUNT_ID',
     'CLOUDFLARE_API_TOKEN',
@@ -3318,24 +3360,78 @@ ${workerOutput}`,
     },
   );
   // Private chat must use the shared identity and enforce membership.
-  const chatPassword = await accountRequest('/xrpc/com.atproto.server.createAppPassword', {method:'POST',cookie:aliceCookie,csrfToken:aliceSession.csrfToken,payload:{name:'Chat integration',privileged:true}});
-  const chatSession = await xrpcRequest('/xrpc/com.atproto.server.createSession', {method:'POST',payload:{identifier:'member-000000000101',password:chatPassword.body.password}});
+  const chatPassword = await accountRequest(
+    '/xrpc/com.atproto.server.createAppPassword',
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+      payload: { name: 'Chat integration', privileged: true },
+    },
+  );
+  const chatSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'member-000000000101',
+        password: chatPassword.body.password,
+      },
+    },
+  );
   const chatToken = chatSession.body.accessJwt;
-  if (!chatToken) throw new Error(`Chat session failed: ${JSON.stringify(chatSession.body)}`);
+  if (!chatToken)
+    throw new Error(`Chat session failed: ${JSON.stringify(chatSession.body)}`);
   const chat = '/xrpc/chat.bsky.convo.';
-  const convo = await xrpcRequest(`${chat}getConvoForMembers?${new URLSearchParams([['members', repoDid], ['members', bobAtprotoSession.body.did]])}`, { token: chatToken });
-  if (convo.response.status !== 200 || !convo.body.convo?.id) throw new Error(`Chat creation failed: ${JSON.stringify(convo.body)}`);
+  const convo = await xrpcRequest(
+    `${chat}getConvoForMembers?${new URLSearchParams([
+      ['members', repoDid],
+      ['members', bobAtprotoSession.body.did],
+    ])}`,
+    { token: chatToken },
+  );
+  if (convo.response.status !== 200 || !convo.body.convo?.id)
+    throw new Error(`Chat creation failed: ${JSON.stringify(convo.body)}`);
   const convoId = convo.body.convo.id;
-  const sent = await xrpcRequest(`${chat}sendMessage`, {method:'POST',token:chatToken,payload:{convoId,message:{text:'Mensagem privada de teste'}}});
-  if (sent.response.status !== 200 || sent.body.text !== 'Mensagem privada de teste') throw new Error('Chat message was not stored');
-  const chatQuery = new URLSearchParams({convoId});
-  const bobMessages = await xrpcRequest(`${chat}getMessages?${chatQuery}`, {token:bobAtprotoSession.body.accessJwt});
-  const anonymousMessages = await xrpcRequest(`${chat}getMessages?${chatQuery}`);
-  if (bobMessages.body.messages?.[0]?.id !== sent.body.id || anonymousMessages.response.status !== 401) throw new Error('Private chat access control failed');
-  const hidden = await xrpcRequest(`${chat}deleteMessageForSelf`, {method:'POST',token:bobAtprotoSession.body.accessJwt,payload:{convoId,messageId:sent.body.id}});
-  const afterHide = await xrpcRequest(`${chat}getMessages?${chatQuery}`, {token:bobAtprotoSession.body.accessJwt});
-  const senderMessages = await xrpcRequest(`${chat}getMessages?${chatQuery}`, {token:chatToken});
-  if (hidden.response.status !== 200 || afterHide.body.messages?.length !== 0 || senderMessages.body.messages?.[0]?.id !== sent.body.id) throw new Error('Chat deletion leaked across accounts');
+  const sent = await xrpcRequest(`${chat}sendMessage`, {
+    method: 'POST',
+    token: chatToken,
+    payload: { convoId, message: { text: 'Mensagem privada de teste' } },
+  });
+  if (
+    sent.response.status !== 200 ||
+    sent.body.text !== 'Mensagem privada de teste'
+  )
+    throw new Error('Chat message was not stored');
+  const chatQuery = new URLSearchParams({ convoId });
+  const bobMessages = await xrpcRequest(`${chat}getMessages?${chatQuery}`, {
+    token: bobAtprotoSession.body.accessJwt,
+  });
+  const anonymousMessages = await xrpcRequest(
+    `${chat}getMessages?${chatQuery}`,
+  );
+  if (
+    bobMessages.body.messages?.[0]?.id !== sent.body.id ||
+    anonymousMessages.response.status !== 401
+  )
+    throw new Error('Private chat access control failed');
+  const hidden = await xrpcRequest(`${chat}deleteMessageForSelf`, {
+    method: 'POST',
+    token: bobAtprotoSession.body.accessJwt,
+    payload: { convoId, messageId: sent.body.id },
+  });
+  const afterHide = await xrpcRequest(`${chat}getMessages?${chatQuery}`, {
+    token: bobAtprotoSession.body.accessJwt,
+  });
+  const senderMessages = await xrpcRequest(`${chat}getMessages?${chatQuery}`, {
+    token: chatToken,
+  });
+  if (
+    hidden.response.status !== 200 ||
+    afterHide.body.messages?.length !== 0 ||
+    senderMessages.body.messages?.[0]?.id !== sent.body.id
+  )
+    throw new Error('Chat deletion leaked across accounts');
   const authenticatedAtprotoFollowers = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}`,
     { token: bobAtprotoSession.body.accessJwt },
@@ -3536,6 +3632,31 @@ ${workerOutput}`,
     .get('set-cookie')
     ?.split(';', 1)[0];
   const adminSession = adminLogin.body;
+  const federationPath = '/site/admin/federation/sync';
+  const unauthorizedSync = await accountRequest(federationPath, {
+    method: 'POST',
+    cookie: aliceCookie,
+    csrfToken: aliceSession.csrfToken,
+    payload: { did: 'did:plc:abcdefghijklmnopqrstuvwx' },
+  });
+  const unsafeSync = await accountRequest(federationPath, {
+    method: 'POST',
+    cookie: adminCookie,
+    csrfToken: adminSession.csrfToken,
+    payload: { did: 'did:web:127.0.0.1' },
+  });
+  const missingCsrfSync = await accountRequest(federationPath, {
+    method: 'POST',
+    cookie: adminCookie,
+    payload: { did: 'did:web:example.com' },
+  });
+  if (
+    unauthorizedSync.response.status !== 403 ||
+    unsafeSync.response.status !== 400 ||
+    missingCsrfSync.response.status !== 403
+  )
+    throw new Error('Federation sync authorization or DID validation failed');
+
   if (
     adminLogin.response.status !== 200 ||
     !adminSession.account?.roles?.includes('site_admin') ||

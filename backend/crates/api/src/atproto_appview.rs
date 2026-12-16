@@ -393,6 +393,20 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         .filter(|(key, _)| key == "uris")
         .map(|(_, v)| v.clone())
         .collect();
+    if method == "getAuthorFeed" {
+        if let Some(actor) = params.get("actor") {
+            if let Some(feed) = super::atproto_federation::author_feed(
+                env,
+                actor,
+                limit,
+                params.get("cursor").map_or("", String::as_str),
+            )
+            .await?
+            {
+                return labeled_response(env, feed, accepted.as_deref(), origin.as_deref()).await;
+            }
+        }
+    }
     if method == "getPosts" && (uris.is_empty() || uris.len() > 25) {
         return error("InvalidRequest", 400);
     }

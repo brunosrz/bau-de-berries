@@ -830,6 +830,17 @@ struct GithubProfile {
     avatar_url: Option<String>,
 }
 
+#[worker::event(scheduled)]
+pub async fn scheduled(
+    _event: worker::ScheduledEvent,
+    env: Env,
+    _context: worker::ScheduleContext,
+) {
+    if let Err(error) = atproto_federation::refresh_next(&env).await {
+        worker::console_error!("Remote repository refresh failed: {}", error);
+    }
+}
+
 #[worker::event(fetch)]
 pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<Response> {
     let request_path = request.url()?.path().to_owned();
@@ -3991,6 +4002,9 @@ async fn handle_atproto_get_profile(request: Request, env: &Env) -> Result<Respo
         }
     };
     let Some(profile) = load_atproto_profile(env, &query.actor).await? else {
+        if let Some(profile) = atproto_federation::profile_view(env, &query.actor).await? {
+            return api_cors_response(Response::from_json(&profile)?, origin.as_deref());
+        }
         return api_error(
             origin.as_deref(),
             404,
@@ -4053,6 +4067,8 @@ async fn handle_atproto_get_profiles(request: Request, env: &Env) -> Result<Resp
     for actor in actors {
         if let Some(profile) = load_atproto_profile(env, &actor).await? {
             profiles.push(atproto_profile_view(&profile));
+        } else if let Some(profile) = atproto_federation::profile_view(env, &actor).await? {
+            profiles.push(profile);
         }
     }
     let mut response = Response::from_json(&serde_json::json!({ "profiles": profiles }))?;
