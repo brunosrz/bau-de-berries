@@ -12,6 +12,7 @@ class CloudflareSecretConfigTests(unittest.TestCase):
         self.assertEqual(
             preview["ATPROTO_REPO_SIGNING_SECRET"], "ATPROTO_PREVIEW_REPO_SIGNING_SECRET"
         )
+        self.assertEqual(preview["FCM_SERVICE_ACCOUNT_JSON"], "FCM_PREVIEW_SERVICE_ACCOUNT_JSON")
         self.assertTrue(set(production.values()).isdisjoint(preview.values()))
         self.assertEqual(preview["ATPROTO_STREAM_API_TOKEN"], "ATPROTO_PREVIEW_STREAM_API_TOKEN")
 

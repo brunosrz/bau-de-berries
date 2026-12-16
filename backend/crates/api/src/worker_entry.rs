@@ -54,6 +54,8 @@ mod atproto_notifications;
 mod atproto_oauth_worker;
 #[path = "atproto_private.rs"]
 mod atproto_private;
+#[path = "atproto_push.rs"]
+mod atproto_push;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
 #[path = "atproto_trends.rs"]
@@ -845,6 +847,9 @@ pub async fn scheduled(
     if let Err(error) = atproto_federation::refresh_next(&env).await {
         worker::console_error!("Remote repository refresh failed: {}", error);
     }
+    if let Err(error) = atproto_push::deliver(&env).await {
+        worker::console_error!("Push delivery failed: {}", error);
+    }
     if let Err(error) = atproto_video_worker::maintain(&env).await {
         worker::console_error!("Video maintenance failed: {}", error);
     }
@@ -1137,6 +1142,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.identity.resolveIdentity" {
         return handle_atproto_resolve_identity(request, &env, "identity").await;
+    }
+    if path == "/xrpc/app.bsky.notification.registerPush"
+        || path == "/xrpc/app.bsky.notification.unregisterPush"
+    {
+        return atproto_push::register(request, &env, path.ends_with("unregisterPush")).await;
     }
     if path == "/xrpc/app.bsky.notification.getGroupedNotifications" {
         return atproto_notifications::grouped(request, &env).await;

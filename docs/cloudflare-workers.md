@@ -109,3 +109,17 @@ indisponíveis.
 O limite local é de 20 MiB por entrada, 180 segundos e 10 vídeos por conta por
 dia UTC. O Worker remove os vídeos temporários do Stream após copiar o MP4.
 A tarefa agendada tenta recuperar jobs e limpar recursos abandonados.
+
+### Notificações push
+
+O Worker registra dispositivos em `app.bsky.notification.registerPush` e remove
+registros em `unregisterPush`. Eventos visíveis são enfileirados no D1 e a tarefa
+agendada entrega notificações genéricas pelo FCM HTTP v1, com novas tentativas
+limitadas. O token do dispositivo fica restrito ao backend.
+
+Configure uma conta de serviço com acesso ao Firebase Cloud Messaging no projeto
+correspondente. Informe o JSON completo em uma linha em
+`FCM_SERVICE_ACCOUNT_JSON` e use `FCM_PREVIEW_SERVICE_ACCOUNT_JSON` para previews.
+Execute `scons env` para sincronizar os segredos. Os clientes precisam registrar
+tokens FCM do projeto correspondente. O envio real requer validação com um
+dispositivo e credenciais válidos.
