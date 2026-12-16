@@ -2579,6 +2579,35 @@ ${workerOutput}`,
         }),
     );
   }
+  const notifications = await xrpcRequest(
+    '/xrpc/app.bsky.notification.listNotifications',
+    {
+      token: integrationToken,
+    },
+  );
+  const notificationLikes = await xrpcRequest(
+    '/xrpc/app.bsky.notification.listNotifications?reasons=like',
+    { token: integrationToken },
+  );
+  const anonymousNotifications = await xrpcRequest(
+    '/xrpc/app.bsky.notification.listNotifications',
+  );
+  if (
+    notifications.response.status !== 200 ||
+    notificationLikes.response.status !== 200 ||
+    anonymousNotifications.response.status !== 401 ||
+    !notificationLikes.body.notifications?.some(
+      (n) =>
+        n.reason === 'like' &&
+        n.author.did === bobDid &&
+        n.reasonSubject === aliceRecord.uri,
+    )
+  ) {
+    throw new Error(
+      'Notification projection failed: ' +
+        JSON.stringify([notifications.body, notificationLikes.body]),
+    );
+  }
   const likesView = await xrpcRequest(
     `/xrpc/app.bsky.feed.getLikes?${new URLSearchParams({ uri: aliceRecord.uri })}`,
   );

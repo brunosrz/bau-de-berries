@@ -1,0 +1,147 @@
+//! Notification views projected from the platform's notification and signed record stores.
+use super::{atproto_session_from_token, bearer_token};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::BTreeMap;
+use worker::{D1Type, Env, Method, Request, Response, Result};
+
+#[derive(Deserialize)]
+struct Notification {
+    id: String,
+    created_at: String,
+    is_read: i64,
+    reason: String,
+    uri: String,
+    cid: String,
+    value_json: String,
+    did: String,
+    handle: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    subject: Option<String>,
+}
+
+fn error(name: &str, status: u16) -> Result<Response> {
+    Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
+}
+
+pub(super) async fn list(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return error("MethodNotAllowed", 405);
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return error("AuthenticationRequired", 401);
+    };
+    let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return error("InvalidToken", 401);
+    };
+    if actor.status != "active" {
+        return error("AccountTakedown", 403);
+    }
+    let pairs: Vec<(String, String)> = request.url()?.query_pairs().into_owned().collect();
+    let params: BTreeMap<_, _> = pairs.iter().cloned().collect();
+    if params.contains_key("seenAt") {
+        return error("InvalidRequest", 400);
+    }
+    let Some(limit) = params
+        .get("limit")
+        .map_or(Some(50), |s| s.parse::<i32>().ok())
+        .filter(|n| (1..=100).contains(n))
+    else {
+        return error("InvalidRequest", 400);
+    };
+    let cursor: (String, String) = match params.get("cursor") {
+        Some(c) if c.len() <= 1024 => match URL_SAFE_NO_PAD
+            .decode(c)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+        {
+            Some(v) => v,
+            None => return error("InvalidRequest", 400),
+        },
+        Some(_) => return error("InvalidRequest", 400),
+        None => (String::new(), String::new()),
+    };
+    let reasons: Vec<_> = pairs
+        .iter()
+        .filter(|(k, _)| k == "reasons")
+        .map(|(_, v)| v)
+        .collect();
+    let reasons =
+        serde_json::to_string(&reasons).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let sql="WITH events AS (
+      SELECT n.*, a.atproto_did AS did, a.handle,a.display_name,a.avatar_url,
+       CASE n.kind WHEN 'follow' THEN 'app.bsky.graph.follow' WHEN 'reaction' THEN 'app.bsky.feed.like'
+         WHEN 'repost' THEN 'app.bsky.feed.repost' ELSE 'app.bsky.feed.post' END AS collection,
+       CASE n.kind WHEN 'follow' THEN f.rkey WHEN 'reaction' THEN e.rkey WHEN 'repost' THEN e.rkey ELSE c.rkey END AS rkey,
+       CASE n.kind WHEN 'reaction' THEN 'like' WHEN 'comment' THEN 'reply' ELSE n.kind END AS reason,
+       'at://' || pa.atproto_did || '/app.bsky.feed.post/' || p.rkey AS subject
+      FROM atproto_visible_notifications n JOIN forum_accounts a ON a.id=n.actor_account_id
+      LEFT JOIN atproto_native_follows f ON f.account_id=n.actor_account_id AND f.target_id=n.recipient_account_id
+      LEFT JOIN atproto_native_engagement e ON e.account_id=n.actor_account_id AND e.post_id=n.post_id
+        AND e.kind=CASE n.kind WHEN 'reaction' THEN 'like' WHEN 'repost' THEN 'repost' ELSE '' END
+      LEFT JOIN atproto_native_comments c ON c.comment_id=n.comment_id AND c.account_id=n.actor_account_id
+      LEFT JOIN forum_comments nc ON nc.id=n.comment_id
+      LEFT JOIN atproto_native_posts p ON p.post_id=COALESCE(n.post_id,nc.post_id)
+      LEFT JOIN forum_accounts pa ON pa.id=p.account_id
+      WHERE n.recipient_account_id=?1 AND a.status='active' AND n.kind IN ('follow','reaction','repost','comment','mention')
+       AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE
+        (b.actor_account_id=?1 AND b.target_account_id=a.id) OR (b.actor_account_id=a.id AND b.target_account_id=?1))
+    ) SELECT n.id,n.created_at,CASE WHEN n.read_at IS NOT NULL OR julianday(n.created_at)<=julianday(
+        COALESCE((SELECT seen_at FROM atproto_notification_state WHERE account_id=?1),'1970-01-01')) THEN 1 ELSE 0 END AS is_read,
+      n.reason,'at://' || n.did || '/' || n.collection || '/' || n.rkey AS uri,r.cid,r.value_json,
+      n.did,n.handle,n.display_name,n.avatar_url,n.subject
+      FROM events n JOIN atproto_repo_records r ON r.account_id=n.actor_account_id AND r.collection=n.collection AND r.rkey=n.rkey
+      WHERE (?2='' OR n.created_at<?2 OR (n.created_at=?2 AND n.id<?3))
+       AND (json_array_length(?4)=0 OR n.reason IN (SELECT value FROM json_each(?4)))
+      ORDER BY n.created_at DESC,n.id DESC LIMIT ?5";
+    let rows = env
+        .d1("DB")?
+        .prepare(sql)
+        .bind_refs([
+            &D1Type::Text(&actor.account_id),
+            &D1Type::Text(&cursor.0),
+            &D1Type::Text(&cursor.1),
+            &D1Type::Text(&reasons),
+            &D1Type::Integer(limit + 1),
+        ])?
+        .all()
+        .await?
+        .results::<Notification>()?;
+    let next = if rows.len() > limit as usize {
+        let row = &rows[limit as usize - 1];
+        Some(
+            URL_SAFE_NO_PAD.encode(
+                serde_json::to_vec(&(&row.created_at, &row.id))
+                    .map_err(|e| worker::Error::RustError(e.to_string()))?,
+            ),
+        )
+    } else {
+        None
+    };
+    let notifications:Vec<_>=rows.into_iter().take(limit as usize).map(|n| {
+        let mut author=json!({"did":n.did,"handle":format!("{}.social.baudeberries.com",n.handle),"displayName":n.display_name});
+        if let Some(avatar)=n.avatar_url { author["avatar"]=json!(avatar); }
+        let mut value=json!({"uri":n.uri,"cid":n.cid,"author":author,"reason":n.reason,
+            "record":serde_json::from_str::<serde_json::Value>(&n.value_json).unwrap_or(serde_json::Value::Null),
+            "isRead":n.is_read!=0,"indexedAt":n.created_at.replace(' ',"T")+"Z"});
+        if let Some(subject)=n.subject { value["reasonSubject"]=json!(subject); }
+        value
+    }).collect();
+    let mut response = super::api_cors_response(
+        Response::from_json(&json!({"notifications":notifications,"cursor":next}))?,
+        origin.as_deref(),
+    )?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
