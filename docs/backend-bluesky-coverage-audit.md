@@ -201,4 +201,13 @@ O teste integrado local não substitui testes cruzados com PDS/AppView/Ozone ext
 
 O inventário atualizado contém 42 contratos sem evidência estática de despacho. A lista no CSV inclui operações de serviços externos, contratos experimentais e funcionalidades de produto. Ainda é necessário classificar cada uma por autoridade e testar sua implementação quando aplicável. A presença de um handler não comprova paridade de schema ou comportamento.
 
-Continuam pendentes a validação cruzada com PDS/AppView/Ozone independentes, testes de falha e carga para filas e replay, métricas de atraso e recuperação, e verificação por contrato de escopos e efeitos. As preferências de chat são persistidas, mas a entrega externa de push e sua filtragem ainda precisam de validação integrada. Não há comprovação de paridade integral.
+Continuam pendentes a validação cruzada com PDS/AppView/Ozone independentes, testes de falha e carga para filas e replay, métricas de atraso e recuperação, e verificação por contrato de escopos e efeitos. Não há comprovação de paridade integral.
+
+## Evolução da cobertura
+
+- Upload multipart de vídeo com reserva de quota, partes em R2, finalização idempotente, expiração e limpeza (migração 0103).
+- Entrega de push de chat filtrada pelas preferências e relações; retenção de falhas terminais para diagnóstico (0101 e 0102).
+- Consulta de convites da própria conta, estatísticas agregadas de chat e consulta de conversas e membros para moderação, com autorização.
+- A migração 0104 registra a criação de conversas. Para conversas antigas, a data é estimada pela primeira mensagem disponível ou pela última atualização.
+- O CSV atualizado contém 391 contratos, dos quais 32 continuam sem evidência estática. O levantamento inclui contratos experimentais, internos e de serviços externos. A contagem de despachos não mede equivalência funcional.
+- A entrega real por FCM e Cloudflare Stream e o comportamento sob falhas de infraestrutura dependem de testes com provedores configurados. A suíte local não certifica esses serviços.
