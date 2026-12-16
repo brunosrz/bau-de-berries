@@ -548,6 +548,7 @@ pub(super) async fn write_records(
     let mut blocks = crate::atproto_repo::Blocks::new();
     let mut operations = Vec::new();
     let mut mutations = Vec::new();
+    let mut required_blobs = std::collections::BTreeSet::new();
     let mut results = Vec::new();
     let mut touched = std::collections::BTreeSet::new();
     let mut next_tid = head.rev.clone();
@@ -637,6 +638,11 @@ pub(super) async fn write_records(
                     return error("InvalidRecord", 400);
                 }
             }
+            let Some(blobs) = super::atproto_blobs::references(value) else {
+                return error("InvalidBlob", 400);
+            };
+            required_blobs.extend(blobs.iter().cloned());
+            let blob_cids: Vec<_> = blobs.iter().map(|(cid, _, _)| cid.clone()).collect();
             let Ok(bytes) = encode_record(value, collection) else {
                 return error("InvalidRecord", 400);
             };
@@ -647,7 +653,7 @@ pub(super) async fn write_records(
             entries.insert(path.clone(), cid);
             let op = if old.is_some() { "update" } else { "create" };
             operations.push(json!({"action": op, "path": path, "cid": cid.to_string(), "prev": old.map(|c| c.to_string())}));
-            mutations.push(json!({"action": "put", "operation": op, "nativeId": uuid::Uuid::new_v4().to_string(), "collection": collection, "rkey": rkey, "cid": cid.to_string(), "value": value}));
+            mutations.push(json!({"action": "put", "operation": op, "nativeId": uuid::Uuid::new_v4().to_string(), "collection": collection, "rkey": rkey, "cid": cid.to_string(), "value": value, "blobs": blob_cids}));
             let tag = if op == "create" {
                 "com.atproto.repo.applyWrites#createResult"
             } else {
@@ -656,6 +662,30 @@ pub(super) async fn write_records(
             results.push(json!({"$type": tag, "uri": uri, "cid": cid.to_string()}));
         } else {
             return error("InvalidRequest", 400);
+        }
+    }
+    if !required_blobs.is_empty() {
+        #[derive(serde::Deserialize)]
+        struct Blob {
+            cid: String,
+            mime_type: String,
+            size: i32,
+        }
+        let cids = serde_json::to_string(
+            &required_blobs
+                .iter()
+                .map(|(cid, _, _)| cid)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|e| worker::Error::RustError(e.to_string()))?;
+        let stored = db.prepare("SELECT cid,mime_type,size FROM atproto_blobs WHERE account_id=?1 AND cid IN (SELECT value FROM json_each(?2))")
+            .bind_refs([&id, &D1Type::Text(&cids)])?.all().await?.results::<Blob>()?;
+        if required_blobs.iter().any(|(cid, mime, size)| {
+            !stored
+                .iter()
+                .any(|b| &b.cid == cid && &b.mime_type == mime && &b.size == size)
+        }) {
+            return error("BlobNotFound", 400);
         }
     }
     let Some(rev) = tid(now, &next_tid, clock) else {
@@ -688,6 +718,10 @@ pub(super) async fn write_records(
         db.prepare("INSERT INTO atproto_repo_records (account_id, collection, rkey, cid, value_json) SELECT ?1, json_extract(value, '$.collection'), json_extract(value, '$.rkey'), json_extract(value, '$.cid'), json_extract(value, '$.value') FROM json_each(?2) WHERE json_extract(value, '$.action') = 'put' ON CONFLICT(account_id, collection, rkey) DO UPDATE SET cid=excluded.cid, value_json=excluded.value_json")
             .bind_refs([&id, &D1Type::Text(&mutations)])?,
     ];
+    statements.push(db.prepare("DELETE FROM atproto_record_blobs WHERE account_id=?1 AND (collection,rkey) IN (SELECT json_extract(value,'$.collection'),json_extract(value,'$.rkey') FROM json_each(?2) WHERE json_extract(value,'$.action')='put')")
+        .bind_refs([&id, &D1Type::Text(&mutations)])?);
+    statements.push(db.prepare("INSERT INTO atproto_record_blobs (account_id,collection,rkey,cid,rev) SELECT ?1,json_extract(m.value,'$.collection'),json_extract(m.value,'$.rkey'),b.value,?3 FROM json_each(?2) m, json_each(m.value,'$.blobs') b WHERE json_extract(m.value,'$.action')='put'")
+        .bind_refs([&id, &D1Type::Text(&mutations), &D1Type::Text(&rev)])?);
     // XRPC writes to the social collection use the same public posts as the Baú UI.
     // Native writes already carry their own statements in the same transaction.
     if extra.is_empty() {

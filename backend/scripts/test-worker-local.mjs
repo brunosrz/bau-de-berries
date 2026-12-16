@@ -1922,6 +1922,76 @@ async function main() {
       `Protocol moderation report failed: ${JSON.stringify(report)}`,
     );
 
+  {
+    const imageBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=',
+      'base64',
+    );
+    const upload = await fetch(`${baseUrl}/xrpc/com.atproto.repo.uploadBlob`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${integrationToken}`,
+        'Content-Type': 'image/png',
+      },
+      body: imageBytes,
+    });
+    const uploaded = await upload.json();
+    if (upload.status !== 200 || !uploaded.blob?.ref?.$link)
+      throw new Error('Blob upload failed');
+    const blobQuery = new URLSearchParams({
+      did: repoDid,
+      cid: uploaded.blob.ref.$link,
+    });
+    const privateBlob = await fetch(
+      `${baseUrl}/xrpc/com.atproto.sync.getBlob?${blobQuery}`,
+    );
+    const imagePost = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Imagem de protocolo',
+          createdAt: new Date().toISOString(),
+          embed: {
+            $type: 'app.bsky.embed.images',
+            images: [{ alt: 'Pixel', image: uploaded.blob }],
+          },
+        },
+      },
+    });
+    const publicBlob = await fetch(
+      `${baseUrl}/xrpc/com.atproto.sync.getBlob?${blobQuery}`,
+    );
+    const publicBytes = Buffer.from(await publicBlob.arrayBuffer());
+    const blobList = await xrpcRequest(
+      `/xrpc/com.atproto.sync.listBlobs?${new URLSearchParams({ did: repoDid })}`,
+    );
+    const wrongMime = await fetch(
+      `${baseUrl}/xrpc/com.atproto.repo.uploadBlob`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${integrationToken}`,
+          'Content-Type': 'image/jpeg',
+        },
+        body: imageBytes,
+      },
+    );
+    if (
+      privateBlob.status !== 404 ||
+      imagePost.response.status !== 200 ||
+      publicBlob.status !== 200 ||
+      !publicBytes.equals(imageBytes) ||
+      !blobList.body.cids?.includes(uploaded.blob.ref.$link) ||
+      wrongMime.status !== 400
+    )
+      throw new Error(
+        `Blob lifecycle failed: ${JSON.stringify({ private: privateBlob.status, post: imagePost.body, public: publicBlob.status, list: blobList.body, mime: wrongMime.status })}`,
+      );
+  }
   const createGraphRecord = async (collection, value) =>
     xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
       method: 'POST',
