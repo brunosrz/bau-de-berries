@@ -909,3 +909,32 @@ function isApiError(value: unknown): value is { code: string } {
     typeof value.code === 'string'
   );
 }
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  await passwordRecoveryRequest('requestPasswordReset', { email });
+}
+
+export async function resetAccountPassword(
+  token: string,
+  password: string,
+): Promise<void> {
+  await passwordRecoveryRequest('resetPassword', { token, password });
+}
+
+async function passwordRecoveryRequest(
+  method: 'requestPasswordReset' | 'resetPassword',
+  payload: Record<string, string>,
+): Promise<void> {
+  const response = await fetch(
+    `${apiBase()}${apiPathPrefix()}/xrpc/com.atproto.server.${method}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!response.ok) throw await apiError(response);
+}

@@ -7,6 +7,8 @@ import {
   getAccountSession,
   loginEmailAccount,
   registerEmailAccount,
+  requestPasswordReset,
+  resetAccountPassword,
   startLocalAccountSession,
 } from '@baudeberries/api-client/graphql';
 import type { AccountSession } from '@baudeberries/api-client/graphql';
@@ -35,9 +37,23 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [registrationSent, setRegistrationSent] = useState(false);
+  const [recovery, setRecovery] = useState<'request' | 'reset' | null>(null);
+  const [resetToken, setResetToken] = useState('');
 
   useEffect(() => {
     setOrigin(window.location.origin);
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const token = fragment.get('resetToken');
+    if (token) {
+      setResetToken(token);
+      setRecovery('reset');
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search,
+      );
+    }
+
     const params = new URLSearchParams(window.location.search);
     const requestedTarget = safeReturnTarget(
       params.get('returnTo'),
@@ -125,7 +141,16 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
           </p>
         ) : null}
 
-        {account ? (
+        {recovery && !isRegister ? (
+          <PasswordRecovery
+            mode={recovery}
+            token={resetToken}
+            onBack={() => {
+              setRecovery(null);
+              setResetToken('');
+            }}
+          />
+        ) : account ? (
           <div className="mt-7 rounded-2xl border border-emerald-200/20 bg-emerald-200/[.05] p-6">
             <p role="status" className="text-sm leading-6 text-emerald-100">
               {authStatus === 'verified'
@@ -334,6 +359,15 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
               </button>
             </form>
 
+            {!isRegister ? (
+              <button
+                type="button"
+                onClick={() => setRecovery('request')}
+                className="mt-4 text-sm text-sky-200 underline underline-offset-4"
+              >
+                {m.account_forgot_password()}
+              </button>
+            ) : null}
             {formError || login.isError || register.isError ? (
               <p role="alert" className="mt-4 text-sm text-rose-200">
                 {formError ??
@@ -364,6 +398,109 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
         )}
       </section>
     </main>
+  );
+}
+
+function PasswordRecovery({
+  mode,
+  token,
+  onBack,
+}: {
+  mode: 'request' | 'reset';
+  token: string;
+  onBack: () => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const [confirmVisible, setConfirmVisible] = useState(false);
+  const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [pending, setPending] = useState(false);
+  return (
+    <section className="mt-7 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-7">
+      <h2 className="text-xl font-semibold">{m.account_reset_title()}</h2>
+      {done ? (
+        <p role="status" className="mt-4 text-emerald-100">
+          {mode === 'request'
+            ? m.account_reset_sent()
+            : m.account_reset_success()}
+        </p>
+      ) : (
+        <form
+          className="mt-5 grid gap-4"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            const password = String(data.get('password') ?? '');
+            setFailed(false);
+            if (mode === 'reset' && password !== data.get('confirmation')) {
+              setFailed(true);
+              return;
+            }
+            setPending(true);
+            try {
+              if (mode === 'request')
+                await requestPasswordReset(String(data.get('email') ?? ''));
+              else await resetAccountPassword(token, password);
+              setDone(true);
+            } catch {
+              setFailed(true);
+            } finally {
+              setPending(false);
+            }
+          }}
+        >
+          {mode === 'request' ? (
+            <label className="text-sm text-white/70">
+              {m.account_email()}
+              <input
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+                className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white"
+              />
+            </label>
+          ) : (
+            <>
+              <PasswordField
+                label={m.account_password()}
+                name="password"
+                visible={visible}
+                onToggle={() => setVisible((v) => !v)}
+                autoComplete="new-password"
+              />
+              <PasswordField
+                label={m.account_confirm_password()}
+                name="confirmation"
+                visible={confirmVisible}
+                onToggle={() => setConfirmVisible((v) => !v)}
+                autoComplete="new-password"
+              />
+            </>
+          )}
+          <button
+            disabled={pending}
+            className="w-fit rounded-full border border-white/20 px-5 py-3 text-sm disabled:opacity-40"
+          >
+            {mode === 'request'
+              ? m.account_reset_request()
+              : m.account_reset_submit()}
+          </button>
+          {failed ? (
+            <p role="alert" className="text-sm text-rose-200">
+              {m.account_reset_error()}
+            </p>
+          ) : null}
+        </form>
+      )}
+      <button
+        type="button"
+        onClick={onBack}
+        className="mt-5 text-sm text-sky-200 underline underline-offset-4"
+      >
+        {m.account_reset_back()}
+      </button>
+    </section>
   );
 }
 
