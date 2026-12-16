@@ -1963,41 +1963,92 @@ async function main() {
       },
     });
     const threadMute = await xrpcRequest('/xrpc/app.bsky.graph.muteThread', {
-      method: 'POST', token: integrationToken, payload: { root: imagePost.body.uri },
+      method: 'POST',
+      token: integrationToken,
+      payload: { root: imagePost.body.uri },
     });
-    const threadUnmute = await xrpcRequest('/xrpc/app.bsky.graph.unmuteThread', {
-      method: 'POST', token: integrationToken, payload: { root: imagePost.body.uri },
-    });
-    if (threadMute.response.status !== 200 || threadUnmute.response.status !== 200) {
-      throw new Error('Thread mute failed: ' + JSON.stringify([threadMute.body, threadUnmute.body]));
+    const threadUnmute = await xrpcRequest(
+      '/xrpc/app.bsky.graph.unmuteThread',
+      {
+        method: 'POST',
+        token: integrationToken,
+        payload: { root: imagePost.body.uri },
+      },
+    );
+    if (
+      threadMute.response.status !== 200 ||
+      threadUnmute.response.status !== 200
+    ) {
+      throw new Error(
+        'Thread mute failed: ' +
+          JSON.stringify([threadMute.body, threadUnmute.body]),
+      );
     }
     const bookmarkPath = '/xrpc/app.bsky.bookmark.';
     const bookmarked = await xrpcRequest(bookmarkPath + 'createBookmark', {
-      method: 'POST', token: integrationToken,
+      method: 'POST',
+      token: integrationToken,
       payload: { uri: imagePost.body.uri, cid: imagePost.body.cid },
     });
-    const bookmarks = await xrpcRequest(bookmarkPath + 'getBookmarks', { token: integrationToken });
+    const bookmarks = await xrpcRequest(bookmarkPath + 'getBookmarks', {
+      token: integrationToken,
+    });
     const privateBookmarks = await xrpcRequest(bookmarkPath + 'getBookmarks');
     const deletedBookmark = await xrpcRequest(bookmarkPath + 'deleteBookmark', {
-      method: 'POST', token: integrationToken, payload: { uri: imagePost.body.uri },
+      method: 'POST',
+      token: integrationToken,
+      payload: { uri: imagePost.body.uri },
     });
     const draftPath = '/xrpc/app.bsky.draft.';
     const draft = await xrpcRequest(draftPath + 'createDraft', {
-      method: 'POST', token: integrationToken, payload: { draft: { posts: [{ text: 'Rascunho privado' }] } },
+      method: 'POST',
+      token: integrationToken,
+      payload: { draft: { posts: [{ text: 'Rascunho privado' }] } },
     });
     const updatedDraft = await xrpcRequest(draftPath + 'updateDraft', {
-      method: 'POST', token: integrationToken,
-      payload: { draft: { id: draft.body.id, draft: { posts: [{ text: 'Atualizado' }] } } },
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        draft: {
+          id: draft.body.id,
+          draft: { posts: [{ text: 'Atualizado' }] },
+        },
+      },
     });
-    const drafts = await xrpcRequest(draftPath + 'getDrafts', { token: integrationToken });
+    const drafts = await xrpcRequest(draftPath + 'getDrafts', {
+      token: integrationToken,
+    });
     const deletedDraft = await xrpcRequest(draftPath + 'deleteDraft', {
-      method: 'POST', token: integrationToken, payload: { id: draft.body.id },
+      method: 'POST',
+      token: integrationToken,
+      payload: { id: draft.body.id },
     });
-    if ([bookmarked, deletedBookmark, draft, updatedDraft, drafts, deletedDraft].some(r => r.response.status !== 200)
-      || !bookmarks.body.bookmarks?.some(b => b.subject.uri === imagePost.body.uri)
-      || privateBookmarks.response.status !== 401
-      || !drafts.body.drafts?.some(d => d.id === draft.body.id && d.draft.posts[0].text === 'Atualizado')) {
-      throw new Error('Private bookmarks/drafts lifecycle failed: ' + JSON.stringify([bookmarked.body, bookmarks.body, draft.body, drafts.body]));
+    if (
+      [
+        bookmarked,
+        deletedBookmark,
+        draft,
+        updatedDraft,
+        drafts,
+        deletedDraft,
+      ].some((r) => r.response.status !== 200) ||
+      !bookmarks.body.bookmarks?.some(
+        (b) => b.subject.uri === imagePost.body.uri,
+      ) ||
+      privateBookmarks.response.status !== 401 ||
+      !drafts.body.drafts?.some(
+        (d) => d.id === draft.body.id && d.draft.posts[0].text === 'Atualizado',
+      )
+    ) {
+      throw new Error(
+        'Private bookmarks/drafts lifecycle failed: ' +
+          JSON.stringify([
+            bookmarked.body,
+            bookmarks.body,
+            draft.body,
+            drafts.body,
+          ]),
+      );
     }
     const publicBlob = await fetch(
       `${baseUrl}/xrpc/com.atproto.sync.getBlob?${blobQuery}`,
@@ -2059,6 +2110,24 @@ async function main() {
     throw new Error(
       `Could not create graph records: ${JSON.stringify([list.body, listItem.body, pack.body])}`,
     );
+  const listFeed = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getListFeed?${new URLSearchParams({ list: list.body.uri })}`,
+  );
+  const quotes = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getQuotes?${new URLSearchParams({ uri: nativeRecords.body.records[0].uri, sort: 'top' })}`,
+  );
+  if (
+    listFeed.response.status !== 200 ||
+    !Array.isArray(listFeed.body.feed) ||
+    quotes.response.status !== 200 ||
+    quotes.body.uri !== nativeRecords.body.records[0].uri ||
+    !Array.isArray(quotes.body.posts)
+  ) {
+    throw new Error(
+      'List feed or quotes failed: ' +
+        JSON.stringify([listFeed.body, quotes.body]),
+    );
+  }
   const listView = await xrpcRequest(
     `/xrpc/app.bsky.graph.getList?${new URLSearchParams({ list: list.body.uri })}`,
   );
@@ -2385,7 +2454,9 @@ ${workerOutput}`,
       mutedFeed.body.nodes?.some((v) => v.id === bobPost.body.id) ||
       blockedFeed.body.nodes?.some((v) => v.id === bobPost.body.id)
     )
-      throw new Error(`List moderation failed: ${JSON.stringify({mute:mute.body,ms:mute.response.status,un:unmute.response.status,block:block.body,remove:removeBlock.response.status,muted:mutedLists.body,blocked:blockedLists.body,feed:mutedFeed.body.nodes?.map(v=>v.id),blockedFeed:blockedFeed.body.nodes?.map(v=>v.id),bob:bobPost.body.id})}`);
+      throw new Error(
+        `List moderation failed: ${JSON.stringify({ mute: mute.body, ms: mute.response.status, un: unmute.response.status, block: block.body, remove: removeBlock.response.status, muted: mutedLists.body, blocked: blockedLists.body, feed: mutedFeed.body.nodes?.map((v) => v.id), blockedFeed: blockedFeed.body.nodes?.map((v) => v.id), bob: bobPost.body.id })}`,
+      );
   }
   const anonymousBookmarks = await fetch(
     `${baseUrl}/social/posts?feed=bookmarks`,
