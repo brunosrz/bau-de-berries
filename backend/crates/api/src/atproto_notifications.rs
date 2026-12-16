@@ -276,7 +276,7 @@ async fn list_mode(request: Request, env: &Env, grouped: bool) -> Result<Respons
         COALESCE((SELECT seen_at FROM atproto_notification_state WHERE account_id=?1),'1970-01-01')) THEN 1 ELSE 0 END AS is_read,
       n.reason,'at://' || n.did || '/' || n.collection || '/' || n.rkey AS uri,r.cid,r.value_json,
       n.did,n.handle,n.display_name,n.avatar_url,n.subject
-      FROM events n JOIN atproto_repo_records r ON r.account_id=n.actor_account_id AND r.collection=n.collection AND r.rkey=n.rkey
+      FROM events n JOIN atproto_visible_repo_records r ON r.account_id=n.actor_account_id AND r.collection=n.collection AND r.rkey=n.rkey
       WHERE (?2='' OR n.created_at<?2 OR (n.created_at=?2 AND n.id<?3))
        AND (json_array_length(?4)=0 OR n.reason IN (SELECT value FROM json_each(?4)))
        AND (?6='all' OR (?6='followers' AND n.reason='follow')

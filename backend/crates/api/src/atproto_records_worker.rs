@@ -642,7 +642,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             let Some(key) = params.get("rkey").filter(|k| valid_path(collection, k)) else {
                 return error("InvalidRequest", 400);
             };
-            let row = db.prepare("SELECT collection, rkey, cid, value_json FROM atproto_repo_records WHERE account_id = ?1 AND collection = ?2 AND rkey = ?3")
+            let row = db.prepare("SELECT collection, rkey, cid, value_json FROM atproto_visible_repo_records WHERE account_id = ?1 AND collection = ?2 AND rkey = ?3")
                 .bind_refs([&id, &col, &D1Type::Text(key)])?.first::<Record>(None).await?;
             let Some(row) = row else {
                 return error("RecordNotFound", 400);
@@ -667,9 +667,9 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         let reverse = params.get("reverse").is_some_and(|s| s == "true");
         let cursor = params.get("cursor").map(String::as_str).unwrap_or("");
         let sql = if reverse {
-            "SELECT collection, rkey, cid, value_json FROM atproto_repo_records WHERE account_id = ?1 AND collection = ?2 AND (?3 = '' OR rkey > ?3) ORDER BY rkey ASC LIMIT ?4"
+            "SELECT collection, rkey, cid, value_json FROM atproto_visible_repo_records WHERE account_id = ?1 AND collection = ?2 AND (?3 = '' OR rkey > ?3) ORDER BY rkey ASC LIMIT ?4"
         } else {
-            "SELECT collection, rkey, cid, value_json FROM atproto_repo_records WHERE account_id = ?1 AND collection = ?2 AND (?3 = '' OR rkey < ?3) ORDER BY rkey DESC LIMIT ?4"
+            "SELECT collection, rkey, cid, value_json FROM atproto_visible_repo_records WHERE account_id = ?1 AND collection = ?2 AND (?3 = '' OR rkey < ?3) ORDER BY rkey DESC LIMIT ?4"
         };
         let rows = db
             .prepare(sql)

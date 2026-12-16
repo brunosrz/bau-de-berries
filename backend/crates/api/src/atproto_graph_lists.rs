@@ -77,12 +77,12 @@ async fn search_records(
         SELECT 'at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey AS uri,
           r.cid, r.value_json, a.atproto_did AS did, a.handle, a.display_name, a.avatar_url,
           COALESCE(json_extract(r.value_json, '$.createdAt'), strftime('%Y-%m-%dT%H:%M:%fZ',a.created_at)) AS indexed_at
-        FROM atproto_repo_records r JOIN forum_accounts a ON a.id = r.account_id
+        FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id = r.account_id
         WHERE r.collection = ?1 AND a.status = 'active'
           AND (?2 = '' OR ('at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey) = ?2)
           AND (?3 = '' OR a.atproto_did = ?3 OR a.handle = ?3 OR a.handle || '.social.baudeberries.com' = ?3)
           AND (?6 = '' OR instr(lower(COALESCE(json_extract(r.value_json,'$.name'),'') || ' ' || COALESCE(json_extract(r.value_json,'$.description'),'')),lower(?6))>0)
-    ) SELECT r.*, (SELECT COUNT(DISTINCT json_extract(i.value_json, '$.subject')) FROM atproto_repo_records i
+    ) SELECT r.*, (SELECT COUNT(DISTINCT json_extract(i.value_json, '$.subject')) FROM atproto_visible_repo_records i
         WHERE i.collection = 'app.bsky.graph.listitem' AND json_extract(i.value_json, '$.list') =
           CASE WHEN ?1 = 'app.bsky.graph.starterpack' THEN json_extract(r.value_json,'$.list') ELSE r.uri END
           AND ('at://' || r.did || '/app.bsky.graph.list/') = substr(json_extract(i.value_json,'$.list'),1,length('at://' || r.did || '/app.bsky.graph.list/'))
@@ -167,11 +167,11 @@ async fn moderated_lists(
         SELECT 'at://' || a.atproto_did || '/app.bsky.graph.list/' || r.rkey AS uri,
         r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url,
         COALESCE(json_extract(r.value_json,'$.createdAt'),strftime('%Y-%m-%dT%H:%M:%fZ',a.created_at)) AS indexed_at
-        FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+        FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id
         WHERE r.collection='app.bsky.graph.list' AND a.status='active'
     ) SELECT *,0 AS item_count FROM lists WHERE uri>?3 AND
        ((?2=0 AND uri IN (SELECT list_uri FROM atproto_list_mutes WHERE account_id=?1))
-        OR (?2=1 AND uri IN (SELECT json_extract(value_json,'$.subject') FROM atproto_repo_records
+        OR (?2=1 AND uri IN (SELECT json_extract(value_json,'$.subject') FROM atproto_visible_repo_records
             WHERE account_id=?1 AND collection='app.bsky.graph.listblock'))) ORDER BY uri LIMIT ?4";
     let rows = env
         .d1("DB")?
@@ -331,7 +331,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
                     } else {
                         row.uri.clone()
                     };
-                    let item=db.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.graph.listitem/' || r.rkey AS uri FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id WHERE a.atproto_did=?1 AND r.collection='app.bsky.graph.listitem' AND json_extract(r.value_json,'$.list')=?2 AND json_extract(r.value_json,'$.subject')=?3 ORDER BY r.rkey LIMIT 1")
+                    let item=db.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.graph.listitem/' || r.rkey AS uri FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id WHERE a.atproto_did=?1 AND r.collection='app.bsky.graph.listitem' AND json_extract(r.value_json,'$.list')=?2 AND json_extract(r.value_json,'$.subject')=?3 ORDER BY r.rkey LIMIT 1")
                         .bind_refs([&D1Type::Text(&owner),&D1Type::Text(&list),&D1Type::Text(&target.atproto_did)])?
                         .first::<String>(Some("uri")).await?;
                     let mut entry = if pack {
@@ -460,7 +460,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
                 display_name: String,
                 avatar_url: Option<String>,
             }
-            let rows = env.d1("DB")?.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.graph.listitem/' || r.rkey AS uri, target.atproto_did AS did, target.handle, target.display_name, target.avatar_url FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id JOIN forum_accounts target ON target.atproto_did=json_extract(r.value_json,'$.subject') WHERE r.collection='app.bsky.graph.listitem' AND json_extract(r.value_json,'$.list')=?1 AND substr(?1, 1, length('at://' || a.atproto_did || '/app.bsky.graph.list/')) = 'at://' || a.atproto_did || '/app.bsky.graph.list/' AND a.status='active' AND target.status='active' AND ('at://' || a.atproto_did || '/app.bsky.graph.listitem/' || r.rkey) > ?2 ORDER BY uri LIMIT ?3")
+            let rows = env.d1("DB")?.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.graph.listitem/' || r.rkey AS uri, target.atproto_did AS did, target.handle, target.display_name, target.avatar_url FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id JOIN forum_accounts target ON target.atproto_did=json_extract(r.value_json,'$.subject') WHERE r.collection='app.bsky.graph.listitem' AND json_extract(r.value_json,'$.list')=?1 AND substr(?1, 1, length('at://' || a.atproto_did || '/app.bsky.graph.list/')) = 'at://' || a.atproto_did || '/app.bsky.graph.list/' AND a.status='active' AND target.status='active' AND ('at://' || a.atproto_did || '/app.bsky.graph.listitem/' || r.rkey) > ?2 ORDER BY uri LIMIT ?3")
                 .bind_refs([&D1Type::Text(uri), &D1Type::Text(after), &D1Type::Integer(limit+1)])?.all().await?.results::<Item>()?;
             let more = rows.len() > limit as usize;
             let cursor = if more {
@@ -523,12 +523,12 @@ pub(super) async fn suggested_packs(
     }
     let viewer = session.as_ref().map_or("", |s| s.account_id.as_str());
     let rows = env.d1("DB")?.prepare("SELECT 'at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey AS uri
-      FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+      FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id
       WHERE r.collection='app.bsky.graph.starterpack' AND a.status='active'
       AND (?1='' OR (a.id<>?1 AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE
       (b.actor_account_id=?1 AND b.target_account_id=a.id) OR (b.target_account_id=?1 AND b.actor_account_id=a.id))
       AND NOT EXISTS(SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id=?1 AND m.target_account_id=a.id)))
-      ORDER BY (SELECT COUNT(*) FROM atproto_repo_records i WHERE i.account_id=r.account_id AND i.collection='app.bsky.graph.listitem'
+      ORDER BY (SELECT COUNT(*) FROM atproto_visible_repo_records i WHERE i.account_id=r.account_id AND i.collection='app.bsky.graph.listitem'
       AND json_extract(i.value_json,'$.list')=json_extract(r.value_json,'$.list')) DESC,
       (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id=a.id) DESC,uri LIMIT ?2")
       .bind_refs([&D1Type::Text(viewer),&D1Type::Integer(limit)])?.all().await?.results::<Value>()?;

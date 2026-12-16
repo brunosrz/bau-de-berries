@@ -151,7 +151,7 @@ pub(super) async fn get(request: Request, env: &Env, list: bool) -> Result<Respo
         struct Row {
             cid: String,
         }
-        let rows = db.prepare("SELECT DISTINCT b.cid FROM atproto_blobs b JOIN forum_accounts a ON a.id=b.account_id JOIN atproto_record_blobs r ON r.account_id=b.account_id AND r.cid=b.cid WHERE a.atproto_did=?1 AND a.status='active' AND b.cid>?2 AND (?3='' OR r.rev>?3) ORDER BY b.cid LIMIT ?4")
+        let rows = db.prepare("SELECT DISTINCT b.cid FROM atproto_blobs b JOIN forum_accounts a ON a.id=b.account_id JOIN atproto_record_blobs r ON r.account_id=b.account_id AND r.cid=b.cid WHERE a.atproto_did=?1 AND a.status='active' AND NOT EXISTS(SELECT 1 FROM atproto_subject_status s WHERE s.subject_key=a.atproto_did || '#' || b.cid AND s.takedown=1) AND b.cid>?2 AND (?3='' OR r.rev>?3) ORDER BY b.cid LIMIT ?4")
             .bind_refs([&D1Type::Text(did),&D1Type::Text(cursor),&D1Type::Text(since),&D1Type::Integer(limit+1)])?.all().await?.results::<Row>()?;
         let more = rows.len() > limit as usize;
         let cids: Vec<_> = rows
@@ -174,7 +174,7 @@ pub(super) async fn get(request: Request, env: &Env, list: bool) -> Result<Respo
         object_key: String,
         mime_type: String,
     }
-    let row = db.prepare("SELECT b.object_key,b.mime_type FROM atproto_blobs b JOIN forum_accounts a ON a.id=b.account_id WHERE a.atproto_did=?1 AND a.status='active' AND b.cid=?2 AND EXISTS(SELECT 1 FROM atproto_record_blobs r WHERE r.account_id=b.account_id AND r.cid=b.cid)")
+    let row = db.prepare("SELECT b.object_key,b.mime_type FROM atproto_blobs b JOIN forum_accounts a ON a.id=b.account_id WHERE a.atproto_did=?1 AND a.status='active' AND b.cid=?2 AND NOT EXISTS(SELECT 1 FROM atproto_subject_status s WHERE s.subject_key=a.atproto_did || '#' || b.cid AND s.takedown=1) AND EXISTS(SELECT 1 FROM atproto_record_blobs r WHERE r.account_id=b.account_id AND r.cid=b.cid)")
         .bind_refs([&D1Type::Text(did),&D1Type::Text(&cid.to_string())])?.first::<Blob>(None).await?;
     let Some(row) = row else {
         return error("BlobNotFound", 404);
@@ -195,8 +195,6 @@ pub(super) async fn get(request: Request, env: &Env, list: bool) -> Result<Respo
     response
         .headers_mut()
         .set("X-Content-Type-Options", "nosniff")?;
-    response
-        .headers_mut()
-        .set("Cache-Control", "public, max-age=86400, immutable")?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }

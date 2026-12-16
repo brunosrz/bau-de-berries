@@ -65,7 +65,7 @@ fn view(post: &Post) -> Result<Value> {
 pub(super) async fn posts_by_uris(env: &Env, uris: &[String], viewer: &str) -> Result<Vec<Value>> {
     let encoded =
         serde_json::to_string(uris).map_err(|e| worker::Error::RustError(e.to_string()))?;
-    let rows=env.d1("DB")?.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url AS avatar,strftime('%Y-%m-%dT%H:%M:%fZ',p.published_at) AS indexed_at,p.id,NULL AS parent_id,(SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri=wanted.value AND x.collection='app.bsky.feed.like') AS likes,(SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri=wanted.value AND x.kind='reply') AS replies,(SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri=wanted.value AND x.collection='app.bsky.feed.repost') AS reposts,(SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri=wanted.value AND x.kind='quote') AS quotes FROM atproto_native_posts l JOIN forum_posts p ON p.id=l.post_id JOIN forum_accounts a ON a.id=l.account_id JOIN atproto_repo_records r ON r.account_id=l.account_id AND r.rkey=l.rkey AND r.collection='app.bsky.feed.post' JOIN json_each(?1) wanted ON wanted.value='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey WHERE p.status='published' AND a.status='active' AND (?2='' OR NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=a.id) OR (b.target_account_id=?2 AND b.actor_account_id=a.id))) ORDER BY CAST(wanted.key AS INTEGER)")
+    let rows=env.d1("DB")?.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url AS avatar,strftime('%Y-%m-%dT%H:%M:%fZ',p.published_at) AS indexed_at,p.id,NULL AS parent_id,(SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri=wanted.value AND x.collection='app.bsky.feed.like') AS likes,(SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri=wanted.value AND x.kind='reply') AS replies,(SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri=wanted.value AND x.collection='app.bsky.feed.repost') AS reposts,(SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri=wanted.value AND x.kind='quote') AS quotes FROM atproto_native_posts l JOIN forum_posts p ON p.id=l.post_id JOIN forum_accounts a ON a.id=l.account_id JOIN atproto_visible_repo_records r ON r.account_id=l.account_id AND r.rkey=l.rkey AND r.collection='app.bsky.feed.post' JOIN json_each(?1) wanted ON wanted.value='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey WHERE p.status='published' AND a.status='active' AND (?2='' OR NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=a.id) OR (b.target_account_id=?2 AND b.actor_account_id=a.id))) ORDER BY CAST(wanted.key AS INTEGER)")
       .bind_refs([&D1Type::Text(&encoded),&D1Type::Text(viewer)])?.all().await?.results::<Post>()?;
     rows.iter().map(view).collect()
 }
@@ -124,7 +124,7 @@ pub(super) async fn thread(
       (SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri=e.uri AND x.collection='app.bsky.feed.repost') AS reposts,
       (SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri=e.uri AND x.kind='quote') AS quotes
       FROM resolved e JOIN forum_accounts a ON a.id = e.account_id
-      JOIN atproto_repo_records r ON r.account_id = e.account_id AND r.rkey = e.rkey AND r.collection = 'app.bsky.feed.post'
+      JOIN atproto_visible_repo_records r ON r.account_id = e.account_id AND r.rkey = e.rkey AND r.collection = 'app.bsky.feed.post'
       WHERE e.root_id = (SELECT root_id FROM resolved WHERE uri = ?1)
       AND (?2 = '' OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)))
       ORDER BY e.created_at, e.id LIMIT 1001";
@@ -395,10 +395,10 @@ async fn post_versions(
     }
     let rows = env.d1("DB")?.prepare(
         "SELECT json_extract(o.value,'$.cid') AS cid, b.bytes_base64, strftime('%Y-%m-%dT%H:%M:%fZ',e.created_at) AS indexed_at,
-         (SELECT COUNT(*) FROM atproto_repo_records r WHERE r.collection='app.bsky.feed.like' AND json_extract(r.value_json,'$.subject.uri')=?3 AND json_extract(r.value_json,'$.subject.cid')=json_extract(o.value,'$.cid')) AS likes,
-         (SELECT COUNT(*) FROM atproto_repo_records r WHERE r.collection='app.bsky.feed.repost' AND json_extract(r.value_json,'$.subject.uri')=?3 AND json_extract(r.value_json,'$.subject.cid')=json_extract(o.value,'$.cid')) AS reposts,
-         (SELECT COUNT(*) FROM atproto_repo_records r WHERE r.collection='app.bsky.feed.post' AND json_extract(r.value_json,'$.reply.parent.uri')=?3 AND json_extract(r.value_json,'$.reply.parent.cid')=json_extract(o.value,'$.cid')) AS replies,
-         (SELECT COUNT(*) FROM atproto_repo_records r WHERE r.collection='app.bsky.feed.post' AND
+         (SELECT COUNT(*) FROM atproto_visible_repo_records r WHERE r.collection='app.bsky.feed.like' AND json_extract(r.value_json,'$.subject.uri')=?3 AND json_extract(r.value_json,'$.subject.cid')=json_extract(o.value,'$.cid')) AS likes,
+         (SELECT COUNT(*) FROM atproto_visible_repo_records r WHERE r.collection='app.bsky.feed.repost' AND json_extract(r.value_json,'$.subject.uri')=?3 AND json_extract(r.value_json,'$.subject.cid')=json_extract(o.value,'$.cid')) AS reposts,
+         (SELECT COUNT(*) FROM atproto_visible_repo_records r WHERE r.collection='app.bsky.feed.post' AND json_extract(r.value_json,'$.reply.parent.uri')=?3 AND json_extract(r.value_json,'$.reply.parent.cid')=json_extract(o.value,'$.cid')) AS replies,
+         (SELECT COUNT(*) FROM atproto_visible_repo_records r WHERE r.collection='app.bsky.feed.post' AND
            (json_extract(r.value_json,'$.embed.record.uri')=?3 AND json_extract(r.value_json,'$.embed.record.cid')=json_extract(o.value,'$.cid')
             OR json_extract(r.value_json,'$.embed.record.record.uri')=?3 AND json_extract(r.value_json,'$.embed.record.record.cid')=json_extract(o.value,'$.cid'))) AS quotes
          FROM atproto_repo_events e JOIN forum_accounts a ON a.id=e.account_id, json_each(e.operations_json) o
@@ -707,7 +707,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         }) else {
             return error("InvalidRequest", 400);
         };
-        let exists: Option<i64> = env.d1("DB")?.prepare("SELECT 1 AS found FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id WHERE r.collection='app.bsky.graph.list' AND a.status='active' AND 'at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey=?1")
+        let exists: Option<i64> = env.d1("DB")?.prepare("SELECT 1 AS found FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id WHERE r.collection='app.bsky.graph.list' AND a.status='active' AND 'at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey=?1")
             .bind_refs([&D1Type::Text(list)])?.first(Some("found")).await?;
         if exists.is_none() {
             return error("UnknownList", 400);
@@ -768,7 +768,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     let uri_json =
         serde_json::to_string(&uris).map_err(|e| worker::Error::RustError(e.to_string()))?;
     let db = env.d1("DB")?;
-    let sql = "SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri, r.cid, r.value_json, a.atproto_did AS did, a.handle, a.display_name, a.avatar_url AS avatar, strftime('%Y-%m-%dT%H:%M:%fZ', p.published_at) AS indexed_at, p.id, (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id = p.id) AS likes, (SELECT COUNT(*) FROM forum_comments x WHERE x.post_id = p.id AND x.status = 'published') AS replies, (SELECT COUNT(*) FROM forum_reposts x WHERE x.post_id = p.id) AS reposts, (SELECT COUNT(*) FROM forum_posts x WHERE x.quote_post_id = p.id AND x.status = 'published') AS quotes FROM atproto_native_posts l JOIN forum_posts p ON p.id = l.post_id JOIN forum_accounts a ON a.id = l.account_id JOIN atproto_repo_records r ON r.account_id = l.account_id AND r.rkey = l.rkey AND r.collection = 'app.bsky.feed.post' WHERE p.status = 'published' AND a.status = 'active' AND (?1 = '' OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 <> 'getPosts' OR ('at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey) IN (SELECT value FROM json_each(?3))) AND (?2 <> 'getAuthorFeed' OR a.atproto_did = ?4 OR a.handle = ?4 OR a.handle || '.social.baudeberries.com' = ?4) AND (?2 <> 'getTimeline' OR a.id = ?1 OR EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?1 AND f.followed_account_id = a.id)) AND (?2 <> 'getListFeed' OR EXISTS (SELECT 1 FROM atproto_repo_records i WHERE i.collection='app.bsky.graph.listitem' AND json_extract(i.value_json,'$.list')=?4 AND json_extract(i.value_json,'$.subject')=a.atproto_did AND substr(?4,1,length('at://' || (SELECT atproto_did FROM forum_accounts WHERE id=i.account_id) || '/app.bsky.graph.list/'))='at://' || (SELECT atproto_did FROM forum_accounts WHERE id=i.account_id) || '/app.bsky.graph.list/')) AND (?2 <> 'getQuotes' OR p.quote_post_id IN (SELECT l2.post_id FROM atproto_native_posts l2 JOIN forum_accounts a2 ON a2.id=l2.account_id JOIN atproto_repo_records r2 ON r2.account_id=l2.account_id AND r2.rkey=l2.rkey AND r2.collection='app.bsky.feed.post' WHERE 'at://' || a2.atproto_did || '/app.bsky.feed.post/' || l2.rkey=?4 AND (?9='' OR r2.cid=?9))) AND (?2 <> 'searchPosts' OR instr(lower(p.title || ' ' || p.body_markdown), lower(?5)) > 0) AND ((?10='top' AND (?6='' OR (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id)<CAST(?6 AS INTEGER) OR ((SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id)=CAST(?6 AS INTEGER) AND p.id<?7))) OR (?10<>'top' AND (?6 = '' OR p.published_at < ?6 OR (p.published_at = ?6 AND p.id < ?7)))) ORDER BY CASE WHEN ?10='top' THEN (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id) ELSE 0 END DESC, CASE WHEN ?10<>'top' THEN p.published_at ELSE '' END DESC, p.id DESC LIMIT ?8";
+    let sql = "SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri, r.cid, r.value_json, a.atproto_did AS did, a.handle, a.display_name, a.avatar_url AS avatar, strftime('%Y-%m-%dT%H:%M:%fZ', p.published_at) AS indexed_at, p.id, (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id = p.id) AS likes, (SELECT COUNT(*) FROM forum_comments x WHERE x.post_id = p.id AND x.status = 'published') AS replies, (SELECT COUNT(*) FROM forum_reposts x WHERE x.post_id = p.id) AS reposts, (SELECT COUNT(*) FROM forum_posts x WHERE x.quote_post_id = p.id AND x.status = 'published') AS quotes FROM atproto_native_posts l JOIN forum_posts p ON p.id = l.post_id JOIN forum_accounts a ON a.id = l.account_id JOIN atproto_visible_repo_records r ON r.account_id = l.account_id AND r.rkey = l.rkey AND r.collection = 'app.bsky.feed.post' WHERE p.status = 'published' AND a.status = 'active' AND (?1 = '' OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 <> 'getPosts' OR ('at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey) IN (SELECT value FROM json_each(?3))) AND (?2 <> 'getAuthorFeed' OR a.atproto_did = ?4 OR a.handle = ?4 OR a.handle || '.social.baudeberries.com' = ?4) AND (?2 <> 'getTimeline' OR a.id = ?1 OR EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?1 AND f.followed_account_id = a.id)) AND (?2 <> 'getListFeed' OR EXISTS (SELECT 1 FROM atproto_visible_repo_records i WHERE i.collection='app.bsky.graph.listitem' AND json_extract(i.value_json,'$.list')=?4 AND json_extract(i.value_json,'$.subject')=a.atproto_did AND substr(?4,1,length('at://' || (SELECT atproto_did FROM forum_accounts WHERE id=i.account_id) || '/app.bsky.graph.list/'))='at://' || (SELECT atproto_did FROM forum_accounts WHERE id=i.account_id) || '/app.bsky.graph.list/')) AND (?2 <> 'getQuotes' OR p.quote_post_id IN (SELECT l2.post_id FROM atproto_native_posts l2 JOIN forum_accounts a2 ON a2.id=l2.account_id JOIN atproto_visible_repo_records r2 ON r2.account_id=l2.account_id AND r2.rkey=l2.rkey AND r2.collection='app.bsky.feed.post' WHERE 'at://' || a2.atproto_did || '/app.bsky.feed.post/' || l2.rkey=?4 AND (?9='' OR r2.cid=?9))) AND (?2 <> 'searchPosts' OR instr(lower(p.title || ' ' || p.body_markdown), lower(?5)) > 0) AND ((?10='top' AND (?6='' OR (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id)<CAST(?6 AS INTEGER) OR ((SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id)=CAST(?6 AS INTEGER) AND p.id<?7))) OR (?10<>'top' AND (?6 = '' OR p.published_at < ?6 OR (p.published_at = ?6 AND p.id < ?7)))) ORDER BY CASE WHEN ?10='top' THEN (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id) ELSE 0 END DESC, CASE WHEN ?10<>'top' THEN p.published_at ELSE '' END DESC, p.id DESC LIMIT ?8";
     let mut filter_map = serde_json::Map::new();
     if search_v2 {
         for (key, value) in &pairs {
@@ -942,7 +942,7 @@ async fn federated_search(
                   json_extract(r.value_json,'$.subject.cid') AS cid,
                   COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(r.value_json,'$.createdAt')),a.created_at) AS at,
                   'at://' || a.atproto_did || '/app.bsky.feed.repost/' || r.rkey AS event_id
-                FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+                FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id
                 WHERE r.collection='app.bsky.feed.repost' AND a.status='active'
                 UNION ALL
                 SELECT r.did,json_extract(r.value_json,'$.subject.uri'),json_extract(r.value_json,'$.subject.cid'),
@@ -1005,7 +1005,7 @@ async fn federated_search(
         (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.post' AND (json_extract(x.value_json,'$.embed.record.uri')='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey OR json_extract(x.value_json,'$.embed.record.record.uri')='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey)) AS quotes
       FROM atproto_native_posts l JOIN forum_posts p ON p.id=l.post_id
       JOIN forum_accounts a ON a.id=l.account_id
-      JOIN atproto_repo_records r ON r.account_id=l.account_id AND r.rkey=l.rkey AND r.collection='app.bsky.feed.post'
+      JOIN atproto_visible_repo_records r ON r.account_id=l.account_id AND r.rkey=l.rkey AND r.collection='app.bsky.feed.post'
       WHERE p.status='published' AND a.status='active'
         AND (?1='' OR NOT EXISTS (SELECT 1 FROM atproto_public_blocks b WHERE
           (b.actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND b.target_did=a.atproto_did)
@@ -1127,7 +1127,7 @@ async fn interaction_gate(env: &Env, root: &str, collection: &str) -> Result<Opt
         value_json: String,
     }
     let gate = env.d1("DB")?.prepare(
-        "SELECT r.value_json FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+        "SELECT r.value_json FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id
          WHERE a.atproto_did=?1 AND r.collection=?3 AND r.rkey=?2
          UNION ALL SELECT value_json FROM atproto_federated_records
          WHERE did=?1 AND collection=?3 AND rkey=?2 LIMIT 1"
@@ -1178,7 +1178,7 @@ async fn permitted_repliers(
         serde_json::to_string(gate).map_err(|e| worker::Error::RustError(e.to_string()))?;
     let rows = env.d1("DB")?.prepare(
       "WITH items AS (
-         SELECT a.atproto_did AS owner,r.value_json AS val FROM atproto_repo_records r
+         SELECT a.atproto_did AS owner,r.value_json AS val FROM atproto_visible_repo_records r
          JOIN forum_accounts a ON a.id=r.account_id WHERE r.collection='app.bsky.graph.listitem'
          UNION ALL SELECT did,value_json FROM atproto_federated_records WHERE collection='app.bsky.graph.listitem'
        ) SELECT candidate.value AS did,
@@ -1207,7 +1207,7 @@ async fn permitted_repliers(
             value_json: String,
         }
         let root_record = env.d1("DB")?.prepare(
-          "SELECT r.value_json FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+          "SELECT r.value_json FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id
            WHERE a.atproto_did=?1 AND r.collection='app.bsky.feed.post' AND r.rkey=?2
            UNION ALL SELECT value_json FROM atproto_federated_records WHERE did=?1 AND collection='app.bsky.feed.post' AND rkey=?2 LIMIT 1"
         ).bind_refs([&D1Type::Text(&parsed.authority), &D1Type::Text(&parsed.rkey)])?.first::<Record>(None).await?;

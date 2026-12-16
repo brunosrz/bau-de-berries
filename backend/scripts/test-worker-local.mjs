@@ -3488,6 +3488,24 @@ ${workerOutput}`,
       `Protocol post failed: ${protocolPost.response.status} ${JSON.stringify(protocolPost.body)} search ${JSON.stringify(protocolSearch)}\n${workerOutput.slice(-5000)}`,
     );
   }
+  const subject = { $type: 'com.atproto.repo.strongRef', uri: protocolPost.body.uri, cid: protocolPost.body.cid };
+  const statusPath = '/xrpc/com.atproto.admin.updateSubjectStatus';
+  const deniedStatus = await xrpcRequest(statusPath, {
+    method: 'POST', token: integrationToken, payload: { subject, takedown: { applied: true } },
+  });
+  const hiddenStatus = await xrpcRequest(statusPath, {
+    method: 'POST', token: adminToken, payload: { subject, takedown: { applied: true, ref: 'integration-test' } },
+  });
+  const statusQuery = await xrpcRequest('/xrpc/com.atproto.admin.getSubjectStatus?' + new URLSearchParams({ uri: subject.uri }), { token: adminToken });
+  const hiddenRecord = await xrpcRequest('/xrpc/com.atproto.repo.getRecord?' + new URLSearchParams({ repo: repoDid, collection: 'app.bsky.feed.post', rkey: subject.uri.split('/').at(-1) }));
+  const visibleStatus = await xrpcRequest(statusPath, {
+    method: 'POST', token: adminToken, payload: { subject, takedown: { applied: false } },
+  });
+  const visibleRecord = await xrpcRequest('/xrpc/com.atproto.repo.getRecord?' + new URLSearchParams({ repo: repoDid, collection: 'app.bsky.feed.post', rkey: subject.uri.split('/').at(-1) }));
+  if (deniedStatus.response.status !== 403 || hiddenStatus.response.status !== 200 ||
+      statusQuery.body.takedown?.ref !== 'integration-test' || hiddenRecord.response.status !== 400 ||
+      visibleStatus.response.status !== 200 || visibleRecord.response.status !== 200)
+    throw new Error('Subject moderation failed: ' + JSON.stringify([deniedStatus.body, hiddenStatus.body, statusQuery.body, hiddenRecord.body, visibleStatus.body, visibleRecord.body]));
   const timelineRepost = await xrpcRequest(
     '/xrpc/com.atproto.repo.createRecord',
     {

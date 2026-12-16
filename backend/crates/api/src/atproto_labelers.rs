@@ -59,7 +59,7 @@ pub(super) async fn services(request: Request, env: &Env) -> Result<Response> {
         serde_json::to_string(&dids).map_err(|e| worker::Error::RustError(e.to_string()))?;
     let rows = db.prepare("WITH services AS (
       SELECT a.atproto_did AS did,r.cid,r.value_json,a.handle,a.display_name,a.avatar_url,NULL AS pds,NULL AS profile_json
-      FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+      FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id
       WHERE a.status='active' AND r.collection='app.bsky.labeler.service' AND r.rkey='self' AND a.atproto_did IN (SELECT value FROM json_each(?1))
       UNION ALL
       SELECT r.did,r.cid,r.value_json,NULL,NULL,NULL,p.pds,profile.value_json FROM atproto_federated_records r
@@ -67,9 +67,9 @@ pub(super) async fn services(request: Request, env: &Env) -> Result<Response> {
       LEFT JOIN atproto_federated_records profile ON profile.did=r.did AND profile.collection='app.bsky.actor.profile' AND profile.rkey='self'
       WHERE r.collection='app.bsky.labeler.service' AND r.rkey='self' AND r.did IN (SELECT value FROM json_each(?1))
     ) SELECT s.*,
-      (SELECT COUNT(*) FROM atproto_repo_records l WHERE l.collection='app.bsky.feed.like' AND json_extract(l.value_json,'$.subject.uri')='at://' || s.did || '/app.bsky.labeler.service/self') +
+      (SELECT COUNT(*) FROM atproto_visible_repo_records l WHERE l.collection='app.bsky.feed.like' AND json_extract(l.value_json,'$.subject.uri')='at://' || s.did || '/app.bsky.labeler.service/self') +
       (SELECT COUNT(*) FROM atproto_federated_records l WHERE l.collection='app.bsky.feed.like' AND json_extract(l.value_json,'$.subject.uri')='at://' || s.did || '/app.bsky.labeler.service/self') AS likes,
-      (SELECT rkey FROM atproto_repo_records l WHERE l.account_id=?2 AND l.collection='app.bsky.feed.like' AND json_extract(l.value_json,'$.subject.uri')='at://' || s.did || '/app.bsky.labeler.service/self' LIMIT 1) AS viewer_rkey
+      (SELECT rkey FROM atproto_visible_repo_records l WHERE l.account_id=?2 AND l.collection='app.bsky.feed.like' AND json_extract(l.value_json,'$.subject.uri')='at://' || s.did || '/app.bsky.labeler.service/self' LIMIT 1) AS viewer_rkey
       FROM services s")
       .bind_refs([&D1Type::Text(&encoded), &D1Type::Text(&viewer)])?.all().await?.results::<Value>()?;
     let viewer_did: Option<String> = if viewer.is_empty() {
