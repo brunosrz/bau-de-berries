@@ -8,6 +8,8 @@ pub mod account_auth;
 pub mod atproto_auth;
 pub mod atproto_crypto;
 pub mod atproto_data;
+#[cfg(target_arch = "wasm32")]
+pub mod atproto_firehose;
 pub mod atproto_plc;
 pub mod atproto_repo;
 pub mod authorization;

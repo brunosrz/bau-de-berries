@@ -36,6 +36,94 @@ pub enum RepoError {
 
 pub type Blocks = BTreeMap<Cid, Vec<u8>>;
 
+/// Encodes an XRPC binary firehose message using the AT Protocol framing format.
+pub fn encode_stream_message(kind: &str, body: &Ipld) -> Result<Vec<u8>, RepoError> {
+    let header = Ipld::Map(BTreeMap::from([
+        ("op".into(), Ipld::Integer(1)),
+        ("t".into(), Ipld::String(format!("#{kind}"))),
+    ]));
+    let mut bytes = encode(&header)?;
+    bytes.extend(encode(body)?);
+    Ok(bytes)
+}
+
+pub struct CommitEvent<'a> {
+    pub seq: i64,
+    pub did: &'a str,
+    pub commit: Cid,
+    pub rev: &'a str,
+    pub previous_rev: Option<&'a str>,
+    pub previous_root: Option<Cid>,
+    pub blocks: &'a [u8],
+    pub operations: &'a serde_json::Value,
+    pub time: &'a str,
+}
+
+/// Encodes a signed repository commit event with CID links and a CAR byte string.
+pub fn encode_commit_event(event: CommitEvent<'_>) -> Result<Vec<u8>, RepoError> {
+    let ops = event.operations.as_array().ok_or(RepoError::InvalidEntry)?;
+    if ops.len() > 200
+        || event.blocks.len() > 2_000_000
+        || !valid_tid(event.rev)
+        || event.previous_rev.is_some_and(|rev| !valid_tid(rev))
+    {
+        return Err(RepoError::InvalidEntry);
+    }
+    let mut encoded_ops = Vec::new();
+    for op in ops {
+        let action = op["action"].as_str().ok_or(RepoError::InvalidEntry)?;
+        let path = op["path"].as_str().ok_or(RepoError::InvalidEntry)?;
+        if !matches!(action, "create" | "update" | "delete") {
+            return Err(RepoError::InvalidEntry);
+        }
+        let link = |value: &serde_json::Value| -> Result<Ipld, RepoError> {
+            if value.is_null() {
+                return Ok(Ipld::Null);
+            }
+            let cid: Cid = value
+                .as_str()
+                .ok_or(RepoError::InvalidEntry)?
+                .parse()
+                .map_err(|_| RepoError::InvalidEntry)?;
+            if !blessed_cid(&cid) {
+                return Err(RepoError::InvalidEntry);
+            }
+            Ok(Ipld::Link(cid))
+        };
+        let mut fields = BTreeMap::from([
+            ("action".into(), Ipld::String(action.into())),
+            ("path".into(), Ipld::String(path.into())),
+            ("cid".into(), link(&op["cid"])?),
+        ]);
+        if let Some(prev) = op.get("prev").filter(|v| !v.is_null()) {
+            fields.insert("prev".into(), link(prev)?);
+        }
+        encoded_ops.push(Ipld::Map(fields));
+    }
+    let mut body = BTreeMap::from([
+        ("seq".into(), Ipld::Integer(i128::from(event.seq))),
+        ("rebase".into(), Ipld::Bool(false)),
+        ("tooBig".into(), Ipld::Bool(false)),
+        ("repo".into(), Ipld::String(event.did.into())),
+        ("commit".into(), Ipld::Link(event.commit)),
+        ("rev".into(), Ipld::String(event.rev.into())),
+        (
+            "since".into(),
+            event
+                .previous_rev
+                .map_or(Ipld::Null, |rev| Ipld::String(rev.into())),
+        ),
+        ("blocks".into(), Ipld::Bytes(event.blocks.to_vec())),
+        ("ops".into(), Ipld::List(encoded_ops)),
+        ("blobs".into(), Ipld::List(Vec::new())),
+        ("time".into(), Ipld::String(event.time.into())),
+    ]);
+    if let Some(root) = event.previous_root {
+        body.insert("prevData".into(), Ipld::Link(root));
+    }
+    encode_stream_message("commit", &Ipld::Map(body))
+}
+
 #[derive(Debug)]
 pub struct Mst {
     pub root: Cid,
@@ -238,6 +326,21 @@ pub fn verify_repository_commit(bytes: &[u8], public_key: &[u8]) -> Result<(), R
     verify_commit_signature(public_key, &unsigned, &signature).map_err(|_| RepoError::Signature)
 }
 
+/// Extracts the tree root from a stored canonical commit.
+pub fn commit_data_root(bytes: &[u8]) -> Result<Cid, RepoError> {
+    let value: Ipld = serde_ipld_dagcbor::from_slice(bytes).map_err(|_| RepoError::Encoding)?;
+    if encode(&value)? != bytes {
+        return Err(RepoError::Encoding);
+    }
+    let Ipld::Map(fields) = value else {
+        return Err(RepoError::InvalidCommit);
+    };
+    match fields.get("data") {
+        Some(Ipld::Link(root)) if blessed_cid(root) => Ok(*root),
+        _ => Err(RepoError::InvalidCommit),
+    }
+}
+
 fn write_varint(mut value: usize, output: &mut Vec<u8>) {
     while value >= 128 {
         output.push((value as u8 & 0x7f) | 0x80);
@@ -269,18 +372,31 @@ fn read_varint(input: &[u8], offset: &mut usize) -> Result<usize, RepoError> {
 
 /// Exports blocks as a CAR v1 archive with the commit first.
 pub fn export_car(root: Cid, blocks: &Blocks) -> Result<Vec<u8>, RepoError> {
-    if blocks.len() > MAX_CAR_BLOCKS || !blocks.contains_key(&root) {
+    export_car_with_roots(&[root], blocks)
+}
+
+/// Exports a CAR with optional roots, as used by `com.atproto.sync.getBlocks`.
+pub fn export_car_with_roots(roots: &[Cid], blocks: &Blocks) -> Result<Vec<u8>, RepoError> {
+    if blocks.len() > MAX_CAR_BLOCKS
+        || roots.len() > 16
+        || roots.iter().any(|root| !blocks.contains_key(root))
+    {
         return Err(RepoError::InvalidCar);
     }
     let header = encode(&Ipld::Map(BTreeMap::from([
-        ("roots".into(), Ipld::List(vec![Ipld::Link(root)])),
+        (
+            "roots".into(),
+            Ipld::List(roots.iter().copied().map(Ipld::Link).collect()),
+        ),
         ("version".into(), Ipld::Integer(1)),
     ])))?;
     let mut output = Vec::new();
     write_varint(header.len(), &mut output);
     output.extend(header);
-    for (cid, block) in std::iter::once((&root, &blocks[&root]))
-        .chain(blocks.iter().filter(|(cid, _)| **cid != root))
+    for (cid, block) in roots
+        .iter()
+        .map(|root| (root, &blocks[root]))
+        .chain(blocks.iter().filter(|(cid, _)| !roots.contains(cid)))
     {
         if !blessed_cid(cid) || cid_for(block)? != *cid {
             return Err(RepoError::InvalidCar);
@@ -324,7 +440,7 @@ pub fn read_car(bytes: &[u8]) -> Result<(Vec<Cid>, Blocks), RepoError> {
     let Some(Ipld::List(root_values)) = header.get("roots") else {
         return Err(RepoError::InvalidCar);
     };
-    if root_values.is_empty() || root_values.len() > 16 {
+    if root_values.len() > 16 {
         return Err(RepoError::InvalidCar);
     }
     let roots = root_values

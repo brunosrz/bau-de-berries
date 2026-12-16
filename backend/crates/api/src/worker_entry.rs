@@ -880,8 +880,17 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.sync.getRepo" {
         return atproto_records_worker::get_repo(request, &env).await;
     }
+    if path == "/xrpc/com.atproto.sync.subscribeRepos" {
+        return crate::atproto_firehose::subscribe(request, &env).await;
+    }
+    if let Some(method @ ("getBlocks" | "getLatestCommit" | "getRepoStatus" | "listRepos")) =
+        path.strip_prefix("/xrpc/com.atproto.sync.")
+    {
+        return atproto_records_worker::sync_query(request, &env, method).await;
+    }
     if let Some(
-        method @ ("getRecord" | "listRecords" | "createRecord" | "putRecord" | "deleteRecord"),
+        method @ ("getRecord" | "listRecords" | "createRecord" | "putRecord" | "deleteRecord"
+        | "applyWrites"),
     ) = path.strip_prefix("/xrpc/com.atproto.repo.")
     {
         return atproto_records_worker::handle(request, &env, method).await;
