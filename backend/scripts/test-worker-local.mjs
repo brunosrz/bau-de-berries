@@ -2291,6 +2291,65 @@ ${workerOutput}`,
   if (bobPost.response.status !== 200 || !bobPost.body.id) {
     throw new Error('Bob could not publish a project using his account');
   }
+  {
+    const modList = await createGraphRecord('app.bsky.graph.list', {
+      name: 'Lista de moderação',
+      purpose: 'app.bsky.graph.defs#modlist',
+    });
+    const bobDid = `did:web:api.baudeberries.com:users:${bobSession.account.id}`;
+    await createGraphRecord('app.bsky.graph.listitem', {
+      list: modList.body.uri,
+      subject: bobDid,
+    });
+    const mute = await xrpcRequest('/xrpc/app.bsky.graph.muteActorList', {
+      method: 'POST',
+      token: integrationToken,
+      payload: { list: modList.body.uri },
+    });
+    const mutedLists = await xrpcRequest('/xrpc/app.bsky.graph.getListMutes', {
+      token: integrationToken,
+    });
+    const mutedFeed = await accountRequest('/social/posts', {
+      cookie: aliceCookie,
+    });
+    const unmute = await xrpcRequest('/xrpc/app.bsky.graph.unmuteActorList', {
+      method: 'POST',
+      token: integrationToken,
+      payload: { list: modList.body.uri },
+    });
+    const block = await createGraphRecord('app.bsky.graph.listblock', {
+      subject: modList.body.uri,
+    });
+    const blockedLists = await xrpcRequest(
+      '/xrpc/app.bsky.graph.getListBlocks',
+      { token: integrationToken },
+    );
+    const blockedFeed = await accountRequest('/social/posts', {
+      cookie: aliceCookie,
+    });
+    const removeBlock = await xrpcRequest(
+      '/xrpc/com.atproto.repo.deleteRecord',
+      {
+        method: 'POST',
+        token: integrationToken,
+        payload: {
+          repo: repoDid,
+          collection: 'app.bsky.graph.listblock',
+          rkey: block.body.uri?.split('/').at(-1),
+        },
+      },
+    );
+    if (
+      mute.response.status !== 200 ||
+      unmute.response.status !== 200 ||
+      removeBlock.response.status !== 200 ||
+      !mutedLists.body.lists?.some((v) => v.uri === modList.body.uri) ||
+      !blockedLists.body.lists?.some((v) => v.uri === modList.body.uri) ||
+      mutedFeed.body.nodes?.some((v) => v.id === bobPost.body.id) ||
+      blockedFeed.body.nodes?.some((v) => v.id === bobPost.body.id)
+    )
+      throw new Error(`List moderation failed: ${JSON.stringify({mute:mute.body,ms:mute.response.status,un:unmute.response.status,block:block.body,remove:removeBlock.response.status,muted:mutedLists.body,blocked:blockedLists.body,feed:mutedFeed.body.nodes?.map(v=>v.id),blockedFeed:blockedFeed.body.nodes?.map(v=>v.id),bob:bobPost.body.id})}`);
+  }
   const anonymousBookmarks = await fetch(
     `${baseUrl}/social/posts?feed=bookmarks`,
     { headers: { Origin: 'http://localhost:5173' } },
