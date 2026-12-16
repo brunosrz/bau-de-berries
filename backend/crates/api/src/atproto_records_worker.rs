@@ -74,6 +74,46 @@ pub(super) fn tid(now_micros: u64, previous: &str, clock: u16) -> Option<String>
     String::from_utf8(out.to_vec()).ok()
 }
 
+/// Interaction gates can only govern the post with the same key in their
+/// owner's repository. Validate references before signing a repository commit.
+fn valid_interaction_gate(collection: &str, rkey: &str, did: &str, value: &Value) -> bool {
+    if !matches!(
+        collection,
+        "app.bsky.feed.threadgate" | "app.bsky.feed.postgate"
+    ) {
+        return true;
+    }
+    let expected = format!("at://{did}/app.bsky.feed.post/{rkey}");
+    if value["post"].as_str() != Some(expected.as_str()) || !value["createdAt"].is_string() {
+        return false;
+    }
+    let (field, limit) = if collection == "app.bsky.feed.threadgate" {
+        ("hiddenReplies", 300)
+    } else {
+        ("detachedEmbeddingUris", 50)
+    };
+    if let Some(items) = value.get(field) {
+        let Some(items) = items.as_array().filter(|items| items.len() <= limit) else {
+            return false;
+        };
+        if items.iter().any(|item| {
+            !item.as_str().is_some_and(|uri| {
+                parse_at_uri(uri).is_ok_and(|uri| uri.collection == "app.bsky.feed.post")
+            })
+        }) {
+            return false;
+        }
+    }
+    let rules = if collection == "app.bsky.feed.threadgate" {
+        "allow"
+    } else {
+        "embeddingRules"
+    };
+    value
+        .get(rules)
+        .is_none_or(|rules| rules.as_array().is_some_and(|rules| rules.len() <= 5))
+}
+
 async fn account(env: &Env, repo: &str) -> Result<Option<Account>> {
     let short = repo
         .strip_suffix(".social.baudeberries.com")
@@ -803,6 +843,9 @@ pub(super) async fn write_records(
             results.push(json!({"$type": "com.atproto.repo.applyWrites#deleteResult"}));
         } else if matches!(action, "create" | "update" | "put") {
             let value = &write["value"];
+            if !valid_interaction_gate(collection, &rkey, did, value) {
+                return error("InvalidRecord", 400);
+            }
             // A follow's subject identifies the relationship. Changing it would
             // bypass the native block and notification checks.
             if matches!(
@@ -1019,6 +1062,37 @@ pub(super) async fn write_records(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gates_cannot_control_another_repository_or_post() {
+        let did = "did:plc:abcdefghijklmnopqrstuvwx";
+        let gate = json!({"post":format!("at://{did}/app.bsky.feed.post/key"),"createdAt":"2026-01-01T00:00:00Z"});
+        assert!(valid_interaction_gate(
+            "app.bsky.feed.threadgate",
+            "key",
+            did,
+            &gate
+        ));
+        assert!(!valid_interaction_gate(
+            "app.bsky.feed.threadgate",
+            "other",
+            did,
+            &gate
+        ));
+        assert!(!valid_interaction_gate(
+            "app.bsky.feed.postgate",
+            "key",
+            "did:plc:other",
+            &gate
+        ));
+        let mut invalid = gate;
+        invalid["hiddenReplies"] = json!(["not-an-at-uri"]);
+        assert!(!valid_interaction_gate(
+            "app.bsky.feed.threadgate",
+            "key",
+            did,
+            &invalid
+        ));
+    }
     #[test]
     fn tids_advance_and_paths_are_validated() {
         let first = tid(1_700_000_000_000_000, "", 42).unwrap();
