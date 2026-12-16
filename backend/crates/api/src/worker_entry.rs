@@ -3349,6 +3349,25 @@ async fn handle_atproto_resolve_identity(
         .bind_refs([&lookup_param])?
         .first::<AtprotoGraphSubjectRow>(None)
         .await?;
+    if account.is_none()
+        && let Some((did, handle, doc)) =
+            atproto_federation::resolve_identity(identifier.trim()).await
+    {
+        let body = match operation {
+            "handle" if handle == "handle.invalid" => {
+                return api_error(
+                    origin.as_deref(),
+                    400,
+                    "HandleNotFound",
+                    "handle não encontrado",
+                );
+            }
+            "handle" => serde_json::json!({ "did": did }),
+            "did" => serde_json::json!({ "didDoc": doc }),
+            _ => serde_json::json!({ "did": did, "handle": handle, "didDoc": doc }),
+        };
+        return api_cors_response(Response::from_json(&body)?, origin.as_deref());
+    }
     let Some(account) = account else {
         let (code, message) = if operation == "did" {
             ("DidNotFound", "DID não encontrado")

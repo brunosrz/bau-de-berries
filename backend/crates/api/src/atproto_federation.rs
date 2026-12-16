@@ -125,8 +125,8 @@ fn dns_handle_did(body: &Value) -> Option<&str> {
     Some(did)
 }
 
-async fn verified_handle(doc: &Value, did: &str) -> Option<String> {
-    let handle = handle_alias(doc)?;
+/// Resolve a handle through DNS TXT, falling back to the HTTPS well-known endpoint.
+async fn resolve_handle(handle: &str) -> Option<String> {
     let mut dns = url::Url::parse("https://cloudflare-dns.com/dns-query").ok()?;
     dns.query_pairs_mut()
         .append_pair("name", &format!("_atproto.{handle}"))
@@ -141,13 +141,43 @@ async fn verified_handle(doc: &Value, did: &str) -> Option<String> {
         && response.status_code() == 200
         && let Some(bytes) = bounded_body(response, 65536).await
         && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
-        && let Some(resolved) = dns_handle_did(&body)
+        && let Some(did) = dns_handle_did(&body)
     {
-        return (resolved == did).then(|| handle.to_owned());
+        return Some(did.to_owned());
     }
     let bytes = fetch_bytes(&format!("https://{handle}/.well-known/atproto-did"), 2048).await?;
-    let resolved = std::str::from_utf8(&bytes).ok()?.trim();
+    Some(std::str::from_utf8(&bytes).ok()?.trim().to_owned())
+}
+
+async fn verified_handle(doc: &Value, did: &str) -> Option<String> {
+    let handle = handle_alias(doc)?;
+    let resolved = resolve_handle(handle).await?;
     (resolved == did).then(|| handle.to_owned())
+}
+
+/// Resolve an external identity and verify the handle in both directions.
+pub(super) async fn resolve_identity(identifier: &str) -> Option<(String, String, Value)> {
+    let (did, requested_handle) = if identifier.starts_with("did:") {
+        (identifier.to_owned(), None)
+    } else {
+        let alias = json!({"alsoKnownAs":[format!("at://{identifier}")]});
+        let handle = handle_alias(&alias)?;
+        (resolve_handle(handle).await?, Some(handle.to_owned()))
+    };
+    let url = document_url(&did)?;
+    let doc: Value = serde_json::from_slice(&fetch_bytes(&url, 65536).await?).ok()?;
+    identity(&doc, &did)?;
+    let handle = if let Some(handle) = requested_handle {
+        if handle_alias(&doc) != Some(handle.as_str()) {
+            return None;
+        }
+        handle
+    } else {
+        verified_handle(&doc, &did)
+            .await
+            .unwrap_or_else(|| "handle.invalid".to_owned())
+    };
+    Some((did, handle, doc))
 }
 
 fn to_json(value: &Ipld) -> Value {
