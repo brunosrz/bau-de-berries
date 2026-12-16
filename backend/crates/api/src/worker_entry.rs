@@ -1533,7 +1533,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return atproto_space_records::handle(request, &env, method).await;
     }
     if let Some(
-        method @ ("createSpace" | "getSpace" | "updateSpace" | "deleteSpace" | "listSpaces"),
+        method @ ("createSpace" | "getSpace" | "updateSpace" | "deleteSpace" | "listSpaces"
+        | "getDelegationToken"),
     ) = path.strip_prefix("/xrpc/com.atproto.space.")
     {
         return atproto_spaces::handle(request, &env, method).await;

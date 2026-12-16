@@ -99,7 +99,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     if !super::request_origin_allowed(o, env) {
         return fail("OriginNotAllowed", 403);
     }
-    let read = matches!(method, "getSpace" | "listSpaces" | "listMembers");
+    let read = matches!(
+        method,
+        "getSpace" | "listSpaces" | "listMembers" | "getDelegationToken"
+    );
     if req.method() == Method::Options {
         return super::api_preflight(
             o,
@@ -213,6 +216,20 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     let Some((did, _, _)) = parse_ref(uri) else {
         return fail("InvalidSpaceUri", 400);
     };
+    if method == "getDelegationToken" {
+        let key = super::atproto_repository_signing_key(env, &actor.atproto_did)?;
+        let Some(token) = crate::atproto_space_kem::delegation_token(
+            &key,
+            &actor.atproto_did,
+            uri,
+            did,
+            super::unix_timestamp(),
+            &uuid::Uuid::new_v4().to_string(),
+        ) else {
+            return fail("InternalError", 500);
+        };
+        return reply(json!({"token":token}), 200);
+    }
     if did != actor.atproto_did {
         return fail("NotAuthorized", 403);
     }
