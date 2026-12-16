@@ -933,6 +933,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == AUTH_SESSION_PATH {
         return handle_auth_session(request, &env).await;
     }
+    if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.group.") {
+        return atproto_chat::handle_group(request, &env, method).await;
+    }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.convo.") {
         return atproto_chat::handle(request, &env, method).await;
     }

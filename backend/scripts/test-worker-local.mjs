@@ -3577,6 +3577,62 @@ ${workerOutput}`,
     senderMessages.body.messages?.[0]?.id !== sent.body.id
   )
     throw new Error('Chat deletion leaked across accounts');
+  const group = '/xrpc/chat.bsky.group.';
+  const groupCall = (method, payload, token = chatToken) =>
+    xrpcRequest(group + method, { method: 'POST', token, payload });
+  const createdGroup = await groupCall('createGroup', {
+    name: 'Equipe de teste',
+    members: [bobAtprotoSession.body.did],
+  });
+  const groupId = createdGroup.body.convo?.id;
+  if (!groupId || createdGroup.body.convo.kind?.name !== 'Equipe de teste')
+    throw new Error('Group creation failed');
+  const forbiddenEdit = await groupCall(
+    'editGroup',
+    { convoId: groupId, name: 'Alteração indevida' },
+    bobAtprotoSession.body.accessJwt,
+  );
+  if (forbiddenEdit.response.status !== 403)
+    throw new Error('Group owner authorization failed');
+  const removedMember = await groupCall('removeMembers', {
+    convoId: groupId,
+    members: [bobAtprotoSession.body.did],
+  });
+  if (removedMember.response.status !== 200)
+    throw new Error('Group member removal failed');
+  const createdLink = await groupCall('createJoinLink', {
+    convoId: groupId,
+    joinRule: 'anyone',
+    requireApproval: true,
+  });
+  const joinCode = createdLink.body.joinLink?.code;
+  if (!joinCode) throw new Error('Group join link creation failed');
+  const join = await groupCall('requestJoin', { code: joinCode }, bobAtprotoSession.body.accessJwt);
+  if (join.body.status !== 'pending') throw new Error('Group join request failed');
+  const requests = await xrpcRequest(
+    group + 'listJoinRequests?' + new URLSearchParams({ convoId: groupId }),
+    { token: chatToken },
+  );
+  if (requests.body.requests?.[0]?.requestedBy?.did !== bobAtprotoSession.body.did)
+    throw new Error('Group join request listing failed');
+  const approved = await groupCall('approveJoinRequest', {
+    convoId: groupId,
+    member: bobAtprotoSession.body.did,
+  });
+  const groupMessage = await xrpcRequest(chat + 'sendMessage', {
+    method: 'POST',
+    token: bobAtprotoSession.body.accessJwt,
+    payload: { convoId: groupId, message: { text: 'Mensagem do grupo' } },
+  });
+  if (approved.response.status !== 200 || groupMessage.body.text !== 'Mensagem do grupo')
+    throw new Error('Group approval or messaging failed');
+  await groupCall('disableJoinLink', { convoId: groupId });
+  const previews = await xrpcRequest(
+    group + 'getJoinLinkPreviews?' + new URLSearchParams({ codes: joinCode }),
+    { token: chatToken },
+  );
+  if (previews.body.joinLinkPreviews?.[0]?.$type !== 'chat.bsky.group.defs#disabledJoinLinkPreviewView')
+    throw new Error('Disabled group link preview failed');
   const authenticatedAtprotoFollowers = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}`,
     { token: bobAtprotoSession.body.accessJwt },
