@@ -62,7 +62,7 @@ fn build_provision(
     })
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn enqueue(
     request: worker::Request,
     env: &worker::Env,
@@ -146,7 +146,7 @@ pub(super) async fn enqueue(
     reply(json!({"did":provision.did,"status":"pending"}), 202)
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn publish(did: &str, operation: &str) -> bool {
     use worker::{Method, Request, RequestInit};
     let url = format!("https://plc.directory/{did}");
@@ -184,7 +184,7 @@ pub(super) async fn publish(did: &str, operation: &str) -> bool {
         .any(|op| plc::operation_cid(op).is_ok_and(|cid| cid == expected))
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn process(env: &worker::Env) -> worker::Result<()> {
     use serde::Deserialize;
     use worker::D1Type;
@@ -238,7 +238,7 @@ pub(super) async fn process(env: &worker::Env) -> worker::Result<()> {
     Ok(())
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn current_chain(did: &str) -> Option<(Operation, String)> {
     if !did.starts_with("did:plc:") || crate::atproto_data::document_url(did).is_none() {
         return None;
@@ -284,6 +284,7 @@ pub(super) fn permitted_update(
 }
 
 /// Validate an imported operation against the current PLC head and our hosted keys.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn valid_migration(
     op: &Operation, last: &Operation, head: &str, did: &str, handle: &str,
     repo: &SigningKey, rotation: &SigningKey, kem_public: &str,
@@ -294,7 +295,7 @@ pub(super) fn valid_migration(
         && last.rotation_keys.iter().any(|key| plc::verify_operation(op, key).is_ok())
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn identity_operation(
     mut request: worker::Request,
     env: &worker::Env,
@@ -530,9 +531,8 @@ mod tests {
         let rotation = SigningKey::from_slice(&[2; 32]).unwrap();
         let provision =
             build_provision("alice.social.baudeberries.com", &repo, &rotation, &[4; 32]).unwrap();
-        let final_repo = derive_repository_signing_key(&[4; 32], &provision.did).unwrap();
-        #[cfg(not(target_arch = "wasm32"))]
         {
+            let final_repo = derive_repository_signing_key(&[4; 32], &provision.did).unwrap();
             assert!(permitted_update(
                 &provision.update,
                 &provision.did,
@@ -584,7 +584,7 @@ mod tests {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) fn account_rotation_key(env: &worker::Env, account_id: &str) -> worker::Result<Option<SigningKey>> {
     let Ok(secret) = env.secret("ATPROTO_PLC_ROTATION_SECRET") else { return Ok(None); };
     let secret = secret.to_string();

@@ -260,3 +260,35 @@ pub(super) async fn review(mut request: Request, env: &Env, path: &str) -> Resul
         .set("Cache-Control", "private, no-store")?;
     Ok(response)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{valid_chat_subject, valid_subject};
+    use serde_json::json;
+
+    #[test]
+    fn report_subjects_validate_identity_and_message_boundaries() {
+        assert!(valid_subject(&json!({"did":"did:plc:alice"})));
+        assert!(!valid_subject(
+            &json!({"did":"did:plc:alice","uri":"at://x"})
+        ));
+        assert!(!valid_subject(
+            &json!({"did":"did:plc:alice","$type":"wrong"})
+        ));
+        assert!(!valid_subject(
+            &json!({"uri":"at://did:plc:alice/app.bsky.feed.post/key","cid":"bad"})
+        ));
+        let message = json!({"$type":"chat.bsky.convo.defs#messageRef","did":"did:plc:abcdefghijklmnopqrstuvwx","convoId":"abc-1","messageId":"msg_2"});
+        assert!(valid_chat_subject(&message));
+        for (key, value) in [
+            ("did", json!("bad")),
+            ("convoId", json!("")),
+            ("messageId", json!("a/b")),
+            ("messageId", json!("x".repeat(257))),
+        ] {
+            let mut invalid = message.clone();
+            invalid[key] = value;
+            assert!(!valid_chat_subject(&invalid), "{invalid}");
+        }
+    }
+}

@@ -2,7 +2,7 @@
 use ipld_core::ipld::Ipld;
 use std::io::Cursor;
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 fn crawl_hostname(value: &str) -> Option<String> {
     if value.len() > 253
         || value != value.to_ascii_lowercase()
@@ -17,7 +17,7 @@ fn crawl_hostname(value: &str) -> Option<String> {
 }
 
 /// Accept crawl hints without trusting their contents as repository data.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn request_crawl(
     request: worker::Request,
     env: &worker::Env,
@@ -59,7 +59,7 @@ pub(super) async fn request_crawl(
     Response::empty()
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn crawl_next(env: &worker::Env) -> worker::Result<()> {
     use serde_json::Value;
     use worker::D1Type;
@@ -160,7 +160,7 @@ fn decode_hint(bytes: &[u8]) -> Option<Hint> {
     Some(Hint { seq, did })
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn replay(env: &worker::Env) -> worker::Result<()> {
     use futures_util::{
         StreamExt,
@@ -232,7 +232,7 @@ pub(super) async fn replay(env: &worker::Env) -> worker::Result<()> {
     Ok(())
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 async fn persist_batch(
     db: &worker::D1Database,
     relay: &str,
@@ -256,14 +256,14 @@ async fn persist_batch(
 
 /// A single durable coordinator per environment keeps reconnecting to the relay.
 /// The cron trigger restores the alarm after an interrupted deployment.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 #[worker::durable_object]
 pub struct AtprotoRelayConsumer {
     state: worker::State,
     env: worker::Env,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 impl worker::DurableObject for AtprotoRelayConsumer {
     fn new(state: worker::State, env: worker::Env) -> Self {
         Self { state, env }
@@ -325,7 +325,7 @@ impl worker::DurableObject for AtprotoRelayConsumer {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn ensure_running(env: &worker::Env) -> worker::Result<()> {
     let Ok(config) = env.var("ATPROTO_DISCOVERY_RELAY_URL") else {
         return Ok(());

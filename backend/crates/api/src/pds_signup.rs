@@ -17,7 +17,7 @@ struct Signup {
     display_name: Option<String>,
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn create(
     mut request: worker::Request,
     env: &worker::Env,

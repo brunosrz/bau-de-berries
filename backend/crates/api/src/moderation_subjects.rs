@@ -315,3 +315,47 @@ pub(super) async fn apply_status(
     db.batch(statements).await?;
     Ok(Ok(()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{attr, subject_key};
+    use serde_json::json;
+
+    #[test]
+    fn subject_keys_distinguish_accounts_and_reject_conflicting_types() {
+        assert_eq!(
+            subject_key(&json!({"did":"did:plc:alice"})),
+            Some(("did:plc:alice".into(), "account"))
+        );
+        for subject in [
+            json!({}),
+            json!({"did":"not-a-did"}),
+            json!({"did":"did:plc:alice#fragment"}),
+            json!({"did":"did:plc:alice other"}),
+            json!({"did":"did:plc:alice","$type":"wrong"}),
+            json!({"uri":"at://invalid","cid":"invalid"}),
+            json!({"did":"did:plc:alice","cid":"invalid"}),
+        ] {
+            assert!(subject_key(&subject).is_none(), "{subject}");
+        }
+    }
+
+    #[test]
+    fn moderation_attributes_require_boolean_and_bounded_reference() {
+        assert_eq!(attr(None), None);
+        assert_eq!(
+            attr(Some(&json!({"applied":true}))),
+            Some((1, String::new()))
+        );
+        assert_eq!(
+            attr(Some(&json!({"applied":false,"ref":"case-1"}))),
+            Some((0, "case-1".into()))
+        );
+        assert_eq!(attr(Some(&json!({"applied":"true"}))), None);
+        assert_eq!(attr(Some(&json!({"applied":true,"ref":42}))), None);
+        assert_eq!(
+            attr(Some(&json!({"applied":true,"ref":"x".repeat(2049)}))),
+            None
+        );
+    }
+}

@@ -307,3 +307,35 @@ pub(super) async fn fetch_labels(request: Request, env: &Env) -> Result<Response
         .collect::<std::result::Result<Vec<_>,_>>().map_err(|e| worker::Error::RustError(e.to_string()))?;
     super::api_cors_response(Response::from_json(&json!({"labels":labels}))?, origin.as_deref())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::valid_value;
+
+    #[test]
+    fn label_values_enforce_reserved_and_custom_formats() {
+        for value in [
+            "!warn",
+            "!hide",
+            "!takedown",
+            "!suspend",
+            "!no-unauthenticated",
+            "adult-content",
+        ] {
+            assert!(valid_value(value), "{value}");
+        }
+        for value in [
+            "",
+            "!unknown",
+            "Uppercase",
+            "-prefix",
+            "suffix-",
+            "with space",
+            "á",
+        ] {
+            assert!(!valid_value(value), "{value}");
+        }
+        assert!(!valid_value(&"a".repeat(129)));
+        assert!(valid_value(&"a".repeat(128)));
+    }
+}

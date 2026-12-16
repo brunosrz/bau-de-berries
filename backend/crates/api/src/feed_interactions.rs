@@ -1,7 +1,7 @@
 //! Feed feedback. Store only bounded event aggregates, never arbitrary client payloads.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 use serde_json::{Value, json};
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 use worker::{D1Type, Env, Method, Request, Response, Result};
 
 const EVENTS: &[&str] = &[
@@ -27,7 +27,7 @@ fn valid_event(value: &str) -> bool {
         .is_some_and(|e| EVENTS.contains(&e))
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn handle(mut request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     let fail = |name: &str, status| {
