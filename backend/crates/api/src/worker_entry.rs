@@ -1207,6 +1207,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/app.bsky.graph.getKnownFollowers" {
         return handle_atproto_known_followers(request, &env).await;
     }
+    for method in [
+        "requestPlcOperationSignature",
+        "signPlcOperation",
+        "submitPlcOperation",
+    ] {
+        if path == format!("/xrpc/com.atproto.identity.{method}") {
+            return atproto_plc_worker::identity_operation(request, &env, method).await;
+        }
+    }
     if path == "/internal/atproto/plc/provision" {
         return atproto_plc_worker::enqueue(request, &env).await;
     }

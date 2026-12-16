@@ -96,7 +96,11 @@ pub(super) async fn enqueue(
     else {
         return reply(json!({"error":"AuthenticationRequired"}), 401);
     };
-    if session.privileged != 1 || session.app_password_id.is_some() || session.status != "active" {
+    if session.privileged != 1
+        || session.app_password_id.is_some()
+        || session.status != "active"
+        || session.email_verified_at.is_none()
+    {
         return reply(json!({"error":"Forbidden"}), 403);
     }
     let (Ok(rotation), Ok(repo)) = (
@@ -228,9 +232,273 @@ pub(super) async fn process(env: &worker::Env) -> worker::Result<()> {
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
+async fn current_chain(did: &str) -> Option<Vec<Operation>> {
+    if !did.starts_with("did:plc:") || crate::atproto_data::document_url(did).is_none() {
+        return None;
+    }
+    let bytes = super::atproto_federation::fetch_bytes(
+        &format!("https://plc.directory/{did}/log"),
+        1_048_576,
+    )
+    .await?;
+    let chain: Vec<Operation> = serde_json::from_slice(&bytes).ok()?;
+    plc::verify_chain(did, &chain).ok()?;
+    Some(chain)
+}
+
+fn permitted_update(
+    op: &Operation,
+    did: &str,
+    handle: &str,
+    repo: &SigningKey,
+    rotation: &SigningKey,
+) -> bool {
+    let signing = format!("did:key:{}", repository_public_key_multibase(repo));
+    let rot = format!("did:key:{}", repository_public_key_multibase(rotation));
+    op.verification_methods.get("atproto") == Some(&signing)
+        && op.rotation_keys.contains(&rot)
+        && op
+            .also_known_as
+            .contains(&format!("at://{handle}.social.baudeberries.com"))
+        && op.services.get("atproto_pds").is_some_and(|s| {
+            s.kind == "AtprotoPersonalDataServer" && s.endpoint == "https://api.baudeberries.com"
+        })
+        && did.starts_with("did:plc:")
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn identity_operation(
+    mut request: worker::Request,
+    env: &worker::Env,
+    method: &str,
+) -> worker::Result<worker::Response> {
+    use serde_json::{Value, json};
+    use worker::{D1Type, Method, Response};
+    let origin = request.headers().get("Origin")?;
+    let reply = |body, status| {
+        let mut response = super::api_cors_response(
+            Response::from_json(&body)?.with_status(status),
+            origin.as_deref(),
+        )?;
+        response
+            .headers_mut()
+            .set("Cache-Control", "private, no-store")?;
+        Ok(response)
+    };
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return reply(json!({"error":"OriginNotAllowed"}), 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return reply(json!({"error":"MethodNotAllowed"}), 405);
+    }
+    if !env
+        .var("APP_ENV")
+        .is_ok_and(|v| v.to_string() == "production")
+    {
+        return reply(json!({"error":"ProvisioningUnavailable"}), 503);
+    }
+    if !super::rate_limit_allowed(&request, env).await {
+        return reply(json!({"error":"RateLimitExceeded"}), 429);
+    }
+    let Some(token) = super::bearer_token(&request)? else {
+        return reply(json!({"error":"AuthenticationRequired"}), 401);
+    };
+    let Some(session) =
+        super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+    else {
+        return reply(json!({"error":"AuthenticationRequired"}), 401);
+    };
+    if session.privileged != 1
+        || session.app_password_id.is_some()
+        || session.status != "active"
+        || session.email_verified_at.is_none()
+        || !session.atproto_did.starts_with("did:plc:")
+    {
+        return reply(json!({"error":"Forbidden"}), 403);
+    }
+    let (Ok(secret), Ok(repo_secret)) = (
+        env.secret("ATPROTO_PLC_ROTATION_SECRET"),
+        env.secret("ATPROTO_REPO_SIGNING_SECRET"),
+    ) else {
+        return reply(json!({"error":"ProvisioningUnavailable"}), 503);
+    };
+    let secret = secret.to_string();
+    let repo_secret = repo_secret.to_string();
+    if secret.len() < 32 || repo_secret.len() < 32 || secret == repo_secret {
+        return reply(json!({"error":"ProvisioningUnavailable"}), 503);
+    }
+    let bytes = request.bytes().await?;
+    if bytes.len() > 16_384 {
+        return reply(json!({"error":"PayloadTooLarge"}), 413);
+    }
+    let input: Value = if bytes.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice(&bytes) {
+            Ok(v) => v,
+            Err(_) => return reply(json!({"error":"InvalidRequest"}), 400),
+        }
+    };
+    let db = env.d1("DB")?;
+    if method == "requestPlcOperationSignature" {
+        let Some(email) = session.email.as_deref() else {
+            return reply(json!({"error":"EmailNotFound"}), 400);
+        };
+        let token = super::new_token();
+        let hash = super::hash_token(&token);
+        db.batch(vec![
+            db.prepare("DELETE FROM atproto_plc_challenges WHERE account_id=?1 OR expires_at<=CURRENT_TIMESTAMP")
+                .bind_refs([&D1Type::Text(&session.account_id)])?,
+            db.prepare("INSERT INTO atproto_plc_challenges(account_id,token_hash,email,expires_at) VALUES (?1,?2,?3,datetime('now','+15 minutes'))")
+                .bind_refs([&D1Type::Text(&session.account_id),&D1Type::Text(&hash),&D1Type::Text(email)])?,
+        ]).await?;
+        let sent = async {
+            let from = env.var("EMAIL_FROM")?.to_string();
+            let key = env.secret("RESEND_API_KEY")?.to_string();
+            let headers = worker::Headers::new();
+            headers.set("Authorization", &format!("Bearer {key}"))?;
+            headers.set("Content-Type", "application/json")?;
+            headers.set("Idempotency-Key", &hash)?;
+            let text = format!("Seu código para assinar uma operação de identidade é {token}. Ele expira em 15 minutos.");
+            let html = format!("<p>Seu código para assinar uma operação de identidade é <strong>{token}</strong>.</p><p>Ele expira em 15 minutos.</p>");
+            let body = crate::resend_confirmation_payload(&from, email, "Confirmação de identidade do Baú de Berries", &text, &html);
+            let mut init = worker::RequestInit::new();
+            init.with_method(Method::Post).with_headers(headers)
+                .with_body(Some(worker::wasm_bindgen::JsValue::from_str(&body.to_string())));
+            let request = worker::Request::new_with_init("https://api.resend.com/emails", &init)?;
+            let response = worker::Fetch::Request(request).send().await?;
+            Ok::<bool, worker::Error>(crate::resend_request_succeeded(response.status_code()))
+        }.await.unwrap_or(false);
+        if !sent {
+            db.prepare("DELETE FROM atproto_plc_challenges WHERE token_hash=?1")
+                .bind_refs([&D1Type::Text(&hash)])?
+                .run()
+                .await?;
+            return reply(json!({"error":"EmailDeliveryFailed"}), 502);
+        }
+        return reply(json!({}), 200);
+    }
+    let Some(chain) = current_chain(&session.atproto_did).await else {
+        return reply(json!({"error":"DirectoryUnavailable"}), 502);
+    };
+    let Some(last) = chain.last() else {
+        return reply(json!({"error":"InvalidDirectory"}), 502);
+    };
+    let label = format!(
+        "did:web:api.baudeberries.com:plc-rotation:{}",
+        session.account_id
+    );
+    let rotation = derive_repository_signing_key(secret.as_bytes(), &label)
+        .map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let repo = derive_repository_signing_key(repo_secret.as_bytes(), &session.atproto_did)
+        .map_err(|e| worker::Error::RustError(e.to_string()))?;
+    if method == "signPlcOperation" {
+        let Some(token) = input["token"]
+            .as_str()
+            .filter(|v| (32..=128).contains(&v.len()))
+        else {
+            return reply(json!({"error":"TokenRequired"}), 400);
+        };
+        let mut op = last.clone();
+        op.sig = None;
+        op.prev =
+            Some(plc::operation_cid(last).map_err(|e| worker::Error::RustError(e.to_string()))?);
+        for field in [
+            "rotationKeys",
+            "verificationMethods",
+            "alsoKnownAs",
+            "services",
+        ] {
+            if let Some(value) = input.get(field) {
+                let mut encoded = serde_json::to_value(&op)
+                    .map_err(|e| worker::Error::RustError(e.to_string()))?;
+                encoded[field] = value.clone();
+                let Ok(updated) = serde_json::from_value::<Operation>(encoded) else {
+                    return reply(json!({"error":"InvalidRequest"}), 400);
+                };
+                op = updated;
+            }
+        }
+        if !permitted_update(&op, &session.atproto_did, &session.handle, &repo, &rotation)
+            || !last.rotation_keys.contains(&format!(
+                "did:key:{}",
+                repository_public_key_multibase(&rotation)
+            ))
+        {
+            return reply(json!({"error":"InvalidOperation"}), 400);
+        }
+        let Ok(signed) = plc::sign_operation(op, &rotation) else {
+            return reply(json!({"error":"InvalidOperation"}), 400);
+        };
+        let hash = super::hash_token(token);
+        let consumed = db.prepare("DELETE FROM atproto_plc_challenges WHERE account_id=?1 AND token_hash=?2 AND email=?3 AND expires_at>CURRENT_TIMESTAMP RETURNING account_id")
+            .bind_refs([&D1Type::Text(&session.account_id),&D1Type::Text(&hash),&D1Type::Text(session.email.as_deref().unwrap_or(""))])?.first::<Value>(None).await?;
+        if consumed.is_none() {
+            return reply(json!({"error":"InvalidToken"}), 400);
+        }
+        return reply(json!({"operation":signed}), 200);
+    }
+    let Some(value) = input.get("operation") else {
+        return reply(json!({"error":"InvalidRequest"}), 400);
+    };
+    let Ok(op) = serde_json::from_value::<Operation>(value.clone()) else {
+        return reply(json!({"error":"InvalidOperation"}), 400);
+    };
+    let mut updated = chain.clone();
+    updated.push(op.clone());
+    if !permitted_update(&op, &session.atproto_did, &session.handle, &repo, &rotation)
+        || plc::verify_chain(&session.atproto_did, &updated).is_err()
+    {
+        return reply(json!({"error":"InvalidOperation"}), 400);
+    }
+    if !publish(&session.atproto_did, &value.to_string()).await {
+        return reply(json!({"error":"DirectoryUpdateFailed"}), 502);
+    }
+    reply(json!({}), 200)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updates_preserve_hosted_identity_and_server_keys() {
+        let repo = SigningKey::from_slice(&[3; 32]).unwrap();
+        let rotation = SigningKey::from_slice(&[2; 32]).unwrap();
+        let provision =
+            build_provision("alice.social.baudeberries.com", &repo, &rotation, &[4; 32]).unwrap();
+        let final_repo = derive_repository_signing_key(&[4; 32], &provision.did).unwrap();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            assert!(permitted_update(
+                &provision.update,
+                &provision.did,
+                "alice",
+                &final_repo,
+                &rotation
+            ));
+            let mut invalid = provision.update.clone();
+            invalid.rotation_keys.clear();
+            assert!(!permitted_update(
+                &invalid,
+                &provision.did,
+                "alice",
+                &final_repo,
+                &rotation
+            ));
+            assert!(!permitted_update(
+                &provision.update,
+                &provision.did,
+                "other",
+                &final_repo,
+                &rotation
+            ));
+        }
+    }
 
     #[test]
     fn provision_binds_final_repository_key_to_derived_did() {

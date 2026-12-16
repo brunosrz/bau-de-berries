@@ -164,3 +164,10 @@ web pelo DID PLC. O cron publica as operações assinadas em ordem e revoga
 sessões AT e OAuth após a troca. A fila retenta falhas sem armazenar chaves
 privadas no D1. A publicação externa é permanente. Valide o processo em ambiente
 de integração antes de usar com contas reais.
+
+Para identidades PLC provisionadas, os contratos XRPC
+`requestPlcOperationSignature`, `signPlcOperation` e `submitPlcOperation`
+permitem adicionar chaves de recuperação mediante código enviado ao e-mail
+verificado. O serviço mantém sua chave de rotação, o handle e a chave de
+assinatura enquanto hospeda a conta. A publicação valida a cadeia e a autorização
+da operação. A migração para outro PDS exige um fluxo separado.

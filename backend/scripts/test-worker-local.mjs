@@ -429,6 +429,23 @@ async function main() {
   if (provisioning.status !== 503)
     throw new Error('PLC provisioning must be disabled locally');
 
+  for (const method of [
+    'requestPlcOperationSignature',
+    'signPlcOperation',
+    'submitPlcOperation',
+  ]) {
+    const response = await fetch(
+      `${baseUrl}/xrpc/com.atproto.identity.${method}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      },
+    );
+    if (response.status !== 503)
+      throw new Error('PLC operations must be disabled locally');
+  }
+
   const bindings = await getJson('/__local/bindings');
   if (
     !bindings.d1_migration ||
