@@ -574,3 +574,34 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         _ => error("MethodNotFound", 404),
     }
 }
+
+/// Report the viewer's ability to use the shared chat service.
+pub(super) async fn actor_status(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return error("MethodNotAllowed", 405);
+    }
+    let Some(token) = super::bearer_token(&request)? else {
+        return error("AuthenticationRequired", 401);
+    };
+    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+    else {
+        return error("InvalidToken", 401);
+    };
+    let enabled =
+        actor.status == "active" && (actor.privileged == 1 || token.starts_with("bdbat_"));
+    let mut result = response(
+        json!({"chatDisabled":!enabled,"canCreateGroups":enabled,"groupMemberLimit":100}),
+        origin.as_deref(),
+    )?;
+    result
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(result)
+}

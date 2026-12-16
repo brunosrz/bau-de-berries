@@ -4436,6 +4436,10 @@ ${workerOutput}`,
     senderMessages.body.messages?.[0]?.id !== sent.body.id
   )
     throw new Error('Chat deletion leaked across accounts');
+  const chatStatus = await xrpcRequest('/xrpc/chat.bsky.actor.getStatus', { token: chatToken });
+  const privateChatStatus = await xrpcRequest('/xrpc/chat.bsky.actor.getStatus');
+  if (chatStatus.body.chatDisabled !== false || chatStatus.body.groupMemberLimit !== 100 ||
+      privateChatStatus.response.status !== 401) throw new Error('Chat status authorization failed');
   const group = '/xrpc/chat.bsky.group.';
   const groupCall = (method, payload, token = chatToken) =>
     xrpcRequest(group + method, { method: 'POST', token, payload });

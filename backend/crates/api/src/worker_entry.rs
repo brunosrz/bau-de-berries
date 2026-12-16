@@ -1009,6 +1009,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return atproto_trends::handle(request, &env, method).await;
     }
+    if path == "/xrpc/chat.bsky.actor.getStatus" {
+        return atproto_chat::actor_status(request, &env).await;
+    }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.group.") {
         return atproto_chat::handle_group(request, &env, method).await;
     }
