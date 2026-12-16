@@ -187,7 +187,8 @@ async fn engagement_views(
     };
     let rows = env.d1("DB")?.prepare("SELECT a.atproto_did AS did, a.handle, a.display_name, a.avatar_url AS avatar, json_extract(r.value_json, '$.createdAt') AS created_at, e.rkey, a.id AS account_id FROM atproto_native_engagement e JOIN atproto_native_posts p ON p.post_id = e.post_id JOIN forum_accounts author ON author.id = p.account_id JOIN forum_posts fp ON fp.id = p.post_id JOIN forum_accounts a ON a.id = e.account_id JOIN atproto_repo_records r ON r.account_id = e.account_id AND r.rkey = e.rkey AND r.collection = ?1 WHERE e.kind = ?2 AND ('at://' || author.atproto_did || '/app.bsky.feed.post/' || p.rkey) = ?3 AND fp.status = 'published' AND a.status = 'active' AND (?4 = '' OR json_extract(r.value_json, '$.subject.cid') = ?4) AND (?5 = '' OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?5 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?5))) AND (e.rkey < ?6 OR (e.rkey = ?6 AND a.id < ?7) OR ?6 = '') ORDER BY e.rkey DESC, a.id DESC LIMIT ?8")
         .bind_refs([&D1Type::Text(collection), &D1Type::Text(kind), &D1Type::Text(uri),
-            &D1Type::Text(params.get("cid").map_or("", String::as_str)), &D1Type::Text(viewer),
+            &D1Type::Text(params.get("cid").map_or("", String::as_str)),
+            &D1Type::Text(viewer),
             &D1Type::Text(&cursor.0), &D1Type::Text(&cursor.1), &D1Type::Integer(limit as i32 + 1)])?
         .all().await?.results::<EngagementActor>()?;
     let more = rows.len() > limit as usize;
@@ -383,6 +384,34 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             origin.as_deref(),
         );
     }
+    if method == "getListFeed" {
+        let Some(list) = params.get("list").filter(|s| {
+            crate::atproto_data::parse_at_uri(s)
+                .is_ok_and(|u| u.collection == "app.bsky.graph.list")
+        }) else {
+            return error("InvalidRequest", 400);
+        };
+        let exists: Option<i64> = env.d1("DB")?.prepare("SELECT 1 AS found FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id WHERE r.collection='app.bsky.graph.list' AND a.status='active' AND 'at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey=?1")
+            .bind_refs([&D1Type::Text(list)])?.first(Some("found")).await?;
+        if exists.is_none() {
+            return error("UnknownList", 400);
+        }
+    }
+    if method == "getQuotes"
+        && params.get("uri").is_none_or(|s| {
+            !crate::atproto_data::parse_at_uri(s)
+                .is_ok_and(|u| u.collection == "app.bsky.feed.post")
+        })
+    {
+        return error("InvalidRequest", 400);
+    }
+    if method == "getQuotes"
+        && params
+            .get("sort")
+            .is_some_and(|v| v != "latest" && v != "top")
+    {
+        return error("InvalidRequest", 400);
+    }
     if method == "getAuthorFeed" && !params.contains_key("actor") {
         return error("InvalidRequest", 400);
     }
@@ -409,18 +438,30 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     let uri_json =
         serde_json::to_string(&uris).map_err(|e| worker::Error::RustError(e.to_string()))?;
     let db = env.d1("DB")?;
-    let sql = "SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri, r.cid, r.value_json, a.atproto_did AS did, a.handle, a.display_name, a.avatar_url AS avatar, strftime('%Y-%m-%dT%H:%M:%fZ', p.published_at) AS indexed_at, p.id, (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id = p.id) AS likes, (SELECT COUNT(*) FROM forum_comments x WHERE x.post_id = p.id AND x.status = 'published') AS replies, (SELECT COUNT(*) FROM forum_reposts x WHERE x.post_id = p.id) AS reposts, (SELECT COUNT(*) FROM forum_posts x WHERE x.quote_post_id = p.id AND x.status = 'published') AS quotes FROM atproto_native_posts l JOIN forum_posts p ON p.id = l.post_id JOIN forum_accounts a ON a.id = l.account_id JOIN atproto_repo_records r ON r.account_id = l.account_id AND r.rkey = l.rkey AND r.collection = 'app.bsky.feed.post' WHERE p.status = 'published' AND a.status = 'active' AND (?1 = '' OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 <> 'getPosts' OR ('at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey) IN (SELECT value FROM json_each(?3))) AND (?2 <> 'getAuthorFeed' OR a.atproto_did = ?4 OR a.handle = ?4 OR a.handle || '.social.baudeberries.com' = ?4) AND (?2 <> 'getTimeline' OR a.id = ?1 OR EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?1 AND f.followed_account_id = a.id)) AND (?2 <> 'searchPosts' OR instr(lower(p.title || ' ' || p.body_markdown), lower(?5)) > 0) AND (?6 = '' OR p.published_at < ?6 OR (p.published_at = ?6 AND p.id < ?7)) ORDER BY p.published_at DESC, p.id DESC LIMIT ?8";
+    let sql = "SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri, r.cid, r.value_json, a.atproto_did AS did, a.handle, a.display_name, a.avatar_url AS avatar, strftime('%Y-%m-%dT%H:%M:%fZ', p.published_at) AS indexed_at, p.id, (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id = p.id) AS likes, (SELECT COUNT(*) FROM forum_comments x WHERE x.post_id = p.id AND x.status = 'published') AS replies, (SELECT COUNT(*) FROM forum_reposts x WHERE x.post_id = p.id) AS reposts, (SELECT COUNT(*) FROM forum_posts x WHERE x.quote_post_id = p.id AND x.status = 'published') AS quotes FROM atproto_native_posts l JOIN forum_posts p ON p.id = l.post_id JOIN forum_accounts a ON a.id = l.account_id JOIN atproto_repo_records r ON r.account_id = l.account_id AND r.rkey = l.rkey AND r.collection = 'app.bsky.feed.post' WHERE p.status = 'published' AND a.status = 'active' AND (?1 = '' OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 <> 'getPosts' OR ('at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey) IN (SELECT value FROM json_each(?3))) AND (?2 <> 'getAuthorFeed' OR a.atproto_did = ?4 OR a.handle = ?4 OR a.handle || '.social.baudeberries.com' = ?4) AND (?2 <> 'getTimeline' OR a.id = ?1 OR EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?1 AND f.followed_account_id = a.id)) AND (?2 <> 'getListFeed' OR EXISTS (SELECT 1 FROM atproto_repo_records i WHERE i.collection='app.bsky.graph.listitem' AND json_extract(i.value_json,'$.list')=?4 AND json_extract(i.value_json,'$.subject')=a.atproto_did AND substr(?4,1,length('at://' || (SELECT atproto_did FROM forum_accounts WHERE id=i.account_id) || '/app.bsky.graph.list/'))='at://' || (SELECT atproto_did FROM forum_accounts WHERE id=i.account_id) || '/app.bsky.graph.list/')) AND (?2 <> 'getQuotes' OR p.quote_post_id IN (SELECT l2.post_id FROM atproto_native_posts l2 JOIN forum_accounts a2 ON a2.id=l2.account_id JOIN atproto_repo_records r2 ON r2.account_id=l2.account_id AND r2.rkey=l2.rkey AND r2.collection='app.bsky.feed.post' WHERE 'at://' || a2.atproto_did || '/app.bsky.feed.post/' || l2.rkey=?4 AND (?9='' OR r2.cid=?9))) AND (?2 <> 'searchPosts' OR instr(lower(p.title || ' ' || p.body_markdown), lower(?5)) > 0) AND ((?10='top' AND (?6='' OR (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id)<CAST(?6 AS INTEGER) OR ((SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id)=CAST(?6 AS INTEGER) AND p.id<?7))) OR (?10<>'top' AND (?6 = '' OR p.published_at < ?6 OR (p.published_at = ?6 AND p.id < ?7)))) ORDER BY CASE WHEN ?10='top' THEN (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id) ELSE 0 END DESC, CASE WHEN ?10<>'top' THEN p.published_at ELSE '' END DESC, p.id DESC LIMIT ?8";
     let rows = db
         .prepare(sql)
         .bind_refs([
             &D1Type::Text(viewer.as_deref().unwrap_or("")),
             &D1Type::Text(method),
             &D1Type::Text(&uri_json),
-            &D1Type::Text(params.get("actor").map_or("", String::as_str)),
+            &D1Type::Text(
+                params
+                    .get("actor")
+                    .or_else(|| params.get("list"))
+                    .or_else(|| params.get("uri"))
+                    .map_or("", String::as_str),
+            ),
             &D1Type::Text(params.get("q").map_or("", String::as_str)),
             &D1Type::Text(cursor_time),
             &D1Type::Text(cursor_id),
             &D1Type::Integer(limit as i32 + 1),
+            &D1Type::Text(params.get("cid").map_or("", String::as_str)),
+            &D1Type::Text(if method == "getQuotes" {
+                params.get("sort").map_or("", String::as_str)
+            } else {
+                ""
+            }),
         ])?
         .all()
         .await?
@@ -430,12 +471,15 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     let next = if has_more {
         rows.last().map(|p| {
             // SQLite's native timestamp is used for the keyset comparison.
-            let time = p
-                .indexed_at
-                .replace('T', " ")
-                .trim_end_matches('Z')
-                .trim_end_matches(".000")
-                .to_owned();
+            let time = if method == "getQuotes" && params.get("sort").is_some_and(|v| v == "top") {
+                p.likes.to_string()
+            } else {
+                p.indexed_at
+                    .replace('T', " ")
+                    .trim_end_matches('Z')
+                    .trim_end_matches(".000")
+                    .to_owned()
+            };
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&(time, &p.id)).unwrap_or_default())
         })
     } else {
@@ -445,6 +489,9 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     let output = match method {
         "getPosts" => json!({"posts":posts}),
         "searchPosts" => json!({"posts":posts,"cursor":next}),
+        "getQuotes" => {
+            json!({"uri":params.get("uri"),"cid":params.get("cid"),"posts":posts,"cursor":next})
+        }
         _ => {
             json!({"feed":posts.into_iter().map(|post| json!({"post":post})).collect::<Vec<_>>(),"cursor":next})
         }
