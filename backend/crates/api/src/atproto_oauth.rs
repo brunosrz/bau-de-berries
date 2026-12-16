@@ -392,6 +392,29 @@ pub fn permits_record(scope: &str, collection: &str, action: &str) -> bool {
     })
 }
 
+/// Account-level permissions are deliberately separate from repository record writes.
+pub fn account_permission(scope: &str) -> Option<(&str, &str)> {
+    let (resource, query) = scope.split_once('?').unwrap_or((scope, ""));
+    let attr = resource.strip_prefix("account:")?;
+    let mut action = None;
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        if key != "action" || action.is_some() { return None; }
+        action = Some(value.into_owned());
+    }
+    match (attr, action.as_deref().unwrap_or("read")) {
+        ("email", "read") => Some(("email", "read")),
+        ("email", "manage") => Some(("email", "manage")),
+        ("repo", "read") => Some(("repo", "read")),
+        ("repo", "manage") => Some(("repo", "manage")),
+        _ => None,
+    }
+}
+
+pub fn permits_account(scope: &str, attr: &str, action: &str) -> bool {
+    scope.split_whitespace().any(|s| account_permission(s).is_some_and(|(a, granted)|
+        a == attr && (granted == action || granted == "manage" && action == "read")))
+}
+
 /// Parse a blob permission without accepting unknown parameters.
 pub fn blob_permission(scope: &str) -> Option<Vec<String>> {
     let (resource, query) = scope.split_once('?').unwrap_or((scope, ""));
@@ -430,12 +453,21 @@ fn supported_scope(scope: &str) -> bool {
             | "transition:email"
             | "transition:chat.bsky"
             | "account:email"
-    ) || repo_permission(scope).is_some() || blob_permission(scope).is_some()
+    ) || repo_permission(scope).is_some() || blob_permission(scope).is_some() || account_permission(scope).is_some()
 }
 
 #[cfg(test)]
 mod permission_tests {
     use super::*;
+
+    #[test]
+    fn account_management_is_distinct_from_record_writes() {
+        assert!(permits_account("atproto account:repo?action=manage", "repo", "manage"));
+        assert!(!permits_account("account:repo", "repo", "manage"));
+        assert!(!permits_account("repo:*", "repo", "manage"));
+        assert!(permits_account("account:email?action=manage", "email", "read"));
+        assert!(account_permission("account:repo?action=manage&extra=1").is_none());
+    }
 
     #[test]
     fn blob_scopes_are_mime_limited_and_fail_closed() {
