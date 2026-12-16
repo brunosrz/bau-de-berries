@@ -39,7 +39,7 @@ fn dns_did(answer: &serde_json::Value, name: &str) -> Option<String> {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn resolve(
     request: worker::Request,
     env: &worker::Env,
@@ -89,7 +89,7 @@ pub(super) async fn resolve(
 }
 
 /// Resolve a schema through its DNS authority and verify the record CID.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn resolve_schema(
     nsid: &str,
     env: &worker::Env,

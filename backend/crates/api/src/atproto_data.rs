@@ -206,7 +206,7 @@ pub(crate) fn json_to_ipld(value: &Value) -> Result<Ipld, AtprotoDataError> {
 }
 
 /// Convert a decoded DAG-CBOR value back to the AT Protocol JSON wire format.
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 pub(crate) fn ipld_to_json(value: Ipld) -> Result<Value, AtprotoDataError> {
     use serde_json::json;
     Ok(match value {

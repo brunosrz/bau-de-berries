@@ -573,3 +573,53 @@ fn publication(
       .bind_refs([&D1Type::Text(uri),&D1Type::Text(authority),&D1Type::Text(rev),&D1Type::Text(nonce),&D1Type::Text(&data)])?;
     Ok(vec![log, additions, remove, put])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_ref, policy};
+    use serde_json::json;
+
+    #[test]
+    fn policies_validate_fields_and_managing_app() {
+        assert_eq!(
+            policy(&json!({"$type":"com.atproto.personalspace.policy"})),
+            Some("personal")
+        );
+        assert_eq!(
+            policy(
+                &json!({"$type":"com.atproto.memberspace.policy","publicRead":true,"allowedApps":["https://example.com"]})
+            ),
+            Some("members")
+        );
+        assert_eq!(
+            policy(
+                &json!({"$type":"com.atproto.managedspace.policy","managingApp":"did:web:example.com#app"})
+            ),
+            Some("managed")
+        );
+        for value in [
+            json!(null),
+            json!({"$type":"unknown"}),
+            json!({"$type":"com.atproto.personalspace.policy","extra":true}),
+            json!({"$type":"com.atproto.memberspace.policy","publicRead":"true"}),
+            json!({"$type":"com.atproto.memberspace.policy","allowedApps":["invalid"]}),
+            json!({"$type":"com.atproto.managedspace.policy","managingApp":"did:web:example.com"}),
+        ] {
+            assert!(policy(&value).is_none(), "{value}");
+        }
+    }
+
+    #[test]
+    fn space_references_reject_traversal_and_extra_segments() {
+        assert!(parse_ref("at:space/did:web:example.com/app.bsky.feed.post/key").is_some());
+        for uri in [
+            "at://did:web:example.com/app.bsky.feed.post/key",
+            "at:space/did:web:example.com/app.bsky.feed.post/..",
+            "at:space/did:web:example.com/app.bsky.feed.post/key/extra",
+            "at:space/not-a-did/app.bsky.feed.post/key",
+            "at:space/did:web:example.com/invalid/key",
+        ] {
+            assert!(parse_ref(uri).is_none(), "{uri}");
+        }
+    }
+}

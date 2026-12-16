@@ -394,7 +394,7 @@ impl LtHash {
             .update(element.as_bytes())
             .finalize_xof()
             .fill(&mut expanded);
-        for (lane, bytes) in self.0.iter_mut().zip(expanded.chunks_exact(2)) {
+        for (lane, bytes) in self.0.iter_mut().zip(expanded.as_chunks::<2>().0) {
             let value = u16::from_le_bytes([bytes[0], bytes[1]]);
             *lane = if remove {
                 lane.wrapping_sub(value)

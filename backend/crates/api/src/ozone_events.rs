@@ -841,3 +841,43 @@ pub(super) async fn views_by_ids(db: &worker::D1Database, ids: &str) -> Result<V
         .results::<Event>()?;
     Ok(rows.into_iter().filter_map(view).collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{strings, validate};
+    use serde_json::json;
+
+    #[test]
+    fn event_validation_enforces_type_specific_limits() {
+        let prefix = "tools.ozone.moderation.defs#";
+        assert_eq!(
+            validate(&json!({"$type":format!("{prefix}modEventComment"),"comment":"ok"})),
+            Some("modEventComment")
+        );
+        assert!(validate(&json!({"$type":format!("{prefix}modEventMute")})).is_none());
+        assert_eq!(
+            validate(&json!({"$type":format!("{prefix}modEventMute"),"durationInHours":1})),
+            Some("modEventMute")
+        );
+        assert!(
+            validate(&json!({"$type":format!("{prefix}modEventMute"),"durationInHours":8761}))
+                .is_none()
+        );
+        assert!(validate(&json!({"$type":format!("{prefix}modEventEmail"),"subjectLine":"bad\nheader","content":"hello"})).is_none());
+        assert!(
+            validate(&json!({"$type":format!("{prefix}modEventPriorityScore"),"score":101}))
+                .is_none()
+        );
+        assert!(validate(&json!({"$type":format!("{prefix}modEventLabel"),"createLabelVals":["!unknown"],"negateLabelVals":[]})).is_none());
+        assert!(validate(&json!({"$type":format!("{prefix}unknown")})).is_none());
+    }
+
+    #[test]
+    fn string_lists_are_bounded_and_typed() {
+        assert_eq!(strings(None, 1), Some(vec![]));
+        assert_eq!(strings(Some(&json!(["ok"])), 1), Some(vec!["ok".into()]));
+        for value in [json!(["a", "b"]), json!([""]), json!([42]), json!("x")] {
+            assert!(strings(Some(&value), 1).is_none());
+        }
+    }
+}

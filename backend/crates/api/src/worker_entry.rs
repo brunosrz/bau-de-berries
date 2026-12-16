@@ -10661,7 +10661,7 @@ fn set_cors_headers(response: &mut Response, origin: Option<&str>) -> Result<()>
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_GRAPHQL_BODY_BYTES, normalize_display_name};
+    use super::MAX_GRAPHQL_BODY_BYTES;
     use crate::origin_is_allowed;
 
     #[test]
@@ -10697,5 +10697,149 @@ mod tests {
     #[test]
     fn graphql_body_limit_is_finite_and_documented_in_bytes() {
         assert_eq!(MAX_GRAPHQL_BODY_BYTES, 65_536);
+    }
+
+    #[test]
+    fn social_paths_reject_unknown_actions_and_noncanonical_ids() {
+        use super::{
+            parse_social_post_path, parse_social_profile_path, parse_social_relationship_path,
+            parse_social_social_post_path, parse_social_subresource_path,
+        };
+        let id = "00000000-0000-4000-8000-000000000001";
+        assert_eq!(
+            parse_social_post_path(&format!("/social/posts/{id}")),
+            Some(id.into())
+        );
+        assert_eq!(
+            parse_social_subresource_path(&format!("/social/posts/{id}/comments")),
+            Some((id.into(), "comments"))
+        );
+        assert_eq!(
+            parse_social_social_post_path(&format!("/social/posts/{id}/bookmark")),
+            Some((id.into(), "bookmark"))
+        );
+        assert_eq!(
+            parse_social_relationship_path(&format!("/social/accounts/{id}/follow")),
+            Some((id.into(), "follow"))
+        );
+        assert_eq!(
+            parse_social_profile_path("/social/profiles/alice-2/followers"),
+            Some(("alice-2".into(), Some("followers")))
+        );
+        assert_eq!(
+            parse_social_profile_path("/social/profiles/alice"),
+            Some(("alice".into(), None))
+        );
+        assert!(parse_social_post_path("/social/posts/not-a-uuid").is_none());
+        assert!(
+            parse_social_subresource_path(&format!("/social/posts/{id}/comments/extra")).is_none()
+        );
+        assert!(parse_social_social_post_path(&format!("/social/posts/{id}/unknown")).is_none());
+        assert!(
+            parse_social_relationship_path(&format!("/social/accounts/{id}/unknown")).is_none()
+        );
+        for path in [
+            "/social/profiles/",
+            "/social/profiles/Alice",
+            "/social/profiles/alice/unknown",
+            "/social/profiles/alice/followers/extra",
+        ] {
+            assert!(parse_social_profile_path(path).is_none(), "{path}");
+        }
+    }
+
+    #[test]
+    fn service_identifiers_and_cookie_domains_reject_spoofing() {
+        use super::{
+            constant_time_eq, normalized_session_cookie_domain, valid_service_audience,
+            valid_service_method,
+        };
+        assert!(constant_time_eq(b"abc", b"abc"));
+        assert!(!constant_time_eq(b"abc", b"abd"));
+        assert!(!constant_time_eq(b"abc", b"ab"));
+        assert_eq!(
+            normalized_session_cookie_domain(Some(".baudeberries.com")),
+            Some("; Domain=baudeberries.com")
+        );
+        for domain in [
+            None,
+            Some("evil.baudeberries.com"),
+            Some("baudeberries.com.evil"),
+            Some("..baudeberries.com"),
+        ] {
+            assert!(normalized_session_cookie_domain(domain).is_none());
+        }
+        assert!(valid_service_audience("did:web:example.com#service"));
+        for value in [
+            "https://example.com",
+            "did::x",
+            "did:web:",
+            "did:web:example.com#",
+            "did:web:example.com#a/b",
+        ] {
+            assert!(!valid_service_audience(value), "{value}");
+        }
+        assert!(valid_service_method("app.bsky.feed.getTimeline"));
+        for value in ["get", "app..method", "app.bsky.123", "app.bsky.bad/name"] {
+            assert!(!valid_service_method(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn preferences_validate_each_category_and_notification_visibility() {
+        use super::{valid_atproto_notification_preferences, valid_atproto_preferences};
+        use serde_json::json;
+        assert!(valid_atproto_preferences(
+            &json!([{"$type":"app.bsky.actor.defs#savedFeedsPref"}])
+        ));
+        assert!(!valid_atproto_preferences(&json!([{"$type":"other"}])));
+        assert!(!valid_atproto_preferences(&json!({})));
+        assert!(!valid_atproto_preferences(&json!(vec![
+            json!({"$type":"app.bsky.actor.defs#x"});
+            257
+        ])));
+        assert!(valid_atproto_notification_preferences(
+            &json!({"verified":{"list":true},"like":{"include":"follows","push":false},"chat":{"include":"accepted","push":true}})
+        ));
+        for value in [
+            json!({"like":{"include":"unknown"}}),
+            json!({"verified":{"push":"yes"}}),
+            json!({"chat":{"include":"follows"}}),
+            json!({"unknown":{}}),
+            json!([]),
+        ] {
+            assert!(!valid_atproto_notification_preferences(&value), "{value}");
+        }
+    }
+
+    #[test]
+    fn display_names_and_avatar_urls_are_validated() {
+        use super::{normalize_avatar_url, normalize_display_name, protocol_handle_identifier};
+        assert_eq!(
+            normalize_display_name("  Alice  ").as_deref(),
+            Some("Alice")
+        );
+        assert!(normalize_display_name("a\nb").is_none());
+        assert!(normalize_display_name("  ").is_none());
+        assert_eq!(
+            normalize_display_name(&"é".repeat(81))
+                .unwrap()
+                .chars()
+                .count(),
+            80
+        );
+        assert!(normalize_avatar_url("https://avatars.githubusercontent.com/u/1").is_some());
+        for url in [
+            "http://avatars.githubusercontent.com/u/1",
+            "https://github.com.evil.example/a",
+            "https://user@github.com/a",
+            "not a url",
+        ] {
+            assert!(normalize_avatar_url(url).is_none(), "{url}");
+        }
+        assert_eq!(
+            protocol_handle_identifier(" @Alice.social.baudeberries.com "),
+            "alice"
+        );
     }
 }

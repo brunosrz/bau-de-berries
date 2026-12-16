@@ -576,6 +576,7 @@ pub fn space_permission(scope: &str) -> Option<SpacePermission> {
 
 /// Check one operation against one complete grant, without combining constraints
 /// from unrelated grants. An absent collection list requires the declared type collections.
+#[allow(clippy::too_many_arguments)]
 pub fn permits_space(
     scope: &str,
     kind: &str,

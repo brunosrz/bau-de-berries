@@ -23,7 +23,7 @@ pub(super) fn managed_label(handle: &str) -> Option<&str> {
     Some(label)
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn update(
     mut request: worker::Request,
     env: &worker::Env,
@@ -89,7 +89,7 @@ pub(super) async fn update(
     reply(json!({}), 200)
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn resolve_host(
     request: worker::Request,
     env: &worker::Env,
@@ -142,7 +142,7 @@ mod tests {
 }
 
 /// Return the public DID credentials recommended when migrating to this PDS.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn recommended_credentials(
     request: worker::Request,
     env: &worker::Env,
@@ -211,7 +211,7 @@ pub(super) async fn recommended_credentials(
 }
 
 /// Check availability within the managed namespace without exposing account details.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn availability(
     request: worker::Request,
     env: &worker::Env,
@@ -278,7 +278,7 @@ pub(super) async fn availability(
     reply(json!({"handle":handle,"result":result}), 200)
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) enum Change {
     Done,
     Unavailable,
@@ -287,7 +287,7 @@ pub(super) enum Change {
 
 /// Publish the signed directory operation before changing the local handle.
 /// The reservation and operation survive a worker restart.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn change(
     env: &worker::Env,
     account_id: &str,
@@ -374,7 +374,7 @@ pub(super) async fn change(
     Ok(if done { Change::Done } else { Change::Pending })
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 async fn process_one(env: &worker::Env, account: Option<&str>) -> worker::Result<()> {
     use worker::D1Type;
     #[derive(serde::Deserialize)]
@@ -408,7 +408,7 @@ async fn process_one(env: &worker::Env, account: Option<&str>) -> worker::Result
     Ok(())
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn process_updates(env: &worker::Env) -> worker::Result<()> {
     process_one(env, None).await
 }

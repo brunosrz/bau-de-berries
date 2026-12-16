@@ -24,7 +24,7 @@ pub(super) async fn reserve(mut req: Request, env: &Env, kem: bool) -> Result<Re
     }
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn enqueue(env: &Env, email: &str, password: &str, label: &str, did: &str, operation: &Value) -> Result<Response> {
     let fail = |error: &str, status| Ok(Response::from_json(&json!({"error":error}))?.with_status(status));
     if !env.var("APP_ENV").is_ok_and(|v| v.to_string() == "production") {
@@ -75,7 +75,7 @@ pub(super) async fn enqueue(env: &Env, email: &str, password: &str, label: &str,
 
 #[cfg(test)]
 mod tests {
-    use crate::atproto_plc::{self, Operation};
+    use crate::atproto_plc::{self as plc, Operation};
     #[test]
     fn migration_requires_a_signature_from_the_previous_rotation_key() {
         use k256::ecdsa::SigningKey;
