@@ -123,6 +123,8 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
             | "addReaction"
             | "deleteMessageForSelf"
             | "leaveConvo"
+            | "lockConvo"
+            | "unlockConvo"
             | "muteConvo"
             | "removeReaction"
             | "sendMessage"
@@ -396,7 +398,31 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     let Some(view) = convo_view(env, &id, viewer).await? else {
         return error("ConvoNotFound", 404);
     };
+    let locked: Option<i64> = db
+        .prepare("SELECT locked FROM atproto_chat_convos WHERE id=?1")
+        .bind_refs([&D1Type::Text(&id)])?
+        .first(Some("locked"))
+        .await?;
+    if locked == Some(1) && matches!(method, "sendMessage" | "addReaction") {
+        return error("ConvoLocked", 403);
+    }
     match method {
+        "lockConvo" | "unlockConvo" => {
+            let owner: Option<String> = db
+                .prepare("SELECT owner_id FROM atproto_chat_groups WHERE convo_id=?1")
+                .bind_refs([&D1Type::Text(&id)])?
+                .first(Some("owner_id"))
+                .await?;
+            if owner.as_deref() != Some(viewer) {
+                return error("InsufficientRole", 403);
+            }
+            db.prepare("UPDATE atproto_chat_convos SET locked=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1")
+                .bind_refs([&D1Type::Text(&id),&D1Type::Integer(i32::from(method=="lockConvo"))])?.run().await?;
+            response(
+                json!({"convo":convo_view(env,&id,viewer).await?}),
+                origin.as_deref(),
+            )
+        }
         "getConvo" => response(json!({"convo":view}), origin.as_deref()),
         "getConvoMembers" => response(json!({"members":view["members"]}), origin.as_deref()),
         "getMessages" => {
@@ -522,14 +548,18 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
                     } else {
                         "DELETE FROM atproto_chat_reactions WHERE message_id=?1 AND account_id=?2 AND value=?3"
                     };
-                    db.prepare(sql)
+                    let changed = db
+                        .prepare(sql)
                         .bind_refs([
                             &D1Type::Text(mid),
                             &D1Type::Text(viewer),
                             &D1Type::Text(value),
                         ])?
                         .run()
-                        .await?;
+                        .await;
+                    if changed.is_err() {
+                        return error("ConvoLocked", 403);
+                    }
                     return response(
                         json!({"message":message(env,&id,mid,viewer).await?}),
                         origin.as_deref(),

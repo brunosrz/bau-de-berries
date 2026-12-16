@@ -4446,6 +4446,15 @@ ${workerOutput}`,
   const groupId = createdGroup.body.convo?.id;
   if (!groupId || createdGroup.body.convo.kind?.name !== 'Equipe de teste')
     throw new Error('Group creation failed');
+  const convoCall = (method, payload, token = chatToken) =>
+    xrpcRequest(chat + method, { method: 'POST', token, payload });
+  const deniedLock = await convoCall('lockConvo', { convoId: groupId }, bobAtprotoSession.body.accessJwt);
+  const lockedGroup = await convoCall('lockConvo', { convoId: groupId });
+  const lockedSend = await convoCall('sendMessage', { convoId: groupId, message: { text: 'Bloqueado' } });
+  const unlockedGroup = await convoCall('unlockConvo', { convoId: groupId });
+  if (deniedLock.response.status !== 403 || lockedGroup.body.convo?.kind?.lockStatus !== 'locked' ||
+      lockedSend.response.status !== 403 || unlockedGroup.body.convo?.kind?.lockStatus !== 'unlocked')
+    throw new Error('Group locking failed: ' + JSON.stringify([deniedLock.body, lockedGroup.body, lockedSend.body, unlockedGroup.body]));
   const forbiddenEdit = await groupCall(
     'editGroup',
     { convoId: groupId, name: 'Alteração indevida' },
