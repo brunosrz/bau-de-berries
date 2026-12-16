@@ -54,6 +54,8 @@ mod atproto_interactions;
 mod atproto_labelers;
 #[path = "atproto_labels.rs"]
 mod atproto_labels;
+#[path = "atproto_lexicons.rs"]
+mod atproto_lexicons;
 #[path = "atproto_moderation.rs"]
 mod atproto_moderation;
 #[path = "atproto_notifications.rs"]
@@ -992,6 +994,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.convo.") {
         return atproto_chat::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/com.atproto.lexicon.resolveLexicon" {
+        return atproto_lexicons::resolve(request, &env).await;
     }
     if path == "/xrpc/app.bsky.labeler.getServices" {
         return atproto_labelers::services(request, &env).await;

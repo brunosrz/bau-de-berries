@@ -17,6 +17,9 @@ mod atproto_handles;
 #[cfg(test)]
 #[path = "atproto_interactions.rs"]
 mod atproto_interactions;
+#[cfg(test)]
+#[path = "atproto_lexicons.rs"]
+mod atproto_lexicons;
 pub mod atproto_oauth;
 pub mod atproto_plc;
 #[cfg(any(target_arch = "wasm32", test))]

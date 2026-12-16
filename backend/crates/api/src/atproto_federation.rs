@@ -9,38 +9,9 @@ fn error(name: &str, status: u16) -> Result<Response> {
     Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
 }
 
-/// Restrict resolver requests to supported DID methods and public HTTPS hosts.
-pub(crate) fn document_url(did: &str) -> Option<String> {
-    if let Some(id) = did.strip_prefix("did:plc:") {
-        return (id.len() == 24
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b)))
-        .then(|| format!("https://plc.directory/{did}"));
-    }
-    let mut parts = did.strip_prefix("did:web:")?.split(':');
-    let host = parts.next()?;
-    let path: Vec<_> = parts.collect();
-    if path.iter().any(|s| {
-        s.is_empty()
-            || *s == "."
-            || *s == ".."
-            || !s
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-    }) {
-        return None;
-    }
-    let url = if path.is_empty() {
-        format!("https://{host}/.well-known/did.json")
-    } else {
-        format!("https://{host}/{}/did.json", path.join("/"))
-    };
-    crate::atproto_oauth::public_https_url(&url)?;
-    Some(url)
-}
+pub(crate) use crate::atproto_data::document_url;
 
-fn identity(doc: &Value, did: &str) -> Option<(String, Vec<u8>, bool)> {
+pub(super) fn identity(doc: &Value, did: &str) -> Option<(String, Vec<u8>, bool)> {
     if doc["id"] != did {
         return None;
     }
@@ -75,7 +46,7 @@ fn identity(doc: &Value, did: &str) -> Option<(String, Vec<u8>, bool)> {
     ))
 }
 
-async fn fetch_bytes(url: &str, max: usize) -> Option<Vec<u8>> {
+pub(super) async fn fetch_bytes(url: &str, max: usize) -> Option<Vec<u8>> {
     crate::atproto_oauth::public_https_url(url)?;
     let mut init = worker::RequestInit::new();
     init.with_redirect(worker::RequestRedirect::Error);

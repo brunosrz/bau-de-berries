@@ -237,6 +237,37 @@ pub(crate) fn ipld_to_json(value: Ipld) -> Result<Value, AtprotoDataError> {
     })
 }
 
+/// Restrict resolver requests to supported DID methods and public HTTPS hosts.
+pub fn document_url(did: &str) -> Option<String> {
+    if let Some(id) = did.strip_prefix("did:plc:") {
+        return (id.len() == 24
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b)))
+        .then(|| format!("https://plc.directory/{did}"));
+    }
+    let mut parts = did.strip_prefix("did:web:")?.split(':');
+    let host = parts.next()?;
+    let path: Vec<_> = parts.collect();
+    if path.iter().any(|s| {
+        s.is_empty()
+            || *s == "."
+            || *s == ".."
+            || !s
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    }) {
+        return None;
+    }
+    let url = if path.is_empty() {
+        format!("https://{host}/.well-known/did.json")
+    } else {
+        format!("https://{host}/{}/did.json", path.join("/"))
+    };
+    crate::atproto_oauth::public_https_url(&url)?;
+    Some(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AtprotoDataError, encode_record, parse_at_uri, record_cid};
