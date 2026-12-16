@@ -98,6 +98,8 @@ mod atproto_suggestions;
 mod atproto_trends;
 #[path = "atproto_video_worker.rs"]
 mod atproto_video_worker;
+#[path = "ozone_account_views.rs"]
+mod ozone_account_views;
 #[path = "ozone_communication.rs"]
 mod ozone_communication;
 #[path = "ozone_events.rs"]
@@ -1392,6 +1394,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             path.ends_with("updateSubjectStatus"),
         )
         .await;
+    }
+    if let Some(method @ ("getAccountPreferences" | "getAccountTimeline")) =
+        path.strip_prefix("/xrpc/tools.ozone.moderation.")
+    {
+        return ozone_account_views::handle(request, &env, method).await;
     }
     if let Some(method @ ("getCapabilities" | "getConfig")) =
         path.strip_prefix("/xrpc/tools.ozone.server.")
