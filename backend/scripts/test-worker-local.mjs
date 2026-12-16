@@ -1152,6 +1152,30 @@ async function main() {
     );
   }
 
+  const adminProtocolSession = await xrpcRequest('/xrpc/com.atproto.server.createSession', {
+    method: 'POST',
+    payload: { identifier: 'admin@example.test', password: 'Another Correct Horse Battery!' },
+  });
+  const adminToken = adminProtocolSession.body.accessJwt;
+  const adminInfo = await xrpcRequest(
+    '/xrpc/com.atproto.admin.getAccountInfo?' + new URLSearchParams({ did: adminProtocolSession.body.did }),
+    { token: adminToken },
+  );
+  const adminSearch = await xrpcRequest(
+    '/xrpc/com.atproto.admin.searchAccounts?' + new URLSearchParams({ email: 'admin@example.test', limit: '1' }),
+    { token: adminToken },
+  );
+  const adminInfos = await xrpcRequest(
+    '/xrpc/com.atproto.admin.getAccountInfos?' + new URLSearchParams({ dids: adminProtocolSession.body.did }),
+    { token: adminToken },
+  );
+  const deniedAdmin = await xrpcRequest('/xrpc/com.atproto.admin.searchAccounts');
+  if (adminProtocolSession.response.status !== 200 || adminInfo.response.status !== 200 ||
+      adminInfo.body.email !== 'admin@example.test' || adminSearch.body.accounts?.length !== 1 ||
+      adminInfos.body.infos?.[0]?.did !== adminProtocolSession.body.did || deniedAdmin.response.status !== 401) {
+    throw new Error('Admin account inspection failed: ' + JSON.stringify([adminInfo.body, adminSearch.body, adminInfos.body, deniedAdmin.body]));
+  }
+
   const appPasswordWithoutCsrf = await accountRequest(
     '/xrpc/com.atproto.server.createAppPassword',
     {
@@ -1179,6 +1203,10 @@ async function main() {
       },
     },
   );
+  const deniedMemberAdmin = await xrpcRequest('/xrpc/com.atproto.admin.searchAccounts', {
+    token: appPasswordSession.body.accessJwt,
+  });
+  if (deniedMemberAdmin.response.status !== 403) throw new Error('App password accessed site administration');
   const appPasswordGetSession = await xrpcRequest(
     '/xrpc/com.atproto.server.getSession',
     { token: appPasswordSession.body.accessJwt },
