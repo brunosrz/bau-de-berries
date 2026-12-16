@@ -2911,6 +2911,61 @@ async function main() {
             hiddenThread.body,
           ]),
       );
+    const quoteRecord = await createThreadRecord('app.bsky.feed.post', {
+      text: 'Citação de teste',
+      embed: {
+        $type: 'app.bsky.embed.record',
+        record: { uri: imagePost.body.uri, cid: imagePost.body.cid },
+      },
+    });
+    const quotesQuery = new URLSearchParams({
+      uri: imagePost.body.uri,
+      cid: imagePost.body.cid,
+    });
+    const beforeDetach = await xrpcRequest(
+      '/xrpc/app.bsky.feed.getQuotes?' + quotesQuery,
+    );
+    const postGate = await createThreadRecord(
+      'app.bsky.feed.postgate',
+      {
+        post: imagePost.body.uri,
+        detachedEmbeddingUris: [quoteRecord.body.uri],
+      },
+      imagePost.body.uri.split('/').at(-1),
+    );
+    const afterDetach = await xrpcRequest(
+      '/xrpc/app.bsky.feed.getQuotes?' + quotesQuery,
+    );
+    if (
+      quoteRecord.response.status !== 200 ||
+      postGate.response.status !== 200 ||
+      !beforeDetach.body.posts?.some(
+        (post) => post.uri === quoteRecord.body.uri,
+      ) ||
+      afterDetach.response.status !== 200 ||
+      afterDetach.body.posts?.some((post) => post.uri === quoteRecord.body.uri)
+    )
+      throw new Error(
+        'Quote detachment failed: ' +
+          JSON.stringify([
+            quoteRecord.body,
+            postGate.body,
+            beforeDetach.body,
+            afterDetach.body,
+          ]),
+      );
+    for (const [collection, uri] of [
+      ['app.bsky.feed.postgate', imagePost.body.uri],
+      ['app.bsky.feed.post', quoteRecord.body.uri],
+    ]) {
+      const deleted = await xrpcRequest('/xrpc/com.atproto.repo.deleteRecord', {
+        method: 'POST',
+        token: integrationToken,
+        payload: { repo: repoDid, collection, rkey: uri.split('/').at(-1) },
+      });
+      if (deleted.response.status !== 200)
+        throw new Error('Could not remove quote fixture');
+    }
     const bookmarkPath = '/xrpc/app.bsky.bookmark.';
     const bookmarked = await xrpcRequest(bookmarkPath + 'createBookmark', {
       method: 'POST',
