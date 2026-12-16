@@ -104,6 +104,8 @@ mod ozone_account_views;
 mod ozone_communication;
 #[path = "ozone_events.rs"]
 mod ozone_events;
+#[path = "ozone_inbox.rs"]
+mod ozone_inbox;
 #[path = "ozone_queues.rs"]
 mod ozone_queues;
 #[path = "ozone_reports.rs"]
@@ -1407,6 +1409,16 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_account_views::handle(request, &env, method).await;
+    }
+    if let Some(
+        method @ ("getUnreadCount"
+        | "listNotifications"
+        | "updateSeen"
+        | "getNotificationPreferences"
+        | "putNotificationPreferences"),
+    ) = path.strip_prefix("/xrpc/tools.ozone.inbox.")
+    {
+        return ozone_inbox::handle(request, &env, method).await;
     }
     if path.starts_with("/xrpc/tools.ozone.")
         && let Some(response) = ozone_team::guard(&request, &env, &path).await?

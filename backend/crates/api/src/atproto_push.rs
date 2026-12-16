@@ -204,6 +204,16 @@ pub(super) async fn deliver(env: &Env) -> Result<()> {
       .bind_refs([&D1Type::Text(&lease)])?.run().await?;
     let rows=db.prepare("SELECT o.registration_id,o.notification_id,o.attempts,r.token,r.platform,n.kind FROM atproto_push_outbox o JOIN atproto_push_registrations r ON r.id=o.registration_id JOIN atproto_visible_notifications n ON n.id=o.notification_id AND n.recipient_account_id=r.account_id JOIN forum_accounts a ON a.id=r.account_id WHERE o.lease_id=?1 AND a.status='active' AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=r.account_id AND b.target_account_id=n.actor_account_id) OR (b.target_account_id=r.account_id AND b.actor_account_id=n.actor_account_id))")
       .bind_refs([&D1Type::Text(&lease)])?.all().await?.results::<Value>()?;
+    let mut rows = rows;
+    let moderation_rows=db.prepare("SELECT o.registration_id,o.notification_id,o.attempts,r.token,r.platform,n.reason kind
+      FROM atproto_push_outbox o JOIN atproto_push_registrations r ON r.id=o.registration_id
+      JOIN ozone_inbox_notifications n ON o.notification_id='ozone:' || n.id AND n.account_id=r.account_id
+      JOIN forum_accounts a ON a.id=r.account_id
+      LEFT JOIN ozone_inbox_preferences p ON p.account_id=n.account_id
+      WHERE o.lease_id=?1 AND a.status!='closed' AND CASE n.category
+      WHEN 'reports' THEN coalesce(p.reports,1) WHEN 'labels' THEN coalesce(p.labels,1) ELSE coalesce(p.account,1) END=1")
+      .bind_refs([&D1Type::Text(&lease)])?.all().await?.results::<Value>()?;
+    rows.extend(moderation_rows);
     for row in rows {
         let reg = row["registration_id"].as_str().unwrap_or("");
         let notification = row["notification_id"].as_str().unwrap_or("");
