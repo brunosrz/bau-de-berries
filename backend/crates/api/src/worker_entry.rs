@@ -916,6 +916,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return atproto_appview::handle(request, &env, method).await;
     }
+    if path == "/xrpc/app.bsky.graph.muteThread" || path == "/xrpc/app.bsky.graph.unmuteThread" {
+        return atproto_private::mute_thread(request, &env, path.ends_with(".muteThread")).await;
+    }
     if path == "/xrpc/app.bsky.graph.muteActorList"
         || path == "/xrpc/app.bsky.graph.unmuteActorList"
     {
@@ -5226,7 +5229,7 @@ async fn handle_atproto_get_unread_count(request: Request, env: &Env) -> Result<
     let account = worker::D1Type::Text(&record.account_id);
     let seen_at = worker::D1Type::Text(query.seen_at.as_deref().unwrap_or(""));
     let count = database
-        .prepare("SELECT COUNT(*) AS count FROM forum_notifications n WHERE n.recipient_account_id = ?1 AND n.read_at IS NULL AND julianday(n.created_at) > julianday(COALESCE(NULLIF(?2, ''), (SELECT seen_at FROM atproto_notification_state WHERE account_id = ?1), '1970-01-01T00:00:00Z'))")
+        .prepare("SELECT COUNT(*) AS count FROM atproto_visible_notifications n WHERE n.recipient_account_id = ?1 AND n.read_at IS NULL AND julianday(n.created_at) > julianday(COALESCE(NULLIF(?2, ''), (SELECT seen_at FROM atproto_notification_state WHERE account_id = ?1), '1970-01-01T00:00:00Z'))")
         .bind_refs([&account, &seen_at])?
         .first::<i64>(Some("count"))
         .await?
@@ -9556,7 +9559,7 @@ async fn handle_social_notifications(
             .unwrap_or(""),
     );
     let limit = worker::D1Type::Integer(first as i32 + 1);
-    let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, n.post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url FROM forum_notifications n LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
+    let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, n.post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url FROM atproto_visible_notifications n LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
         .bind_refs([&account, &all_filter, &cursor_timestamp, &cursor_id, &limit])?.all().await?.results::<SocialNotificationRow>()?;
     let has_next_page = rows.len() > first;
     let end_cursor = rows.get(first.saturating_sub(1)).map(|row| {
@@ -9591,7 +9594,7 @@ async fn handle_social_notifications(
             }
         })
         .collect::<Vec<_>>();
-    let unread_count = database.prepare("SELECT COUNT(*) AS unread_count FROM forum_notifications n WHERE n.recipient_account_id = ?1 AND n.read_at IS NULL AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = n.actor_account_id) OR (b.actor_account_id = n.actor_account_id AND b.target_account_id = ?1)))")
+    let unread_count = database.prepare("SELECT COUNT(*) AS unread_count FROM atproto_visible_notifications n WHERE n.recipient_account_id = ?1 AND n.read_at IS NULL AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = n.actor_account_id) OR (b.actor_account_id = n.actor_account_id AND b.target_account_id = ?1)))")
         .bind_refs([&account])?.first::<i64>(Some("unread_count")).await?.unwrap_or(0);
     let mut response = Response::from_json(&SocialNotificationsResponse {
         nodes,

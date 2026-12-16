@@ -1962,6 +1962,15 @@ async function main() {
         },
       },
     });
+    const threadMute = await xrpcRequest('/xrpc/app.bsky.graph.muteThread', {
+      method: 'POST', token: integrationToken, payload: { root: imagePost.body.uri },
+    });
+    const threadUnmute = await xrpcRequest('/xrpc/app.bsky.graph.unmuteThread', {
+      method: 'POST', token: integrationToken, payload: { root: imagePost.body.uri },
+    });
+    if (threadMute.response.status !== 200 || threadUnmute.response.status !== 200) {
+      throw new Error('Thread mute failed: ' + JSON.stringify([threadMute.body, threadUnmute.body]));
+    }
     const bookmarkPath = '/xrpc/app.bsky.bookmark.';
     const bookmarked = await xrpcRequest(bookmarkPath + 'createBookmark', {
       method: 'POST', token: integrationToken,

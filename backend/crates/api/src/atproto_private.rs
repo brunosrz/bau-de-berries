@@ -228,3 +228,58 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     }
     super::api_cors_response(Response::empty()?, origin.as_deref())
 }
+
+pub(super) async fn mute_thread(
+    mut request: Request,
+    env: &Env,
+    enabled: bool,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() != Method::Post {
+        return error("MethodNotAllowed", 405);
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return error("AuthenticationRequired", 401);
+    };
+    let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return error("InvalidToken", 401);
+    };
+    if actor.status != "active" {
+        return error("AccountTakedown", 403);
+    }
+    if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
+        return error("RateLimitExceeded", 429);
+    }
+    let bytes = request.bytes().await?;
+    if bytes.len() > 4096 {
+        return error("PayloadTooLarge", 413);
+    }
+    let Ok(input) = serde_json::from_slice::<Value>(&bytes) else {
+        return error("InvalidRequest", 400);
+    };
+    let Some(uri) = input["root"].as_str().filter(|s| {
+        crate::atproto_data::parse_at_uri(s).is_ok_and(|u| u.collection == "app.bsky.feed.post")
+    }) else {
+        return error("InvalidRequest", 400);
+    };
+    let db = env.d1("DB")?;
+    let post: Option<String>=db.prepare("SELECT l.post_id FROM atproto_native_posts l JOIN forum_accounts a ON a.id=l.account_id JOIN forum_posts p ON p.id=l.post_id WHERE 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey=?1 AND p.status='published'")
+        .bind_refs([&D1Type::Text(uri)])?.first(Some("post_id")).await?;
+    if let Some(post) = post {
+        let sql = if enabled {
+            "INSERT OR IGNORE INTO atproto_thread_mutes(account_id,post_id) VALUES (?1,?2)"
+        } else {
+            "DELETE FROM atproto_thread_mutes WHERE account_id=?1 AND post_id=?2"
+        };
+        db.prepare(sql)
+            .bind_refs([&D1Type::Text(&actor.account_id), &D1Type::Text(&post)])?
+            .run()
+            .await?;
+    } else if enabled {
+        return error("NotFound", 400);
+    }
+    super::api_cors_response(Response::empty()?, origin.as_deref())
+}
