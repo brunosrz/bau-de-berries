@@ -5759,6 +5759,19 @@ ${workerOutput}`,
     method: 'POST', token: integrationToken, payload: { repo: repoDid, collection: 'app.bsky.feed.post',
       rkey: ozoneRecordFixture.body.uri.split('/').at(-1) },
   });
+  const setCall = (method, payload) => xrpcRequest('/xrpc/tools.ozone.set.' + method, { method: 'POST', token: adminToken, payload });
+  const createdSet = await setCall('upsertSet', { name: 'integration-set', description: 'Teste' });
+  const addedValues = await setCall('addValues', { name: 'integration-set', values: ['one', 'two', 'one'] });
+  const setValues = await xrpcRequest('/xrpc/tools.ozone.set.getValues?' + new URLSearchParams({ name: 'integration-set', limit: '1' }), { token: adminToken });
+  const nextValues = await xrpcRequest('/xrpc/tools.ozone.set.getValues?' + new URLSearchParams({ name: 'integration-set', cursor: setValues.body.cursor }), { token: adminToken });
+  const listedSets = await xrpcRequest('/xrpc/tools.ozone.set.querySets?namePrefix=integration', { token: adminToken });
+  const removedValues = await setCall('deleteValues', { name: 'integration-set', values: ['one'] });
+  const deletedSet = await setCall('deleteSet', { name: 'integration-set' });
+  if (createdSet.body.name !== 'integration-set' || addedValues.response.status !== 200 ||
+      setValues.body.set?.setSize !== 2 || setValues.body.values?.[0] !== 'one' ||
+      nextValues.body.values?.[0] !== 'two' || listedSets.body.sets?.length !== 1 ||
+      removedValues.response.status !== 200 || deletedSet.response.status !== 200)
+    throw new Error('Ozone sets failed: ' + JSON.stringify([createdSet.body, addedValues.body, setValues.body, nextValues.body, listedSets.body]));
   const reportQueue = await accountRequest('/site/admin/moderation/reports', {
     cookie: adminCookie,
   });
