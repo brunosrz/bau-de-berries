@@ -26,6 +26,116 @@ fn error(name: &str, status: u16) -> Result<Response> {
     Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
 }
 
+pub(super) async fn activity(mut request: Request, env: &Env, put: bool) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, POST, OPTIONS");
+    }
+    if request.method() != if put { Method::Post } else { Method::Get } {
+        return error("MethodNotAllowed", 405);
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return error("AuthenticationRequired", 401);
+    };
+    let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return error("InvalidToken", 401);
+    };
+    if actor.status != "active" {
+        return error("AccountTakedown", 403);
+    }
+    if put && !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
+        return error("RateLimitExceeded", 429);
+    }
+    let db = env.d1("DB")?;
+    let output = if put {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Input {
+            subject: String,
+            activity_subscription: Subscription,
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Subscription {
+            post: bool,
+            reply: bool,
+        }
+        if request
+            .headers()
+            .get("Content-Length")?
+            .and_then(|v| v.parse::<usize>().ok())
+            .is_some_and(|v| v > 4096)
+        {
+            return error("InvalidRequest", 400);
+        }
+        let bytes = request.bytes().await?;
+        let Ok(input) = serde_json::from_slice::<Input>(&bytes) else {
+            return error("InvalidRequest", 400);
+        };
+        if bytes.len() > 4096 {
+            return error("InvalidRequest", 400);
+        }
+        #[derive(Deserialize)]
+        struct Subject {
+            id: String,
+        }
+        let subject = db.prepare("SELECT a.id FROM forum_accounts a WHERE a.atproto_did=?1 AND a.status='active' AND a.id<>?2 AND EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?2 AND f.followed_account_id=a.id) AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=a.id) OR (b.actor_account_id=a.id AND b.target_account_id=?2))")
+            .bind_refs([&worker::D1Type::Text(&input.subject), &worker::D1Type::Text(&actor.account_id)])?
+            .first::<Subject>(None).await?;
+        let Some(subject) = subject else {
+            return error("InvalidSubject", 400);
+        };
+        let post = i32::from(input.activity_subscription.post);
+        let reply = i32::from(input.activity_subscription.reply);
+        if post == 0 && reply == 0 {
+            db.prepare(
+                "DELETE FROM atproto_activity_subscriptions WHERE account_id=?1 AND subject_id=?2",
+            )
+            .bind_refs([
+                &worker::D1Type::Text(&actor.account_id),
+                &worker::D1Type::Text(&subject.id),
+            ])?
+            .run()
+            .await?;
+        } else {
+            db.prepare("INSERT INTO atproto_activity_subscriptions(account_id,subject_id,posts,replies) VALUES (?1,?2,?3,?4) ON CONFLICT(account_id,subject_id) DO UPDATE SET posts=excluded.posts,replies=excluded.replies")
+                .bind_refs([&worker::D1Type::Text(&actor.account_id), &worker::D1Type::Text(&subject.id), &worker::D1Type::Integer(post), &worker::D1Type::Integer(reply)])?.run().await?;
+        }
+        json!({"subject":input.subject,"activitySubscription":{"post":post!=0,"reply":reply!=0}})
+    } else {
+        let params: BTreeMap<_, _> = request.url()?.query_pairs().into_owned().collect();
+        let Some(limit) = params
+            .get("limit")
+            .map_or(Some(50), |v| v.parse::<i32>().ok())
+            .filter(|v| (1..=100).contains(v))
+        else {
+            return error("InvalidRequest", 400);
+        };
+        let cursor = params.get("cursor").map_or("", String::as_str);
+        #[derive(Deserialize)]
+        struct Subject {
+            did: String,
+            handle: String,
+            display_name: String,
+            avatar_url: Option<String>,
+        }
+        let rows = db.prepare("SELECT a.atproto_did AS did,a.handle,a.display_name,a.avatar_url FROM atproto_activity_subscriptions s JOIN forum_accounts a ON a.id=s.subject_id WHERE s.account_id=?1 AND a.status='active' AND a.atproto_did>?2 AND EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id=a.id) ORDER BY a.atproto_did LIMIT ?3")
+            .bind_refs([&worker::D1Type::Text(&actor.account_id), &worker::D1Type::Text(cursor), &worker::D1Type::Integer(limit+1)])?
+            .all().await?.results::<Subject>()?;
+        let next = (rows.len() > limit as usize).then(|| rows[limit as usize - 1].did.clone());
+        let subjects:Vec<_> = rows.into_iter().take(limit as usize).map(|s| {
+            let mut v=json!({"did":s.did,"handle":format!("{}.social.baudeberries.com",s.handle),"displayName":s.display_name});
+            if let Some(avatar)=s.avatar_url { v["avatar"]=json!(avatar); }
+            v
+        }).collect();
+        json!({"subscriptions":subjects,"cursor":next})
+    };
+    super::api_cors_response(Response::from_json(&output)?, origin.as_deref())
+}
+
 pub(super) async fn list(request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
@@ -81,7 +191,8 @@ pub(super) async fn list(request: Request, env: &Env) -> Result<Response> {
       SELECT n.*, a.atproto_did AS did, a.handle,a.display_name,a.avatar_url,
        CASE n.kind WHEN 'follow' THEN 'app.bsky.graph.follow' WHEN 'reaction' THEN 'app.bsky.feed.like'
          WHEN 'repost' THEN 'app.bsky.feed.repost' ELSE 'app.bsky.feed.post' END AS collection,
-       CASE n.kind WHEN 'follow' THEN f.rkey WHEN 'reaction' THEN e.rkey WHEN 'repost' THEN e.rkey ELSE c.rkey END AS rkey,
+       CASE n.kind WHEN 'follow' THEN f.rkey WHEN 'reaction' THEN e.rkey WHEN 'repost' THEN e.rkey
+         WHEN 'subscribed-post' THEN COALESCE(c.rkey,sp.rkey) ELSE c.rkey END AS rkey,
        CASE n.kind WHEN 'reaction' THEN 'like' WHEN 'comment' THEN 'reply' ELSE n.kind END AS reason,
        'at://' || pa.atproto_did || '/app.bsky.feed.post/' || p.rkey AS subject
       FROM atproto_visible_notifications n JOIN forum_accounts a ON a.id=n.actor_account_id
@@ -89,10 +200,11 @@ pub(super) async fn list(request: Request, env: &Env) -> Result<Response> {
       LEFT JOIN atproto_native_engagement e ON e.account_id=n.actor_account_id AND e.post_id=n.post_id
         AND e.kind=CASE n.kind WHEN 'reaction' THEN 'like' WHEN 'repost' THEN 'repost' ELSE '' END
       LEFT JOIN atproto_native_comments c ON c.comment_id=n.comment_id AND c.account_id=n.actor_account_id
+      LEFT JOIN atproto_native_posts sp ON sp.post_id=n.post_id AND sp.account_id=n.actor_account_id
       LEFT JOIN forum_comments nc ON nc.id=n.comment_id
       LEFT JOIN atproto_native_posts p ON p.post_id=COALESCE(n.post_id,nc.post_id)
       LEFT JOIN forum_accounts pa ON pa.id=p.account_id
-      WHERE n.recipient_account_id=?1 AND a.status='active' AND n.kind IN ('follow','reaction','repost','comment','mention')
+      WHERE n.recipient_account_id=?1 AND a.status='active' AND n.kind IN ('follow','reaction','repost','comment','mention','subscribed-post')
        AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE
         (b.actor_account_id=?1 AND b.target_account_id=a.id) OR (b.actor_account_id=a.id AND b.target_account_id=?1))
     ) SELECT n.id,n.created_at,CASE WHEN n.read_at IS NOT NULL OR julianday(n.created_at)<=julianday(
