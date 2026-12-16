@@ -172,10 +172,11 @@ struct EngagementActor {
     did: String,
     handle: String,
     display_name: String,
-    avatar: Option<String>,
+    avatar_url: Option<String>,
+    pds: Option<String>,
+    avatar_cid: Option<String>,
     created_at: String,
-    rkey: String,
-    account_id: String,
+    record_uri: String,
 }
 
 async fn engagement_views(
@@ -213,27 +214,52 @@ async fn engagement_views(
     } else {
         "app.bsky.feed.repost"
     };
-    let rows = env.d1("DB")?.prepare("SELECT a.atproto_did AS did, a.handle, a.display_name, a.avatar_url AS avatar, json_extract(r.value_json, '$.createdAt') AS created_at, e.rkey, a.id AS account_id FROM atproto_native_engagement e JOIN atproto_native_posts p ON p.post_id = e.post_id JOIN forum_accounts author ON author.id = p.account_id JOIN forum_posts fp ON fp.id = p.post_id JOIN forum_accounts a ON a.id = e.account_id JOIN atproto_repo_records r ON r.account_id = e.account_id AND r.rkey = e.rkey AND r.collection = ?1 WHERE e.kind = ?2 AND ('at://' || author.atproto_did || '/app.bsky.feed.post/' || p.rkey) = ?3 AND fp.status = 'published' AND a.status = 'active' AND (?4 = '' OR json_extract(r.value_json, '$.subject.cid') = ?4) AND (?5 = '' OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?5 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?5))) AND (e.rkey < ?6 OR (e.rkey = ?6 AND a.id < ?7) OR ?6 = '') ORDER BY e.rkey DESC, a.id DESC LIMIT ?8")
-        .bind_refs([&D1Type::Text(collection), &D1Type::Text(kind), &D1Type::Text(uri),
-            &D1Type::Text(params.get("cid").map_or("", String::as_str)),
-            &D1Type::Text(viewer),
-            &D1Type::Text(&cursor.0), &D1Type::Text(&cursor.1), &D1Type::Integer(limit as i32 + 1)])?
-        .all().await?.results::<EngagementActor>()?;
+    let rows = env.d1("DB")?.prepare("SELECT a.did,a.handle,a.display_name,a.avatar_url,a.pds,a.avatar_cid,
+      e.created_at,'at://' || e.actor_did || '/' || e.collection || '/' || e.rkey AS record_uri
+      FROM atproto_public_engagements e JOIN atproto_public_actors a ON a.did=e.actor_did
+      WHERE e.collection=?1 AND e.subject_uri=?2 AND (?3='' OR e.subject_cid=?3)
+      AND (?4='' OR NOT EXISTS (SELECT 1 FROM atproto_public_blocks b WHERE
+        (b.actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?4) AND b.target_did=a.did)
+        OR (b.actor_did=a.did AND b.target_did=(SELECT atproto_did FROM forum_accounts WHERE id=?4))))
+      AND (?5='' OR e.created_at<?5 OR (e.created_at=?5 AND 'at://' || e.actor_did || '/' || e.collection || '/' || e.rkey<?6))
+      ORDER BY e.created_at DESC,record_uri DESC LIMIT ?7")
+        .bind_refs([&D1Type::Text(collection),&D1Type::Text(uri),
+          &D1Type::Text(params.get("cid").map_or("", String::as_str)),
+          &D1Type::Text(viewer),&D1Type::Text(&cursor.0),&D1Type::Text(&cursor.1),
+          &D1Type::Integer(limit as i32+1)])?.all().await?.results::<EngagementActor>()?;
     let more = rows.len() > limit as usize;
     let rows: Vec<_> = rows.into_iter().take(limit as usize).collect();
     let next = if more {
         rows.last().map(|r| {
             URL_SAFE_NO_PAD
-                .encode(serde_json::to_vec(&(&r.rkey, &r.account_id)).unwrap_or_default())
+                .encode(serde_json::to_vec(&(&r.created_at, &r.record_uri)).unwrap_or_default())
         })
     } else {
         None
     };
-    let entries: Vec<_> = rows.into_iter().map(|r| {
-        let mut actor = json!({"did":r.did, "handle":format!("{}.social.baudeberries.com", r.handle), "displayName":r.display_name});
-        if let Some(avatar) = r.avatar { actor["avatar"] = json!(avatar); }
-        if kind == "like" { json!({"actor":actor, "createdAt":r.created_at, "indexedAt":r.created_at}) } else { actor }
-    }).collect();
+    let entries: Vec<_> = rows
+        .into_iter()
+        .map(|r| {
+            let mut actor = json!({"did":r.did,"handle":r.handle,"displayName":r.display_name});
+            if let Some(avatar) = r.avatar_url {
+                actor["avatar"] = json!(avatar);
+            } else if let (Some(pds), Some(cid)) = (r.pds, r.avatar_cid)
+                && let Ok(mut url) = url::Url::parse(&pds)
+                && cid.parse::<cid::Cid>().is_ok()
+            {
+                url.set_path("/xrpc/com.atproto.sync.getBlob");
+                url.query_pairs_mut()
+                    .append_pair("did", &r.did)
+                    .append_pair("cid", &cid);
+                actor["avatar"] = json!(url.as_str());
+            }
+            if kind == "like" {
+                json!({"actor":actor,"createdAt":r.created_at,"indexedAt":r.created_at})
+            } else {
+                actor
+            }
+        })
+        .collect();
     let output = if kind == "like" {
         json!({"uri":uri, "cid":params.get("cid"), "likes":entries, "cursor":next})
     } else {
@@ -245,6 +271,7 @@ async fn engagement_views(
 #[derive(Deserialize)]
 struct LikedPost {
     uri: String,
+    created_at: String,
     rkey: String,
 }
 
@@ -267,32 +294,41 @@ async fn actor_likes(
     let Some(limit) = limit else {
         return error("InvalidRequest", 400);
     };
-    let cursor = match params.get("cursor") {
+    let cursor: (String, String) = match params.get("cursor") {
         Some(value) => match URL_SAFE_NO_PAD
             .decode(value)
             .ok()
-            .and_then(|v| String::from_utf8(v).ok())
+            .and_then(|v| serde_json::from_slice(&v).ok())
         {
             Some(cursor) => cursor,
             None => return error("InvalidRequest", 400),
         },
-        None => String::new(),
+        None => (String::new(), String::new()),
     };
     let db = env.d1("DB")?;
-    let owner = db.prepare("SELECT id FROM forum_accounts WHERE status = 'active' AND (atproto_did = ?1 OR handle = ?1 OR handle || '.social.baudeberries.com' = ?1)")
-        .bind_refs([&D1Type::Text(actor)])?.first::<String>(Some("id")).await?;
+    #[derive(Deserialize)]
+    struct Owner {
+        id: String,
+        atproto_did: String,
+    }
+    let owner = db.prepare("SELECT id,atproto_did FROM forum_accounts WHERE status = 'active' AND (atproto_did = ?1 OR handle = ?1 OR handle || '.social.baudeberries.com' = ?1)")
+        .bind_refs([&D1Type::Text(actor)])?.first::<Owner>(None).await?;
     let Some(owner) = owner else {
         return error("ActorNotFound", 400);
     };
-    if owner != viewer {
+    if owner.id != viewer {
         return error("Forbidden", 403);
     }
-    let rows = db.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || p.rkey AS uri, e.rkey FROM atproto_native_engagement e JOIN atproto_native_posts p ON p.post_id = e.post_id JOIN forum_accounts a ON a.id = p.account_id JOIN forum_posts fp ON fp.id = p.post_id WHERE e.account_id = ?1 AND e.kind = 'like' AND fp.status = 'published' AND (?2 = '' OR e.rkey < ?2) ORDER BY e.rkey DESC LIMIT ?3")
-        .bind_refs([&D1Type::Text(viewer), &D1Type::Text(&cursor), &D1Type::Integer(limit as i32 + 1)])?.all().await?.results::<LikedPost>()?;
+    let rows = db.prepare("SELECT subject_uri AS uri,created_at,rkey FROM atproto_public_engagements WHERE actor_did=?1 AND collection='app.bsky.feed.like' AND (?2='' OR created_at<?2 OR (created_at=?2 AND rkey<?3)) ORDER BY created_at DESC,rkey DESC LIMIT ?4")
+        .bind_refs([&D1Type::Text(&owner.atproto_did), &D1Type::Text(&cursor.0), &D1Type::Text(&cursor.1), &D1Type::Integer(limit as i32 + 1)])?
+        .all().await?.results::<LikedPost>()?;
     let more = rows.len() > limit as usize;
     let rows: Vec<_> = rows.into_iter().take(limit as usize).collect();
     let next = if more {
-        rows.last().map(|r| URL_SAFE_NO_PAD.encode(&r.rkey))
+        rows.last().map(|r| {
+            URL_SAFE_NO_PAD
+                .encode(serde_json::to_vec(&(&r.created_at, &r.rkey)).unwrap_or_default())
+        })
     } else {
         None
     };
@@ -300,6 +336,8 @@ async fn actor_likes(
     for row in rows {
         if let Some(node) = thread(env, &row.uri, viewer, 0, 0).await? {
             feed.push(json!({"post":node["post"]}));
+        } else if let Some(post) = super::atproto_federation::post_view(env, &row.uri).await? {
+            feed.push(json!({"post":post}));
         }
     }
     super::api_cors_response(
@@ -874,6 +912,54 @@ async fn federated_search(
     } else {
         ""
     };
+    let timeline = method == "getTimeline";
+    let (events, projection, source, cursor_filter, order) = if timeline {
+        (
+            ", reposts AS (
+                SELECT a.atproto_did AS actor,json_extract(r.value_json,'$.subject.uri') AS uri,
+                  json_extract(r.value_json,'$.subject.cid') AS cid,
+                  COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(r.value_json,'$.createdAt')),a.created_at) AS at,
+                  'at://' || a.atproto_did || '/app.bsky.feed.repost/' || r.rkey AS event_id
+                FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+                WHERE r.collection='app.bsky.feed.repost' AND a.status='active'
+                UNION ALL
+                SELECT r.did,json_extract(r.value_json,'$.subject.uri'),json_extract(r.value_json,'$.subject.cid'),
+                  COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(r.value_json,'$.createdAt')),p.indexed_at),
+                  'at://' || r.did || '/app.bsky.feed.repost/' || r.rkey
+                FROM atproto_federated_records r JOIN atproto_federated_repos p ON p.did=r.did
+                WHERE r.collection='app.bsky.feed.repost'
+             ), timeline_events AS (
+                SELECT c.uri,c.published_at AS sort_at,c.uri AS sort_id,NULL AS reason
+                FROM candidates c WHERE c.account_id=?1 OR EXISTS (
+                  SELECT 1 FROM atproto_public_follows f WHERE f.follower_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND f.target_did=c.did)
+                UNION ALL
+                SELECT c.uri,r.at,r.event_id,json_object('$type','app.bsky.feed.defs#reasonRepost',
+                  'by',json_object('did',a.did,'handle',a.handle,'displayName',a.display_name),'indexedAt',r.at)
+                FROM reposts r JOIN candidates c ON c.uri=r.uri AND c.cid=r.cid
+                JOIN atproto_public_actors a ON a.did=r.actor
+                WHERE (a.id=?1 OR EXISTS (SELECT 1 FROM atproto_public_follows f
+                  WHERE f.follower_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND f.target_did=a.did))
+                  AND NOT EXISTS (SELECT 1 FROM atproto_public_blocks b WHERE
+                    (b.actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND b.target_did=a.did)
+                    OR (b.actor_did=a.did AND b.target_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1)))
+             ), ranked_events AS (
+                SELECT *,row_number() OVER (PARTITION BY uri ORDER BY sort_at DESC,sort_id DESC) AS position
+                FROM timeline_events
+             )",
+            "c.*,NULL AS parent_id,e.sort_at,e.sort_id,e.reason",
+            "candidates c JOIN ranked_events e ON e.uri=c.uri AND e.position=1",
+            "(?6='' OR e.sort_at<?6 OR (e.sort_at=?6 AND e.sort_id<?7))",
+            "e.sort_at DESC,e.sort_id DESC",
+        )
+    } else {
+        (
+            "",
+            "c.*,NULL AS parent_id,c.published_at AS sort_at,c.id AS sort_id,NULL AS reason",
+            "candidates c",
+            "((?10='top' AND (?6='' OR c.likes<CAST(?6 AS INTEGER) OR (c.likes=CAST(?6 AS INTEGER) AND c.id<?7))) OR (?10<>'top' AND (?6='' OR c.published_at<?6 OR (c.published_at=?6 AND c.id<?7))))",
+            "CASE WHEN ?10='top' THEN c.likes ELSE 0 END DESC, CASE WHEN ?10<>'top' THEN c.published_at ELSE '' END DESC,c.id DESC",
+        )
+    };
     let sql = format!("WITH candidates AS (
       SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,
         r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url AS avatar,
@@ -911,19 +997,19 @@ async fn federated_search(
         AND (?1='' OR NOT EXISTS (SELECT 1 FROM atproto_public_blocks b WHERE
           (b.actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND b.target_did=r.did)
           OR (b.actor_did=r.did AND b.target_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1))))
-    )
-    SELECT c.*,NULL AS parent_id FROM candidates c
+    ) {events}
+    SELECT {projection} FROM {source}
     WHERE instr(lower(c.title || ' ' || c.body_markdown),lower(?12))>0
-      AND (?2<>'getTimeline' OR c.account_id=?1 OR EXISTS (
-        SELECT 1 FROM atproto_public_follows f WHERE f.follower_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND f.target_did=c.did))
-      AND (?10='top' AND (?6='' OR c.likes<CAST(?6 AS INTEGER) OR (c.likes=CAST(?6 AS INTEGER) AND c.id<?7))
-        OR ?10<>'top' AND (?6='' OR c.published_at<?6 OR (c.published_at=?6 AND c.id<?7)))
+      AND {cursor_filter}
       {filter_sql} {extra}
-    ORDER BY CASE WHEN ?10='top' THEN c.likes ELSE 0 END DESC,
-      CASE WHEN ?10<>'top' THEN c.published_at ELSE '' END DESC,c.id DESC LIMIT ?8");
+    ORDER BY {order} LIMIT ?8");
     let time = cursor.as_ref().map_or("", |c| c.0.as_str());
     let id = cursor.as_ref().map_or("", |c| c.1.as_str());
-    let sort = params.get("sort").map_or("", String::as_str);
+    let sort = if timeline {
+        ""
+    } else {
+        params.get("sort").map_or("", String::as_str)
+    };
     let rows = env
         .d1("DB")?
         .prepare(&sql)
@@ -951,9 +1037,9 @@ async fn federated_search(
             let time = if sort == "top" {
                 r.post.likes.to_string()
             } else {
-                r.published_at.clone()
+                r.sort_at.clone()
             };
-            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&(time, &r.post.id)).unwrap_or_default())
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&(time, &r.sort_id)).unwrap_or_default())
         })
     } else {
         None
@@ -964,8 +1050,23 @@ async fn federated_search(
         .collect::<Result<Vec<_>>>()?;
     let output = if skeleton {
         json!({"posts":posts.iter().map(|p|json!({"uri":p["uri"]})).collect::<Vec<_>>(),"cursor":next})
-    } else if method == "getTimeline" {
-        json!({"feed":posts.into_iter().map(|post|json!({"post":post})).collect::<Vec<_>>(),"cursor":next})
+    } else if timeline {
+        let feed: Vec<_> = posts
+            .into_iter()
+            .zip(rows.iter())
+            .map(|(post, row)| {
+                let mut item = json!({"post":post});
+                if let Some(reason) = row
+                    .reason
+                    .as_deref()
+                    .and_then(|v| serde_json::from_str::<Value>(v).ok())
+                {
+                    item["reason"] = reason;
+                }
+                item
+            })
+            .collect();
+        json!({"feed":feed,"cursor":next})
     } else {
         json!({"posts":posts,"cursor":next})
     };
@@ -976,5 +1077,7 @@ async fn federated_search(
 struct SearchPost {
     #[serde(flatten)]
     post: Post,
-    published_at: String,
+    sort_at: String,
+    sort_id: String,
+    reason: Option<String>,
 }
