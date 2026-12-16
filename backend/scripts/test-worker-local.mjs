@@ -2263,6 +2263,26 @@ async function main() {
     },
   );
   const integrationToken = integrationSession.body.accessJwt;
+  const recommended = await xrpcRequest(
+    '/xrpc/com.atproto.identity.getRecommendedDidCredentials',
+    { token: integrationToken },
+  );
+  const anonymousCredentials = await xrpcRequest(
+    '/xrpc/com.atproto.identity.getRecommendedDidCredentials',
+  );
+  if (
+    recommended.response.status !== 200 ||
+    !recommended.body.verificationMethods?.atproto?.startsWith('did:key:z') ||
+    recommended.body.services?.atproto_pds?.type !==
+      'AtprotoPersonalDataServer' ||
+    !recommended.body.alsoKnownAs?.[0]?.startsWith('at://') ||
+    anonymousCredentials.response.status !== 401
+  ) {
+    throw new Error(
+      'Recommended DID credentials failed: ' + JSON.stringify(recommended.body),
+    );
+  }
+
   const federatedFollow = await xrpcRequest(
     '/xrpc/com.atproto.repo.createRecord',
     {
