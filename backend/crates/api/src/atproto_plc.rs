@@ -111,18 +111,24 @@ pub fn verify_operation(op: &Operation, trusted_key: &str) -> Result<(), PlcErro
     if !valid_operation(op) || !valid_key(trusted_key) {
         return Err(PlcError::Invalid);
     }
-    let sig = op.sig.as_ref().ok_or(PlcError::Signature)?;
+    let mut unsigned = op.clone();
+    unsigned.sig = None;
+    verify_encoded(&encode(&unsigned)?, op.sig.as_deref(), trusted_key)
+}
+
+fn verify_encoded(bytes: &[u8], sig: Option<&str>, trusted_key: &str) -> Result<(), PlcError> {
+    if !valid_key(trusted_key) {
+        return Err(PlcError::Invalid);
+    }
+    let sig = sig.ok_or(PlcError::Signature)?;
     let raw = URL_SAFE_NO_PAD
         .decode(sig)
         .map_err(|_| PlcError::Signature)?;
-    if URL_SAFE_NO_PAD.encode(&raw) != *sig {
+    if URL_SAFE_NO_PAD.encode(&raw) != sig {
         return Err(PlcError::Signature);
     }
     let (_, key) = multibase::decode(trusted_key.trim_start_matches("did:key:"))
         .map_err(|_| PlcError::Invalid)?;
-    let mut unsigned = op.clone();
-    unsigned.sig = None;
-    let bytes = encode(&unsigned)?;
     match &key[..2] {
         [0xe7, 0x01] => {
             let signature =
@@ -130,7 +136,7 @@ pub fn verify_operation(op: &Operation, trusted_key: &str) -> Result<(), PlcErro
             if signature.normalize_s().is_some() {
                 return Err(PlcError::Signature);
             }
-            verify_commit_signature(&key[2..], &bytes, &raw).map_err(|_| PlcError::Signature)
+            verify_commit_signature(&key[2..], bytes, &raw).map_err(|_| PlcError::Signature)
         }
         [0x80, 0x24] => {
             use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
@@ -139,7 +145,7 @@ pub fn verify_operation(op: &Operation, trusted_key: &str) -> Result<(), PlcErro
                 return Err(PlcError::Signature);
             }
             let key = VerifyingKey::from_sec1_bytes(&key[2..]).map_err(|_| PlcError::Invalid)?;
-            key.verify(&bytes, &signature)
+            key.verify(bytes, &signature)
                 .map_err(|_| PlcError::Signature)
         }
         _ => Err(PlcError::Invalid),
@@ -208,15 +214,122 @@ pub fn verify_chain(did: &str, operations: &[Operation]) -> Result<(), PlcError>
 pub struct AuditEntry {
     pub did: String,
     pub cid: String,
-    pub operation: Operation,
+    pub operation: serde_json::Value,
     pub created_at: String,
     pub nullified: bool,
 }
 
-fn signer_index(op: &Operation, keys: &[String]) -> Result<usize, PlcError> {
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyCreate {
+    #[serde(rename = "type")]
+    kind: String,
+    signing_key: String,
+    recovery_key: String,
+    handle: String,
+    service: String,
+    prev: Option<String>,
+    sig: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tombstone {
+    #[serde(rename = "type")]
+    kind: String,
+    prev: String,
+    sig: String,
+}
+
+fn encode_json(value: &serde_json::Value) -> Result<Vec<u8>, PlcError> {
+    let ipld = crate::atproto_data::json_to_ipld(value).map_err(|_| PlcError::Encoding)?;
+    serde_ipld_dagcbor::to_vec(&ipld).map_err(|_| PlcError::Encoding)
+}
+
+fn record_cid(value: &serde_json::Value) -> Result<String, PlcError> {
+    let bytes = encode_json(value)?;
+    if bytes.len() > 7500 || value["sig"].as_str().is_none() {
+        return Err(PlcError::Invalid);
+    }
+    let hash =
+        Multihash::<64>::wrap(0x12, &Sha256::digest(bytes)).map_err(|_| PlcError::Encoding)?;
+    Ok(Cid::new_v1(0x71, hash).to_string())
+}
+
+fn record_signer_index(op: &serde_json::Value, keys: &[String]) -> Result<usize, PlcError> {
+    let mut unsigned = op.clone();
+    let sig = unsigned
+        .as_object_mut()
+        .ok_or(PlcError::Invalid)?
+        .remove("sig")
+        .and_then(|v| v.as_str().map(str::to_owned));
+    let bytes = encode_json(&unsigned)?;
     keys.iter()
-        .position(|key| verify_operation(op, key).is_ok())
+        .position(|key| verify_encoded(&bytes, sig.as_deref(), key).is_ok())
         .ok_or(PlcError::Signature)
+}
+
+fn record_state(value: &serde_json::Value) -> Result<Operation, PlcError> {
+    match value["type"].as_str() {
+        Some("plc_operation") => {
+            let op: Operation =
+                serde_json::from_value(value.clone()).map_err(|_| PlcError::Invalid)?;
+            if !valid_operation(&op) {
+                return Err(PlcError::Invalid);
+            }
+            Ok(op)
+        }
+        Some("create") => {
+            let legacy: LegacyCreate =
+                serde_json::from_value(value.clone()).map_err(|_| PlcError::Invalid)?;
+            if legacy.kind != "create"
+                || legacy.prev.is_some()
+                || !valid_key(&legacy.signing_key)
+                || !valid_key(&legacy.recovery_key)
+                || legacy.handle.is_empty()
+                || !legacy.service.starts_with("https://") && !legacy.service.starts_with("http://")
+            {
+                return Err(PlcError::Invalid);
+            }
+            let mut keys = vec![legacy.recovery_key];
+            if keys[0] != legacy.signing_key {
+                keys.push(legacy.signing_key.clone());
+            }
+            Ok(Operation {
+                kind: "plc_operation".into(),
+                rotation_keys: keys,
+                verification_methods: [("atproto".into(), legacy.signing_key)].into(),
+                also_known_as: vec![format!("at://{}", legacy.handle)],
+                services: [(
+                    "atproto_pds".into(),
+                    Service {
+                        kind: "AtprotoPersonalDataServer".into(),
+                        endpoint: legacy.service,
+                    },
+                )]
+                .into(),
+                prev: None,
+                sig: Some(legacy.sig),
+            })
+        }
+        Some("plc_tombstone") => {
+            let tomb: Tombstone =
+                serde_json::from_value(value.clone()).map_err(|_| PlcError::Invalid)?;
+            if tomb.kind != "plc_tombstone" || tomb.prev.is_empty() {
+                return Err(PlcError::Invalid);
+            }
+            Ok(Operation {
+                kind: tomb.kind,
+                rotation_keys: vec![],
+                verification_methods: Default::default(),
+                also_known_as: vec![],
+                services: Default::default(),
+                prev: Some(tomb.prev),
+                sig: Some(tomb.sig),
+            })
+        }
+        _ => Err(PlcError::Invalid),
+    }
 }
 
 /// Reconstructs the active history from the directory's chronological audit log.
@@ -224,34 +337,47 @@ fn signer_index(op: &Operation, keys: &[String]) -> Result<usize, PlcError> {
 pub fn verify_audit(did: &str, entries: &[AuditEntry]) -> Result<Vec<Operation>, PlcError> {
     use chrono::{DateTime, Utc};
     let mut active: Vec<usize> = Vec::new();
+    let mut states: Vec<Operation> = Vec::new();
     let mut previous_time: Option<DateTime<Utc>> = None;
     for (index, entry) in entries.iter().enumerate() {
         let time = DateTime::parse_from_rfc3339(&entry.created_at)
             .map_err(|_| PlcError::Invalid)?
             .with_timezone(&Utc);
+        let state = record_state(&entry.operation)?;
         if entry.did != did
-            || operation_cid(&entry.operation)? != entry.cid
+            || record_cid(&entry.operation)? != entry.cid
             || previous_time.is_some_and(|previous| time < previous)
         {
             return Err(PlcError::Invalid);
         }
         previous_time = Some(time);
         if index == 0 {
-            verify_chain(did, std::slice::from_ref(&entry.operation))?;
+            if state.prev.is_some() || state.kind == "plc_tombstone" {
+                return Err(PlcError::Invalid);
+            }
+            let hash = Sha256::digest(encode_json(&entry.operation)?);
+            let encoded = multibase::encode(multibase::Base::Base32Lower, hash);
+            if did != format!("did:plc:{}", &encoded[1..25]) {
+                return Err(PlcError::Invalid);
+            }
+            record_signer_index(&entry.operation, &state.rotation_keys)?;
         } else {
-            let parent = entry.operation.prev.as_ref().ok_or(PlcError::Invalid)?;
+            if entry.operation["type"] == "create" {
+                return Err(PlcError::Invalid);
+            }
+            let parent = state.prev.as_ref().ok_or(PlcError::Invalid)?;
             let position = active
                 .iter()
                 .position(|i| entries[*i].cid == *parent)
                 .ok_or(PlcError::Invalid)?;
-            let keys = &entries[active[position]].operation.rotation_keys;
-            let signer = signer_index(&entry.operation, keys)?;
+            let keys = &states[active[position]].rotation_keys;
+            let signer = record_signer_index(&entry.operation, keys)?;
             if position + 1 < active.len() {
                 let displaced = &entries[active[position + 1]];
                 let displaced_time = DateTime::parse_from_rfc3339(&displaced.created_at)
                     .map_err(|_| PlcError::Invalid)?
                     .with_timezone(&Utc);
-                if signer >= signer_index(&displaced.operation, keys)?
+                if signer >= record_signer_index(&displaced.operation, keys)?
                     || time - displaced_time > chrono::Duration::hours(72)
                 {
                     return Err(PlcError::Invalid);
@@ -260,6 +386,7 @@ pub fn verify_audit(did: &str, entries: &[AuditEntry]) -> Result<Vec<Operation>,
             }
         }
         active.push(index);
+        states.push(state);
     }
     if active.is_empty()
         || entries
@@ -269,11 +396,7 @@ pub fn verify_audit(did: &str, entries: &[AuditEntry]) -> Result<Vec<Operation>,
     {
         return Err(PlcError::Invalid);
     }
-    let chain: Vec<_> = active
-        .iter()
-        .map(|i| entries[*i].operation.clone())
-        .collect();
-    verify_chain(did, &chain)?;
+    let chain: Vec<_> = active.iter().map(|i| states[*i].clone()).collect();
     Ok(chain)
 }
 
@@ -281,6 +404,54 @@ pub fn verify_audit(did: &str, entries: &[AuditEntry]) -> Result<Vec<Operation>,
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn audit_verifies_original_legacy_bytes_and_tombstone_recovery() {
+        use serde_json::json;
+        let high = SigningKey::from_slice(&[3; 32]).unwrap();
+        let low = SigningKey::from_slice(&[4; 32]).unwrap();
+        let key = |k: &SigningKey| format!("did:key:{}", repository_public_key_multibase(k));
+        let sign = |mut value: serde_json::Value, k: &SigningKey| {
+            let sig = URL_SAFE_NO_PAD.encode(sign_commit(k, &encode_json(&value).unwrap()));
+            value["sig"] = json!(sig);
+            value
+        };
+        let genesis = sign(
+            json!({
+                "type":"create", "signingKey":key(&low), "recoveryKey":key(&high),
+                "handle":"alice.example.com", "service":"https://pds.example.com", "prev":null
+            }),
+            &high,
+        );
+        let encoded = multibase::encode(
+            multibase::Base::Base32Lower,
+            Sha256::digest(encode_json(&genesis).unwrap()),
+        );
+        let did = format!("did:plc:{}", &encoded[1..25]);
+        let parent = record_cid(&genesis).unwrap();
+        let tomb = sign(json!({"type":"plc_tombstone", "prev":parent}), &low);
+        let recovery = sign(
+            json!({
+                "type":"plc_tombstone", "prev":parent
+            }),
+            &high,
+        );
+        let entry = |operation: serde_json::Value, date: &str, nullified| AuditEntry {
+            did: did.clone(),
+            cid: record_cid(&operation).unwrap(),
+            operation,
+            created_at: date.into(),
+            nullified,
+        };
+        let audit = vec![
+            entry(genesis, "2026-01-01T00:00:00Z", false),
+            entry(tomb, "2026-01-02T00:00:00Z", true),
+            entry(recovery, "2026-01-03T00:00:00Z", false),
+        ];
+        let chain = verify_audit(&did, &audit).unwrap();
+        assert_eq!(chain[0].rotation_keys, vec![key(&high), key(&low)]);
+        assert_eq!(chain[1].kind, "plc_tombstone");
+    }
 
     #[test]
     fn audit_accepts_authorized_recovery_and_rejects_invalid_history() {
@@ -316,7 +487,7 @@ mod tests {
         let entry = |operation: Operation, created_at: &str, nullified| AuditEntry {
             did: did.clone(),
             cid: operation_cid(&operation).unwrap(),
-            operation,
+            operation: serde_json::to_value(operation).unwrap(),
             created_at: created_at.into(),
             nullified,
         };

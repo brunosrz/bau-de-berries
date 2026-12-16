@@ -233,7 +233,7 @@ pub(super) async fn process(env: &worker::Env) -> worker::Result<()> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn current_chain(did: &str) -> Option<Vec<Operation>> {
+async fn current_chain(did: &str) -> Option<(Operation, String)> {
     if !did.starts_with("did:plc:") || crate::atproto_data::document_url(did).is_none() {
         return None;
     }
@@ -243,7 +243,18 @@ async fn current_chain(did: &str) -> Option<Vec<Operation>> {
     )
     .await?;
     let audit: Vec<plc::AuditEntry> = serde_json::from_slice(&bytes).ok()?;
-    plc::verify_audit(did, &audit).ok()
+    let chain = plc::verify_audit(did, &audit).ok()?;
+    let last = chain.last()?.clone();
+    if last.kind == "plc_tombstone" {
+        return None;
+    }
+    let cid = audit
+        .iter()
+        .rev()
+        .find(|entry| !entry.nullified)?
+        .cid
+        .clone();
+    Some((last, cid))
 }
 
 fn permitted_update(
@@ -381,11 +392,8 @@ pub(super) async fn identity_operation(
         }
         return reply(json!({}), 200);
     }
-    let Some(chain) = current_chain(&session.atproto_did).await else {
+    let Some((last, last_cid)) = current_chain(&session.atproto_did).await else {
         return reply(json!({"error":"DirectoryUnavailable"}), 502);
-    };
-    let Some(last) = chain.last() else {
-        return reply(json!({"error":"InvalidDirectory"}), 502);
     };
     let label = format!(
         "did:web:api.baudeberries.com:plc-rotation:{}",
@@ -404,8 +412,7 @@ pub(super) async fn identity_operation(
         };
         let mut op = last.clone();
         op.sig = None;
-        op.prev =
-            Some(plc::operation_cid(last).map_err(|e| worker::Error::RustError(e.to_string()))?);
+        op.prev = Some(last_cid.clone());
         for field in [
             "rotationKeys",
             "verificationMethods",
@@ -447,10 +454,12 @@ pub(super) async fn identity_operation(
     let Ok(op) = serde_json::from_value::<Operation>(value.clone()) else {
         return reply(json!({"error":"InvalidOperation"}), 400);
     };
-    let mut updated = chain.clone();
-    updated.push(op.clone());
     if !permitted_update(&op, &session.atproto_did, &session.handle, &repo, &rotation)
-        || plc::verify_chain(&session.atproto_did, &updated).is_err()
+        || op.prev.as_deref() != Some(last_cid.as_str())
+        || !last
+            .rotation_keys
+            .iter()
+            .any(|key| plc::verify_operation(&op, key).is_ok())
     {
         return reply(json!({"error":"InvalidOperation"}), 400);
     }
