@@ -105,6 +105,8 @@ const remoteFixture = spawnSync(
   ('did:plc:abcdefghijklmnopqrstuvwx','app.bsky.actor.profile','self','bafyprofile','{"$type":"app.bsky.actor.profile","displayName":"Remote Tester"}'),
   ('did:plc:abcdefghijklmnopqrstuvwx','app.bsky.feed.post','abc','bafypost','{"$type":"app.bsky.feed.post","text":"Remote post","createdAt":"2026-12-01T00:00:00.000Z"}'),
   ('did:plc:bcdefghijklmnopqrstuvwxy','app.bsky.actor.profile','self','bafyprofile2','{"$type":"app.bsky.actor.profile","displayName":"Remote Follower"}'),
+  ('did:plc:bcdefghijklmnopqrstuvwxy','app.bsky.feed.like','abc','bafylike','{"$type":"app.bsky.feed.like","subject":{"uri":"at://did:plc:abcdefghijklmnopqrstuvwx/app.bsky.feed.post/abc","cid":"bafypost"},"createdAt":"2026-12-01T00:00:00.000Z"}'),
+  ('did:plc:bcdefghijklmnopqrstuvwxy','app.bsky.feed.repost','abc','bafyrepost','{"$type":"app.bsky.feed.repost","subject":{"uri":"at://did:plc:abcdefghijklmnopqrstuvwx/app.bsky.feed.post/abc","cid":"bafypost"},"createdAt":"2026-12-01T00:00:00.000Z"}'),
   ('did:plc:bcdefghijklmnopqrstuvwxy','app.bsky.graph.follow','abc','bafyfollow','{"$type":"app.bsky.graph.follow","subject":"did:plc:abcdefghijklmnopqrstuvwx","createdAt":"2026-12-01T00:00:00.000Z"}');`,
   ],
   { stdio: 'ignore' },
@@ -329,6 +331,35 @@ async function main() {
     throw new Error(
       'Federated graph failed: ' +
         JSON.stringify([remoteFollowers.body, remoteFollows.body]),
+    );
+  }
+  const remoteLikes = await xrpcRequest(
+    '/xrpc/app.bsky.feed.getLikes?' + new URLSearchParams({ uri: remoteUri }),
+  );
+  const remoteReposts = await xrpcRequest(
+    '/xrpc/app.bsky.feed.getRepostedBy?' +
+      new URLSearchParams({ uri: remoteUri }),
+  );
+  const wrongCidLikes = await xrpcRequest(
+    '/xrpc/app.bsky.feed.getLikes?' +
+      new URLSearchParams({ uri: remoteUri, cid: 'different' }),
+  );
+  if (
+    remoteLikes.response.status !== 200 ||
+    remoteLikes.body.likes?.[0]?.actor?.did !==
+      'did:plc:bcdefghijklmnopqrstuvwxy' ||
+    remoteReposts.response.status !== 200 ||
+    remoteReposts.body.repostedBy?.[0]?.did !==
+      'did:plc:bcdefghijklmnopqrstuvwxy' ||
+    wrongCidLikes.body.likes?.length !== 0
+  ) {
+    throw new Error(
+      'Federated engagement failed: ' +
+        JSON.stringify([
+          remoteLikes.body,
+          remoteReposts.body,
+          wrongCidLikes.body,
+        ]),
     );
   }
   const remoteSearch = await xrpcRequest(
@@ -2863,6 +2894,53 @@ ${workerOutput}`,
       `Protocol post failed: ${protocolPost.response.status} ${JSON.stringify(protocolPost.body)} search ${JSON.stringify(protocolSearch)}\n${workerOutput.slice(-5000)}`,
     );
   }
+  const timelineRepost = await xrpcRequest(
+    '/xrpc/com.atproto.repo.createRecord',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.feed.repost',
+        record: {
+          $type: 'app.bsky.feed.repost',
+          subject: { uri: protocolPost.body.uri, cid: protocolPost.body.cid },
+          createdAt: new Date(Date.now() + 60000).toISOString(),
+        },
+      },
+    },
+  );
+  const repostTimeline = await xrpcRequest('/xrpc/app.bsky.feed.getTimeline', {
+    token: integrationToken,
+  });
+  if (
+    timelineRepost.response.status !== 200 ||
+    !repostTimeline.body.feed?.some(
+      (item) =>
+        item.post.uri === protocolPost.body.uri &&
+        item.reason?.$type === 'app.bsky.feed.defs#reasonRepost' &&
+        item.reason?.by?.did === repoDid,
+    )
+  ) {
+    throw new Error(
+      'Timeline repost reason failed: ' +
+        JSON.stringify([timelineRepost.body, repostTimeline.body]),
+    );
+  }
+  const removeTimelineRepost = await xrpcRequest(
+    '/xrpc/com.atproto.repo.deleteRecord',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.feed.repost',
+        rkey: timelineRepost.body.uri.split('/').at(-1),
+      },
+    },
+  );
+  if (removeTimelineRepost.response.status !== 200)
+    throw new Error('Repost removal failed');
   const protocolViews = await xrpcRequest(
     `/xrpc/app.bsky.feed.getPosts?${new URLSearchParams({ uris: protocolPost.body.uri })}`,
   );
