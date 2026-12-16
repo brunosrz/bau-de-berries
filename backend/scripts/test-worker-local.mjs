@@ -131,6 +131,8 @@ const worker = spawn(
     persistDirectory,
     '--local',
     '--var',
+    'OZONE_EXTERNAL_PUSH_ENABLED:true',
+    '--var',
     'SITE_ADMIN_EMAIL:admin@example.test',
     '--var',
     'CONTACT_HASH_SECRET:local-contact-test-secret-at-least-32-bytes',
@@ -5694,10 +5696,37 @@ ${workerOutput}`,
       acknowledged.response.status !== 200 || targetView.body.status !== 'closed')
     throw new Error('Ozone moderation events failed: ' + JSON.stringify([emitted.body, duplicateEvent.body, eventView.body, bulkEvents.body, acknowledged.body, targetView.body]));
   const inboxCall = (method, token = integrationToken) => xrpcRequest('/xrpc/tools.ozone.inbox.' + method, { token });
+  const inboxLabel = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
+    method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subject: ozoneSubject,
+      event: { $type: 'tools.ozone.moderation.defs#modEventLabel', createLabelVals: ['inbox-test'], negateLabelVals: [] } },
+  });
+  const inboxSubjects = await inboxCall('listActionedSubjects?limit=1');
+  const inboxSubject = await inboxCall('getActionedSubject?' + new URLSearchParams({ subject: repoDid }));
+  const inboxStanding = await inboxCall('getAccountStatus');
+  const inboxSubjectNotOwned = await inboxCall('getActionedSubject?' + new URLSearchParams({ subject: repoDid }), memberCredentialSession.body.accessJwt);
+  if (inboxLabel.response.status !== 200 || inboxSubjects.body.subjects?.[0]?.subject?.did !== repoDid ||
+      inboxSubject.body.actions?.[0]?.type !== 'labelApplied' || inboxStanding.body.standing !== 'good' ||
+      inboxSubjectNotOwned.body.error !== 'NotFound')
+    throw new Error('Ozone inbox subjects failed: ' + JSON.stringify([inboxLabel.body, inboxSubjects.body, inboxSubject.body, inboxStanding.body, inboxSubjectNotOwned.body]));
+  const inboxReport = await inboxCall('getReport?' + new URLSearchParams({ id: String(targetReport.body.id) }));
+  const inboxReports = await inboxCall('listReports?filter=resolved&limit=1');
+  const inboxOtherReport = await inboxCall('getReport?' + new URLSearchParams({ id: String(targetReport.body.id) }), memberCredentialSession.body.accessJwt);
+  if (inboxReport.body.report?.id !== targetReport.body.id || inboxReport.body.report?.status !== 'resolved' ||
+      inboxReports.body.reports?.length !== 1 || inboxOtherReport.body.error !== 'NotFound')
+    throw new Error('Ozone inbox reports failed: ' + JSON.stringify([inboxReport.body, inboxReports.body, inboxOtherReport.body]));
   const inboxUnread = await inboxCall('getUnreadCount');
   const inboxList = await inboxCall('listNotifications?section=reports');
   const inboxPreviewDenied = await inboxCall('getUnreadCount?' + new URLSearchParams({ did: adminProtocolSession.body.did }), memberCredentialSession.body.accessJwt);
   const inboxPreview = await inboxCall('getUnreadCount?' + new URLSearchParams({ did: repoDid }), adminToken);
+  const pushClaim = await xrpcRequest('/xrpc/tools.ozone.inbox.claimPushNotifications', { method: 'POST', token: adminToken, payload: { limit: 100 } });
+  const pushItem = pushClaim.body.notifications?.find((n) => n.recipientDid === repoDid);
+  const pushDenied = await xrpcRequest('/xrpc/tools.ozone.inbox.claimPushNotifications', { method: 'POST', token: memberCredentialSession.body.accessJwt, payload: {} });
+  const badAck = await xrpcRequest('/xrpc/tools.ozone.inbox.ackPushNotifications', { method: 'POST', token: adminToken, payload: { items: [{ id: pushItem?.id, leaseToken: 'wrong' }] } });
+  const goodAck = await xrpcRequest('/xrpc/tools.ozone.inbox.ackPushNotifications', { method: 'POST', token: adminToken, payload: { items: [{ id: pushItem?.id, leaseToken: pushItem?.leaseToken }] } });
+  const pushPref = await xrpcRequest('/xrpc/tools.ozone.inbox.getPushPreference?' + new URLSearchParams({ recipientDid: repoDid, category: 'reports' }), { token: adminToken });
+  if (!pushItem || pushDenied.response.status !== 403 || badAck.body.acknowledged?.length !== 0 ||
+      goodAck.body.acknowledged?.[0] !== pushItem.id || pushPref.body.enabled !== true)
+    throw new Error('Ozone inbox push failed: ' + JSON.stringify([pushClaim.body, pushDenied.body, badAck.body, goodAck.body, pushPref.body]));
   const inboxPrefs = await xrpcRequest('/xrpc/tools.ozone.inbox.putNotificationPreferences', { method: 'POST', token: integrationToken, payload: { reports: false } });
   const inboxPrefsPartial = await xrpcRequest('/xrpc/tools.ozone.inbox.putNotificationPreferences', { method: 'POST', token: integrationToken, payload: { labels: false } });
   const inboxSeen = await xrpcRequest('/xrpc/tools.ozone.inbox.updateSeen', { method: 'POST', token: integrationToken, payload: { sections: ['reports'] } });
