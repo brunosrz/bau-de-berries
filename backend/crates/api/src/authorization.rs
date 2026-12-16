@@ -117,6 +117,7 @@ pub enum Action {
     DeletePost,
     CreateComment,
     CreateReport,
+    ManageReports,
     UploadMedia,
     UpdateOwnAccount,
     ReadAccounts,
@@ -243,6 +244,9 @@ pub fn authorize(
             Decision::allow(DecisionReason::AllowedByPermission)
         }
         Action::CreateReport if has(Permission::SocialReportCreate) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ManageReports if has(Permission::SocialReportManage) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
         Action::UploadMedia if has(Permission::SocialMediaUpload) => {

@@ -34,6 +34,8 @@ const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
 #[path = "atproto_appview.rs"]
 mod atproto_appview;
+#[path = "atproto_moderation.rs"]
+mod atproto_moderation;
 #[path = "atproto_oauth_worker.rs"]
 mod atproto_oauth_worker;
 #[path = "atproto_records_worker.rs"]
@@ -908,6 +910,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return atproto_appview::handle(request, &env, method).await;
     }
+    if path == "/xrpc/com.atproto.moderation.createReport" {
+        return atproto_moderation::create(request, &env).await;
+    }
     if path == "/xrpc/com.atproto.sync.getRepo" {
         return atproto_records_worker::get_repo(request, &env).await;
     }
@@ -1070,6 +1075,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some((post_id, action)) = parse_social_social_post_path(&path) {
         return handle_social_post_interaction(request, &env, &post_id, action).await;
+    }
+    if path == "/site/admin/moderation/reports"
+        || path.starts_with("/site/admin/moderation/reports/")
+    {
+        return atproto_moderation::review(request, &env, &path).await;
     }
     if path == "/site/admin/accounts" || path.starts_with("/site/admin/accounts/") {
         return handle_site_admin_accounts(request, &env, &path).await;
@@ -7932,7 +7942,7 @@ async fn handle_create_report(mut request: Request, env: &Env, post_id: &str) ->
     let account = worker::D1Type::Text(&user.account.id);
     let reason = worker::D1Type::Text(input.reason.trim());
     if database
-        .prepare("INSERT INTO forum_reports (id, post_id, reporter_account_id, reason) VALUES (?1, ?2, ?3, ?4)")
+        .prepare("INSERT INTO forum_reports (id, post_id, reporter_account_id, reason, subject_json) SELECT ?1, p.id, ?3, ?4, CASE WHEN r.cid IS NOT NULL THEN json_object('uri', 'at://' || a.atproto_did || '/app.bsky.feed.post/' || n.rkey, 'cid', r.cid) ELSE json_object('$type', 'com.atproto.admin.defs#repoRef', 'did', a.atproto_did) END FROM forum_posts p JOIN forum_accounts a ON a.id = p.author_account_id LEFT JOIN atproto_native_posts n ON n.post_id = p.id LEFT JOIN atproto_repo_records r ON r.account_id = n.account_id AND r.collection = 'app.bsky.feed.post' AND r.rkey = n.rkey WHERE p.id = ?2")
         .bind_refs([&report, &post, &account, &reason])?
         .run()
         .await
