@@ -1184,6 +1184,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some(
         method @ ("getHead"
+        | "listHosts"
+        | "getHostStatus"
         | "getBlocks"
         | "getLatestCommit"
         | "getRepoStatus"
