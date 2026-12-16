@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, ECDH, verify } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -866,6 +866,65 @@ async function main() {
   );
   const repoDid = appPasswordSession.body.did;
   const repoToken = appPasswordSession.body.accessJwt;
+  const serviceAuth = await xrpcRequest(
+    `/xrpc/com.atproto.server.getServiceAuth?${new URLSearchParams({ aud: 'did:web:service.example#appview', lxm: 'app.bsky.feed.getTimeline' })}`,
+    { token: repoToken },
+  );
+  const serviceToken = serviceAuth.body.token?.split('.');
+  if (serviceAuth.response.status !== 200 || serviceToken?.length !== 3) {
+    throw new Error('Service authentication token was not issued');
+  }
+  const [serviceHeader, servicePayload, serviceSignature] = serviceToken;
+  const serviceClaims = JSON.parse(
+    Buffer.from(servicePayload, 'base64url').toString(),
+  );
+  let keyNumber = 0n;
+  for (const character of aliceDidDocument.verificationMethod[0].publicKeyMultibase.slice(
+    1,
+  )) {
+    const digit =
+      '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'.indexOf(
+        character,
+      );
+    if (digit < 0) throw new Error('Invalid multibase key');
+    keyNumber = keyNumber * 58n + BigInt(digit);
+  }
+  const multikey = Buffer.from(keyNumber.toString(16).padStart(2, '0'), 'hex');
+  const uncompressed = ECDH.convertKey(
+    multikey.subarray(2),
+    'secp256k1',
+    undefined,
+    undefined,
+    'uncompressed',
+  );
+  const publicKey = createPublicKey({
+    key: {
+      kty: 'EC',
+      crv: 'secp256k1',
+      x: uncompressed.subarray(1, 33).toString('base64url'),
+      y: uncompressed.subarray(33).toString('base64url'),
+    },
+    format: 'jwk',
+  });
+  if (
+    serviceClaims.iss !== repoDid ||
+    serviceClaims.aud !== 'did:web:service.example#appview' ||
+    serviceClaims.lxm !== 'app.bsky.feed.getTimeline' ||
+    !serviceClaims.jti ||
+    !verify(
+      'sha256',
+      Buffer.from(`${serviceHeader}.${servicePayload}`),
+      { key: publicKey, dsaEncoding: 'ieee-p1363' },
+      Buffer.from(serviceSignature, 'base64url'),
+    )
+  )
+    throw new Error('Service token signature or claims invalid');
+  const invalidServiceAuth = await xrpcRequest(
+    `/xrpc/com.atproto.server.getServiceAuth?${new URLSearchParams({ aud: 'https://evil.example' })}`,
+    { token: repoToken },
+  );
+  if (invalidServiceAuth.response.status !== 400)
+    throw new Error('Invalid service audience accepted');
   const recordInput = {
     repo: repoDid,
     collection: 'com.example.test',
@@ -1659,6 +1718,68 @@ async function main() {
       'AppView did not return shared posts or enforce timeline authentication',
     );
   }
+  const rootRef = { uri: protocolPost.body.uri, cid: protocolPost.body.cid };
+  const protocolReply = await xrpcRequest(
+    '/xrpc/com.atproto.repo.createRecord',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Resposta pelo protocolo',
+          createdAt: new Date().toISOString(),
+          reply: { root: rootRef, parent: rootRef },
+        },
+      },
+    },
+  );
+  const nativeReplies = await (
+    await fetch(
+      `${baseUrl}/social/posts/${protocolSearch.nodes[0].id}/comments`,
+    )
+  ).json();
+  if (
+    protocolReply.response.status !== 200 ||
+    !nativeReplies.some(
+      (reply) => reply.bodyMarkdown === 'Resposta pelo protocolo',
+    )
+  ) {
+    throw new Error(
+      `Protocol reply was not projected to comments: ${JSON.stringify(protocolReply.body)} ${JSON.stringify(nativeReplies)}`,
+    );
+  }
+  const thread = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getPostThread?${new URLSearchParams({ uri: protocolPost.body.uri })}`,
+  );
+  const replyThread = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getPostThread?${new URLSearchParams({ uri: protocolReply.body.uri })}`,
+  );
+  const replyViews = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getPosts?${new URLSearchParams({ uris: protocolReply.body.uri })}`,
+  );
+  if (
+    thread.body.thread?.replies?.[0]?.post?.uri !== protocolReply.body.uri ||
+    replyThread.body.thread?.parent?.post?.uri !== protocolPost.body.uri ||
+    replyViews.body.posts?.[0]?.uri !== protocolReply.body.uri
+  ) {
+    throw new Error(
+      'AppView thread did not preserve reply and parent references',
+    );
+  }
+  const deleteReply = await xrpcRequest('/xrpc/com.atproto.repo.deleteRecord', {
+    method: 'POST',
+    token: integrationToken,
+    payload: {
+      repo: repoDid,
+      collection: 'app.bsky.feed.post',
+      rkey: protocolReply.body.uri?.split('/').at(-1),
+    },
+  });
+  if (deleteReply.response.status !== 200)
+    throw new Error('Protocol reply deletion failed');
   const protocolDelete = await xrpcRequest(
     '/xrpc/com.atproto.repo.deleteRecord',
     {

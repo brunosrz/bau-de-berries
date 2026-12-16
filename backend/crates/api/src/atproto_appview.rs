@@ -21,6 +21,7 @@ struct Post {
     replies: i64,
     reposts: i64,
     quotes: i64,
+    parent_id: Option<String>,
 }
 
 fn error(name: &str, status: u16) -> Result<Response> {
@@ -39,6 +40,103 @@ fn view(post: &Post) -> Result<Value> {
         "indexedAt":post.indexed_at, "likeCount":post.likes, "replyCount":post.replies,
         "repostCount":post.reposts, "quoteCount":post.quotes}),
     )
+}
+
+fn thread_node(
+    id: &str,
+    posts: &BTreeMap<String, Post>,
+    depth: usize,
+    visited: &mut usize,
+) -> Result<Value> {
+    *visited += 1;
+    let post = posts
+        .get(id)
+        .ok_or_else(|| worker::Error::RustError("Missing thread node".into()))?;
+    let mut node = json!({"$type":"app.bsky.feed.defs#threadViewPost", "post":view(post)?});
+    if depth > 0 && *visited < 1000 {
+        let mut replies = Vec::new();
+        let mut children: Vec<_> = posts
+            .values()
+            .filter(|p| p.parent_id.as_deref() == Some(id))
+            .collect();
+        children.sort_by(|a, b| a.indexed_at.cmp(&b.indexed_at).then(a.id.cmp(&b.id)));
+        for child in children {
+            if *visited >= 1000 {
+                break;
+            }
+            replies.push(thread_node(&child.id, posts, depth - 1, visited)?);
+        }
+        node["replies"] = json!(replies);
+    }
+    Ok(node)
+}
+
+async fn thread(
+    env: &Env,
+    uri: &str,
+    viewer: &str,
+    depth: usize,
+    parent_height: usize,
+) -> Result<Option<Value>> {
+    // A single projection keeps root and reply CIDs tied to the signed records.
+    let sql = "WITH entries AS (
+      SELECT p.id, p.id AS root_id, NULL AS parent_id, l.account_id, l.rkey, p.published_at AS created_at
+      FROM atproto_native_posts l JOIN forum_posts p ON p.id = l.post_id WHERE p.status = 'published'
+      UNION ALL
+      SELECT c.id, c.post_id, COALESCE(c.parent_comment_id, c.post_id), l.account_id, l.rkey, c.created_at
+      FROM atproto_native_comments l JOIN forum_comments c ON c.id = l.comment_id JOIN forum_posts p ON p.id = c.post_id
+      WHERE c.status = 'published' AND p.status = 'published'
+    ), resolved AS (
+      SELECT e.*, 'at://' || a.atproto_did || '/app.bsky.feed.post/' || e.rkey AS uri
+      FROM entries e JOIN forum_accounts a ON a.id = e.account_id WHERE a.status = 'active'
+    ) SELECT e.uri, r.cid, r.value_json, a.atproto_did AS did, a.handle, a.display_name, a.avatar_url AS avatar,
+      strftime('%Y-%m-%dT%H:%M:%fZ', e.created_at) AS indexed_at, e.id, e.parent_id,
+      (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id = e.id) AS likes,
+      (SELECT COUNT(*) FROM entries x WHERE x.parent_id = e.id) AS replies,
+      (SELECT COUNT(*) FROM forum_reposts x WHERE x.post_id = e.id) AS reposts,
+      (SELECT COUNT(*) FROM forum_posts x WHERE x.quote_post_id = e.id AND x.status = 'published') AS quotes
+      FROM resolved e JOIN forum_accounts a ON a.id = e.account_id
+      JOIN atproto_repo_records r ON r.account_id = e.account_id AND r.rkey = e.rkey AND r.collection = 'app.bsky.feed.post'
+      WHERE e.root_id = (SELECT root_id FROM resolved WHERE uri = ?1)
+      AND (?2 = '' OR NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)))
+      ORDER BY e.created_at, e.id LIMIT 1001";
+    let rows = env
+        .d1("DB")?
+        .prepare(sql)
+        .bind_refs([&D1Type::Text(uri), &D1Type::Text(viewer)])?
+        .all()
+        .await?
+        .results::<Post>()?;
+    let Some(target) = rows.iter().find(|p| p.uri == uri).map(|p| p.id.clone()) else {
+        return Ok(None);
+    };
+    let posts: BTreeMap<_, _> = rows.into_iter().map(|p| (p.id.clone(), p)).collect();
+    let mut node = thread_node(&target, &posts, depth, &mut 0)?;
+    let mut chain = Vec::new();
+    let mut parent = posts.get(&target).and_then(|p| p.parent_id.clone());
+    while let Some(id) = parent {
+        if chain.len() >= parent_height || chain.iter().any(|p: &String| p == &id) {
+            break;
+        }
+        let Some(post) = posts.get(&id) else {
+            break;
+        };
+        parent = post.parent_id.clone();
+        chain.push(id);
+    }
+    let mut parent_node = None;
+    for id in chain.iter().rev() {
+        let mut next =
+            json!({"$type":"app.bsky.feed.defs#threadViewPost", "post":view(&posts[id])?});
+        if let Some(parent) = parent_node {
+            next["parent"] = parent;
+        }
+        parent_node = Some(next);
+    }
+    if let Some(parent) = parent_node {
+        node["parent"] = parent;
+    }
+    Ok(Some(node))
 }
 
 pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
@@ -66,6 +164,37 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     if method == "getTimeline" && viewer.is_none() {
         return error("AuthenticationRequired", 401);
     }
+    if method == "getPostThread" {
+        let Some(uri) = params.get("uri") else {
+            return error("InvalidRequest", 400);
+        };
+        let depth = params
+            .get("depth")
+            .map_or(Some(6), |n| n.parse::<usize>().ok())
+            .filter(|n| *n <= 1000);
+        let height = params
+            .get("parentHeight")
+            .map_or(Some(80), |n| n.parse::<usize>().ok())
+            .filter(|n| *n <= 1000);
+        let (Some(depth), Some(height)) = (depth, height) else {
+            return error("InvalidRequest", 400);
+        };
+        let Some(node) = thread(
+            env,
+            uri,
+            viewer.as_deref().unwrap_or(""),
+            depth.min(32),
+            height.min(80),
+        )
+        .await?
+        else {
+            return error("NotFound", 400);
+        };
+        return super::api_cors_response(
+            Response::from_json(&json!({"thread":node}))?,
+            origin.as_deref(),
+        );
+    }
     let limit = params
         .get("limit")
         .map_or(Some(50), |n| n.parse::<u32>().ok())
@@ -80,6 +209,18 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         .collect();
     if method == "getPosts" && (uris.is_empty() || uris.len() > 25) {
         return error("InvalidRequest", 400);
+    }
+    if method == "getPosts" {
+        let mut posts = Vec::new();
+        for uri in &uris {
+            if let Some(node) = thread(env, uri, viewer.as_deref().unwrap_or(""), 0, 0).await? {
+                posts.push(node["post"].clone());
+            }
+        }
+        return super::api_cors_response(
+            Response::from_json(&json!({"posts":posts}))?,
+            origin.as_deref(),
+        );
     }
     if method == "getAuthorFeed" && !params.contains_key("actor") {
         return error("InvalidRequest", 400);

@@ -14,6 +14,8 @@ atrium-api.workspace = true
 cid.workspace = true
 ipld-core.workspace = true
 k256.workspace = true
+p256 = { version = "0.13.2", default-features = false, features = ["ecdsa", "sha256"] }
+url = "2.5.7"
 multibase.workspace = true
 serde.workspace = true
 serde_json.workspace = true
