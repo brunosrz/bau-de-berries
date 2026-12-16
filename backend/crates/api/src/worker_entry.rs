@@ -104,6 +104,8 @@ mod ozone_events;
 mod ozone_queues;
 #[path = "ozone_reports.rs"]
 mod ozone_reports;
+#[path = "ozone_scheduled.rs"]
+mod ozone_scheduled;
 #[path = "store.rs"]
 mod store;
 
@@ -895,6 +897,9 @@ pub async fn scheduled(
     env: Env,
     _context: worker::ScheduleContext,
 ) {
+    if let Err(error) = ozone_scheduled::maintain(&env).await {
+        worker::console_error!("Scheduled moderation failed: {}", error);
+    }
     if let Err(error) = ozone_events::maintain(&env).await {
         worker::console_error!("Moderation maintenance failed: {}", error);
     }
@@ -1377,6 +1382,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     ) = path.strip_prefix("/xrpc/tools.ozone.queue.")
     {
         return ozone_queues::handle(request, &env, method).await;
+    }
+    if let Some(method @ ("scheduleAction" | "cancelScheduledActions" | "listScheduledActions")) =
+        path.strip_prefix("/xrpc/tools.ozone.moderation.")
+    {
+        return ozone_scheduled::handle(request, &env, method).await;
     }
     if let Some(method @ ("emitEvent" | "emitEvents" | "getEvent" | "queryEvents")) =
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
