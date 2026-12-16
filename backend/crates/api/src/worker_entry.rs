@@ -38,6 +38,8 @@ mod atproto_appview;
 mod atproto_blobs;
 #[path = "atproto_chat.rs"]
 mod atproto_chat;
+#[path = "atproto_email.rs"]
+mod atproto_email;
 #[path = "atproto_federation.rs"]
 pub(crate) mod atproto_federation;
 #[path = "atproto_feeds.rs"]
@@ -1156,6 +1158,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.server.checkAccountStatus" {
         return atproto_records_worker::account_status(request, &env).await;
+    }
+    if let Some(
+        method @ ("requestEmailConfirmation"
+        | "confirmEmail"
+        | "requestEmailUpdate"
+        | "updateEmail"),
+    ) = path.strip_prefix("/xrpc/com.atproto.server.")
+    {
+        return atproto_email::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.server.requestPasswordReset"
         || path == "/xrpc/com.atproto.server.resetPassword"

@@ -2102,6 +2102,84 @@ async function main() {
     },
   );
   const integrationToken = integrationSession.body.accessJwt;
+  const emailSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'recovery@example.com',
+        password: 'Nova senha de teste 456',
+      },
+    },
+  );
+  const emailAccess = emailSession.body.accessJwt;
+  const noEmailAccess = await xrpcRequest(
+    '/xrpc/com.atproto.server.requestEmailUpdate',
+    {
+      method: 'POST',
+    },
+  );
+  const emailUpdate = await xrpcRequest(
+    '/xrpc/com.atproto.server.requestEmailUpdate',
+    {
+      method: 'POST',
+      token: emailAccess,
+    },
+  );
+  const wrongEmailUpdate = await xrpcRequest(
+    '/xrpc/com.atproto.server.updateEmail',
+    {
+      method: 'POST',
+      token: emailAccess,
+      payload: { email: 'new-recovery@example.com', token: 'x'.repeat(64) },
+    },
+  );
+  const stagedEmail = await xrpcRequest(
+    '/xrpc/com.atproto.server.updateEmail',
+    {
+      method: 'POST',
+      token: emailAccess,
+      payload: {
+        email: 'new-recovery@example.com',
+        token: emailUpdate.body.localToken,
+      },
+    },
+  );
+  const confirmedEmail = await xrpcRequest(
+    '/xrpc/com.atproto.server.confirmEmail',
+    {
+      method: 'POST',
+      token: emailAccess,
+      payload: {
+        email: 'new-recovery@example.com',
+        token: stagedEmail.body.localToken,
+      },
+    },
+  );
+  const newEmailLogin = await jsonRequest('/auth/email/login', {
+    email: 'new-recovery@example.com',
+    password: 'Nova senha de teste 456',
+  });
+  if (
+    noEmailAccess.response.status !== 401 ||
+    emailUpdate.response.status !== 200 ||
+    wrongEmailUpdate.response.status !== 400 ||
+    stagedEmail.response.status !== 200 ||
+    confirmedEmail.response.status !== 200 ||
+    newEmailLogin.response.status !== 200
+  ) {
+    throw new Error(
+      'Shared email update failed: ' +
+        JSON.stringify([
+          noEmailAccess.response.status,
+          emailUpdate.response.status,
+          wrongEmailUpdate.response.status,
+          stagedEmail.response.status,
+          confirmedEmail.response.status,
+          newEmailLogin.response.status,
+        ]),
+    );
+  }
   const videoAuth = await xrpcRequest(
     `/xrpc/com.atproto.server.getServiceAuth?${new URLSearchParams({
       aud: 'did:web:api.baudeberries.com#video',
