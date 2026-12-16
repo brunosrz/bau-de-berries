@@ -7,7 +7,7 @@ fn error(name: &str, status: u16) -> Result<Response> {
     Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
 }
 
-fn valid_subject(subject: &Value) -> bool {
+pub(super) fn valid_subject(subject: &Value) -> bool {
     if let Some(did) = subject["did"].as_str() {
         return did.starts_with("did:")
             && did.len() <= 2048
