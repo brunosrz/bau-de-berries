@@ -94,6 +94,10 @@ mod atproto_records_worker;
 mod atproto_reserved_handles;
 #[path = "atproto_signup.rs"]
 mod atproto_signup;
+#[path = "atproto_space_records.rs"]
+mod atproto_space_records;
+#[path = "atproto_spaces.rs"]
+mod atproto_spaces;
 #[path = "atproto_subject_status.rs"]
 mod atproto_subject_status;
 #[path = "atproto_suggestions.rs"]
@@ -1520,6 +1524,23 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_events::handle(request, &env, method).await;
+    }
+    if let Some(
+        method @ ("createRecord" | "putRecord" | "deleteRecord" | "getRecord" | "listRecords"),
+    ) = path.strip_prefix("/xrpc/com.atproto.space.")
+    {
+        return atproto_space_records::handle(request, &env, method).await;
+    }
+    if let Some(
+        method @ ("createSpace" | "getSpace" | "updateSpace" | "deleteSpace" | "listSpaces"),
+    ) = path.strip_prefix("/xrpc/com.atproto.space.")
+    {
+        return atproto_spaces::handle(request, &env, method).await;
+    }
+    if let Some(method @ ("putMembers" | "removeMembers" | "listMembers")) =
+        path.strip_prefix("/xrpc/com.atproto.memberspace.")
+    {
+        return atproto_spaces::handle(request, &env, method).await;
     }
     if let Some(method @ ("addReservedHandle" | "checkSignupQueue")) =
         path.strip_prefix("/xrpc/com.atproto.temp.")

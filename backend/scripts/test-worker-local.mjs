@@ -5753,6 +5753,38 @@ ${workerOutput}`,
   const activityNext = await xrpcRequest('/xrpc/tools.ozone.report.queryActivities?' + activityQuery, { token: adminToken });
   if (!activityNext.body.activities?.length || activityNext.body.activities[0].id === activityPage.body.activities[0].id)
     throw new Error('Activity query pagination failed: ' + JSON.stringify(activityNext.body));
+  const spaceCall = (method, payload, token = adminToken) =>
+    xrpcRequest('/xrpc/com.atproto.space.' + method, { method: 'POST', token, payload });
+  const spaceCreated = await spaceCall('createSpace', { spaceType: 'com.example.group', skey: 'test',
+    policy: { $type: 'com.atproto.memberspace.policy' } });
+  const spaceUri = spaceCreated.body.space;
+  const spaceRead = await xrpcRequest('/xrpc/com.atproto.space.getSpace?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
+  const unauthorizedSpace = await xrpcRequest('/xrpc/com.atproto.space.getSpace?' + new URLSearchParams({ space: spaceUri }), { token: memberCredentialSession.body.accessJwt });
+  const memberAdded = await xrpcRequest('/xrpc/com.atproto.memberspace.putMembers', { method: 'POST', token: adminToken,
+    payload: { space: spaceUri, members: [{ did: memberCredentialSession.body.did, read: true, write: true }] } });
+  const members = await xrpcRequest('/xrpc/com.atproto.memberspace.listMembers?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
+  const memberSpaces = await xrpcRequest('/xrpc/com.atproto.space.listSpaces', { token: memberCredentialSession.body.accessJwt });
+  const spaceRecordInput = { space: spaceUri, repo: memberCredentialSession.body.did,
+    collection: 'com.example.note', rkey: 'first', record: { $type: 'com.example.note', text: 'private' } };
+  const recordCreated = await spaceCall('createRecord', spaceRecordInput, memberCredentialSession.body.accessJwt);
+  const duplicateSpaceRecord = await spaceCall('createRecord', spaceRecordInput, memberCredentialSession.body.accessJwt);
+  const spaceRecordQuery = new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo, collection: spaceRecordInput.collection, rkey: spaceRecordInput.rkey });
+  const recordRead = await xrpcRequest('/xrpc/com.atproto.space.getRecord?' + spaceRecordQuery, { token: memberCredentialSession.body.accessJwt });
+  const recordUpdated = await spaceCall('putRecord', { ...spaceRecordInput, record: { ...spaceRecordInput.record, text: 'updated' } }, memberCredentialSession.body.accessJwt);
+  const recordList = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
+  const recordDeleted = await spaceCall('deleteRecord', spaceRecordInput, memberCredentialSession.body.accessJwt);
+  if (!recordCreated.body.cid || duplicateSpaceRecord.body.error !== 'RecordAlreadyExists' ||
+      recordRead.body.value?.text !== 'private' || recordUpdated.body.cid === recordCreated.body.cid ||
+      recordList.body.records?.length !== 1 || recordDeleted.response.status !== 200)
+    throw new Error('Space records failed: ' + JSON.stringify([recordCreated.body, duplicateSpaceRecord.body, recordRead.body, recordUpdated.body, recordList.body, recordDeleted.body]));
+  const switched = await spaceCall('updateSpace', { space: spaceUri, policy: { $type: 'com.atproto.personalspace.policy' } });
+  const mismatch = await xrpcRequest('/xrpc/com.atproto.memberspace.listMembers?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
+  const spaceDeleted = await spaceCall('deleteSpace', { space: spaceUri });
+  if (!spaceUri?.startsWith('at:space/') || spaceRead.body.policy?.$type !== 'com.atproto.memberspace.policy' ||
+      unauthorizedSpace.response.status !== 403 || memberAdded.response.status !== 200 || members.body.members?.length !== 1 ||
+      !memberSpaces.body.spaces?.some(s => s.space === spaceUri) || switched.response.status !== 200 ||
+      mismatch.body.error !== 'PolicyMismatch' || spaceDeleted.response.status !== 200)
+    throw new Error('Space policy management failed: ' + JSON.stringify([spaceCreated.body, spaceRead.body, members.body, memberSpaces.body, mismatch.body, spaceDeleted.body]));
   const liveStats = await xrpcRequest('/xrpc/tools.ozone.report.getLiveStats', { token: adminToken });
   const privateStats = await xrpcRequest('/xrpc/tools.ozone.report.getLiveStats?' +
     new URLSearchParams({ moderatorDid: adminProtocolSession.body.did }), { token: memberCredentialSession.body.accessJwt });
