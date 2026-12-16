@@ -2,6 +2,118 @@
 use ipld_core::ipld::Ipld;
 use std::io::Cursor;
 
+#[cfg(any(target_arch = "wasm32", test))]
+fn crawl_hostname(value: &str) -> Option<String> {
+    if value.len() > 253
+        || value != value.to_ascii_lowercase()
+        || !value
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'-')
+    {
+        return None;
+    }
+    let url = crate::atproto_oauth::public_https_url(&format!("https://{value}"))?;
+    (url.host_str() == Some(value)).then(|| value.to_owned())
+}
+
+/// Accept crawl hints without trusting their contents as repository data.
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn request_crawl(
+    request: worker::Request,
+    env: &worker::Env,
+) -> worker::Result<worker::Response> {
+    use serde_json::json;
+    use worker::{D1Type, Method, Response};
+    let fail = |name: &str, status| {
+        Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
+    };
+    if request.method() != Method::Post {
+        return fail("MethodNotAllowed", 405);
+    }
+    if !super::worker_entry::rate_limit_allowed(&request, env).await {
+        return fail("RateLimitExceeded", 429);
+    }
+    if request
+        .headers()
+        .get("content-length")?
+        .and_then(|v| v.parse::<usize>().ok())
+        .is_some_and(|n| n > 4096)
+    {
+        return fail("InvalidRequest", 400);
+    }
+    let mut request = request;
+    let bytes = request.bytes().await?;
+    if bytes.len() > 4096 {
+        return fail("InvalidRequest", 400);
+    }
+    let input: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let Some(host) = input["hostname"].as_str().and_then(crawl_hostname) else {
+        return fail("InvalidRequest", 400);
+    };
+    let db = env.d1("DB")?;
+    let result = db.prepare("INSERT INTO atproto_crawl_hosts(hostname) SELECT ?1 WHERE (SELECT COUNT(*) FROM atproto_crawl_hosts)<1000 OR EXISTS(SELECT 1 FROM atproto_crawl_hosts WHERE hostname=?1) ON CONFLICT(hostname) DO UPDATE SET next_attempt_at=MIN(next_attempt_at,unixepoch())")
+        .bind_refs([&D1Type::Text(&host)])?.run().await?;
+    if result.meta()?.and_then(|m| m.changes) != Some(1) {
+        return fail("RelayCapacityExceeded", 503);
+    }
+    Response::empty()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn crawl_next(env: &worker::Env) -> worker::Result<()> {
+    use serde_json::Value;
+    use worker::D1Type;
+    let db = env.d1("DB")?;
+    let row = db.prepare("UPDATE atproto_crawl_hosts SET lease_until=unixepoch()+300 WHERE hostname=(SELECT hostname FROM atproto_crawl_hosts WHERE next_attempt_at<=unixepoch() AND lease_until<=unixepoch() ORDER BY next_attempt_at,hostname LIMIT 1) RETURNING hostname,cursor,failures")
+        .first::<Value>(None).await?;
+    let Some(row) = row else { return Ok(()) };
+    let host = row["hostname"]
+        .as_str()
+        .and_then(crawl_hostname)
+        .ok_or_else(|| worker::Error::RustError("Invalid crawl host".into()))?;
+    let mut url = url::Url::parse(&format!("https://{host}/xrpc/com.atproto.sync.listRepos"))
+        .map_err(|e| worker::Error::RustError(e.to_string()))?;
+    url.query_pairs_mut().append_pair("limit", "25");
+    if let Some(cursor) = row["cursor"].as_str().filter(|c| !c.is_empty()) {
+        url.query_pairs_mut().append_pair("cursor", cursor);
+    }
+    let page = match crate::worker_entry::atproto_federation::fetch_bytes(url.as_str(), 65536)
+        .await
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    {
+        Some(page)
+            if page["repos"].as_array().is_some_and(|r| r.len() <= 25)
+                && page["cursor"].as_str().is_none_or(|c| c.len() <= 2048) =>
+        {
+            page
+        }
+        _ => {
+            let failures = row["failures"].as_i64().unwrap_or(0).clamp(0, 10) as u32;
+            let delay = (60_i32 * (1_i32 << failures)).min(86400);
+            db.prepare("UPDATE atproto_crawl_hosts SET failures=failures+1,lease_until=0,next_attempt_at=unixepoch()+?2 WHERE hostname=?1")
+                .bind_refs([&D1Type::Text(&host), &D1Type::Integer(delay)])?.run().await?;
+            return Ok(());
+        }
+    };
+    let mut statements = Vec::new();
+    for repo in page["repos"].as_array().into_iter().flatten() {
+        if repo["active"].as_bool() != Some(false)
+            && let Some(did) = repo["did"]
+                .as_str()
+                .filter(|d| crate::atproto_data::document_url(d).is_some())
+        {
+            statements.push(db.prepare("INSERT OR IGNORE INTO atproto_discovery_queue(did) SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM atproto_federated_repos WHERE did=?1) AND NOT EXISTS(SELECT 1 FROM forum_accounts WHERE atproto_did=?1)")
+                .bind_refs([&D1Type::Text(did)])?);
+        }
+    }
+    let cursor = page["cursor"].as_str().unwrap_or("");
+    let delay = if cursor.is_empty() { 86400 } else { 0 };
+    statements.push(db.prepare("UPDATE atproto_crawl_hosts SET cursor=?2,failures=0,lease_until=0,next_attempt_at=unixepoch()+?3 WHERE hostname=?1")
+        .bind_refs([&D1Type::Text(&host), &D1Type::Text(cursor), &D1Type::Integer(delay)])?);
+    db.batch(statements).await?;
+    Ok(())
+}
+
 #[derive(Debug, PartialEq)]
 struct Hint {
     seq: i64,
@@ -245,6 +357,28 @@ pub(super) async fn ensure_running(env: &worker::Env) -> worker::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crawl_accepts_only_public_dns_hostnames() {
+        assert_eq!(
+            crawl_hostname("pds.example.com").as_deref(),
+            Some("pds.example.com")
+        );
+        for host in [
+            "localhost",
+            "127.0.0.1",
+            "pds.local",
+            "example.com:443",
+            "https://example.com",
+            "example.com/path",
+            "user@example.com",
+            "EXAMPLE.com",
+            "example.com?x=1",
+            "[::1]",
+        ] {
+            assert!(crawl_hostname(host).is_none(), "{host}");
+        }
+    }
 
     #[test]
     fn accepts_only_sequenced_binary_hints() {

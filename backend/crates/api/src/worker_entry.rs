@@ -916,6 +916,9 @@ pub async fn scheduled(
     if let Err(error) = atproto_federation::discover(&env).await {
         worker::console_error!("Repository discovery failed: {}", error);
     }
+    if let Err(error) = crate::atproto_relay::crawl_next(&env).await {
+        worker::console_error!("Relay host crawl failed: {}", error);
+    }
     if let Err(error) = atproto_federation::import_discovered(&env).await {
         worker::console_error!("Repository import failed: {}", error);
     }
@@ -1211,6 +1214,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.sync.subscribeRepos" {
         return crate::atproto_firehose::subscribe(request, &env).await;
+    }
+    if matches!(
+        path.as_str(),
+        "/xrpc/com.atproto.sync.requestCrawl" | "/xrpc/com.atproto.sync.notifyOfUpdate"
+    ) {
+        return crate::atproto_relay::request_crawl(request, &env).await;
     }
     if let Some(
         method @ ("getHead"
@@ -10242,7 +10251,7 @@ fn is_local(env: &Env) -> bool {
         .is_ok_and(|value| value.to_string() == "local")
 }
 
-async fn rate_limit_allowed(request: &Request, env: &Env) -> bool {
+pub(crate) async fn rate_limit_allowed(request: &Request, env: &Env) -> bool {
     let Ok(Some(client_ip)) = request.headers().get("CF-Connecting-IP") else {
         return false;
     };

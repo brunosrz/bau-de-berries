@@ -46,7 +46,7 @@ pub(super) fn identity(doc: &Value, did: &str) -> Option<(String, Vec<u8>, bool)
     ))
 }
 
-pub(super) async fn fetch_bytes(url: &str, max: usize) -> Option<Vec<u8>> {
+pub(crate) async fn fetch_bytes(url: &str, max: usize) -> Option<Vec<u8>> {
     crate::atproto_oauth::public_https_url(url)?;
     let mut init = worker::RequestInit::new();
     init.with_redirect(worker::RequestRedirect::Error);
