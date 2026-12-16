@@ -1526,7 +1526,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return ozone_events::handle(request, &env, method).await;
     }
     if let Some(
-        method @ ("createRecord" | "putRecord" | "deleteRecord" | "getRecord" | "listRecords"),
+        method @ ("createRecord" | "putRecord" | "deleteRecord" | "getRecord" | "listRecords"
+        | "applyWrites" | "clearRecords"),
     ) = path.strip_prefix("/xrpc/com.atproto.space.")
     {
         return atproto_space_records::handle(request, &env, method).await;

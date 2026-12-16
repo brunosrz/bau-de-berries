@@ -118,6 +118,9 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     if !allowed {
         return fail("NotAuthorized", 403);
     }
+    if matches!(method, "applyWrites" | "clearRecords") {
+        return batch(&db, uri, &actor.atproto_did, &space.revision, &p, method, o).await;
+    }
     let collection = p["collection"].as_str().unwrap_or("");
     let rkey = p["rkey"].as_str().unwrap_or("");
     if (!collection.is_empty() && !crate::atproto_data::valid_nsid(collection))
@@ -126,6 +129,9 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         || (method != "listRecords" && collection.is_empty())
         || (matches!(method, "getRecord" | "putRecord" | "deleteRecord") && rkey.is_empty())
     {
+        return fail("InvalidRequest", 400);
+    }
+    if !read && protected(collection) {
         return fail("InvalidRequest", 400);
     }
     if read {
@@ -220,4 +226,168 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         json!({"uri":format!("{uri}/{}/{collection}/{key}",actor.atproto_did),"cid":cid,"validationStatus":"unknown"}),
         200,
     )
+}
+
+fn protected(collection: &str) -> bool {
+    matches!(
+        collection,
+        "com.atproto.space.policy" | "com.atproto.memberspace.member"
+    )
+}
+
+async fn batch(
+    db: &worker::D1Database,
+    uri: &str,
+    did: &str,
+    previous: &str,
+    p: &Value,
+    method: &str,
+    origin: Option<&str>,
+) -> Result<Response> {
+    let reply =
+        |v: Value, s| super::api_cors_response(Response::from_json(&v)?.with_status(s), origin);
+    let fail = |e: &str, s| reply(json!({"error":e}), s);
+    let Some(rev) =
+        super::atproto_records_worker::tid(worker::Date::now().as_millis() * 1000, previous, 0)
+    else {
+        return fail("InternalError", 500);
+    };
+    let nonce = uuid::Uuid::new_v4().to_string();
+    let guard = db
+        .prepare(
+            "UPDATE atproto_spaces SET revision=?1,write_nonce=?2 WHERE uri=?3 AND revision=?4",
+        )
+        .bind_refs([
+            &D1Type::Text(&rev),
+            &D1Type::Text(&nonce),
+            &D1Type::Text(uri),
+            &D1Type::Text(previous),
+        ])?;
+    if method == "clearRecords" {
+        // Configuration records are retained when clearing an authority's repo.
+        let log=db.prepare("INSERT INTO atproto_space_record_ops(space_uri,repo_did,revision,collection,rkey,cid,prev)
+          SELECT r.space_uri,r.repo_did,?1,r.collection,r.rkey,NULL,r.cid FROM atproto_space_records r
+          WHERE r.space_uri=?2 AND r.repo_did=?3 AND r.collection NOT IN ('com.atproto.space.policy','com.atproto.memberspace.member')
+          AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?2 AND write_nonce=?4)")
+          .bind_refs([&D1Type::Text(&rev),&D1Type::Text(uri),&D1Type::Text(did),&D1Type::Text(&nonce)])?;
+        let clear = db
+            .prepare(
+                "DELETE FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2
+          AND collection NOT IN ('com.atproto.space.policy','com.atproto.memberspace.member')
+          AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?3)",
+            )
+            .bind_refs([
+                &D1Type::Text(uri),
+                &D1Type::Text(did),
+                &D1Type::Text(&nonce),
+            ])?;
+        let res = db.batch(vec![guard, log, clear]).await?;
+        if res[0].meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+            return fail("ConcurrentWrite", 409);
+        }
+        return reply(json!({}), 200);
+    }
+    let Some(writes) = p["writes"]
+        .as_array()
+        .filter(|a| !a.is_empty() && a.len() <= 100)
+    else {
+        return fail("InvalidRequest", 400);
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut prepared = Vec::new();
+    for (index, w) in writes.iter().enumerate() {
+        let kind = match w["$type"].as_str() {
+            Some("com.atproto.space.applyWrites#create") => "create",
+            Some("com.atproto.space.applyWrites#update") => "update",
+            Some("com.atproto.space.applyWrites#delete") => "delete",
+            _ => return fail("InvalidRequest", 400),
+        };
+        let Some(collection) = w["collection"]
+            .as_str()
+            .filter(|s| crate::atproto_data::valid_nsid(s) && !protected(s))
+        else {
+            return fail("InvalidRequest", 400);
+        };
+        let generated = super::atproto_records_worker::tid(
+            worker::Date::now().as_millis() * 1000,
+            &rev,
+            index as u16,
+        )
+        .unwrap_or_default();
+        let key = w["rkey"]
+            .as_str()
+            .unwrap_or(if kind == "create" { &generated } else { "" });
+        if !crate::atproto_data::valid_rkey(key)
+            || matches!(key, "." | "..")
+            || !seen.insert((collection.to_owned(), key.to_owned()))
+        {
+            return fail("InvalidRequest", 400);
+        }
+        let old=db.prepare("SELECT cid FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 AND collection=?3 AND rkey=?4")
+          .bind_refs([&D1Type::Text(uri),&D1Type::Text(did),&D1Type::Text(collection),&D1Type::Text(key)])?.first::<String>(Some("cid")).await?;
+        if kind == "create" && old.is_some() {
+            return fail("RecordAlreadyExists", 400);
+        }
+        if kind == "update" && old.is_none() {
+            return fail("RecordNotFound", 400);
+        }
+        let (cid, value) = if kind == "delete" {
+            (String::new(), String::new())
+        } else {
+            let Ok(cid) = crate::atproto_data::record_cid(&w["value"], collection) else {
+                return fail("InvalidRecord", 400);
+            };
+            (cid.to_string(), w["value"].to_string())
+        };
+        prepared.push((
+            kind,
+            collection.to_owned(),
+            key.to_owned(),
+            cid,
+            value,
+            old.unwrap_or_default(),
+        ));
+    }
+    let mut statements = vec![guard];
+    let mut results = Vec::new();
+    for (kind, collection, key, cid, value, old) in &prepared {
+        let base = [
+            D1Type::Text(uri),
+            D1Type::Text(did),
+            D1Type::Text(collection),
+            D1Type::Text(key),
+        ];
+        if *kind == "delete" {
+            statements.push(db.prepare("DELETE FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 AND collection=?3 AND rkey=?4
+              AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?5)")
+              .bind_refs([&base[0],&base[1],&base[2],&base[3],&D1Type::Text(&nonce)])?);
+        } else {
+            statements.push(db.prepare("INSERT INTO atproto_space_records(space_uri,repo_did,collection,rkey,cid,value_json,revision)
+              SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?8)
+              ON CONFLICT(space_uri,repo_did,collection,rkey) DO UPDATE SET cid=excluded.cid,value_json=excluded.value_json,revision=excluded.revision")
+              .bind_refs([&base[0],&base[1],&base[2],&base[3],&D1Type::Text(cid),&D1Type::Text(value),&D1Type::Text(&rev),&D1Type::Text(&nonce)])?);
+        }
+        if *kind != "delete" || !old.is_empty() {
+            statements.push(db.prepare("INSERT INTO atproto_space_record_ops(space_uri,repo_did,revision,collection,rkey,cid,prev)
+              SELECT ?1,?2,?3,?4,?5,NULLIF(?6,''),NULLIF(?7,'') WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?8)")
+              .bind_refs([&D1Type::Text(uri),&D1Type::Text(did),&D1Type::Text(&rev),&D1Type::Text(collection),&D1Type::Text(key),&D1Type::Text(cid),&D1Type::Text(old),&D1Type::Text(&nonce)])?);
+        }
+        let tag = match *kind {
+            "create" => "createResult",
+            "update" => "updateResult",
+            _ => "deleteResult",
+        };
+        let mut result = json!({"$type":format!("com.atproto.space.applyWrites#{tag}")});
+        if *kind != "delete" {
+            result["uri"] = json!(format!("{uri}/{did}/{collection}/{key}"));
+            result["cid"] = json!(cid);
+            result["validationStatus"] = json!("unknown");
+        }
+        results.push(result);
+    }
+    let res = db.batch(statements).await?;
+    if res[0].meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+        return fail("ConcurrentWrite", 409);
+    }
+    reply(json!({"results":results}), 200)
 }
