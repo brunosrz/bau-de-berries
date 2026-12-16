@@ -2337,6 +2337,18 @@ async function main() {
   const packsView = await xrpcRequest(
     `/xrpc/app.bsky.graph.getActorStarterPacks?${new URLSearchParams({ actor: repoDid })}`,
   );
+  for (const method of ['searchStarterPacks', 'searchStarterPacksV2']) {
+    const search = await xrpcRequest(
+      `/xrpc/app.bsky.graph.${method}?${new URLSearchParams({ q: 'Kit de teste' })}`,
+    );
+    if (
+      search.response.status !== 200 ||
+      !search.body.starterPacks?.some((p) => p.uri === pack.body.uri)
+    )
+      throw new Error(
+        `Starter pack search failed: ${JSON.stringify(search.body)}`,
+      );
+  }
   if (
     listView.response.status !== 200 ||
     listView.body.items?.[0]?.subject?.did !== repoDid ||
