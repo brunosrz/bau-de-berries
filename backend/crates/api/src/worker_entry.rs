@@ -880,7 +880,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return handle_auth_session(request, &env).await;
     }
     if let Some(
-        method @ ("getPosts" | "getPostThread" | "getAuthorFeed" | "getTimeline" | "searchPosts"),
+        method @ ("getPosts" | "getPostThread" | "getAuthorFeed" | "getTimeline" | "searchPosts"
+        | "getLikes" | "getRepostedBy"),
     ) = path.strip_prefix("/xrpc/app.bsky.feed.")
     {
         return atproto_appview::handle(request, &env, method).await;
@@ -8754,6 +8755,20 @@ async fn handle_social_post_interaction(
             "publicação não encontrada",
         );
     };
+    if matches!(interaction, "reaction" | "repost")
+        && native_post_link(env, post_id).await?.is_some()
+    {
+        return native_engagement(
+            request,
+            env,
+            &user.account.id,
+            post_id,
+            interaction,
+            author_id.as_deref(),
+            origin.as_deref(),
+        )
+        .await;
+    }
     let actor = worker::D1Type::Text(&user.account.id);
     let mutation = match (interaction, request.method()) {
         ("reaction", Method::Post) => {
@@ -8841,6 +8856,153 @@ async fn handle_social_post_interaction(
     }
     let mut response = Response::from_json(&serde_json::json!({ "ok": true }))?;
     api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+#[derive(Deserialize)]
+struct EngagementIdentity {
+    actor_did: String,
+    post_did: String,
+    post_rkey: String,
+    post_cid: String,
+    rkey: Option<String>,
+    created_at: String,
+}
+
+async fn native_engagement(
+    mut request: Request,
+    env: &Env,
+    account_id: &str,
+    post_id: &str,
+    interaction: &str,
+    author_id: Option<&str>,
+    origin: Option<&str>,
+) -> Result<Response> {
+    let db = env.d1("DB")?;
+    let kind = if interaction == "reaction" {
+        "like"
+    } else {
+        "repost"
+    };
+    let collection = if kind == "like" {
+        "app.bsky.feed.like"
+    } else {
+        "app.bsky.feed.repost"
+    };
+    let actor = worker::D1Type::Text(account_id);
+    let post = worker::D1Type::Text(post_id);
+    let Some(identity) = db.prepare("SELECT a.atproto_did AS actor_did, p.atproto_did AS post_did, l.rkey AS post_rkey, r.cid AS post_cid, e.rkey, strftime('%Y-%m-%dT%H:%M:%fZ', CURRENT_TIMESTAMP) AS created_at FROM atproto_native_posts l JOIN forum_accounts p ON p.id = l.account_id JOIN atproto_repo_records r ON r.account_id = l.account_id AND r.collection = 'app.bsky.feed.post' AND r.rkey = l.rkey JOIN forum_accounts a ON a.id = ?1 LEFT JOIN atproto_native_engagement e ON e.account_id = a.id AND e.post_id = l.post_id AND e.kind = ?3 WHERE l.post_id = ?2")
+        .bind_refs([&actor, &post, &worker::D1Type::Text(kind)])?.first::<EngagementIdentity>(None).await? else {
+        return api_error(origin, 409, "ENGAGEMENT_CONFLICT", "tente novamente");
+    };
+    let method = request.method();
+    let reaction = if interaction == "reaction" && method == Method::Post {
+        let bytes = request.bytes().await?;
+        match serde_json::from_slice::<SocialReactionInput>(&bytes) {
+            Ok(input)
+                if bytes.len() <= 1024
+                    && ["like", "love", "insightful"].contains(&input.reaction.as_str()) =>
+            {
+                Some(input.reaction)
+            }
+            _ => return api_error(origin, 400, "INVALID_INPUT", "reação inválida"),
+        }
+    } else {
+        None
+    };
+    if !matches!(method, Method::Post | Method::Delete) {
+        return api_error(origin, 405, "METHOD_NOT_ALLOWED", "método não permitido");
+    }
+    let mut changed = false;
+    if method == Method::Post && identity.rkey.is_some() {
+        if let Some(reaction) = reaction {
+            db.prepare(
+                "UPDATE forum_reactions SET reaction = ?3 WHERE account_id = ?1 AND post_id = ?2",
+            )
+            .bind_refs([&actor, &post, &worker::D1Type::Text(&reaction)])?
+            .run()
+            .await?;
+        }
+    } else if method == Method::Post {
+        let random = uuid::Uuid::new_v4();
+        let clock = u16::from_be_bytes([random.as_bytes()[0], random.as_bytes()[1]]);
+        let rkey = atproto_records_worker::tid(worker::Date::now().as_millis() * 1000, "", clock)
+            .ok_or_else(|| worker::Error::RustError("Invalid timestamp".into()))?;
+        let write = serde_json::json!({"action":"create", "collection":collection, "rkey":rkey,
+            "value":{"$type":collection, "subject":{"uri":format!("at://{}/app.bsky.feed.post/{}", identity.post_did, identity.post_rkey), "cid":identity.post_cid}, "createdAt":identity.created_at}});
+        let native = if let Some(reaction) = reaction {
+            db.prepare("INSERT INTO forum_reactions (account_id, post_id, reaction) VALUES (?1, ?2, ?3) ON CONFLICT(account_id, post_id) DO UPDATE SET reaction=excluded.reaction")
+                .bind_refs([&actor, &post, &worker::D1Type::Text(&reaction)])?
+        } else {
+            db.prepare("INSERT OR IGNORE INTO forum_reposts (account_id, post_id) VALUES (?1, ?2)")
+                .bind_refs([&actor, &post])?
+        };
+        let mapping = db.prepare("INSERT INTO atproto_native_engagement (account_id, post_id, kind, rkey) VALUES (?1, ?2, ?3, ?4)")
+            .bind_refs([&actor, &post, &worker::D1Type::Text(kind), &worker::D1Type::Text(&rkey)])?;
+        let response = atproto_records_worker::write_records(
+            env,
+            account_id,
+            &identity.actor_did,
+            serde_json::json!({}),
+            vec![write],
+            "createRecord",
+            None,
+            vec![native, mapping],
+        )
+        .await?;
+        if response.status_code() >= 300 {
+            return api_error(origin, 409, "ENGAGEMENT_CONFLICT", "tente novamente");
+        }
+        changed = true;
+    } else {
+        let table = if kind == "like" {
+            "forum_reactions"
+        } else {
+            "forum_reposts"
+        };
+        let delete = db
+            .prepare(&format!(
+                "DELETE FROM {table} WHERE account_id = ?1 AND post_id = ?2"
+            ))
+            .bind_refs([&actor, &post])?;
+        if let Some(rkey) = identity.rkey {
+            let mapping = db.prepare("DELETE FROM atproto_native_engagement WHERE account_id = ?1 AND post_id = ?2 AND kind = ?3")
+                .bind_refs([&actor, &post, &worker::D1Type::Text(kind)])?;
+            let write =
+                serde_json::json!({"action":"delete", "collection":collection, "rkey":rkey});
+            let response = atproto_records_worker::write_records(
+                env,
+                account_id,
+                &identity.actor_did,
+                serde_json::json!({}),
+                vec![write],
+                "deleteRecord",
+                None,
+                vec![delete, mapping],
+            )
+            .await?;
+            if response.status_code() >= 300 {
+                return api_error(origin, 409, "ENGAGEMENT_CONFLICT", "tente novamente");
+            }
+        } else {
+            delete.run().await?;
+        }
+    }
+    if changed {
+        if let Some(author) = author_id.filter(|author| *author != account_id) {
+            create_post_notification(
+                &db,
+                author,
+                account_id,
+                post_id,
+                if kind == "like" { "reaction" } else { "repost" },
+            )
+            .await?;
+        }
+    }
+    let mut response = Response::from_json(&serde_json::json!({"ok":true}))?;
+    api_cors_headers(&mut response, origin)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }

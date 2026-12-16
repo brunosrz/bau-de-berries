@@ -139,6 +139,80 @@ async fn thread(
     Ok(Some(node))
 }
 
+#[derive(Deserialize)]
+struct EngagementActor {
+    did: String,
+    handle: String,
+    display_name: String,
+    avatar: Option<String>,
+    created_at: String,
+    rkey: String,
+    account_id: String,
+}
+
+async fn engagement_views(
+    env: &Env,
+    method: &str,
+    params: &BTreeMap<String, String>,
+    viewer: &str,
+    limit: u32,
+    origin: Option<&str>,
+) -> Result<Response> {
+    let Some(uri) = params
+        .get("uri")
+        .filter(|uri| uri.starts_with("at://") && uri.len() <= 2048)
+    else {
+        return error("InvalidRequest", 400);
+    };
+    let cursor: (String, String) = match params.get("cursor") {
+        Some(value) => match URL_SAFE_NO_PAD
+            .decode(value)
+            .ok()
+            .and_then(|v| serde_json::from_slice(&v).ok())
+        {
+            Some(cursor) => cursor,
+            None => return error("InvalidRequest", 400),
+        },
+        None => (String::new(), String::new()),
+    };
+    let kind = if method == "getLikes" {
+        "like"
+    } else {
+        "repost"
+    };
+    let collection = if kind == "like" {
+        "app.bsky.feed.like"
+    } else {
+        "app.bsky.feed.repost"
+    };
+    let rows = env.d1("DB")?.prepare("SELECT a.atproto_did AS did, a.handle, a.display_name, a.avatar_url AS avatar, json_extract(r.value_json, '$.createdAt') AS created_at, e.rkey, a.id AS account_id FROM atproto_native_engagement e JOIN atproto_native_posts p ON p.post_id = e.post_id JOIN forum_accounts author ON author.id = p.account_id JOIN forum_posts fp ON fp.id = p.post_id JOIN forum_accounts a ON a.id = e.account_id JOIN atproto_repo_records r ON r.account_id = e.account_id AND r.rkey = e.rkey AND r.collection = ?1 WHERE e.kind = ?2 AND ('at://' || author.atproto_did || '/app.bsky.feed.post/' || p.rkey) = ?3 AND fp.status = 'published' AND a.status = 'active' AND (?4 = '' OR json_extract(r.value_json, '$.subject.cid') = ?4) AND (?5 = '' OR NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?5 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?5))) AND (e.rkey < ?6 OR (e.rkey = ?6 AND a.id < ?7) OR ?6 = '') ORDER BY e.rkey DESC, a.id DESC LIMIT ?8")
+        .bind_refs([&D1Type::Text(collection), &D1Type::Text(kind), &D1Type::Text(uri),
+            &D1Type::Text(params.get("cid").map_or("", String::as_str)), &D1Type::Text(viewer),
+            &D1Type::Text(&cursor.0), &D1Type::Text(&cursor.1), &D1Type::Integer(limit as i32 + 1)])?
+        .all().await?.results::<EngagementActor>()?;
+    let more = rows.len() > limit as usize;
+    let rows: Vec<_> = rows.into_iter().take(limit as usize).collect();
+    let next = if more {
+        rows.last().map(|r| {
+            URL_SAFE_NO_PAD
+                .encode(serde_json::to_vec(&(&r.rkey, &r.account_id)).unwrap_or_default())
+        })
+    } else {
+        None
+    };
+    let entries: Vec<_> = rows.into_iter().map(|r| {
+        let mut actor = json!({"did":r.did, "handle":format!("{}.social.baudeberries.com", r.handle), "displayName":r.display_name});
+        if let Some(avatar) = r.avatar { actor["avatar"] = json!(avatar); }
+        if kind == "like" { json!({"actor":actor, "createdAt":r.created_at, "indexedAt":r.created_at}) } else { actor }
+    }).collect();
+    let output = if kind == "like" {
+        json!({"uri":uri, "cid":params.get("cid"), "likes":entries, "cursor":next})
+    } else {
+        json!({"uri":uri, "cid":params.get("cid"), "repostedBy":entries, "cursor":next})
+    };
+    super::api_cors_response(Response::from_json(&output)?, origin)
+}
+
 pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !request_origin_allowed(origin.as_deref(), env) {
@@ -163,6 +237,24 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     };
     if method == "getTimeline" && viewer.is_none() {
         return error("AuthenticationRequired", 401);
+    }
+    if matches!(method, "getLikes" | "getRepostedBy") {
+        let limit = params
+            .get("limit")
+            .map_or(Some(50), |n| n.parse::<u32>().ok())
+            .filter(|n| (1..=100).contains(n));
+        let Some(limit) = limit else {
+            return error("InvalidRequest", 400);
+        };
+        return engagement_views(
+            env,
+            method,
+            &params,
+            viewer.as_deref().unwrap_or(""),
+            limit,
+            origin.as_deref(),
+        )
+        .await;
     }
     if method == "getPostThread" {
         let Some(uri) = params.get("uri") else {
