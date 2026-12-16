@@ -131,3 +131,62 @@ mod tests {
         }
     }
 }
+
+/// Return the public DID credentials recommended when migrating to this PDS.
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn recommended_credentials(
+    request: worker::Request,
+    env: &worker::Env,
+) -> worker::Result<worker::Response> {
+    use serde_json::json;
+    use worker::{D1Type, Method, Response};
+    let origin = request.headers().get("Origin")?;
+    let reply = |value: serde_json::Value, status| {
+        super::api_cors_response(
+            Response::from_json(&value)?.with_status(status),
+            origin.as_deref(),
+        )
+    };
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return reply(json!({"error":"OriginNotAllowed"}), 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return reply(json!({"error":"MethodNotAllowed"}), 405);
+    }
+    let Some(token) = super::bearer_token(&request)? else {
+        return reply(json!({"error":"AuthenticationRequired"}), 401);
+    };
+    let Some(session) =
+        super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+    else {
+        return reply(json!({"error":"AuthenticationRequired"}), 401);
+    };
+    #[derive(serde::Deserialize)]
+    struct Account {
+        atproto_did: String,
+        handle: String,
+    }
+    let account = env
+        .d1("DB")?
+        .prepare("SELECT atproto_did,handle FROM forum_accounts WHERE id=?1 AND status='active'")
+        .bind_refs([&D1Type::Text(&session.account_id)])?
+        .first::<Account>(None)
+        .await?;
+    let Some(account) = account else {
+        return reply(json!({"error":"AccountDeactivated"}), 403);
+    };
+    let key = super::atproto_repository_signing_key(env, &account.atproto_did)?;
+    let mut result = json!({
+        "alsoKnownAs": [format!("at://{}.social.baudeberries.com", account.handle)],
+        "verificationMethods": {"atproto": format!("did:key:{}", super::repository_public_key_multibase(&key))},
+        "services": {"atproto_pds": {"type":"AtprotoPersonalDataServer","endpoint":"https://api.baudeberries.com"}}
+    });
+    // did:web identities have no PLC rotation keys.
+    if !account.atproto_did.starts_with("did:web:") {
+        result["rotationKeys"] = json!([]);
+    }
+    reply(result, 200)
+}
