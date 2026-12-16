@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import {
   createHash,
+  createHmac,
   createPublicKey,
   ECDH,
   verify,
@@ -131,6 +132,8 @@ const worker = spawn(
     '--local',
     '--var',
     'SITE_ADMIN_EMAIL:admin@example.test',
+    '--var',
+    'CONTACT_HASH_SECRET:local-contact-test-secret-at-least-32-bytes',
     '--var',
     'AUTH_COOKIE_DOMAIN:baudeberries.com',
     '--var',
@@ -2765,23 +2768,79 @@ async function main() {
           JSON.stringify([threadMute.body, threadUnmute.body]),
       );
     }
-    const takenHandle = await xrpcRequest('/xrpc/com.atproto.temp.checkHandleAvailability?' + new URLSearchParams({ handle: integrationSession.body.handle }));
-    const freeHandle = await xrpcRequest('/xrpc/com.atproto.temp.checkHandleAvailability?' + new URLSearchParams({ handle: 'unused-check-availability.social.baudeberries.com' }));
-    const invalidEmail = await xrpcRequest('/xrpc/com.atproto.temp.checkHandleAvailability?' + new URLSearchParams({ handle: 'unused-check-availability.social.baudeberries.com', email: 'invalid' }));
-    if (!takenHandle.body.result?.suggestions?.length || freeHandle.body.result?.$type !== 'com.atproto.temp.checkHandleAvailability#resultAvailable' ||
-        invalidEmail.response.status !== 400) throw new Error('Handle availability failed: ' + JSON.stringify([takenHandle.body, freeHandle.body, invalidEmail.body]));
-    const legacyHead = await xrpcRequest('/xrpc/com.atproto.sync.getHead?' + new URLSearchParams({ did: repoDid }));
-    const latestHead = await xrpcRequest('/xrpc/com.atproto.sync.getLatestCommit?' + new URLSearchParams({ did: repoDid }));
-    const legacyCheckout = await fetch(baseUrl + '/xrpc/com.atproto.sync.getCheckout?' + new URLSearchParams({ did: repoDid }));
-    if (legacyHead.response.status !== 200 || legacyHead.body.root !== latestHead.body.cid ||
-        legacyCheckout.status !== 200 || legacyCheckout.headers.get('content-type') !== 'application/vnd.ipld.car')
-      throw new Error('Legacy sync contracts failed: ' + JSON.stringify([legacyHead.body, latestHead.body]));
-    const missingBlobs = await xrpcRequest('/xrpc/com.atproto.repo.listMissingBlobs', { token: integrationToken });
-    const invalidBlobCursor = await xrpcRequest('/xrpc/com.atproto.repo.listMissingBlobs?cursor=invalid', { token: integrationToken });
-    const privateMissingBlobs = await xrpcRequest('/xrpc/com.atproto.repo.listMissingBlobs');
-    if (missingBlobs.response.status !== 200 || missingBlobs.body.blobs?.length !== 0 ||
-        invalidBlobCursor.response.status !== 400 || privateMissingBlobs.response.status !== 401)
-      throw new Error('Missing blob inventory failed: ' + JSON.stringify(missingBlobs.body));
+    const takenHandle = await xrpcRequest(
+      '/xrpc/com.atproto.temp.checkHandleAvailability?' +
+        new URLSearchParams({ handle: integrationSession.body.handle }),
+    );
+    const freeHandle = await xrpcRequest(
+      '/xrpc/com.atproto.temp.checkHandleAvailability?' +
+        new URLSearchParams({
+          handle: 'unused-check-availability.social.baudeberries.com',
+        }),
+    );
+    const invalidEmail = await xrpcRequest(
+      '/xrpc/com.atproto.temp.checkHandleAvailability?' +
+        new URLSearchParams({
+          handle: 'unused-check-availability.social.baudeberries.com',
+          email: 'invalid',
+        }),
+    );
+    if (
+      !takenHandle.body.result?.suggestions?.length ||
+      freeHandle.body.result?.$type !==
+        'com.atproto.temp.checkHandleAvailability#resultAvailable' ||
+      invalidEmail.response.status !== 400
+    )
+      throw new Error(
+        'Handle availability failed: ' +
+          JSON.stringify([
+            takenHandle.body,
+            freeHandle.body,
+            invalidEmail.body,
+          ]),
+      );
+    const legacyHead = await xrpcRequest(
+      '/xrpc/com.atproto.sync.getHead?' + new URLSearchParams({ did: repoDid }),
+    );
+    const latestHead = await xrpcRequest(
+      '/xrpc/com.atproto.sync.getLatestCommit?' +
+        new URLSearchParams({ did: repoDid }),
+    );
+    const legacyCheckout = await fetch(
+      baseUrl +
+        '/xrpc/com.atproto.sync.getCheckout?' +
+        new URLSearchParams({ did: repoDid }),
+    );
+    if (
+      legacyHead.response.status !== 200 ||
+      legacyHead.body.root !== latestHead.body.cid ||
+      legacyCheckout.status !== 200 ||
+      legacyCheckout.headers.get('content-type') !== 'application/vnd.ipld.car'
+    )
+      throw new Error(
+        'Legacy sync contracts failed: ' +
+          JSON.stringify([legacyHead.body, latestHead.body]),
+      );
+    const missingBlobs = await xrpcRequest(
+      '/xrpc/com.atproto.repo.listMissingBlobs',
+      { token: integrationToken },
+    );
+    const invalidBlobCursor = await xrpcRequest(
+      '/xrpc/com.atproto.repo.listMissingBlobs?cursor=invalid',
+      { token: integrationToken },
+    );
+    const privateMissingBlobs = await xrpcRequest(
+      '/xrpc/com.atproto.repo.listMissingBlobs',
+    );
+    if (
+      missingBlobs.response.status !== 200 ||
+      missingBlobs.body.blobs?.length !== 0 ||
+      invalidBlobCursor.response.status !== 400 ||
+      privateMissingBlobs.response.status !== 401
+    )
+      throw new Error(
+        'Missing blob inventory failed: ' + JSON.stringify(missingBlobs.body),
+      );
     const bookmarkPath = '/xrpc/app.bsky.bookmark.';
     const bookmarked = await xrpcRequest(bookmarkPath + 'createBookmark', {
       method: 'POST',
@@ -2796,26 +2855,47 @@ async function main() {
       token: integrationToken,
       payload: { uri: remoteUri, cid: 'bafypost' },
     });
-    const firstBookmarkPage = await xrpcRequest(bookmarkPath + 'getBookmarks?limit=1', {
-      token: integrationToken,
-    });
+    const firstBookmarkPage = await xrpcRequest(
+      bookmarkPath + 'getBookmarks?limit=1',
+      {
+        token: integrationToken,
+      },
+    );
     const secondBookmarkPage = await xrpcRequest(
-      bookmarkPath + 'getBookmarks?' + new URLSearchParams({ limit: '1', cursor: firstBookmarkPage.body.cursor ?? '' }),
+      bookmarkPath +
+        'getBookmarks?' +
+        new URLSearchParams({
+          limit: '1',
+          cursor: firstBookmarkPage.body.cursor ?? '',
+        }),
       { token: integrationToken },
     );
-    const remoteUnbookmark = await xrpcRequest(bookmarkPath + 'deleteBookmark', {
-      method: 'POST',
-      token: integrationToken,
-      payload: { uri: remoteUri },
-    });
-    const pagedBookmarks = [...(firstBookmarkPage.body.bookmarks ?? []), ...(secondBookmarkPage.body.bookmarks ?? [])];
+    const remoteUnbookmark = await xrpcRequest(
+      bookmarkPath + 'deleteBookmark',
+      {
+        method: 'POST',
+        token: integrationToken,
+        payload: { uri: remoteUri },
+      },
+    );
+    const pagedBookmarks = [
+      ...(firstBookmarkPage.body.bookmarks ?? []),
+      ...(secondBookmarkPage.body.bookmarks ?? []),
+    ];
     if (
       remoteBookmark.response.status !== 200 ||
       remoteUnbookmark.response.status !== 200 ||
       !firstBookmarkPage.body.cursor ||
-      !pagedBookmarks.some((b) => b.subject.uri === remoteUri && b.item.record?.text === 'Remote post') ||
+      !pagedBookmarks.some(
+        (b) =>
+          b.subject.uri === remoteUri && b.item.record?.text === 'Remote post',
+      ) ||
       !pagedBookmarks.some((b) => b.subject.uri === imagePost.body.uri)
-    ) throw new Error('Federated bookmark pagination failed: ' + JSON.stringify(pagedBookmarks));
+    )
+      throw new Error(
+        'Federated bookmark pagination failed: ' +
+          JSON.stringify(pagedBookmarks),
+      );
     const privateBookmarks = await xrpcRequest(bookmarkPath + 'getBookmarks');
     const deletedBookmark = await xrpcRequest(bookmarkPath + 'deleteBookmark', {
       method: 'POST',
@@ -4447,10 +4527,113 @@ ${workerOutput}`,
     senderMessages.body.messages?.[0]?.id !== sent.body.id
   )
     throw new Error('Chat deletion leaked across accounts');
-  const chatStatus = await xrpcRequest('/xrpc/chat.bsky.actor.getStatus', { token: chatToken });
-  const privateChatStatus = await xrpcRequest('/xrpc/chat.bsky.actor.getStatus');
-  if (chatStatus.body.chatDisabled !== false || chatStatus.body.groupMemberLimit !== 100 ||
-      privateChatStatus.response.status !== 401) throw new Error('Chat status authorization failed');
+  // Seed verified challenges locally; the real SMS provider is exercised separately.
+  const contactKey = 'local-contact-test-secret-at-least-32-bytes';
+  const phoneA = '+15550101001';
+  const phoneB = '+15550101002';
+  const phoneDigest = (phone) =>
+    createHmac('sha256', contactKey)
+      .update('baudeberries:contact:v1:')
+      .update(phone)
+      .digest('hex');
+  const tokenDigest = (token) =>
+    createHash('sha256').update(token).digest('hex');
+  const tokenA = 'contact-test-token-a-0000000000000000000000';
+  const tokenB = 'contact-test-token-b-0000000000000000000000';
+  const contactFixture = spawnSync(
+    process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+    [
+      'exec',
+      'wrangler',
+      'd1',
+      'execute',
+      'DB',
+      '--local',
+      '--env',
+      'local',
+      '--persist-to',
+      persistDirectory,
+      '--command',
+      `INSERT INTO atproto_contact_tokens(token_hash,account_id,phone_hash,expires_at)
+    SELECT '${tokenDigest(tokenA)}',id,'${phoneDigest(phoneA)}',unixepoch()+600 FROM forum_accounts WHERE atproto_did='${chatSession.body.did}';
+    INSERT INTO atproto_contact_tokens(token_hash,account_id,phone_hash,expires_at)
+    SELECT '${tokenDigest(tokenB)}',id,'${phoneDigest(phoneB)}',unixepoch()+600 FROM forum_accounts WHERE atproto_did='${bobAtprotoSession.body.did}';`,
+    ],
+    { stdio: 'ignore' },
+  );
+  if (contactFixture.status !== 0) throw new Error('Contact fixture failed');
+  const contactCall = (method, token, payload) =>
+    xrpcRequest('/xrpc/app.bsky.contact.' + method, {
+      token,
+      ...(payload ? { method: 'POST', payload } : {}),
+    });
+  const importA = await contactCall('importContacts', chatToken, {
+    token: tokenA,
+    contacts: [phoneB],
+  });
+  const importB = await contactCall(
+    'importContacts',
+    bobAtprotoSession.body.accessJwt,
+    { token: tokenB, contacts: [phoneA] },
+  );
+  const matchesA = await contactCall(
+    'getMatches',
+    bobAtprotoSession.body.accessJwt,
+  );
+  const reuse = await contactCall('importContacts', chatToken, {
+    token: tokenA,
+    contacts: [phoneB],
+  });
+  const dismiss = await contactCall(
+    'dismissMatch',
+    bobAtprotoSession.body.accessJwt,
+    { subject: chatSession.body.did },
+  );
+  const afterDismiss = await contactCall(
+    'getMatches',
+    bobAtprotoSession.body.accessJwt,
+  );
+  const removedContacts = await contactCall(
+    'removeData',
+    bobAtprotoSession.body.accessJwt,
+    {},
+  );
+  const contactStatus = await contactCall(
+    'getSyncStatus',
+    bobAtprotoSession.body.accessJwt,
+  );
+  if (
+    importA.response.status !== 200 ||
+    importB.response.status !== 200 ||
+    matchesA.body.matches?.[0]?.did !== chatSession.body.did ||
+    reuse.response.status !== 400 ||
+    dismiss.response.status !== 200 ||
+    afterDismiss.body.matches?.length !== 0 ||
+    removedContacts.response.status !== 200 ||
+    contactStatus.body.syncStatus
+  )
+    throw new Error(
+      'Contact discovery failed: ' +
+        JSON.stringify([
+          importA.body,
+          importB.body,
+          matchesA.body,
+          afterDismiss.body,
+          contactStatus.body,
+        ]),
+    );
+  const chatStatus = await xrpcRequest('/xrpc/chat.bsky.actor.getStatus', {
+    token: chatToken,
+  });
+  const privateChatStatus = await xrpcRequest(
+    '/xrpc/chat.bsky.actor.getStatus',
+  );
+  if (
+    chatStatus.body.chatDisabled !== false ||
+    chatStatus.body.groupMemberLimit !== 100 ||
+    privateChatStatus.response.status !== 401
+  )
+    throw new Error('Chat status authorization failed');
   const group = '/xrpc/chat.bsky.group.';
   const groupCall = (method, payload, token = chatToken) =>
     xrpcRequest(group + method, { method: 'POST', token, payload });
@@ -4463,13 +4646,32 @@ ${workerOutput}`,
     throw new Error('Group creation failed');
   const convoCall = (method, payload, token = chatToken) =>
     xrpcRequest(chat + method, { method: 'POST', token, payload });
-  const deniedLock = await convoCall('lockConvo', { convoId: groupId }, bobAtprotoSession.body.accessJwt);
+  const deniedLock = await convoCall(
+    'lockConvo',
+    { convoId: groupId },
+    bobAtprotoSession.body.accessJwt,
+  );
   const lockedGroup = await convoCall('lockConvo', { convoId: groupId });
-  const lockedSend = await convoCall('sendMessage', { convoId: groupId, message: { text: 'Bloqueado' } });
+  const lockedSend = await convoCall('sendMessage', {
+    convoId: groupId,
+    message: { text: 'Bloqueado' },
+  });
   const unlockedGroup = await convoCall('unlockConvo', { convoId: groupId });
-  if (deniedLock.response.status !== 403 || lockedGroup.body.convo?.kind?.lockStatus !== 'locked' ||
-      lockedSend.response.status !== 403 || unlockedGroup.body.convo?.kind?.lockStatus !== 'unlocked')
-    throw new Error('Group locking failed: ' + JSON.stringify([deniedLock.body, lockedGroup.body, lockedSend.body, unlockedGroup.body]));
+  if (
+    deniedLock.response.status !== 403 ||
+    lockedGroup.body.convo?.kind?.lockStatus !== 'locked' ||
+    lockedSend.response.status !== 403 ||
+    unlockedGroup.body.convo?.kind?.lockStatus !== 'unlocked'
+  )
+    throw new Error(
+      'Group locking failed: ' +
+        JSON.stringify([
+          deniedLock.body,
+          lockedGroup.body,
+          lockedSend.body,
+          unlockedGroup.body,
+        ]),
+    );
   const forbiddenEdit = await groupCall(
     'editGroup',
     { convoId: groupId, name: 'Alteração indevida' },

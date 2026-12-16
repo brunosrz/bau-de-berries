@@ -40,6 +40,8 @@ mod atproto_appview;
 mod atproto_blobs;
 #[path = "atproto_chat.rs"]
 mod atproto_chat;
+#[path = "atproto_contacts.rs"]
+mod atproto_contacts;
 #[path = "atproto_email.rs"]
 mod atproto_email;
 #[path = "atproto_federation.rs"]
@@ -1008,6 +1010,18 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/app.bsky.unspecced.")
     {
         return atproto_trends::handle(request, &env, method).await;
+    }
+    if let Some(
+        method @ ("startPhoneVerification"
+        | "verifyPhone"
+        | "importContacts"
+        | "getMatches"
+        | "getSyncStatus"
+        | "dismissMatch"
+        | "removeData"),
+    ) = path.strip_prefix("/xrpc/app.bsky.contact.")
+    {
+        return atproto_contacts::handle(request, &env, method).await;
     }
     if path == "/xrpc/chat.bsky.actor.getStatus" {
         return atproto_chat::actor_status(request, &env).await;
