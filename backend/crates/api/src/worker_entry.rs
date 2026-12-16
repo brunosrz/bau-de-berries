@@ -453,13 +453,8 @@ struct AtprotoDidDocumentAccount {
 
 #[derive(Deserialize)]
 struct AtprotoGraphSubjectRow {
-    id: String,
     atproto_did: String,
     handle: String,
-    display_name: String,
-    avatar_url: Option<String>,
-    bio: String,
-    created_at: String,
 }
 
 #[derive(Deserialize)]
@@ -472,7 +467,6 @@ struct AtprotoGraphAccountRow {
     bio: String,
     created_at: String,
     relationship_created_at: String,
-    rank: i64,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -4346,7 +4340,7 @@ async fn handle_atproto_search_actors(
                         && !cursor.handle.is_empty()
                         && cursor.handle.len() <= 64
                         && !cursor.account_id.is_empty()
-                        && cursor.account_id.len() <= 64 =>
+                        && cursor.account_id.len() <= 2048 =>
                 {
                     Some(cursor)
                 }
@@ -4666,8 +4660,11 @@ async fn handle_atproto_relationships(request: Request, env: &Env) -> Result<Res
         );
     }
     let db = env.d1("DB")?;
-    let owner = db.prepare("SELECT id, atproto_did FROM forum_accounts WHERE status = 'active' AND (atproto_did = ?1 OR handle = ?1 OR handle || '.social.baudeberries.com' = ?1)")
-        .bind_refs([&worker::D1Type::Text(actor)])?.first::<serde_json::Value>(None).await?;
+    let owner = db
+        .prepare("SELECT p.did FROM atproto_public_actors p LEFT JOIN forum_accounts a ON a.atproto_did=p.did WHERE p.did=?1 OR p.handle=?1 OR a.handle=?1 OR a.id=?1 LIMIT 1")
+        .bind_refs([&worker::D1Type::Text(actor)])?
+        .first::<serde_json::Value>(None)
+        .await?;
     let Some(owner) = owner else {
         return api_error(
             origin.as_deref(),
@@ -4676,21 +4673,18 @@ async fn handle_atproto_relationships(request: Request, env: &Env) -> Result<Res
             "usuário não encontrado",
         );
     };
-    let id = owner["id"].as_str().unwrap_or_default();
-    let did = owner["atproto_did"].as_str().unwrap_or_default();
+    let did = owner["did"].as_str().unwrap_or_default();
     let encoded =
         serde_json::to_string(&others).map_err(|e| worker::Error::RustError(e.to_string()))?;
-    let rows = db.prepare("SELECT j.value AS requested, a.atproto_did AS did,
-        CASE WHEN f.rkey IS NOT NULL THEN 'at://' || ?2 || '/app.bsky.graph.follow/' || f.rkey END AS following,
-        CASE WHEN g.rkey IS NOT NULL THEN 'at://' || a.atproto_did || '/app.bsky.graph.follow/' || g.rkey END AS followed_by,
-        CASE WHEN b.rkey IS NOT NULL THEN 'at://' || ?2 || '/app.bsky.graph.block/' || b.rkey END AS blocking,
-        CASE WHEN c.rkey IS NOT NULL THEN 'at://' || a.atproto_did || '/app.bsky.graph.block/' || c.rkey END AS blocked_by
-        FROM json_each(?3) j LEFT JOIN forum_accounts a ON a.status = 'active' AND (a.atproto_did = j.value OR a.handle = j.value OR a.handle || '.social.baudeberries.com' = j.value)
-        LEFT JOIN atproto_native_follows f ON f.account_id = ?1 AND f.target_id = a.id
-        LEFT JOIN atproto_native_follows g ON g.account_id = a.id AND g.target_id = ?1
-        LEFT JOIN atproto_native_blocks b ON b.account_id = ?1 AND b.target_id = a.id
-        LEFT JOIN atproto_native_blocks c ON c.account_id = a.id AND c.target_id = ?1 ORDER BY CAST(j.key AS INTEGER)")
-        .bind_refs([&worker::D1Type::Text(id), &worker::D1Type::Text(did), &worker::D1Type::Text(&encoded)])?.all().await?.results::<GraphRelationshipRow>()?;
+    let rows = db.prepare("SELECT j.value AS requested,a.did,
+        (SELECT MIN(uri) FROM atproto_public_graph_records WHERE actor_did=?1 AND target_did=a.did AND collection='app.bsky.graph.follow') AS following,
+        (SELECT MIN(uri) FROM atproto_public_graph_records WHERE actor_did=a.did AND target_did=?1 AND collection='app.bsky.graph.follow') AS followed_by,
+        (SELECT MIN(uri) FROM atproto_public_graph_records WHERE actor_did=?1 AND target_did=a.did AND collection='app.bsky.graph.block') AS blocking,
+        (SELECT MIN(uri) FROM atproto_public_graph_records WHERE actor_did=a.did AND target_did=?1 AND collection='app.bsky.graph.block') AS blocked_by
+        FROM json_each(?2) j LEFT JOIN atproto_public_actors a ON a.did=j.value OR a.handle=j.value
+          OR a.id IN (SELECT id FROM forum_accounts WHERE (id=j.value OR handle=j.value) AND status='active')
+        ORDER BY CAST(j.key AS INTEGER)")
+        .bind_refs([&worker::D1Type::Text(did),&worker::D1Type::Text(&encoded)])?.all().await?.results::<GraphRelationshipRow>()?;
     let relationships: Vec<_> = rows.into_iter().map(|row| {
         if let Some(did) = row.did {
             let mut result = serde_json::json!({"$type":"app.bsky.graph.defs#relationship","did":did});
@@ -5166,139 +5160,105 @@ async fn load_atproto_graph_page(
     followers: bool,
     viewer: Option<AtprotoSessionRecord>,
 ) -> Result<Response> {
-    let database = env.d1("DB")?;
+    use worker::D1Type;
+    #[derive(Deserialize)]
+    struct Actor {
+        did: String,
+        handle: String,
+        display_name: String,
+        avatar_url: Option<String>,
+        bio: String,
+        created_at: String,
+        pds: Option<String>,
+        avatar_cid: Option<String>,
+        #[serde(default)]
+        rank: i64,
+        #[serde(default)]
+        followed_at: String,
+    }
+    fn profile(a: &Actor) -> serde_json::Value {
+        let mut out = serde_json::json!({"did":a.did,"handle":a.handle,"displayName":a.display_name,
+            "description":a.bio,"createdAt":a.created_at,"indexedAt":a.created_at});
+        if let Some(avatar) = &a.avatar_url {
+            out["avatar"] = serde_json::json!(avatar);
+        } else if let (Some(pds), Some(cid)) = (&a.pds, &a.avatar_cid)
+            && let Ok(mut url) = url::Url::parse(pds)
+            && cid.parse::<cid::Cid>().is_ok()
+        {
+            url.set_path("/xrpc/com.atproto.sync.getBlob");
+            url.query_pairs_mut()
+                .append_pair("did", &a.did)
+                .append_pair("cid", cid);
+            out["avatar"] = serde_json::json!(url.as_str());
+        }
+        out
+    }
+    let db = env.d1("DB")?;
     let actor = actor.trim().trim_start_matches('@');
-    let actor_param = worker::D1Type::Text(actor);
-    let subject = database
-        .prepare("SELECT id, atproto_did, handle, display_name, avatar_url, bio, strftime('%Y-%m-%dT%H:%M:%fZ', created_at) AS created_at FROM forum_accounts WHERE (id = ?1 OR atproto_did = ?1 OR handle = ?1) AND status = 'active' LIMIT 1")
-        .bind_refs([&actor_param])?
-        .first::<AtprotoGraphSubjectRow>(None)
-        .await?;
+    if actor.len() > 2048 {
+        return api_error(origin, 400, "InvalidRequest", "ator inválido");
+    }
+    let subject = db.prepare("SELECT p.* FROM atproto_public_actors p LEFT JOIN forum_accounts a ON a.atproto_did=p.did WHERE p.did=?1 OR p.handle=?1 OR a.id=?1 OR a.handle=?1 LIMIT 1")
+        .bind_refs([&D1Type::Text(actor)])?.first::<Actor>(None).await?;
     let Some(subject) = subject else {
         return api_error(origin, 404, "ActorNotFound", "ator não encontrado");
     };
-    if let Some(viewer) = viewer.as_ref() {
-        let viewer_account = worker::D1Type::Text(&viewer.account_id);
-        let subject_account = worker::D1Type::Text(&subject.id);
-        let blocked = database
-            .prepare("SELECT EXISTS(SELECT 1 FROM forum_blocks WHERE (actor_account_id = ?1 AND target_account_id = ?2) OR (actor_account_id = ?2 AND target_account_id = ?1)) AS blocked")
-            .bind_refs([&viewer_account, &subject_account])?
-            .first::<i64>(Some("blocked"))
-            .await?
-            .unwrap_or_default();
-        if blocked > 0 {
-            return api_error(origin, 404, "ActorNotFound", "ator não encontrado");
-        }
+    let viewer_did = viewer.as_ref().map_or("", |v| v.atproto_did.as_str());
+    let blocked: i64 = db.prepare("SELECT EXISTS(SELECT 1 FROM atproto_public_blocks WHERE (actor_did=?1 AND target_did=?2) OR (actor_did=?2 AND target_did=?1)) AS blocked")
+        .bind_refs([&D1Type::Text(viewer_did),&D1Type::Text(&subject.did)])?.first(Some("blocked")).await?.unwrap_or(0);
+    if blocked != 0 {
+        return api_error(origin, 404, "ActorNotFound", "ator não encontrado");
     }
-    let viewer_id = viewer
-        .as_ref()
-        .map(|record| record.account_id.as_str())
-        .unwrap_or("");
-    let viewer_param = worker::D1Type::Text(viewer_id);
-    let has_cursor = worker::D1Type::Integer(i32::from(cursor.is_some()));
-    let cursor_rank = worker::D1Type::Integer(cursor.as_ref().map_or(0, |value| value.rank as i32));
-    let cursor_created_at = worker::D1Type::Text(
-        cursor
-            .as_ref()
-            .map(|value| value.created_at.as_str())
-            .unwrap_or(""),
-    );
-    let cursor_account_id = worker::D1Type::Text(
-        cursor
-            .as_ref()
-            .map(|value| value.account_id.as_str())
-            .unwrap_or(""),
-    );
-    let limit_param = worker::D1Type::Integer(limit + 1);
-    let relationship = if followers {
-        "f.followed_account_id = ?1"
+    let (target, joined) = if followers {
+        ("f.target_did", "f.follower_did")
     } else {
-        "f.follower_account_id = ?1"
+        ("f.follower_did", "f.target_did")
     };
-    let joined_account = if followers {
-        "f.follower_account_id"
-    } else {
-        "f.followed_account_id"
-    };
-    let rank = if sort == "top" {
-        "(SELECT COUNT(*) FROM forum_follows popularity WHERE popularity.followed_account_id = a.id)"
-    } else {
-        "0"
-    };
-    let cursor_clause = if sort == "top" {
-        format!(
-            "(?2 = 0 OR {rank} < ?3 OR ({rank} = ?3 AND (f.created_at < ?4 OR (f.created_at = ?4 AND a.id < ?5))))"
-        )
-    } else {
-        "(?2 = 0 OR f.created_at < ?4 OR (f.created_at = ?4 AND a.id < ?5))".to_owned()
-    };
-    let order = if sort == "top" {
-        format!("{rank} DESC, f.created_at DESC, a.id DESC")
-    } else {
-        "f.created_at DESC, a.id DESC".to_owned()
-    };
-    let sql = format!(
-        "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, f.created_at AS relationship_created_at, {rank} AS rank FROM forum_follows f JOIN forum_accounts a ON a.id = {joined_account} WHERE {relationship} AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?6 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?6)) AND {cursor_clause} ORDER BY {order} LIMIT ?7"
-    );
-    let mut rows = database
+    let sql = format!("WITH ranked AS (
+      SELECT a.*,f.created_at AS followed_at,
+        CASE WHEN ?3='top' THEN (SELECT COUNT(*) FROM atproto_public_follows x WHERE x.target_did=a.did) ELSE 0 END AS rank
+      FROM atproto_public_follows f JOIN atproto_public_actors a ON a.did={joined}
+      WHERE {target}=?1 AND (?2='' OR NOT EXISTS (
+        SELECT 1 FROM atproto_public_blocks b WHERE (b.actor_did=?2 AND b.target_did=a.did) OR (b.actor_did=a.did AND b.target_did=?2)))
+    ) SELECT * FROM ranked WHERE ?4=0 OR rank<?5 OR
+      (rank=?5 AND (followed_at<?6 OR (followed_at=?6 AND did<?7)))
+      ORDER BY rank DESC,followed_at DESC,did DESC LIMIT ?8");
+    let rows = db
         .prepare(&sql)
         .bind_refs([
-            &worker::D1Type::Text(&subject.id),
-            &has_cursor,
-            &cursor_rank,
-            &cursor_created_at,
-            &cursor_account_id,
-            &viewer_param,
-            &limit_param,
+            &D1Type::Text(&subject.did),
+            &D1Type::Text(viewer_did),
+            &D1Type::Text(sort),
+            &D1Type::Integer(i32::from(cursor.is_some())),
+            &D1Type::Integer(cursor.as_ref().map_or(0, |c| c.rank as i32)),
+            &D1Type::Text(cursor.as_ref().map_or("", |c| c.created_at.as_str())),
+            &D1Type::Text(cursor.as_ref().map_or("", |c| c.account_id.as_str())),
+            &D1Type::Integer(limit + 1),
         ])?
         .all()
         .await?
-        .results::<AtprotoGraphAccountRow>()?;
-    let has_more = rows.len() > limit as usize;
-    rows.truncate(limit as usize);
-    let next_cursor = has_more
-        .then(|| {
-            rows.last().map(|row| {
-                URL_SAFE_NO_PAD.encode(
-                    serde_json::to_vec(&AtprotoGraphCursor {
-                        rank: row.rank,
-                        created_at: row.relationship_created_at.clone(),
-                        account_id: row.id.clone(),
-                    })
-                    .unwrap_or_default(),
-                )
-            })
+        .results::<Actor>()?;
+    let next = if rows.len() > limit as usize {
+        rows.get(limit as usize - 1).map(|a| {
+            URL_SAFE_NO_PAD.encode(
+                serde_json::to_vec(&AtprotoGraphCursor {
+                    rank: a.rank,
+                    created_at: a.followed_at.clone(),
+                    account_id: a.did.clone(),
+                })
+                .unwrap_or_default(),
+            )
         })
-        .flatten();
-    let records = rows
-        .into_iter()
-        .map(|row| {
-            serde_json::json!({
-                "did": row.atproto_did,
-                "handle": format!("{}.social.baudeberries.com", row.handle),
-                "displayName": row.display_name,
-                "avatar": row.avatar_url,
-                "description": row.bio,
-                "createdAt": row.created_at,
-                "indexedAt": row.created_at,
-            })
-        })
-        .collect::<Vec<_>>();
-    let subject_view = serde_json::json!({
-        "did": subject.atproto_did,
-        "handle": format!("{}.social.baudeberries.com", subject.handle),
-        "displayName": subject.display_name,
-        "avatar": subject.avatar_url,
-        "description": subject.bio,
-        "createdAt": subject.created_at.clone(),
-        "indexedAt": subject.created_at,
-    });
+    } else {
+        None
+    };
+    let items: Vec<_> = rows.iter().take(limit as usize).map(profile).collect();
     let field = if followers { "followers" } else { "follows" };
-    let mut body = serde_json::json!({ "subject": subject_view, field: records });
-    if let Some(cursor) = next_cursor {
-        body["cursor"] = serde_json::Value::String(cursor);
+    let mut output = serde_json::json!({"subject":profile(&subject),field:items});
+    if let Some(next) = next {
+        output["cursor"] = serde_json::json!(next);
     }
-    let mut response = Response::from_json(&body)?;
+    let mut response = Response::from_json(&output)?;
     api_cors_headers(&mut response, origin)?;
     response
         .headers_mut()

@@ -100,9 +100,12 @@ const remoteFixture = spawnSync(
     persistDirectory,
     '--command',
     `INSERT INTO atproto_federated_repos(did,pds,rev,commit_cid,indexed_at) VALUES ('did:plc:abcdefghijklmnopqrstuvwx','https://pds.example.com','3jzfcijpj2z2a','bafytest','2026-12-01T00:00:00.000Z');
+  INSERT INTO atproto_federated_repos(did,pds,rev,commit_cid,indexed_at) VALUES ('did:plc:bcdefghijklmnopqrstuvwxy','https://pds.example.com','3jzfcijpj2z2b','bafytest2','2026-12-01T00:00:00.000Z');
   INSERT INTO atproto_federated_records(did,collection,rkey,cid,value_json) VALUES
   ('did:plc:abcdefghijklmnopqrstuvwx','app.bsky.actor.profile','self','bafyprofile','{"$type":"app.bsky.actor.profile","displayName":"Remote Tester"}'),
-  ('did:plc:abcdefghijklmnopqrstuvwx','app.bsky.feed.post','abc','bafypost','{"$type":"app.bsky.feed.post","text":"Remote post","createdAt":"2026-12-01T00:00:00.000Z"}');`,
+  ('did:plc:abcdefghijklmnopqrstuvwx','app.bsky.feed.post','abc','bafypost','{"$type":"app.bsky.feed.post","text":"Remote post","createdAt":"2026-12-01T00:00:00.000Z"}'),
+  ('did:plc:bcdefghijklmnopqrstuvwxy','app.bsky.actor.profile','self','bafyprofile2','{"$type":"app.bsky.actor.profile","displayName":"Remote Follower"}'),
+  ('did:plc:bcdefghijklmnopqrstuvwxy','app.bsky.graph.follow','abc','bafyfollow','{"$type":"app.bsky.graph.follow","subject":"did:plc:abcdefghijklmnopqrstuvwx","createdAt":"2026-12-01T00:00:00.000Z"}');`,
   ],
   { stdio: 'ignore' },
 );
@@ -294,6 +297,40 @@ async function main() {
   const remoteFeed = await xrpcRequest(
     `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: remoteDid })}`,
   );
+  const remoteFollowers = await xrpcRequest(
+    '/xrpc/app.bsky.graph.getFollowers?' +
+      new URLSearchParams({ actor: remoteDid }),
+  );
+  const remoteFollows = await xrpcRequest(
+    '/xrpc/app.bsky.graph.getFollows?' +
+      new URLSearchParams({ actor: 'did:plc:bcdefghijklmnopqrstuvwxy' }),
+  );
+  const remoteRelationships = await xrpcRequest(
+    '/xrpc/app.bsky.graph.getRelationships?' +
+      new URLSearchParams({
+        actor: 'did:plc:bcdefghijklmnopqrstuvwxy',
+        others: remoteDid,
+      }),
+  );
+  if (
+    remoteRelationships.body.relationships?.[0]?.following !==
+    'at://did:plc:bcdefghijklmnopqrstuvwxy/app.bsky.graph.follow/abc'
+  ) {
+    throw new Error(
+      'Federated relationships failed: ' +
+        JSON.stringify(remoteRelationships.body),
+    );
+  }
+  if (
+    remoteFollowers.body.followers?.[0]?.did !==
+      'did:plc:bcdefghijklmnopqrstuvwxy' ||
+    remoteFollows.body.follows?.[0]?.did !== remoteDid
+  ) {
+    throw new Error(
+      'Federated graph failed: ' +
+        JSON.stringify([remoteFollowers.body, remoteFollows.body]),
+    );
+  }
   const remoteSearch = await xrpcRequest(
     '/xrpc/app.bsky.feed.searchPosts?' +
       new URLSearchParams({ q: 'Remote post' }),
@@ -2184,6 +2221,60 @@ async function main() {
     },
   );
   const integrationToken = integrationSession.body.accessJwt;
+  const federatedFollow = await xrpcRequest(
+    '/xrpc/com.atproto.repo.createRecord',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.graph.follow',
+        record: {
+          $type: 'app.bsky.graph.follow',
+          subject: 'did:plc:abcdefghijklmnopqrstuvwx',
+          createdAt: new Date().toISOString(),
+        },
+      },
+    },
+  );
+  const federatedTimeline = await xrpcRequest(
+    '/xrpc/app.bsky.feed.getTimeline',
+    { token: integrationToken },
+  );
+  const federatedFollowing = await xrpcRequest(
+    '/xrpc/app.bsky.graph.getFollows?' +
+      new URLSearchParams({ actor: repoDid }),
+  );
+  if (
+    federatedFollow.response.status !== 200 ||
+    !federatedTimeline.body.feed?.some((item) => item.post.uri === remoteUri) ||
+    !federatedFollowing.body.follows?.some(
+      (item) => item.did === 'did:plc:abcdefghijklmnopqrstuvwx',
+    )
+  ) {
+    throw new Error(
+      'Federated follow timeline failed: ' +
+        JSON.stringify([
+          federatedFollow.body,
+          federatedTimeline.body,
+          federatedFollowing.body,
+        ]),
+    );
+  }
+  const removedFederatedFollow = await xrpcRequest(
+    '/xrpc/com.atproto.repo.deleteRecord',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.graph.follow',
+        rkey: federatedFollow.body.uri.split('/').at(-1),
+      },
+    },
+  );
+  if (removedFederatedFollow.response.status !== 200)
+    throw new Error('Federated unfollow failed');
   const emailSession = await xrpcRequest(
     '/xrpc/com.atproto.server.createSession',
     {

@@ -609,7 +609,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     let Some(limit) = limit else {
         return error("InvalidRequest", 400);
     };
-    if matches!(method, "searchPosts" | "searchPostsV2") {
+    if matches!(method, "searchPosts" | "searchPostsV2" | "getTimeline") {
         return federated_search(
             env,
             &params,
@@ -864,7 +864,10 @@ async fn federated_search(
         .replace("r.value_json", "c.value_json")
         .replace("a.atproto_did", "c.did")
         .replace("a.handle", "c.handle")
-        .replace("a.id", "c.account_id");
+        .replace("a.id", "c.account_id")
+        .replace("EXISTS (
+       SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id = c.account_id)",
+                 "EXISTS (SELECT 1 FROM atproto_public_follows f WHERE f.follower_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND f.target_did=c.did)");
     let extra = if skeleton {
         "AND NOT EXISTS (SELECT 1 FROM json_each(?11,'$.skeletonTags') tag WHERE NOT EXISTS (SELECT 1 FROM json_tree(c.value_json,'$.facets') f WHERE f.key='tag' AND lower(f.value)=lower(tag.value)) AND NOT EXISTS (SELECT 1 FROM json_each(c.value_json,'$.tags') t WHERE lower(t.value)=lower(tag.value)))
          AND (json_extract(?11,'$.skeletonMentions[0]') IS NULL OR EXISTS (SELECT 1 FROM json_tree(c.value_json,'$.facets') f WHERE f.key='did' AND (f.value IN (SELECT value FROM json_each(?11,'$.skeletonMentions')) OR f.value IN (SELECT atproto_did FROM forum_accounts WHERE handle=json_extract(?11,'$.skeletonMentions[0]') OR handle || '.social.baudeberries.com'=json_extract(?11,'$.skeletonMentions[0]')))))"
@@ -889,7 +892,9 @@ async fn federated_search(
       JOIN forum_accounts a ON a.id=l.account_id
       JOIN atproto_repo_records r ON r.account_id=l.account_id AND r.rkey=l.rkey AND r.collection='app.bsky.feed.post'
       WHERE p.status='published' AND a.status='active'
-        AND (?1='' OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?1 AND b.target_account_id=a.id) OR (b.actor_account_id=a.id AND b.target_account_id=?1)))
+        AND (?1='' OR NOT EXISTS (SELECT 1 FROM atproto_public_blocks b WHERE
+          (b.actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND b.target_did=a.atproto_did)
+          OR (b.actor_did=a.atproto_did AND b.target_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1))))
       UNION ALL
       SELECT 'at://' || r.did || '/app.bsky.feed.post/' || r.rkey,r.cid,r.value_json,r.did,
         'handle.invalid',COALESCE(json_extract(profile.value_json,'$.displayName'),''),NULL,
@@ -903,9 +908,14 @@ async fn federated_search(
       FROM atproto_federated_records r JOIN atproto_federated_repos repos ON repos.did=r.did
       LEFT JOIN atproto_federated_records profile ON profile.did=r.did AND profile.collection='app.bsky.actor.profile' AND profile.rkey='self'
       WHERE r.collection='app.bsky.feed.post' AND NOT EXISTS (SELECT 1 FROM forum_accounts a WHERE a.atproto_did=r.did)
+        AND (?1='' OR NOT EXISTS (SELECT 1 FROM atproto_public_blocks b WHERE
+          (b.actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND b.target_did=r.did)
+          OR (b.actor_did=r.did AND b.target_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1))))
     )
     SELECT c.*,NULL AS parent_id FROM candidates c
     WHERE instr(lower(c.title || ' ' || c.body_markdown),lower(?12))>0
+      AND (?2<>'getTimeline' OR c.account_id=?1 OR EXISTS (
+        SELECT 1 FROM atproto_public_follows f WHERE f.follower_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND f.target_did=c.did))
       AND (?10='top' AND (?6='' OR c.likes<CAST(?6 AS INTEGER) OR (c.likes=CAST(?6 AS INTEGER) AND c.id<?7))
         OR ?10<>'top' AND (?6='' OR c.published_at<?6 OR (c.published_at=?6 AND c.id<?7)))
       {filter_sql} {extra}
@@ -954,6 +964,8 @@ async fn federated_search(
         .collect::<Result<Vec<_>>>()?;
     let output = if skeleton {
         json!({"posts":posts.iter().map(|p|json!({"uri":p["uri"]})).collect::<Vec<_>>(),"cursor":next})
+    } else if method == "getTimeline" {
+        json!({"feed":posts.into_iter().map(|post|json!({"post":post})).collect::<Vec<_>>(),"cursor":next})
     } else {
         json!({"posts":posts,"cursor":next})
     };
