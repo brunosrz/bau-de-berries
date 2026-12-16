@@ -23,6 +23,68 @@ pub(super) async fn redeem(env: &Env, code: &str, did: &str) -> Result<bool> {
     Ok(result.is_ok())
 }
 
+/// List only invitations assigned to the authenticated account.
+pub(super) async fn account_codes(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return fail("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return fail("MethodNotAllowed", 405);
+    }
+    if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
+        return fail("RateLimitExceeded", 429);
+    }
+    let Some(token) = super::bearer_token(&request)? else {
+        return fail("AuthenticationRequired", 401);
+    };
+    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+    else {
+        return fail("InvalidToken", 401);
+    };
+    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() {
+        return fail("Forbidden", 403);
+    }
+    let params: std::collections::BTreeMap<_, _> =
+        request.url()?.query_pairs().into_owned().collect();
+    let boolean = |key: &str| match params.get(key).map(String::as_str) {
+        None | Some("true") => Some(true),
+        Some("false") => Some(false),
+        _ => None,
+    };
+    let (Some(include_used), Some(_create_available)) =
+        (boolean("includeUsed"), boolean("createAvailable"))
+    else {
+        return fail("InvalidRequest", 400);
+    };
+    // This installation issues invitations administratively; it has no earned-invite policy.
+    let rows = env.d1("DB")?.prepare(
+        "SELECT c.*, (SELECT COUNT(*) FROM atproto_invite_uses u WHERE u.code=c.code) AS used, \
+         (SELECT json_group_array(json_object('usedBy',used_by,'usedAt',strftime('%Y-%m-%dT%H:%M:%fZ',used_at))) FROM atproto_invite_uses u WHERE u.code=c.code) AS uses \
+         FROM atproto_invite_codes c WHERE c.for_account=?1 AND c.disabled=0 \
+         AND (?2=1 OR (SELECT COUNT(*) FROM atproto_invite_uses u WHERE u.code=c.code)<c.use_count) \
+         ORDER BY c.created_at DESC,c.code DESC"
+    ).bind_refs([&D1Type::Text(&actor.atproto_did), &D1Type::Integer(i32::from(include_used))])?
+        .all().await?.results::<Value>()?;
+    let codes: Vec<_> = rows
+        .into_iter()
+        .map(|r| {
+            let uses: Value =
+                serde_json::from_str(r["uses"].as_str().unwrap_or("[]")).unwrap_or(json!([]));
+            json!({"code":r["code"],"forAccount":r["for_account"],"createdBy":r["created_by"],
+          "createdAt":r["created_at"].as_str().unwrap_or("").replace(' ',"T") + "Z",
+          "disabled":false,"available":r["use_count"],"uses":uses})
+        })
+        .collect();
+    super::api_cors_response(
+        Response::from_json(&json!({"codes":codes}))?,
+        origin.as_deref(),
+    )
+}
+
 pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {

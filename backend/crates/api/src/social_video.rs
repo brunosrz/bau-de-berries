@@ -10,6 +10,9 @@ const MAX_OUTPUT: usize = 50 * 1024 * 1024;
 const DAILY_BYTES: i64 = 200 * 1024 * 1024;
 const DAILY_JOBS: i64 = 10;
 const AUDIENCE: &str = "did:web:api.baudeberries.com#video";
+#[path = "social_video_uploads.rs"]
+mod uploads;
+pub(super) use uploads::handle as multipart;
 
 fn error(name: &str, status: u16) -> Result<Response> {
     Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
@@ -224,7 +227,20 @@ async fn upload(
     if bytes.len() < 12 || &bytes[4..8] != b"ftyp" {
         return error("InvalidRequest", 400);
     }
-    let id = uuid::Uuid::new_v4().to_string();
+    upload_bytes(env, account, did, config, bytes, None).await
+}
+
+async fn upload_bytes(
+    env: &Env,
+    account: &str,
+    did: &str,
+    config: &StreamConfig,
+    mut bytes: Vec<u8>,
+    reservation: Option<&str>,
+) -> Result<Response> {
+    let id = reservation
+        .map(str::to_owned)
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let size = bytes.len() as i64;
     let db = env.d1("DB")?;
     #[derive(Deserialize)]
@@ -232,9 +248,15 @@ async fn upload(
         id: String,
     }
     // One statement reserves quota even when multiple uploads arrive concurrently.
-    let inserted = db.prepare("INSERT INTO atproto_video_jobs(id,account_id,did,state,input_size) SELECT ?1,?2,?3,'created',?4 WHERE (SELECT COUNT(*) FROM atproto_video_jobs WHERE account_id=?2 AND created_at>=datetime('now','start of day'))<?5 AND (SELECT COALESCE(SUM(input_size),0) FROM atproto_video_jobs WHERE account_id=?2 AND created_at>=datetime('now','start of day'))+?4<=?6 RETURNING id")
+    let inserted = if reservation.is_some() {
+        db.prepare("SELECT id FROM atproto_video_jobs WHERE id=?1 AND account_id=?2 AND did=?3 AND input_size=?4 AND state='created'")
+            .bind_refs([&D1Type::Text(&id), &D1Type::Text(account), &D1Type::Text(did), &D1Type::Integer(size as i32)])?
+            .first::<Inserted>(None).await?
+    } else {
+        db.prepare("INSERT INTO atproto_video_jobs(id,account_id,did,state,input_size) SELECT ?1,?2,?3,'created',?4 WHERE (SELECT COUNT(*) FROM atproto_video_jobs WHERE account_id=?2 AND created_at>=datetime('now','start of day'))<?5 AND (SELECT COALESCE(SUM(input_size),0) FROM atproto_video_jobs WHERE account_id=?2 AND created_at>=datetime('now','start of day'))+?4<=?6 RETURNING id")
         .bind_refs([&D1Type::Text(&id),&D1Type::Text(account),&D1Type::Text(did),&D1Type::Integer(size as i32),&D1Type::Integer(DAILY_JOBS as i32),&D1Type::Integer(DAILY_BYTES as i32)])?
-        .first::<Inserted>(None).await?;
+        .first::<Inserted>(None).await?
+    };
     let Some(inserted) = inserted else {
         return error("RateLimitExceeded", 429);
     };
@@ -301,6 +323,7 @@ async fn fail(env: &Env, id: &str) -> Result<()> {
 /// Recover abandoned jobs and remove temporary provider assets even if the
 /// client stops polling. Process one job per scheduled invocation.
 pub(super) async fn maintain(env: &Env) -> Result<()> {
+    uploads::maintain(env).await?;
     let Some(config) = StreamConfig::load(env) else {
         return Ok(());
     };

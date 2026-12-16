@@ -75,6 +75,43 @@ class ProtocolSqlTests(unittest.TestCase):
         )
         self.assertEqual(self.db.execute(sql, ("", "rust", 10)).fetchall(), [("rust", 1, 1)])
 
+    def test_chat_push_obeys_preferences_and_removes_deleted_messages(self):
+        for name in ("alice", "bob"):
+            self.account(name)
+        self.db.execute("INSERT INTO atproto_push_registrations(id,account_id,service_did,token,platform,app_id) VALUES ('reg','bob','did:web:example.com','device','web','app')")
+        self.db.execute("INSERT INTO atproto_chat_convos(id,pair_key,created_by) VALUES ('c','alice:bob','alice')")
+        self.db.executemany("INSERT INTO atproto_chat_members(convo_id,account_id,status) VALUES ('c',?,'accepted')", [("alice",), ("bob",)])
+        self.db.execute("INSERT INTO atproto_chat_messages(id,convo_id,sender_id,input_json) VALUES ('m1','c','alice','{}')")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM atproto_push_outbox").fetchone()[0], 0)
+        self.db.execute("INSERT INTO atproto_chat_notification_preferences VALUES ('bob','{\"include\":\"follows\",\"push\":true}','{\"include\":\"all\",\"push\":true}')")
+        self.db.execute("INSERT INTO atproto_chat_messages(id,convo_id,sender_id,input_json) VALUES ('m2','c','alice','{}')")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM atproto_push_outbox").fetchone()[0], 0)
+        self.db.execute("UPDATE atproto_chat_notification_preferences SET chat_json='{\"include\":\"all\",\"push\":true}' WHERE account_id='bob'")
+        self.db.execute("INSERT INTO atproto_chat_messages(id,convo_id,sender_id,input_json) VALUES ('m3','c','alice','{}')")
+        self.assertEqual(self.db.execute("SELECT notification_id FROM atproto_push_outbox").fetchall(), [("chat:m3",)])
+        self.db.execute("UPDATE atproto_chat_members SET muted=1 WHERE account_id='bob'")
+        self.assertEqual(self.db.execute("SELECT * FROM atproto_chat_push_eligible WHERE message_id='m3'").fetchall(), [])
+        self.db.execute("INSERT INTO atproto_push_delivery_failures(registration_id,notification_id,attempts,reason) VALUES ('reg','chat:m3',6,'retry_exhausted')")
+        self.db.execute("DELETE FROM atproto_chat_messages WHERE id='m3'")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM atproto_push_outbox").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM atproto_push_delivery_failures").fetchone()[0], 0)
+
+    def test_video_parts_are_claimed_once_and_garbage_collected(self):
+        self.account("alice")
+        self.db.execute("INSERT INTO atproto_video_uploads(id,account_id,did,size,part_size,part_count,state,expires_at) VALUES ('u','alice','did:plc:alice',6,3,2,'created','2099-01-01T00:00:00.000Z')")
+        claim = """UPDATE atproto_video_uploads SET state='finishing',finish_started_at=unixepoch()
+            WHERE id='u' AND state='created' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            AND (SELECT COUNT(*) FROM atproto_video_parts WHERE upload_id='u')=part_count RETURNING id"""
+        self.assertEqual(self.db.execute(claim).fetchall(), [])
+        self.db.execute("INSERT INTO atproto_video_parts VALUES ('u',1,'old',3)")
+        self.db.execute("UPDATE atproto_video_parts SET object_key='new' WHERE upload_id='u' AND part_number=1")
+        self.db.execute("INSERT INTO atproto_video_parts VALUES ('u',2,'second',3)")
+        self.assertEqual(self.db.execute(claim).fetchall(), [("u",)])
+        self.assertEqual(self.db.execute(claim).fetchall(), [])
+        self.db.execute("DELETE FROM atproto_video_parts WHERE upload_id='u'")
+        self.assertEqual({r[0] for r in self.db.execute("SELECT object_key FROM atproto_video_garbage")},
+                         {"old", "new", "second"})
+
 
 if __name__ == "__main__":
     unittest.main()

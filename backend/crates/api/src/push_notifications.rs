@@ -158,6 +158,12 @@ async fn post(
 }
 /// Leases a small batch so overlapping cron invocations cannot deliver concurrently.
 pub(super) async fn deliver(env: &Env) -> Result<()> {
+    let db = env.d1("DB")?;
+    db.prepare(
+        "DELETE FROM atproto_push_delivery_failures WHERE failed_at<datetime('now','-30 days')",
+    )
+    .run()
+    .await?;
     if super::ozone_inbox_push::external(env) {
         env.d1("DB")?
             .prepare("DELETE FROM atproto_push_outbox WHERE notification_id GLOB 'ozone:[0-9]*'")
@@ -178,7 +184,6 @@ pub(super) async fn deliver(env: &Env) -> Result<()> {
     {
         return Ok(());
     }
-    let db = env.d1("DB")?;
     let ready=db.prepare("SELECT 1 AS n FROM atproto_push_outbox WHERE available_at<=CURRENT_TIMESTAMP AND (lease_until IS NULL OR lease_until<CURRENT_TIMESTAMP) LIMIT 1").first::<Value>(None).await?;
     if ready.is_none() {
         return Ok(());
@@ -222,6 +227,12 @@ pub(super) async fn deliver(env: &Env) -> Result<()> {
     if !super::ozone_inbox_push::external(env) {
         rows.extend(moderation_rows);
     }
+    let chat_rows = db.prepare("SELECT o.registration_id,o.notification_id,o.attempts,r.token,r.platform,'chat' AS kind
+      FROM atproto_push_outbox o JOIN atproto_push_registrations r ON r.id=o.registration_id
+      JOIN atproto_chat_push_eligible e ON e.message_id=substr(o.notification_id,6) AND e.account_id=r.account_id
+      WHERE o.lease_id=?1 AND o.notification_id LIKE 'chat:%'")
+      .bind_refs([&D1Type::Text(&lease)])?.all().await?.results::<Value>()?;
+    rows.extend(chat_rows);
     for row in rows {
         let reg = row["registration_id"].as_str().unwrap_or("");
         let notification = row["notification_id"].as_str().unwrap_or("");
@@ -248,11 +259,30 @@ pub(super) async fn deliver(env: &Env) -> Result<()> {
                 .bind_refs([&D1Type::Text(reg)])?
                 .run()
                 .await?;
-        } else if delivered || row["attempts"].as_i64().unwrap_or(0) >= 5 {
+        } else if !delivered
+            && (row["attempts"].as_i64().unwrap_or(0) >= 5
+                || result.as_ref().is_some_and(|(status, _)| *status == 400))
+        {
+            let attempts = row["attempts"].as_i64().unwrap_or(0).clamp(0, 100) as i32 + 1;
+            let reason = match result.as_ref().map(|(status, _)| *status) {
+                Some(400) => "invalid_request",
+                _ => "retry_exhausted",
+            };
+            // Record the failure and remove the leased item atomically. A crash
+            // before this batch leaves the lease available for another worker.
+            db.batch(vec![
+                db.prepare("INSERT OR REPLACE INTO atproto_push_delivery_failures(registration_id,notification_id,attempts,reason) SELECT registration_id,notification_id,?4,?5 FROM atproto_push_outbox WHERE registration_id=?1 AND notification_id=?2 AND lease_id=?3")
+                  .bind_refs([&D1Type::Text(reg), &D1Type::Text(notification), &D1Type::Text(&lease), &D1Type::Integer(attempts), &D1Type::Text(reason)])?,
+                db.prepare("DELETE FROM atproto_push_outbox WHERE registration_id=?1 AND notification_id=?2 AND lease_id=?3")
+                  .bind_refs([&D1Type::Text(reg), &D1Type::Text(notification), &D1Type::Text(&lease)])?,
+                db.prepare("UPDATE ozone_inbox_notifications SET push_state='expired' WHERE ?1 LIKE 'ozone:%' AND id=cast(substr(?1,7) AS INTEGER) AND push_state='pending' AND NOT EXISTS(SELECT 1 FROM atproto_push_outbox WHERE notification_id=?1)")
+                  .bind_refs([&D1Type::Text(notification)])?,
+            ]).await?;
+        } else if delivered {
             db.prepare("DELETE FROM atproto_push_outbox WHERE registration_id=?1 AND notification_id=?2 AND lease_id=?3")
               .bind_refs([&D1Type::Text(reg),&D1Type::Text(notification),&D1Type::Text(&lease)])?.run().await?;
         } else {
-            db.prepare("UPDATE atproto_push_outbox SET attempts=attempts+1,available_at=datetime('now','+10 minutes'),lease_until=NULL,lease_id=NULL WHERE registration_id=?1 AND notification_id=?2 AND lease_id=?3")
+            db.prepare("UPDATE atproto_push_outbox SET attempts=attempts+1,available_at=datetime('now','+' || min(60, (1 << min(attempts, 5))*2) || ' minutes'),lease_until=NULL,lease_id=NULL WHERE registration_id=?1 AND notification_id=?2 AND lease_id=?3")
               .bind_refs([&D1Type::Text(reg),&D1Type::Text(notification),&D1Type::Text(&lease)])?.run().await?;
         }
     }

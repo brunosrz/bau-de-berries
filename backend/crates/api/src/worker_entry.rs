@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use worker::{Context, Env, Method, Request, Response, Result};
+#[path = "chat_moderation.rs"]
+mod chat_moderation;
 
 const GRAPHQL_PATH: &str = "/graphql";
 const SOCIAL_POSTS_PATH: &str = "/social/posts";
@@ -1265,6 +1267,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return social_video::handle(request, &env, method).await;
     }
+    if let Some(method @ ("startUpload" | "uploadPart" | "finishUpload" | "abortUpload" | "getUploadStatus")) =
+        path.strip_prefix("/xrpc/app.bsky.video.")
+    {
+        return social_video::multipart(request, &env, method).await;
+    }
     if path == "/xrpc/com.atproto.sync.getBlob" || path == "/xrpc/com.atproto.sync.listBlobs" {
         return atproto_blobs::get(request, &env, path.ends_with("listBlobs")).await;
     }
@@ -1425,6 +1432,14 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/app.bsky.unspecced.searchPostsSkeleton" {
         return social_views::handle(request, &env, "searchPostsSkeleton").await;
+    }
+    if let Some(method @ ("getActorMetadata" | "getConvo" | "getConvos" | "getConvoMembers")) =
+        path.strip_prefix("/xrpc/chat.bsky.moderation.")
+    {
+        return chat_moderation::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/com.atproto.server.getAccountInviteCodes" {
+        return account_invites::account_codes(request, &env).await;
     }
     if let Some(method @ ("createInviteCode" | "createInviteCodes")) =
         path.strip_prefix("/xrpc/com.atproto.server.")

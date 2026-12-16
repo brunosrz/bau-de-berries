@@ -1457,6 +1457,22 @@ async function main() {
           usedInvite?.available,
         ]),
     );
+  const ownInvite = await xrpcRequest('/xrpc/com.atproto.server.createInviteCode', {
+    method: 'POST', token: adminToken,
+    payload: { useCount: 2, forAccount: adminProtocolSession.body.did },
+  });
+  const ownCodes = await xrpcRequest('/xrpc/com.atproto.server.getAccountInviteCodes', {
+    token: adminToken,
+  });
+  const ownCodesDenied = await xrpcRequest('/xrpc/com.atproto.server.getAccountInviteCodes');
+  const ownCodesInvalid = await xrpcRequest('/xrpc/com.atproto.server.getAccountInviteCodes?includeUsed=invalid', {
+    token: adminToken,
+  });
+  if (ownInvite.response.status !== 200 || ownCodes.response.status !== 200 ||
+      ownCodesDenied.response.status !== 401 || ownCodesInvalid.response.status !== 400 ||
+      !ownCodes.body.codes?.some((code) => code.code === ownInvite.body.code && code.available === 2) ||
+      ownCodes.body.codes.some((code) => code.forAccount !== adminProtocolSession.body.did))
+    throw new Error('Account invite isolation or validation failed');
   const passwordFixture = await jsonRequest('/auth/email/register', {
     email: 'credential-fixture@example.com',
     password: 'Original fixture password 123!',
@@ -5095,6 +5111,15 @@ ${workerOutput}`,
     },
   );
   const chatToken = chatSession.body.accessJwt;
+  const chatMetadataPath = '/xrpc/chat.bsky.moderation.getActorMetadata?' +
+    new URLSearchParams({ actor: chatSession.body.did });
+  const chatMetadata = await xrpcRequest(chatMetadataPath, { token: adminToken });
+  const chatMetadataDenied = await xrpcRequest(chatMetadataPath, { token: chatToken });
+  const chatMetadataAnonymous = await xrpcRequest(chatMetadataPath);
+  if (chatMetadata.response.status !== 200 || chatMetadata.body.all?.messagesSent !== 0 ||
+      chatMetadataDenied.response.status !== 403 || chatMetadataAnonymous.response.status !== 401 ||
+      chatMetadata.response.headers.get('cache-control') !== 'private, no-store')
+    throw new Error('Chat moderation metadata authorization failed');
   if (!chatToken)
     throw new Error(`Chat session failed: ${JSON.stringify(chatSession.body)}`);
   const chat = '/xrpc/chat.bsky.convo.';
@@ -5108,6 +5133,18 @@ ${workerOutput}`,
   if (convo.response.status !== 200 || !convo.body.convo?.id)
     throw new Error(`Chat creation failed: ${JSON.stringify(convo.body)}`);
   const convoId = convo.body.convo.id;
+  const moderationConvo = await xrpcRequest('/xrpc/chat.bsky.moderation.getConvo?' +
+    new URLSearchParams({ convoId }), { token: adminToken });
+  const moderationMembers = await xrpcRequest('/xrpc/chat.bsky.moderation.getConvoMembers?' +
+    new URLSearchParams({ convoId, limit: '1' }), { token: adminToken });
+  const moderationList = await xrpcRequest('/xrpc/chat.bsky.moderation.getConvos?' +
+    new URLSearchParams([['convoIds', convoId], ['convoIds', 'missing']]), { token: adminToken });
+  const moderationDenied = await xrpcRequest('/xrpc/chat.bsky.moderation.getConvo?' +
+    new URLSearchParams({ convoId }), { token: chatToken });
+  if (moderationConvo.body.convo?.id !== convoId || moderationConvo.body.convo?.lastMessage ||
+      moderationMembers.body.members?.length !== 1 || !moderationMembers.body.cursor ||
+      moderationList.body.convos?.length !== 1 || moderationDenied.response.status !== 403)
+    throw new Error('Chat moderation conversation isolation failed');
   const sent = await xrpcRequest(`${chat}sendMessage`, {
     method: 'POST',
     token: chatToken,
@@ -5289,6 +5326,12 @@ ${workerOutput}`,
   )
     throw new Error('Chat status authorization failed');
   const chatPrefsPath = '/xrpc/chat.bsky.notification.';
+  for (const method of ['startUpload', 'uploadPart', 'finishUpload', 'abortUpload', 'getUploadStatus']) {
+    const denied = await xrpcRequest('/xrpc/app.bsky.video.' + method, {
+      method: method === 'getUploadStatus' ? 'GET' : 'POST',
+    });
+    if (denied.response.status !== 401) throw new Error('Unauthenticated video upload accepted: ' + method);
+  }
   const chatPrefs = await xrpcRequest(chatPrefsPath + 'getPreferences', { token: chatToken });
   const chatPrefsWrite = await xrpcRequest(chatPrefsPath + 'putPreferences', {
     method: 'POST', token: chatToken, payload: { chatRequest: { include: 'follows', push: true } },
