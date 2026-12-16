@@ -32,6 +32,8 @@ const LOCAL_OPERATIONS_PATH: &str = "/__local/operations";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
 const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
+#[path = "atproto_account_deletion.rs"]
+mod atproto_account_deletion;
 #[path = "atproto_admin_accounts.rs"]
 mod atproto_admin_accounts;
 #[path = "atproto_appview.rs"]
@@ -1324,6 +1326,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     ) = path.strip_prefix("/xrpc/com.atproto.admin.")
     {
         return atproto_invites::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/com.atproto.server.requestAccountDelete"
+        || path == "/xrpc/com.atproto.server.deleteAccount"
+    {
+        return atproto_account_deletion::handle(request, &env, path.ends_with("deleteAccount"))
+            .await;
     }
     if path == "/xrpc/com.atproto.admin.getSubjectStatus"
         || path == "/xrpc/com.atproto.admin.updateSubjectStatus"
