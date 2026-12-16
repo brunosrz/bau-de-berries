@@ -52,6 +52,8 @@ mod atproto_moderation;
 mod atproto_notifications;
 #[path = "atproto_oauth_worker.rs"]
 mod atproto_oauth_worker;
+#[path = "atproto_password_reset.rs"]
+mod atproto_password_reset;
 #[path = "atproto_private.rs"]
 mod atproto_private;
 #[path = "atproto_push.rs"]
@@ -1142,6 +1144,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.identity.resolveIdentity" {
         return handle_atproto_resolve_identity(request, &env, "identity").await;
+    }
+    if path == "/xrpc/com.atproto.server.requestPasswordReset"
+        || path == "/xrpc/com.atproto.server.resetPassword"
+    {
+        return atproto_password_reset::handle(request, &env, path.ends_with("resetPassword"))
+            .await;
     }
     if path == "/xrpc/app.bsky.notification.registerPush"
         || path == "/xrpc/app.bsky.notification.unregisterPush"

@@ -720,6 +720,59 @@ async function main() {
   if (replayedMobileExchange.response.status !== 401) {
     throw new Error('A native mobile authentication code was reusable');
   }
+  const recoveryRegistration = await jsonRequest('/auth/email/register', {
+    email: 'recovery@example.com',
+    password: 'Senha original de teste 123',
+    displayName: 'Recuperação',
+    ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-08',
+    confirmationSubject: 'Confirme',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (!recoveryRegistration.body.localVerifyUrl)
+    throw new Error('Recovery fixture failed');
+  await fetch(recoveryRegistration.body.localVerifyUrl, { redirect: 'manual' });
+  const recovery = await xrpcRequest(
+    '/xrpc/com.atproto.server.requestPasswordReset',
+    {
+      method: 'POST',
+      payload: { email: 'recovery@example.com' },
+    },
+  );
+  const unknownRecovery = await xrpcRequest(
+    '/xrpc/com.atproto.server.requestPasswordReset',
+    {
+      method: 'POST',
+      payload: { email: 'missing-recovery@example.com' },
+    },
+  );
+  const resetToken = new URLSearchParams(
+    new URL(recovery.body.localResetUrl).hash.slice(1),
+  ).get('resetToken');
+  const reset = await xrpcRequest('/xrpc/com.atproto.server.resetPassword', {
+    method: 'POST',
+    payload: { token: resetToken, password: 'Nova senha de teste 456' },
+  });
+  const reusedReset = await xrpcRequest(
+    '/xrpc/com.atproto.server.resetPassword',
+    {
+      method: 'POST',
+      payload: { token: resetToken, password: 'Outra senha de teste 789' },
+    },
+  );
+  const recoveredLogin = await jsonRequest('/auth/email/login', {
+    email: 'recovery@example.com',
+    password: 'Nova senha de teste 456',
+  });
+  if (
+    unknownRecovery.response.status !== 200 ||
+    unknownRecovery.body.localResetUrl ||
+    reset.response.status !== 200 ||
+    reusedReset.response.status !== 400 ||
+    recoveredLogin.response.status !== 200
+  )
+    throw new Error('Password recovery failed');
   const primaryAdminRegistration = await jsonRequest('/auth/email/register', {
     email: 'admin@example.test',
     password: 'Another Correct Horse Battery!',
