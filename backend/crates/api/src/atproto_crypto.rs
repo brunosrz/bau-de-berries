@@ -70,8 +70,29 @@ pub fn verify_commit_signature(
         .map_err(|_| AtprotoCryptoError::InvalidPublicKey)?;
     let signature =
         Signature::from_slice(signature).map_err(|_| AtprotoCryptoError::InvalidSignature)?;
+    if signature.normalize_s().is_some() {
+        return Err(AtprotoCryptoError::InvalidSignature);
+    }
     public_key
         .verify(unsigned_commit, &signature)
+        .map_err(|_| AtprotoCryptoError::InvalidSignature)
+}
+
+/// Verifies a compact, low-S P-256 signature used by external repositories.
+pub fn verify_p256_signature(
+    public_key_sec1: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), AtprotoCryptoError> {
+    use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+    let key = VerifyingKey::from_sec1_bytes(public_key_sec1)
+        .map_err(|_| AtprotoCryptoError::InvalidPublicKey)?;
+    let signature =
+        Signature::from_slice(signature).map_err(|_| AtprotoCryptoError::InvalidSignature)?;
+    if signature.normalize_s().is_some() {
+        return Err(AtprotoCryptoError::InvalidSignature);
+    }
+    key.verify(message, &signature)
         .map_err(|_| AtprotoCryptoError::InvalidSignature)
 }
 
@@ -88,6 +109,49 @@ mod tests {
         AtprotoCryptoError, derive_repository_signing_key, repository_public_key_multibase,
         sign_commit, verify_commit_signature,
     };
+
+    // Upstream vectors from Bluesky Social PBC and contributors, MIT.
+    // Source: atproto/packages/crypto/tests/signature-fixtures.json at a0c2f47a.
+    #[test]
+    fn verifies_upstream_signature_vectors_and_rejects_tampering() {
+        use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+        use serde::Deserialize;
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Vector {
+            algorithm: String,
+            public_key_multibase: String,
+            message_base64: String,
+            signature_base64: String,
+            valid_signature: bool,
+        }
+        let vectors: Vec<Vector> = serde_json::from_str(include_str!(
+            "../tests/fixtures/bluesky-signature-fixtures.json"
+        ))
+        .unwrap();
+        assert_eq!(vectors.len(), 6);
+        for vector in vectors {
+            let (_, key) = multibase::decode(&vector.public_key_multibase).unwrap();
+            let message = STANDARD_NO_PAD.decode(&vector.message_base64).unwrap();
+            let signature = STANDARD_NO_PAD.decode(&vector.signature_base64).unwrap();
+            let verify = |message: &[u8]| match vector.algorithm.as_str() {
+                "ES256" => super::verify_p256_signature(&key, message, &signature),
+                "ES256K" => verify_commit_signature(&key, message, &signature),
+                _ => panic!("unexpected fixture algorithm"),
+            };
+            assert_eq!(
+                verify(&message).is_ok(),
+                vector.valid_signature,
+                "{} key {:?} signature length {}",
+                vector.algorithm,
+                &key[..2],
+                signature.len()
+            );
+            let mut altered = message;
+            altered.push(0);
+            assert!(verify(&altered).is_err());
+        }
+    }
 
     #[test]
     fn derives_stable_keys_per_did_and_signs_verifiable_commit_bytes() {

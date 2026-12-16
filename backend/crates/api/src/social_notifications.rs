@@ -10,6 +10,7 @@ use worker::{D1Type, Env, Method, Request, Response, Result};
 struct Notification {
     id: String,
     created_at: String,
+    indexed_ms: i64,
     is_read: i64,
     reason: String,
     uri: String,
@@ -152,7 +153,7 @@ fn notification_group_key(n: &Notification) -> String {
     }
 }
 
-fn notification_group(rows: &[Notification]) -> serde_json::Value {
+fn notification_group(rows: &[&Notification]) -> serde_json::Value {
     let first = &rows[0];
     let kind = match first.reason.as_str() {
         "like" | "repost" => {
@@ -272,7 +273,7 @@ async fn list_mode(request: Request, env: &Env, grouped: bool) -> Result<Respons
       WHERE n.recipient_account_id=?1 AND a.status='active' AND n.kind IN ('follow','reaction','repost','comment','mention','subscribed-post')
        AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE
         (b.actor_account_id=?1 AND b.target_account_id=a.id) OR (b.actor_account_id=a.id AND b.target_account_id=?1))
-    ) SELECT n.id,n.created_at,CASE WHEN n.read_at IS NOT NULL OR julianday(n.created_at)<=julianday(
+    ) SELECT n.id,n.created_at,CAST((julianday(n.created_at)-2440587.5)*86400000 AS INTEGER) AS indexed_ms,CASE WHEN n.read_at IS NOT NULL OR julianday(n.created_at)<=julianday(
         COALESCE((SELECT seen_at FROM atproto_notification_state WHERE account_id=?1),'1970-01-01')) THEN 1 ELSE 0 END AS is_read,
       n.reason,'at://' || n.did || '/' || n.collection || '/' || n.rkey AS uri,r.cid,r.value_json,
       n.did,n.handle,n.display_name,n.avatar_url,n.subject
@@ -299,20 +300,28 @@ async fn list_mode(request: Request, env: &Env, grouped: bool) -> Result<Respons
         .await?
         .results::<Notification>()?;
     if grouped {
-        let mut groups = Vec::new();
-        let mut consumed = 0usize;
-        while consumed < rows.len().min(500) && groups.len() < limit as usize {
-            let start = consumed;
-            let key = notification_group_key(&rows[start]);
-            consumed += 1;
-            while consumed < rows.len().min(500)
-                && consumed - start < 100
-                && notification_group_key(&rows[consumed]) == key
-            {
-                consumed += 1;
-            }
-            groups.push(notification_group(&rows[start..consumed]));
-        }
+        let items: Vec<_> = rows
+            .iter()
+            .map(|row| crate::notification_grouping::Item {
+                key: notification_group_key(row),
+                indexed_ms: row.indexed_ms,
+                groupable: crate::notification_grouping::groupable(&row.reason, feed),
+            })
+            .collect();
+        let page = crate::notification_grouping::group(
+            &items,
+            limit as usize,
+            worker::Date::now().as_millis() as i64,
+        );
+        let consumed = page.consumed;
+        let groups: Vec<_> = page
+            .groups
+            .iter()
+            .map(|indices| {
+                let members: Vec<_> = indices.iter().map(|&i| &rows[i]).collect();
+                notification_group(&members)
+            })
+            .collect();
         let next = if consumed < rows.len() && consumed > 0 {
             let row = &rows[consumed - 1];
             Some(

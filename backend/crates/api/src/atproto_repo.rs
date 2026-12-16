@@ -332,13 +332,7 @@ fn verify_repository_commit_curve(
     }
     let unsigned = encode(&Ipld::Map(fields))?;
     if p256 {
-        use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
-        let key = VerifyingKey::from_sec1_bytes(public_key).map_err(|_| RepoError::Signature)?;
-        let sig = Signature::from_slice(&signature).map_err(|_| RepoError::Signature)?;
-        if sig.normalize_s().is_some() {
-            return Err(RepoError::Signature);
-        }
-        key.verify(&unsigned, &sig)
+        crate::atproto_crypto::verify_p256_signature(public_key, &unsigned, &signature)
             .map_err(|_| RepoError::Signature)
     } else {
         let sig =
@@ -712,6 +706,94 @@ fn read_mst(
 mod tests {
     use super::*;
     use crate::atproto_crypto::derive_repository_signing_key;
+
+    #[test]
+    fn mst_commit_roots_match_bluesky_multi_operation_fixtures() {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Fixture {
+            comment: String,
+            leaf_value: String,
+            keys: Vec<String>,
+            adds: Vec<String>,
+            dels: Vec<String>,
+            root_before_commit: String,
+            root_after_commit: String,
+        }
+        // The upstream vectors use arbitrary MST keys, so exercise the tree builder
+        // below the repository-path validation boundary.
+        fn raw_root(records: &BTreeMap<String, Cid>) -> Cid {
+            let entries: Vec<_> = records
+                .iter()
+                .map(|(key, value)| (key.as_bytes(), *value, super::key_depth(key.as_bytes())))
+                .collect();
+            let mut blocks = Blocks::new();
+            super::build_level(
+                &entries,
+                entries.iter().map(|e| e.2).max().unwrap(),
+                &mut blocks,
+            )
+            .unwrap()
+        }
+        let fixtures: Vec<Fixture> = serde_json::from_str(include_str!(
+            "../tests/fixtures/bluesky-commit-proof-fixtures.json"
+        ))
+        .unwrap();
+        assert_eq!(fixtures.len(), 6);
+        for fixture in fixtures {
+            let leaf: Cid = fixture.leaf_value.parse().unwrap();
+            let mut records: BTreeMap<_, _> =
+                fixture.keys.into_iter().map(|key| (key, leaf)).collect();
+            assert_eq!(
+                raw_root(&records).to_string(),
+                fixture.root_before_commit,
+                "{}",
+                fixture.comment
+            );
+            let original = records.clone();
+            for key in &fixture.adds {
+                assert!(records.insert(key.clone(), leaf).is_none());
+            }
+            for key in &fixture.dels {
+                assert_eq!(records.remove(key), Some(leaf));
+            }
+            assert_eq!(
+                raw_root(&records).to_string(),
+                fixture.root_after_commit,
+                "{}",
+                fixture.comment
+            );
+            for key in &fixture.dels {
+                records.insert(key.clone(), leaf);
+            }
+            for key in &fixture.adds {
+                records.remove(key);
+            }
+            assert_eq!(records, original);
+            assert_eq!(raw_root(&records).to_string(), fixture.root_before_commit);
+        }
+    }
+
+    #[test]
+    fn tid_syntax_matches_bluesky_interop_fixtures() {
+        for (fixture, expected) in [
+            (include_str!("../tests/fixtures/tid_syntax_valid.txt"), true),
+            (
+                include_str!("../tests/fixtures/tid_syntax_invalid.txt"),
+                false,
+            ),
+        ] {
+            let mut count = 0;
+            for value in fixture
+                .lines()
+                .filter(|s| !s.is_empty() && !s.starts_with('#'))
+            {
+                assert_eq!(super::valid_tid(value), expected, "TID {value:?}");
+                count += 1;
+            }
+            assert!(count > 0);
+        }
+    }
 
     #[test]
     fn roots_match_bluesky_reference_implementation() {

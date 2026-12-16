@@ -5237,6 +5237,57 @@ ${workerOutput}`,
     sent.body.text !== 'Mensagem privada de teste'
   )
     throw new Error('Chat message was not stored');
+  const chatSubject = {
+    $type: 'chat.bsky.convo.defs#messageRef',
+    did: chatSession.body.did,
+    convoId,
+    messageId: sent.body.id,
+  };
+  const contextPath = '/xrpc/chat.bsky.moderation.getMessageContext?' +
+    new URLSearchParams({ convoId, messageId: sent.body.id });
+  const unreportedContext = await xrpcRequest(contextPath, { token: adminToken });
+  const chatReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
+    method: 'POST', token: bobAtprotoSession.body.accessJwt,
+    payload: { reasonType: 'com.atproto.moderation.defs#reasonSpam', subject: chatSubject },
+  });
+  const forgedReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
+    method: 'POST', token: bobAtprotoSession.body.accessJwt,
+    payload: { reasonType: 'com.atproto.moderation.defs#reasonSpam',
+      subject: { ...chatSubject, did: bobAtprotoSession.body.did } },
+  });
+  const wrongConvo = await xrpcRequest('/xrpc/chat.bsky.moderation.getMessageContext?' +
+    new URLSearchParams({ convoId: 'wrong', messageId: sent.body.id }), { token: adminToken });
+  const negativeWindow = await xrpcRequest(contextPath + '&before=-1', { token: adminToken });
+  const reportedContext = await xrpcRequest(contextPath, { token: adminToken });
+  const deniedContext = await xrpcRequest(contextPath, { token: chatToken });
+  if (unreportedContext.response.status !== 400 || forgedReport.response.status !== 400 ||
+      wrongConvo.response.status !== 400 || negativeWindow.response.status !== 400 || chatReport.response.status !== 200 ||
+      reportedContext.response.status !== 200 ||
+      !reportedContext.body.messages?.some((m) => m.id === sent.body.id) ||
+      deniedContext.response.status !== 403)
+    throw new Error('Reported chat context authorization failed');
+  const accessPath = '/xrpc/chat.bsky.moderation.updateActorAccess';
+  const setChatAccess = (allowAccess, token) => xrpcRequest(accessPath, {
+    method: 'POST', token,
+    payload: { actor: chatSession.body.did, allowAccess, ref: 'test-chat-access' },
+  });
+  const accessDenied = await setChatAccess(false, chatToken);
+  const accessChanged = await setChatAccess(false, adminToken);
+  const blockedStatus = await xrpcRequest('/xrpc/chat.bsky.actor.getStatus', { token: chatToken });
+  const blockedSend = await xrpcRequest(chat + 'sendMessage', {
+    method: 'POST', token: chatToken, payload: { convoId, message: { text: 'blocked' } },
+  });
+  const blockedRead = await xrpcRequest(chat + 'getMessages?' + new URLSearchParams({ convoId }), { token: chatToken });
+  const blockedPrefs = await xrpcRequest('/xrpc/chat.bsky.notification.getPreferences', { token: chatToken });
+  const invalidAccess = await xrpcRequest(accessPath, {
+    method: 'POST', token: adminToken, payload: { actor: chatSession.body.did, allowAccess: 'false' },
+  });
+  const accessRestored = await setChatAccess(true, adminToken);
+  if (accessDenied.response.status !== 403 || accessChanged.response.status !== 200 ||
+      blockedStatus.body.chatDisabled !== true || blockedSend.response.status !== 403 ||
+      accessRestored.response.status !== 200 || blockedRead.response.status !== 403 ||
+      blockedPrefs.response.status !== 403 || invalidAccess.response.status !== 400)
+    throw new Error('Chat actor access enforcement failed');
   const chatQuery = new URLSearchParams({ convoId });
   const bobMessages = await xrpcRequest(`${chat}getMessages?${chatQuery}`, {
     token: bobAtprotoSession.body.accessJwt,

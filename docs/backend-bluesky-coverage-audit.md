@@ -266,3 +266,17 @@ o upstream, incluindo erros, paginação e concorrência. Para os serviços exte
 é necessário testar autenticação entre serviços, indisponibilidade, retomada,
 ordenação, duplicatas e interoperabilidade. A sondagem de despacho e os testes
 locais existentes não substituem essas evidências.
+
+### Testes e correções adicionais
+
+A [matriz de testes](backend-bluesky-test-matrix.md) associa os cenários
+portados e seus testes locais. Foram usados vetores upstream de assinatura e
+TID, incluindo entradas inválidas e adulteradas. O agrupamento de notificações
+agora usa Gravity, com testes de intercalação, limites, divisão e paginação.
+O contexto de mensagens denunciadas e o controle de acesso ao chat têm testes
+de autorização, entradas inválidas e auditoria persistida na migração 0106.
+
+O inventário estático atualizado contém 20 contratos sem evidência de despacho.
+A sondagem de runtime registrada acima é uma fotografia anterior a essas
+alterações. A cobertura de casos upstream segue parcial, especialmente
+interoperabilidade entre serviços, recuperação distribuída e provedores reais.

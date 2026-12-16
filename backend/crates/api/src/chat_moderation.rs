@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use worker::{D1Type, Env, Method, Request, Response, Result};
 
-pub(super) async fn handle(req: Request, env: &Env, method: &str) -> Result<Response> {
+pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<Response> {
     let origin = req.headers().get("Origin")?;
     let reply = |body: Value, status| {
         let mut response = super::api_cors_response(
@@ -18,9 +18,15 @@ pub(super) async fn handle(req: Request, env: &Env, method: &str) -> Result<Resp
         return reply(json!({"error":"OriginNotAllowed"}), 403);
     }
     if req.method() == Method::Options {
-        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+        return super::api_preflight(origin.as_deref(), "GET, POST, OPTIONS");
     }
-    if req.method() != Method::Get {
+    if req.method()
+        != if method == "updateActorAccess" {
+            Method::Post
+        } else {
+            Method::Get
+        }
+    {
         return reply(json!({"error":"MethodNotAllowed"}), 405);
     }
     let Some(token) = super::bearer_token(&req)? else {
@@ -50,6 +56,108 @@ pub(super) async fn handle(req: Request, env: &Env, method: &str) -> Result<Resp
     .allowed
     {
         return reply(json!({"error":"Forbidden"}), 403);
+    }
+    if method == "updateActorAccess" {
+        let role = super::ozone_team::role(&db, &principal.account_id).await?;
+        if role.as_deref() != Some("admin") {
+            return reply(json!({"error":"Forbidden"}), 403);
+        }
+        let bytes = req.bytes().await?;
+        if bytes.len() > 4096 {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        }
+        let Ok(input) = serde_json::from_slice::<Value>(&bytes) else {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        };
+        let Some(did) = input["actor"]
+            .as_str()
+            .filter(|d| crate::atproto_data::document_url(d).is_some())
+        else {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        };
+        let Some(allowed) = input["allowAccess"].as_bool() else {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        };
+        let reference = match input.get("ref") {
+            None => "",
+            Some(v) => match v.as_str().filter(|s| s.len() <= 256) {
+                Some(s) => s,
+                None => return reply(json!({"error":"InvalidRequest"}), 400),
+            },
+        };
+        let account = db
+            .prepare("SELECT id FROM forum_accounts WHERE atproto_did=?1")
+            .bind_refs([&D1Type::Text(did)])?
+            .first::<String>(Some("id"))
+            .await?;
+        let Some(account) = account else {
+            return reply(json!({"error":"AccountNotFound"}), 400);
+        };
+        db.prepare("INSERT INTO atproto_chat_actor_access(account_id,allowed,updated_by,reference) VALUES (?1,?2,?3,nullif(?4,''))
+            ON CONFLICT(account_id) DO UPDATE SET allowed=excluded.allowed,updated_by=excluded.updated_by,
+            reference=excluded.reference,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+            .bind_refs(&[D1Type::Text(&account),D1Type::Integer(i32::from(allowed)),
+              D1Type::Text(&principal.account_id),D1Type::Text(reference)])?.run().await?;
+        return reply(json!({}), 200);
+    }
+    if method == "getMessageContext" {
+        let params: Vec<_> = req.url()?.query_pairs().into_owned().collect();
+        let param = |key: &str| {
+            params
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        let Some(message_id) = param("messageId").filter(|s| !s.is_empty() && s.len() <= 256)
+        else {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        };
+        let convo = param("convoId").unwrap_or("");
+        let count = |key: &str| -> Option<i64> {
+            param(key)
+                .map_or(Some(5), |v| v.parse::<i64>().ok())
+                .filter(|v| *v >= 0)
+        };
+        let (Some(before), Some(after)) = (count("before"), count("after")) else {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        };
+        // Context access is restricted to reported messages. Triage cannot read private content.
+        let team_role = super::ozone_team::role(&db, &principal.account_id).await?;
+        if !matches!(team_role.as_deref(), Some("admin" | "moderator")) {
+            return reply(json!({"error":"Forbidden"}), 403);
+        }
+        let reported = db.prepare("SELECT m.convo_id,m.seq FROM atproto_chat_messages m
+            JOIN forum_accounts a ON a.id=m.sender_id
+            WHERE m.id=?1 AND (?2='' OR m.convo_id=?2) AND EXISTS(
+              SELECT 1 FROM forum_reports r WHERE json_extract(r.subject_json,'$.$type')='chat.bsky.convo.defs#messageRef'
+              AND json_extract(r.subject_json,'$.messageId')=m.id
+              AND json_extract(r.subject_json,'$.convoId')=m.convo_id
+              AND json_extract(r.subject_json,'$.did')=a.atproto_did)")
+          .bind_refs(&[D1Type::Text(message_id),D1Type::Text(convo)])?.first::<Value>(None).await?;
+        let Some(reported) = reported else {
+            return reply(json!({"error":"NoReportForMessage"}), 400);
+        };
+        let Some(convo_id) = reported["convo_id"].as_str() else {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        };
+        let seq = reported["seq"].as_i64().unwrap_or_default();
+        let seq_key = seq.to_string();
+        let rows = db.prepare("SELECT id FROM (
+            SELECT id,seq FROM atproto_chat_messages WHERE convo_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT ?3
+          ) UNION ALL SELECT id FROM atproto_chat_messages WHERE convo_id=?1 AND seq=?2
+          UNION ALL SELECT id FROM (SELECT id,seq FROM atproto_chat_messages WHERE convo_id=?1 AND seq>?2 ORDER BY seq ASC LIMIT ?4)")
+          .bind_refs(&[D1Type::Text(convo_id),D1Type::Text(&seq_key),
+            D1Type::Integer(before.min(5) as i32),D1Type::Integer(after.min(5) as i32)])?
+          .all().await?.results::<Value>()?;
+        let mut messages = Vec::new();
+        for row in rows {
+            if let Some(id) = row["id"].as_str() {
+                if let Some(message) = super::social_chat::message(env, convo_id, id, "").await? {
+                    messages.push(message);
+                }
+            }
+        }
+        return reply(json!({"messages":messages}), 200);
     }
     if method != "getActorMetadata" {
         let params: Vec<_> = req.url()?.query_pairs().into_owned().collect();
