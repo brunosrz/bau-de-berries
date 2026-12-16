@@ -3833,6 +3833,103 @@ ${workerOutput}`,
   );
   const bobProtocolToken = bobProtocolSession.body.accessJwt;
   const bobDid = bobProtocolSession.body.did;
+  const gateWrite = (token, repo, collection, record, rkey) =>
+    xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
+      method: 'POST',
+      token,
+      payload: {
+        repo,
+        collection,
+        record: {
+          $type: collection,
+          createdAt: new Date().toISOString(),
+          ...record,
+        },
+        ...(rkey ? { rkey } : {}),
+      },
+    });
+  const gatedRoot = await gateWrite(
+    integrationToken,
+    repoDid,
+    'app.bsky.feed.post',
+    { text: 'Controle de respostas' },
+  );
+  const gatedRef = { uri: gatedRoot.body.uri, cid: gatedRoot.body.cid };
+  const gatedReply = await gateWrite(
+    bobProtocolToken,
+    bobDid,
+    'app.bsky.feed.post',
+    {
+      text: 'Resposta de outro usuário',
+      reply: { root: gatedRef, parent: gatedRef },
+    },
+  );
+  const gateRecord = await gateWrite(
+    integrationToken,
+    repoDid,
+    'app.bsky.feed.threadgate',
+    {
+      post: gatedRoot.body.uri,
+      allow: [],
+    },
+    gatedRoot.body.uri.split('/').at(-1),
+  );
+  const gatedQuery = new URLSearchParams({ anchor: gatedRoot.body.uri });
+  const gatedView = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getPostThreadV2?' + gatedQuery,
+  );
+  if (
+    gatedRoot.response.status !== 200 ||
+    gatedReply.response.status !== 200 ||
+    gateRecord.response.status !== 200 ||
+    gatedView.response.status !== 200 ||
+    gatedView.body.thread?.some((item) => item.uri === gatedReply.body.uri)
+  )
+    throw new Error(
+      'Reply permissions failed: ' +
+        JSON.stringify([
+          gatedRoot.body,
+          gatedReply.body,
+          gateRecord.body,
+          gatedView.body,
+        ]),
+    );
+  const removedGate = await xrpcRequest('/xrpc/com.atproto.repo.deleteRecord', {
+    method: 'POST',
+    token: integrationToken,
+    payload: {
+      repo: repoDid,
+      collection: 'app.bsky.feed.threadgate',
+      rkey: gatedRoot.body.uri.split('/').at(-1),
+    },
+  });
+  const ungatedView = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getPostThreadV2?' + gatedQuery,
+  );
+  if (
+    removedGate.response.status !== 200 ||
+    !ungatedView.body.thread?.some((item) => item.uri === gatedReply.body.uri)
+  )
+    throw new Error(
+      'Removing reply permissions failed: ' + JSON.stringify(ungatedView.body),
+    );
+
+  for (const [token, repo, record] of [
+    [bobProtocolToken, bobDid, gatedReply.body],
+    [integrationToken, repoDid, gatedRoot.body],
+  ]) {
+    const removed = await xrpcRequest('/xrpc/com.atproto.repo.deleteRecord', {
+      method: 'POST',
+      token,
+      payload: {
+        repo,
+        collection: 'app.bsky.feed.post',
+        rkey: record.uri.split('/').at(-1),
+      },
+    });
+    if (removed.response.status !== 200)
+      throw new Error('Could not remove gate fixture');
+  }
   const engagementRecords = async (collection) =>
     xrpcRequest(
       `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: bobDid, collection })}`,
