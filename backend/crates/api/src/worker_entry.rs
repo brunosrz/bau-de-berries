@@ -1527,6 +1527,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return ozone_events::handle(request, &env, method).await;
     }
+    if path == "/xrpc/com.atproto.space.listWriters" {
+        return atproto_space_sync::read(request, &env, "listWriters").await;
+    }
     if path == "/xrpc/com.atproto.space.getLatestCommit" {
         return atproto_space_sync::latest_commit(request, &env).await;
     }
@@ -1542,7 +1545,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some(
         method @ ("createSpace" | "getSpace" | "updateSpace" | "deleteSpace" | "listSpaces"
-        | "getDelegationToken"),
+        | "getDelegationToken" | "removeWriter"),
     ) = path.strip_prefix("/xrpc/com.atproto.space.")
     {
         return atproto_spaces::handle(request, &env, method).await;
