@@ -71,6 +71,8 @@ fn validate(event: &Value) -> Option<&str> {
             | "modEventUnmuteReporter"
             | "modEventPriorityScore"
             | "modEventResolveAppeal"
+            | "modEventEmail"
+            | "revokeAccountCredentialsEvent"
     ) {
         return None;
     }
@@ -88,6 +90,16 @@ fn validate(event: &Value) -> Option<&str> {
     }
     if matches!(typ, "modEventMute" | "modEventMuteReporter")
         && event.get("durationInHours").is_none()
+    {
+        return None;
+    }
+    if typ == "modEventEmail"
+        && (event["subjectLine"]
+            .as_str()
+            .is_none_or(|s| s.is_empty() || s.len() > 256 || s.contains(['\r', '\n']))
+            || event["content"]
+                .as_str()
+                .is_none_or(|s| s.trim().is_empty() || s.len() > 20000))
     {
         return None;
     }
@@ -422,8 +434,11 @@ async fn emit(
     let Some(typ) = validate(event) else {
         return Ok(Err(("InvalidEvent", 400)));
     };
-    if kind == "account"
-        && matches!(typ, "modEventTakedown" | "modEventReverseTakedown")
+    if matches!(typ, "modEventEmail" | "revokeAccountCredentialsEvent") && kind != "account" {
+        return Ok(Err(("InvalidSubject", 400)));
+    }
+    if (kind == "account" && matches!(typ, "modEventTakedown" | "modEventReverseTakedown")
+        || matches!(typ, "modEventEmail" | "revokeAccountCredentialsEvent"))
         && !crate::authorization::authorize(
             principal,
             crate::authorization::Action::ManageAccountCredentials,
@@ -524,6 +539,35 @@ async fn apply(
     let hours = event["durationInHours"].as_i64().unwrap_or(0) as i32;
     let mut statements = Vec::new();
     match typ {
+        "revokeAccountCredentialsEvent" => {
+            for sql in [
+                "DELETE FROM forum_sessions WHERE account_id IN (SELECT id FROM forum_accounts WHERE atproto_did=?1)",
+                "UPDATE atproto_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE revoked_at IS NULL AND account_id IN (SELECT id FROM forum_accounts WHERE atproto_did=?1)",
+                "UPDATE atproto_oauth_sessions SET revoked=1 WHERE revoked=0 AND account_id IN (SELECT id FROM forum_accounts WHERE atproto_did=?1)",
+                "UPDATE atproto_app_passwords SET revoked_at=CURRENT_TIMESTAMP WHERE revoked_at IS NULL AND account_id IN (SELECT id FROM forum_accounts WHERE atproto_did=?1)",
+            ] {
+                statements.push(db.prepare(sql).bind_refs([&D1Type::Text(key)])?);
+            }
+        }
+        "modEventEmail" => {
+            let email=db.prepare("SELECT email FROM forum_accounts WHERE atproto_did=?1 AND status='active' AND email_verified_at IS NOT NULL")
+              .bind_refs([&D1Type::Text(key)])?.first::<String>(Some("email")).await?;
+            let Some(email) = email else {
+                return Ok(Err(("AccountNotFound", 400)));
+            };
+            if !super::is_local(env) {
+                let from = env.var("EMAIL_FROM")?.to_string();
+                let api_key = env.secret("RESEND_API_KEY")?.to_string();
+                let payload = json!({"from":from,"to":[email],"subject":event["subjectLine"],"text":event["content"]});
+                let idem = super::hash_token(&format!("ozone:{actor_did}:{key}:{id}"));
+                if super::send_resend_email(&api_key, &idem, payload)
+                    .await
+                    .is_err()
+                {
+                    return Ok(Err(("EmailDeliveryFailed", 503)));
+                }
+            }
+        }
         "modEventTakedown" if hours > 0 => {
             statements.push(db.prepare("INSERT INTO ozone_scheduled_actions(event_id,subject_key,action,value,due_at) SELECT ?1,?2,'reverseTakedown',?3,datetime('now','+' || ?4 || ' hours') WHERE EXISTS(SELECT 1 FROM ozone_moderation_events WHERE id=?1 AND state='pending')")
               .bind_refs([&D1Type::Integer(id),&D1Type::Text(key),&D1Type::Text(&reference),&D1Type::Integer(hours)])?);

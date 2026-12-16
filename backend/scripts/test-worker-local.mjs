@@ -5693,6 +5693,16 @@ ${workerOutput}`,
       deniedEvent.response.status !== 403 || bulkEvents.body.events?.length !== 1 || bulkEvents.body.failedEvents?.length !== 1 ||
       acknowledged.response.status !== 200 || targetView.body.status !== 'closed')
     throw new Error('Ozone moderation events failed: ' + JSON.stringify([emitted.body, duplicateEvent.body, eventView.body, bulkEvents.body, acknowledged.body, targetView.body]));
+  const emailEvent = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
+    method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subject: { $type: 'com.atproto.admin.defs#repoRef', did: fixtureSession.body.did },
+      event: { $type: 'tools.ozone.moderation.defs#modEventEmail', subjectLine: 'Teste', content: 'Aviso de moderação' } },
+  });
+  const revokeDenied = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
+    method: 'POST', token: memberCredentialSession.body.accessJwt, payload: { createdBy: adminProtocolSession.body.did,
+      subject: ozoneSubject, event: { $type: 'tools.ozone.moderation.defs#revokeAccountCredentialsEvent' } },
+  });
+  if (emailEvent.response.status !== 200 || revokeDenied.response.status !== 403)
+    throw new Error('Ozone email or credential protection failed: ' + JSON.stringify([emailEvent.body, revokeDenied.body]));
   const linkedReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
     method: 'POST', token: integrationToken, payload: reportInput,
   });
