@@ -1532,6 +1532,28 @@ async function main() {
           replacementSession.body.error,
         ]),
     );
+  const deletionFixture = await jsonRequest('/auth/email/register', {
+    email: 'deletion-fixture@example.com', password: 'Deletion fixture password 123!',
+    displayName: 'Deletion fixture', ageConfirmed: true, termsAccepted: true,
+    termsVersion: '2026-12-08', confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (!deletionFixture.body.localVerifyUrl) throw new Error('Deletion fixture registration failed');
+  await fetch(deletionFixture.body.localVerifyUrl, { redirect: 'manual' });
+  const deletionSession = await xrpcRequest('/xrpc/com.atproto.server.createSession', {
+    method: 'POST', payload: { identifier: 'deletion-fixture@example.com', password: 'Deletion fixture password 123!' },
+  });
+  const deletionRequest = await xrpcRequest('/xrpc/com.atproto.server.requestAccountDelete', {
+    method: 'POST', token: deletionSession.body.accessJwt,
+  });
+  const deletePath = '/xrpc/com.atproto.server.deleteAccount';
+  const deletePayload = { did: deletionSession.body.did, token: deletionRequest.body.localDeleteToken, password: 'Deletion fixture password 123!' };
+  const wrongDelete = await xrpcRequest(deletePath, { method: 'POST', payload: { ...deletePayload, password: 'wrong' } });
+  const deleted = await xrpcRequest(deletePath, { method: 'POST', payload: deletePayload });
+  const reusedDelete = await xrpcRequest(deletePath, { method: 'POST', payload: deletePayload });
+  if (deletionRequest.response.status !== 200 || wrongDelete.response.status !== 400 ||
+      deleted.response.status !== 200 || reusedDelete.response.status !== 400)
+    throw new Error('Account deletion failed: ' + JSON.stringify([deletionRequest.body, wrongDelete.body, deleted.body, reusedDelete.body]));
   const emailChange = await xrpcRequest(
     '/xrpc/com.atproto.admin.updateAccountEmail',
     {
