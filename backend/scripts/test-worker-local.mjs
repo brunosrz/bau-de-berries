@@ -5663,6 +5663,50 @@ ${workerOutput}`,
       !listedQueues.body.queues?.some((q) => q.id === queueId) || unroute.body.report?.queue ||
       deletedQueue.body.deleted !== true)
     throw new Error('Ozone queue routing failed: ' + JSON.stringify([queuedReports.body, listedQueues.body, unroute.body, deletedQueue.body]));
+  const ozoneSubject = { $type: 'com.atproto.admin.defs#repoRef', did: repoDid };
+  const ozoneEvent = {
+    createdBy: adminProtocolSession.body.did,
+    subject: ozoneSubject,
+    event: { $type: 'tools.ozone.moderation.defs#modEventTag', add: ['integration'], remove: [] },
+    externalId: 'integration-tag',
+  };
+  const emitted = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', { method: 'POST', token: adminToken, payload: ozoneEvent });
+  const duplicateEvent = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', { method: 'POST', token: adminToken, payload: ozoneEvent });
+  const eventView = await xrpcRequest('/xrpc/tools.ozone.moderation.getEvent?' + new URLSearchParams({ id: String(emitted.body.id) }), { token: adminToken });
+  const eventList = await xrpcRequest('/xrpc/tools.ozone.moderation.queryEvents?' + new URLSearchParams({ subject: repoDid }), { token: adminToken });
+  const deniedEvent = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', { method: 'POST', token: memberCredentialSession.body.accessJwt, payload: ozoneEvent });
+  const bulkEvents = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvents', {
+    method: 'POST', token: adminToken,
+    payload: { createdBy: adminProtocolSession.body.did, subjects: [{ subject: ozoneSubject }, { subject: { $type: 'com.atproto.admin.defs#repoRef', did: 'did:plc:abcdefghijklmnopqrstuvwx' } }],
+      event: { $type: 'tools.ozone.moderation.defs#modEventTag', add: ['bulk-test'], remove: [] } },
+  });
+  const targetReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
+    method: 'POST', token: integrationToken, payload: reportInput,
+  });
+  const acknowledged = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
+    method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subject: ozoneSubject,
+      event: { $type: 'tools.ozone.moderation.defs#modEventAcknowledge' }, reportAction: { ids: [targetReport.body.id] } },
+  });
+  const targetView = await xrpcRequest('/xrpc/tools.ozone.report.getReport?' + new URLSearchParams({ id: String(targetReport.body.id) }), { token: adminToken });
+  if (emitted.response.status !== 200 || duplicateEvent.body.error !== 'DuplicateExternalId' ||
+      eventView.body.id !== emitted.body.id || !eventList.body.events?.some((e) => e.id === emitted.body.id) ||
+      deniedEvent.response.status !== 403 || bulkEvents.body.events?.length !== 1 || bulkEvents.body.failedEvents?.length !== 1 ||
+      acknowledged.response.status !== 200 || targetView.body.status !== 'closed')
+    throw new Error('Ozone moderation events failed: ' + JSON.stringify([emitted.body, duplicateEvent.body, eventView.body, bulkEvents.body, acknowledged.body, targetView.body]));
+  const linkedReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
+    method: 'POST', token: integrationToken, payload: reportInput,
+  });
+  const linkedClosure = await xrpcRequest('/xrpc/tools.ozone.report.closeReports', {
+    method: 'POST', token: adminToken,
+    payload: { subject: repoDid, reportId: linkedReport.body.id, actionEventId: acknowledged.body.id },
+  });
+  const filteredEvents = await xrpcRequest('/xrpc/tools.ozone.moderation.queryEvents?' + new URLSearchParams({
+    subject: repoDid, sortDirection: 'asc', addedTags: 'integration',
+  }), { token: adminToken });
+  if (!linkedClosure.body.reportIds?.includes(linkedReport.body.id) ||
+      !filteredEvents.body.events?.some((e) => e.id === emitted.body.id) ||
+      filteredEvents.body.events?.some((e) => e.event.$type.endsWith('Acknowledge')))
+    throw new Error('Ozone event linkage or filtering failed: ' + JSON.stringify([linkedClosure.body, filteredEvents.body]));
   const reportQueue = await accountRequest('/site/admin/moderation/reports', {
     cookie: adminCookie,
   });
