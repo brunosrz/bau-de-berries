@@ -60,6 +60,16 @@ pub(super) async fn create(
     let Some(label) = super::atproto_handles::managed_label(&input.handle) else {
         return reply(json!({"error":"InvalidHandle"}), 400);
     };
+    let reserved = env
+        .d1("DB")?
+        .prepare("SELECT 1 ok FROM atproto_reserved_handles WHERE handle=?1")
+        .bind_refs([&D1Type::Text(label)])?
+        .first::<serde_json::Value>(None)
+        .await?
+        .is_some();
+    if reserved {
+        return reply(json!({"error":"HandleNotAvailable"}), 409);
+    }
     let Some(email) = input
         .email
         .as_deref()
@@ -130,7 +140,7 @@ pub(super) async fn create(
         {
             return reply(json!({"error":"InvalidInviteCode"}), 400);
         }
-        let updated = db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND NOT EXISTS(SELECT 1 FROM forum_accounts other WHERE other.handle=?1 AND other.id<>?2)")
+        let updated = db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND NOT EXISTS(SELECT 1 FROM forum_accounts other WHERE other.handle=?1 AND other.id<>?2) AND NOT EXISTS(SELECT 1 FROM atproto_reserved_handles WHERE handle=?1)")
             .bind_refs([&D1Type::Text(label), &D1Type::Text(&account.id)])?.run().await;
         if !updated.as_ref().is_ok_and(|r| {
             r.meta()
