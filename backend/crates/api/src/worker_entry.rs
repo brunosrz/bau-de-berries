@@ -96,6 +96,8 @@ mod atproto_reserved_handles;
 mod atproto_signup;
 #[path = "atproto_space_records.rs"]
 mod atproto_space_records;
+#[path = "atproto_space_sync.rs"]
+mod atproto_space_sync;
 #[path = "atproto_spaces.rs"]
 mod atproto_spaces;
 #[path = "atproto_subject_status.rs"]
@@ -1524,6 +1526,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_events::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/com.atproto.space.authorizeSpaceSync" {
+        return atproto_space_sync::authorize(request, &env).await;
     }
     if let Some(
         method @ ("createRecord" | "putRecord" | "deleteRecord" | "getRecord" | "listRecords"
@@ -3843,6 +3848,8 @@ fn atproto_pds_did_document(env: &Env) -> Result<serde_json::Value> {
 fn atproto_account_did_document(env: &Env, did: &str, handle: &str) -> Result<serde_json::Value> {
     let key = atproto_repository_signing_key(env, did)?;
     let public_key = repository_public_key_multibase(&key);
+    let kem = crate::atproto_space_kem::public_did(&atproto_space_kem_key(env, did)?.public_key());
+    let kem_multibase = kem.strip_prefix("did:key:").unwrap_or(&kem);
     Ok(serde_json::json!({
         "@context": ["https://www.w3.org/ns/did/v1"],
         "id": did,
@@ -3852,6 +3859,11 @@ fn atproto_account_did_document(env: &Env, did: &str, handle: &str) -> Result<se
             "type": "Multikey",
             "controller": did,
             "publicKeyMultibase": public_key,
+        }, {
+            "id": format!("{did}#atproto_kem"),
+            "type": "Multikey",
+            "controller": did,
+            "publicKeyMultibase": kem_multibase,
         }],
         "service": [{
             "id": "#atproto_pds",
@@ -6430,6 +6442,20 @@ fn atproto_session_response(
         active: account.status == "active",
         status: (account.status != "active").then_some("deactivated"),
     })
+}
+
+fn atproto_space_kem_key(env: &Env, did: &str) -> Result<p256::SecretKey> {
+    let secret = match env.secret("ATPROTO_REPO_SIGNING_SECRET") {
+        Ok(secret) => secret.to_string(),
+        Err(_) if is_local(env) => "local-only-atproto-repository-key-not-for-deploy".to_owned(),
+        Err(_) => {
+            return Err(worker::Error::RustError(
+                "ATPROTO_REPO_SIGNING_SECRET is required".to_owned(),
+            ));
+        }
+    };
+    crate::atproto_space_kem::derive_kem_key(secret.as_bytes(), did)
+        .ok_or_else(|| worker::Error::RustError("Could not derive space KEM key".to_owned()))
 }
 
 fn atproto_repository_signing_key(env: &Env, did: &str) -> Result<k256::ecdsa::SigningKey> {
