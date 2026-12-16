@@ -188,10 +188,15 @@ pub(super) async fn recommended_credentials(
         "verificationMethods": {"atproto": format!("did:key:{}", super::repository_public_key_multibase(&key))},
         "services": {"atproto_pds": {"type":"AtprotoPersonalDataServer","endpoint":"https://api.baudeberries.com"}}
     });
-    // did:web identities have no PLC rotation keys.
-    if !account.atproto_did.starts_with("did:web:") {
-        result["rotationKeys"] = json!([]);
+    // Offer the account's protected rotation key when PLC provisioning is configured.
+    if session.privileged == 1 && session.app_password_id.is_none()
+        && let Some(rotation) = super::atproto_plc_worker::account_rotation_key(env, &session.account_id)?
+    {
+        result["rotationKeys"] = json!([format!("did:key:{}", super::repository_public_key_multibase(&rotation))]);
     }
+    let kem = super::atproto_space_kem_key(env, &account.atproto_did)?;
+    result["verificationMethods"]["atproto_kem"] =
+        json!(crate::atproto_space_kem::public_did(&kem.public_key()));
     reply(result, 200)
 }
 

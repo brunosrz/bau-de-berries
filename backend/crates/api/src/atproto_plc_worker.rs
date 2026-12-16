@@ -239,7 +239,7 @@ pub(super) async fn process(env: &worker::Env) -> worker::Result<()> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn current_chain(did: &str) -> Option<(Operation, String)> {
+pub(super) async fn current_chain(did: &str) -> Option<(Operation, String)> {
     if !did.starts_with("did:plc:") || crate::atproto_data::document_url(did).is_none() {
         return None;
     }
@@ -263,7 +263,7 @@ async fn current_chain(did: &str) -> Option<(Operation, String)> {
     Some((last, cid))
 }
 
-fn permitted_update(
+pub(super) fn permitted_update(
     op: &Operation,
     did: &str,
     handle: &str,
@@ -537,4 +537,12 @@ mod tests {
             job.update.verification_methods
         );
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn account_rotation_key(env: &worker::Env, account_id: &str) -> worker::Result<Option<SigningKey>> {
+    let Ok(secret) = env.secret("ATPROTO_PLC_ROTATION_SECRET") else { return Ok(None); };
+    let secret = secret.to_string();
+    let label = format!("did:web:api.baudeberries.com:plc-rotation:{account_id}");
+    Ok(derive_repository_signing_key(secret.as_bytes(), &label).ok())
 }

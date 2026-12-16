@@ -54,9 +54,6 @@ pub(super) async fn create(
     let Ok(input) = serde_json::from_slice::<Signup>(&bytes) else {
         return reply(json!({"error":"InvalidRequest"}), 400);
     };
-    if input.did.is_some() || input.plc_op.is_some() || input.recovery_key.is_some() {
-        return reply(json!({"error":"AccountMigrationRequired"}), 400);
-    }
     let Some(label) = super::atproto_handles::managed_label(&input.handle) else {
         return reply(json!({"error":"InvalidHandle"}), 400);
     };
@@ -84,6 +81,26 @@ pub(super) async fn create(
     else {
         return reply(json!({"error":"InvalidPassword"}), 400);
     };
+    if input.did.is_some() || input.plc_op.is_some() || input.recovery_key.is_some() {
+        let (Some(did), Some(op)) = (input.did.as_deref(), input.plc_op.as_ref()) else {
+            return reply(json!({"error":"InvalidOperation"}), 400);
+        };
+        let response = super::atproto_migration::enqueue(env, &email, password, label, did, op).await?;
+        if response.status_code() != 200 {
+            return response;
+        }
+        let headers = worker::Headers::new();
+        headers.set("Content-Type", "application/json")?;
+        if let Some(origin) = origin.as_deref() { headers.set("Origin", origin)?; }
+        let mut init = worker::RequestInit::new();
+        init.with_method(Method::Post).with_headers(headers)
+            .with_body(Some(worker::wasm_bindgen::JsValue::from_str(
+                &json!({"identifier":email,"password":password}).to_string()
+            )));
+        let login = worker::Request::new_with_init(
+            "https://api.baudeberries.com/xrpc/com.atproto.server.createSession", &init)?;
+        return super::handle_atproto_create_session(login, env).await;
+    }
     if input
         .invite_code
         .as_ref()
