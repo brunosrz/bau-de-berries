@@ -1975,6 +1975,120 @@ async function main() {
       csrfToken: bobSession.csrfToken,
     },
   );
+  const bobPassword = await accountRequest(
+    '/xrpc/com.atproto.server.createAppPassword',
+    {
+      method: 'POST',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+      payload: { name: 'Engagement integration', privileged: true },
+    },
+  );
+  const bobProtocolSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: `did:web:api.baudeberries.com:users:${bobSession.account.id}`,
+        password: bobPassword.body.password,
+      },
+    },
+  );
+  const bobProtocolToken = bobProtocolSession.body.accessJwt;
+  const bobDid = bobProtocolSession.body.did;
+  const engagementRecords = async (collection) =>
+    xrpcRequest(
+      `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: bobDid, collection })}`,
+    );
+  const likes = await engagementRecords('app.bsky.feed.like');
+  const reposts = await engagementRecords('app.bsky.feed.repost');
+  const aliceRecord = nativeRecords.body.records.find((record) =>
+    record.value.text.includes('Jogo da Alice atualizado'),
+  );
+  if (
+    !bobProtocolToken ||
+    likes.body.records?.length !== 1 ||
+    reposts.body.records?.length !== 1 ||
+    likes.body.records[0].value.subject.uri !== aliceRecord.uri ||
+    likes.body.records[0].value.subject.cid !== aliceRecord.cid ||
+    reposts.body.records[0].value.subject.uri !== aliceRecord.uri
+  ) {
+    throw new Error(
+      'Native engagement did not produce signed like and repost records ' +
+        JSON.stringify({
+          sessionStatus: bobProtocolSession.response.status,
+          sessionError: bobProtocolSession.body.error,
+          did: bobDid,
+          likes: likes.body,
+          reposts: reposts.body,
+          aliceRecord,
+        }),
+    );
+  }
+  const likesView = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getLikes?${new URLSearchParams({ uri: aliceRecord.uri })}`,
+  );
+  const repostView = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getRepostedBy?${new URLSearchParams({ uri: aliceRecord.uri })}`,
+  );
+  if (
+    likesView.response.status !== 200 ||
+    likesView.body.likes?.[0]?.actor.did !== bobDid ||
+    repostView.response.status !== 200 ||
+    repostView.body.repostedBy?.[0]?.did !== bobDid
+  ) {
+    throw new Error('Engagement views did not expose the signed interactions');
+  }
+  const bobPosts = await xrpcRequest(
+    `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: bobDid, collection: 'app.bsky.feed.post' })}`,
+  );
+  const bobRecord = bobPosts.body.records[0];
+  const externalLike = await xrpcRequest(
+    '/xrpc/com.atproto.repo.createRecord',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.feed.like',
+        record: {
+          $type: 'app.bsky.feed.like',
+          subject: { uri: bobRecord.uri, cid: bobRecord.cid },
+          createdAt: new Date().toISOString(),
+        },
+      },
+    },
+  );
+  const bobDetail = await accountRequest(`/social/posts/${bobPost.body.id}`);
+  if (
+    externalLike.response.status !== 200 ||
+    bobDetail.body.reactionCount !== 1
+  ) {
+    throw new Error(
+      `Protocol like was not projected: ${JSON.stringify(externalLike.body)} ${JSON.stringify(bobDetail.body)}`,
+    );
+  }
+  const removedExternalLike = await xrpcRequest(
+    '/xrpc/com.atproto.repo.deleteRecord',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.feed.like',
+        rkey: externalLike.body.uri.split('/').at(-1),
+      },
+    },
+  );
+  const bobDetailAfter = await accountRequest(
+    `/social/posts/${bobPost.body.id}`,
+  );
+  if (
+    removedExternalLike.response.status !== 200 ||
+    bobDetailAfter.body.reactionCount !== 0
+  ) {
+    throw new Error('Protocol like deletion was not projected');
+  }
   const interactionFeed = await fetch(
     `${baseUrl}/social/posts?q=${encodeURIComponent('Jogo da Alice')}`,
     { headers: { Origin: 'http://localhost:5173', Cookie: bobCookie } },
