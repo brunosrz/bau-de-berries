@@ -406,11 +406,9 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    #[ignore = "requires a downloaded public PLC audit log"]
     fn public_audit_fixture() {
-        let path = std::env::var("PLC_AUDIT_FIXTURE").unwrap();
-        let bytes = std::fs::read(path).unwrap();
-        let audit: Vec<AuditEntry> = serde_json::from_slice(&bytes).unwrap();
+        let bytes = include_bytes!("../tests/fixtures/atproto-public-plc-audit.json");
+        let audit: Vec<AuditEntry> = serde_json::from_slice(bytes).unwrap();
         assert!(!verify_audit(&audit[0].did, &audit).unwrap().is_empty());
     }
 
