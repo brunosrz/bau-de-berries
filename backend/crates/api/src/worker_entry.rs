@@ -54,6 +54,8 @@ mod atproto_oauth_worker;
 mod atproto_private;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
+#[path = "atproto_video_worker.rs"]
+mod atproto_video_worker;
 #[path = "store.rs"]
 mod store;
 
@@ -839,6 +841,9 @@ pub async fn scheduled(
     if let Err(error) = atproto_federation::refresh_next(&env).await {
         worker::console_error!("Remote repository refresh failed: {}", error);
     }
+    if let Err(error) = atproto_video_worker::maintain(&env).await {
+        worker::console_error!("Video maintenance failed: {}", error);
+    }
 }
 
 #[worker::event(fetch)]
@@ -993,6 +998,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.repo.uploadBlob" {
         return atproto_blobs::upload(request, &env).await;
+    }
+    if let Some(method @ ("getUploadLimits" | "uploadVideo" | "getJobStatus")) =
+        path.strip_prefix("/xrpc/app.bsky.video.")
+    {
+        return atproto_video_worker::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.sync.getBlob" || path == "/xrpc/com.atproto.sync.listBlobs" {
         return atproto_blobs::get(request, &env, path.ends_with("listBlobs")).await;

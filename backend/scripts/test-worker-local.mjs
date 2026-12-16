@@ -2049,6 +2049,39 @@ async function main() {
     },
   );
   const integrationToken = integrationSession.body.accessJwt;
+  const videoAuth = await xrpcRequest(
+    `/xrpc/com.atproto.server.getServiceAuth?${new URLSearchParams({
+      aud: 'did:web:api.baudeberries.com#video',
+      lxm: 'app.bsky.video.getUploadLimits',
+    })}`,
+    { token: integrationToken },
+  );
+  const videoLimits = await xrpcRequest(
+    '/xrpc/app.bsky.video.getUploadLimits',
+    {
+      token: videoAuth.body.token,
+    },
+  );
+  const wrongVideoMethod = await xrpcRequest(
+    '/xrpc/app.bsky.video.uploadVideo',
+    {
+      method: 'POST',
+      token: videoAuth.body.token,
+    },
+  );
+  const unknownVideo = await xrpcRequest(
+    `/xrpc/app.bsky.video.getJobStatus?${new URLSearchParams({ jobId: randomUUID() })}`,
+  );
+  if (
+    videoAuth.response.status !== 200 ||
+    videoLimits.response.status !== 200 ||
+    videoLimits.body.canUpload !== false ||
+    wrongVideoMethod.response.status !== 401 ||
+    unknownVideo.response.status !== 404
+  )
+    throw new Error(
+      `Video service authorization failed: ${JSON.stringify([videoLimits.body, wrongVideoMethod.body, unknownVideo.body])}`,
+    );
   const reportInput = {
     reasonType: 'com.atproto.moderation.defs#reasonSpam',
     subject: { $type: 'com.atproto.admin.defs#repoRef', did: repoDid },

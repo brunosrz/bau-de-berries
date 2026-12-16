@@ -14,6 +14,7 @@ pub mod atproto_firehose;
 pub mod atproto_oauth;
 pub mod atproto_plc;
 pub mod atproto_repo;
+pub mod atproto_service_auth;
 pub mod authorization;
 pub mod d1_operations;
 pub mod social_domain;
