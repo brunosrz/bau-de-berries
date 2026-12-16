@@ -27,6 +27,12 @@ pub fn verify(
     now: u64,
     public_key: &[u8],
 ) -> Option<Claims> {
+    verify_with_key(token, audience, method, now, public_key, false)
+}
+
+pub fn verify_with_key(
+    token: &str, audience: &str, method: &str, now: u64, public_key: &[u8], p256: bool,
+) -> Option<Claims> {
     if token.len() > 4096 {
         return None;
     }
@@ -38,16 +44,18 @@ pub fn verify(
         return None;
     }
     let h: Header = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(header).ok()?).ok()?;
-    if h.alg != "ES256K" || h.typ != "JWT" || h.kid != "#atproto" {
+    if h.alg != if p256 { "ES256" } else { "ES256K" } || h.typ != "JWT" || h.kid != "#atproto" {
         return None;
     }
     let sig = URL_SAFE_NO_PAD.decode(signature).ok()?;
-    crate::atproto_crypto::verify_commit_signature(
-        public_key,
-        format!("{header}.{payload}").as_bytes(),
-        &sig,
-    )
-    .ok()?;
+    let input = format!("{header}.{payload}");
+    if p256 {
+        use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+        VerifyingKey::from_sec1_bytes(public_key).ok()?
+            .verify(input.as_bytes(), &Signature::from_slice(&sig).ok()?).ok()?;
+    } else {
+        crate::atproto_crypto::verify_commit_signature(public_key, input.as_bytes(), &sig).ok()?;
+    }
     let c: Claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
     if c.aud != audience
         || c.lxm != method

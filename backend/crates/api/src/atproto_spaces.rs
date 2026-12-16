@@ -202,7 +202,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         }
         let did = p["spaceDid"].as_str().unwrap_or("");
         let kind = p["spaceType"].as_str().unwrap_or("");
-        let rows=db.prepare("SELECT s.uri,w.repo_rev,w.space_rev FROM atproto_spaces s JOIN atproto_space_writers w ON w.space_uri=s.uri AND w.repo_did=?1 WHERE s.uri>?2 AND (?3='' OR s.space_type=?3) AND (?4='' OR s.uri LIKE 'at:space/' || ?4 || '/%') ORDER BY s.uri LIMIT ?5")
+        let rows=db.prepare("SELECT s.uri,w.repo_rev,w.space_rev,w.remote_data FROM atproto_spaces s JOIN atproto_space_writers w ON w.space_uri=s.uri AND w.repo_did=?1 WHERE s.uri>?2 AND (?3='' OR s.space_type=?3) AND (?4='' OR s.uri LIKE 'at:space/' || ?4 || '/%') ORDER BY s.uri LIMIT ?5")
           .bind_refs([&D1Type::Text(&actor.atproto_did),&D1Type::Text(cursor),&D1Type::Text(kind),&D1Type::Text(did),&D1Type::Integer(limit)])?.all().await?.results::<Value>()?;
         #[derive(Deserialize)]
         struct Entry {
@@ -231,7 +231,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         let spaces = rows.iter().map(|row| {
             let uri = row["uri"].as_str().unwrap_or("");
             let digest = hashes.remove(uri).unwrap_or_default().digest();
-            json!({"space":uri,"repoRev":row["repo_rev"],"spaceRev":row["space_rev"],"data":{"$bytes":STANDARD.encode(digest)}})
+            json!({"space":uri,"repoRev":row["repo_rev"],"spaceRev":row["space_rev"],"data":{"$bytes":row["remote_data"].as_str().map(str::to_owned).unwrap_or_else(|| STANDARD.encode(digest))}})
         }).collect::<Vec<_>>();
         let mut out = json!({"spaces":spaces});
         if rows.len() == limit as usize {

@@ -586,6 +586,7 @@ struct Writer {
     repo_rev: String,
     space_rev: String,
     removed: i32,
+    remote_data: Option<String>,
 }
 
 async fn list_writers(
@@ -616,7 +617,7 @@ async fn list_writers(
     {
         return reply(json!({"error":"InvalidCursor"}), 400);
     }
-    let writers = db.prepare("SELECT repo_did,repo_rev,space_rev,removed FROM atproto_space_writers WHERE space_uri=?1 AND space_rev>?2 ORDER BY space_rev,repo_did LIMIT ?3")
+    let writers = db.prepare("SELECT repo_did,repo_rev,space_rev,removed,remote_data FROM atproto_space_writers WHERE space_uri=?1 AND space_rev>?2 ORDER BY space_rev,repo_did LIMIT ?3")
         .bind_refs([&D1Type::Text(uri),&D1Type::Text(cursor),&D1Type::Integer(limit)])?.all().await?.results::<Writer>()?;
     let dids = serde_json::to_string(
         &writers
@@ -649,7 +650,8 @@ async fn list_writers(
         if w.removed!=0 { json!({"$type":"com.atproto.space.defs#repoRemoved","repo":w.repo_did,"spaceRev":w.space_rev}) }
         else {
             let digest = hashes.remove(&w.repo_did).unwrap_or_default().digest();
-            json!({"$type":"com.atproto.space.defs#repoWrite","repo":w.repo_did,"repoRev":w.repo_rev,"spaceRev":w.space_rev,"data":{"$bytes":STANDARD.encode(digest)}})
+            let data = w.remote_data.clone().unwrap_or_else(|| STANDARD.encode(digest));
+            json!({"$type":"com.atproto.space.defs#repoWrite","repo":w.repo_did,"repoRev":w.repo_rev,"spaceRev":w.space_rev,"data":{"$bytes":data}})
         }
     }).collect::<Vec<_>>();
     let mut out = json!({"repos":repos});
@@ -748,6 +750,7 @@ struct NotifyJob {
     expires_at: i64,
     repo_rev: String,
     removed: i32,
+    remote_data: Option<String>,
 }
 
 /// Deliver durable, coalesced space updates. A newer revision cannot be
@@ -756,7 +759,7 @@ pub(super) async fn deliver_notifications(env: &Env) -> Result<()> {
     use base64::engine::general_purpose::STANDARD;
     let db = env.d1("DB")?;
     let now = super::unix_timestamp();
-    let jobs = db.prepare("SELECT q.space_uri,q.endpoint,q.token,q.repo_did,q.space_rev,q.attempts,n.expires_at,w.repo_rev,w.removed FROM atproto_space_notify_queue q JOIN atproto_space_notify n USING(space_uri,endpoint,token) JOIN atproto_space_writers w USING(space_uri,repo_did) WHERE q.next_attempt<=?1 ORDER BY q.next_attempt LIMIT 20")
+    let jobs = db.prepare("SELECT q.space_uri,q.endpoint,q.token,q.repo_did,q.space_rev,q.attempts,n.expires_at,w.repo_rev,w.removed,w.remote_data FROM atproto_space_notify_queue q JOIN atproto_space_notify n USING(space_uri,endpoint,token) JOIN atproto_space_writers w USING(space_uri,repo_did) WHERE q.next_attempt<=?1 ORDER BY q.next_attempt LIMIT 20")
         .bind_refs([&D1Type::Integer(now as i32)])?.all().await?.results::<NotifyJob>()?;
     #[derive(Deserialize)]
     struct Entry { collection: String, rkey: String, cid: String }
@@ -773,7 +776,7 @@ pub(super) async fn deliver_notifications(env: &Env) -> Result<()> {
             let mut hash = crate::atproto_space_kem::LtHash::default();
             for r in records { hash.update(&r.collection, &r.rkey, &r.cid, false); }
             json!({"$type":"com.atproto.space.defs#repoWrite","repo":job.repo_did,"repoRev":job.repo_rev,
-                "spaceRev":job.space_rev,"data":{"$bytes":STANDARD.encode(hash.digest())}})
+                "spaceRev":job.space_rev,"data":{"$bytes":job.remote_data.clone().unwrap_or_else(|| STANDARD.encode(hash.digest()))}})
         };
         let body = json!({"space":job.space_uri,"token":job.token,"update":update});
         let delivered = notify_request(&job.endpoint, "com.atproto.space.notifySpaceUpdate", &body).await.is_some();
@@ -793,4 +796,62 @@ pub(super) async fn deliver_notifications(env: &Env) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Receive a writer's signed update from its PDS.
+pub(super) async fn notify_repo(mut req: Request, env: &Env) -> Result<Response> {
+    let fail = |name: &str, status| Ok(Response::from_json(&json!({"error":name}))?.with_status(status));
+    if req.method() != Method::Post { return fail("MethodNotAllowed", 405); }
+    let Some(auth) = req.headers().get("Authorization")? else { return fail("AuthenticationRequired", 401); };
+    let Some(token) = auth.strip_prefix("Bearer ") else { return fail("InvalidToken", 401); };
+    let Some(issuer) = crate::atproto_service_auth::untrusted_issuer(token) else { return fail("InvalidToken", 401); };
+    let bytes = req.bytes().await?;
+    if bytes.len() > 16384 { return fail("InvalidRequest", 413); }
+    let Ok(p) = serde_json::from_slice::<Value>(&bytes) else { return fail("InvalidRequest", 400); };
+    let Some(uri) = p["space"].as_str() else { return fail("InvalidSpaceUri", 400); };
+    let Some((authority, _, _)) = super::atproto_spaces::parse_ref(uri) else { return fail("InvalidSpaceUri", 400); };
+    if p["repo"] != issuer { return fail("Forbidden", 403); }
+    let Some((_, _, doc)) = super::atproto_federation::resolve_identity(&issuer).await else { return fail("InvalidToken", 401); };
+    let Some((_, key, p256)) = super::atproto_federation::identity(&doc, &issuer) else { return fail("InvalidToken", 401); };
+    let now = super::unix_timestamp();
+    if ![authority.to_owned(), format!("{authority}#atproto_pds")].iter().any(|aud|
+        crate::atproto_service_auth::verify_with_key(token, aud, "com.atproto.space.notifyRepoUpdate", now, &key, p256).is_some()
+    ) { return fail("InvalidToken", 401); }
+    let Some(repo_rev) = p["repoRev"].as_str().filter(|r| r.len() == 13 && r.bytes().all(|b| b"234567abcdefghijklmnopqrstuvwxyz".contains(&b))) else {
+        return fail("InvalidRequest", 400);
+    };
+    let alphabet = b"234567abcdefghijklmnopqrstuvwxyz";
+    let timestamp = repo_rev.bytes().try_fold(0u64, |n, b| {
+        let digit = alphabet.iter().position(|v| *v == b)? as u64;
+        n.checked_mul(32)?.checked_add(digit)
+    }).map(|v| v >> 10);
+    if timestamp.is_none_or(|t| t > now.saturating_add(300).saturating_mul(1_000_000)) {
+        return fail("FutureRev", 400);
+    }
+    let Some(data) = p["data"]["$bytes"].as_str().filter(|s| base64::engine::general_purpose::STANDARD.decode(s).is_ok_and(|b| b.len() == 32)) else {
+        return fail("InvalidRequest", 400);
+    };
+    let db = env.d1("DB")?;
+    let Some(space) = db.prepare("SELECT policy_type,policy_json,revision FROM atproto_spaces WHERE uri=?1")
+        .bind_refs([&D1Type::Text(uri)])?.first::<Space>(None).await? else { return fail("SpaceNotFound", 400); };
+    let policy: Value = serde_json::from_str(&space.policy_json).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let allowed = if issuer == authority { true } else if space.policy_type == "members" {
+        let member = db.prepare("SELECT can_write FROM atproto_space_members WHERE space_uri=?1 AND did=?2")
+            .bind_refs([&D1Type::Text(uri), &D1Type::Text(&issuer)])?.first::<Value>(None).await?;
+        member.map_or(policy["publicWrite"] == true, |m| m["can_write"] == 1)
+    } else if space.policy_type == "managed" {
+        let Some((_, write)) = managed_access(env, authority, &policy, uri, Some(&issuer), None).await else { return fail("UpstreamFailure", 502); };
+        write
+    } else { false };
+    if !allowed { return fail("NotAuthorized", 403); }
+    let Some(rev) = super::atproto_records_worker::tid(worker::Date::now().as_millis() * 1000, &space.revision, 0) else {
+        return fail("InternalError", 500);
+    };
+    let nonce = uuid::Uuid::new_v4().to_string();
+    let guard = db.prepare("UPDATE atproto_spaces SET revision=?1,write_nonce=?2 WHERE uri=?3 AND revision=?4 AND NOT EXISTS(SELECT 1 FROM atproto_space_writers WHERE space_uri=?3 AND repo_did=?5 AND repo_rev>=?6)")
+        .bind_refs([&D1Type::Text(&rev),&D1Type::Text(&nonce),&D1Type::Text(uri),&D1Type::Text(&space.revision),&D1Type::Text(&issuer),&D1Type::Text(repo_rev)])?;
+    let writer = db.prepare("INSERT INTO atproto_space_writers(space_uri,repo_did,repo_rev,space_rev,removed,remote_data) SELECT ?1,?2,?3,?4,0,?5 WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?6) ON CONFLICT(space_uri,repo_did) DO UPDATE SET repo_rev=excluded.repo_rev,space_rev=excluded.space_rev,removed=0,remote_data=excluded.remote_data")
+        .bind_refs([&D1Type::Text(uri),&D1Type::Text(&issuer),&D1Type::Text(repo_rev),&D1Type::Text(&rev),&D1Type::Text(data),&D1Type::Text(&nonce)])?;
+    db.batch(vec![guard, writer]).await?;
+    Ok(Response::from_json(&json!({}))?)
 }
