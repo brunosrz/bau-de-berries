@@ -294,6 +294,32 @@ async function main() {
   const remoteFeed = await xrpcRequest(
     `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: remoteDid })}`,
   );
+  const remoteSearch = await xrpcRequest(
+    '/xrpc/app.bsky.feed.searchPosts?' +
+      new URLSearchParams({ q: 'Remote post' }),
+  );
+  const remoteSearchV2 = await xrpcRequest(
+    '/xrpc/app.bsky.feed.searchPostsV2?' +
+      new URLSearchParams({ query: 'Remote post', authors: remoteDid }),
+  );
+  const remoteSkeleton = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.searchPostsSkeleton?' +
+      new URLSearchParams({ q: 'Remote post' }),
+  );
+  if (
+    remoteSearch.body.posts?.[0]?.uri !== remoteUri ||
+    remoteSearchV2.body.posts?.[0]?.uri !== remoteUri ||
+    remoteSkeleton.body.posts?.[0]?.uri !== remoteUri
+  ) {
+    throw new Error(
+      'Federated search failed: ' +
+        JSON.stringify([
+          remoteSearch.body,
+          remoteSearchV2.body,
+          remoteSkeleton.body,
+        ]),
+    );
+  }
   const remotePosts = await xrpcRequest(
     `/xrpc/app.bsky.feed.getPosts?${new URLSearchParams({ uris: remoteUri })}`,
   );

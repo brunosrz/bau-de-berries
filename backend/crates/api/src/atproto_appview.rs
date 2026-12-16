@@ -22,6 +22,12 @@ struct Post {
     reposts: i64,
     quotes: i64,
     parent_id: Option<String>,
+    #[serde(default)]
+    remote: i64,
+    #[serde(default)]
+    remote_pds: Option<String>,
+    #[serde(default)]
+    remote_avatar_cid: Option<String>,
 }
 
 fn error(name: &str, status: u16) -> Result<Response> {
@@ -31,9 +37,23 @@ fn error(name: &str, status: u16) -> Result<Response> {
 fn view(post: &Post) -> Result<Value> {
     let record: Value = serde_json::from_str(&post.value_json)
         .map_err(|e| worker::Error::RustError(e.to_string()))?;
-    let mut author = json!({"did":post.did, "handle":format!("{}.social.baudeberries.com",post.handle), "displayName":post.display_name});
+    let handle = if post.remote != 0 {
+        post.handle.clone()
+    } else {
+        format!("{}.social.baudeberries.com", post.handle)
+    };
+    let mut author = json!({"did":post.did, "handle":handle, "displayName":post.display_name});
     if let Some(avatar) = &post.avatar {
         author["avatar"] = json!(avatar);
+    } else if let (Some(pds), Some(cid)) = (&post.remote_pds, &post.remote_avatar_cid)
+        && let Ok(mut url) = url::Url::parse(pds)
+        && cid.parse::<cid::Cid>().is_ok()
+    {
+        url.set_path("/xrpc/com.atproto.sync.getBlob");
+        url.query_pairs_mut()
+            .append_pair("did", &post.did)
+            .append_pair("cid", cid);
+        author["avatar"] = json!(url.as_str());
     }
     Ok(
         json!({"uri":post.uri, "cid":post.cid, "author":author, "record":record,
@@ -498,7 +518,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         ]
         .iter()
         .any(|key| params.get(*key).is_some_and(|v| v == "true"));
-        if !filters || params.get("q").is_some_and(|q| q.len() > 1000) {
+        if (!filters && !skeleton) || params.get("q").is_some_and(|q| q.len() > 1000) {
             return error("BadQueryString", 400);
         }
     }
@@ -589,6 +609,20 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     let Some(limit) = limit else {
         return error("InvalidRequest", 400);
     };
+    if matches!(method, "searchPosts" | "searchPostsV2") {
+        return federated_search(
+            env,
+            &params,
+            &pairs,
+            viewer.as_deref().unwrap_or(""),
+            limit,
+            skeleton,
+            method,
+            accepted.as_deref(),
+            origin.as_deref(),
+        )
+        .await;
+    }
     let uris: Vec<_> = pairs
         .iter()
         .filter(|(key, _)| key == "uris")
@@ -777,4 +811,158 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         }
     };
     labeled_response(env, output, accepted.as_deref(), origin.as_deref()).await
+}
+
+/// Search one projection of local and independently verified remote records.
+#[allow(clippy::too_many_arguments)]
+async fn federated_search(
+    env: &Env,
+    params: &BTreeMap<String, String>,
+    pairs: &[(String, String)],
+    viewer: &str,
+    limit: u32,
+    skeleton: bool,
+    method: &str,
+    accepted: Option<&str>,
+    origin: Option<&str>,
+) -> Result<Response> {
+    let q = params.get("q").map_or("", String::as_str);
+    if method == "searchPosts" && (q.trim().is_empty() || q.len() > 1000) {
+        return error("InvalidRequest", 400);
+    }
+    let cursor: Option<(String, String)> = match params.get("cursor") {
+        Some(v) => match URL_SAFE_NO_PAD
+            .decode(v)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+        {
+            Some(c) => Some(c),
+            None => return error("InvalidRequest", 400),
+        },
+        None => None,
+    };
+    let mut filters = serde_json::Map::new();
+    if method == "searchPostsV2" {
+        for (key, value) in pairs {
+            filters
+                .entry(key.clone())
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .unwrap()
+                .push(json!(value));
+        }
+    }
+    if skeleton && let Some(tags) = filters.remove("hashtags") {
+        filters.insert("skeletonTags".into(), tags);
+    }
+    let filters =
+        serde_json::to_string(&filters).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let filter_sql = include_str!("atproto_search_filters.sql")
+        .replace("p.published_at", "c.published_at")
+        .replace("p.title", "c.title")
+        .replace("p.body_markdown", "c.body_markdown")
+        .replace("r.value_json", "c.value_json")
+        .replace("a.atproto_did", "c.did")
+        .replace("a.handle", "c.handle")
+        .replace("a.id", "c.account_id");
+    let extra = if skeleton {
+        "AND NOT EXISTS (SELECT 1 FROM json_each(?11,'$.skeletonTags') tag WHERE NOT EXISTS (SELECT 1 FROM json_tree(c.value_json,'$.facets') f WHERE f.key='tag' AND lower(f.value)=lower(tag.value)) AND NOT EXISTS (SELECT 1 FROM json_each(c.value_json,'$.tags') t WHERE lower(t.value)=lower(tag.value)))
+         AND (json_extract(?11,'$.skeletonMentions[0]') IS NULL OR EXISTS (SELECT 1 FROM json_tree(c.value_json,'$.facets') f WHERE f.key='did' AND (f.value IN (SELECT value FROM json_each(?11,'$.skeletonMentions')) OR f.value IN (SELECT atproto_did FROM forum_accounts WHERE handle=json_extract(?11,'$.skeletonMentions[0]') OR handle || '.social.baudeberries.com'=json_extract(?11,'$.skeletonMentions[0]')))))"
+    } else {
+        ""
+    };
+    let sql = format!("WITH candidates AS (
+      SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,
+        r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url AS avatar,
+        strftime('%Y-%m-%dT%H:%M:%fZ',p.published_at) AS indexed_at,
+        strftime('%Y-%m-%dT%H:%M:%fZ',p.published_at) AS published_at,
+        p.id,a.id AS account_id,p.title,p.body_markdown,0 AS remote,NULL AS remote_pds,NULL AS remote_avatar_cid,
+        (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id) +
+        (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.like' AND json_extract(x.value_json,'$.subject.uri')='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey) AS likes,
+        (SELECT COUNT(*) FROM forum_comments x WHERE x.post_id=p.id AND x.status='published') +
+        (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.post' AND json_extract(x.value_json,'$.reply.parent.uri')='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey) AS replies,
+        (SELECT COUNT(*) FROM forum_reposts x WHERE x.post_id=p.id) +
+        (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.repost' AND json_extract(x.value_json,'$.subject.uri')='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey) AS reposts,
+        (SELECT COUNT(*) FROM forum_posts x WHERE x.quote_post_id=p.id AND x.status='published') +
+        (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.post' AND (json_extract(x.value_json,'$.embed.record.uri')='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey OR json_extract(x.value_json,'$.embed.record.record.uri')='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey)) AS quotes
+      FROM atproto_native_posts l JOIN forum_posts p ON p.id=l.post_id
+      JOIN forum_accounts a ON a.id=l.account_id
+      JOIN atproto_repo_records r ON r.account_id=l.account_id AND r.rkey=l.rkey AND r.collection='app.bsky.feed.post'
+      WHERE p.status='published' AND a.status='active'
+        AND (?1='' OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?1 AND b.target_account_id=a.id) OR (b.actor_account_id=a.id AND b.target_account_id=?1)))
+      UNION ALL
+      SELECT 'at://' || r.did || '/app.bsky.feed.post/' || r.rkey,r.cid,r.value_json,r.did,
+        'handle.invalid',COALESCE(json_extract(profile.value_json,'$.displayName'),''),NULL,
+        repos.indexed_at,COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(r.value_json,'$.createdAt')),repos.indexed_at),
+        'at://' || r.did || '/app.bsky.feed.post/' || r.rkey,r.did,'',COALESCE(json_extract(r.value_json,'$.text'),''),1,
+        repos.pds,json_extract(profile.value_json,'$.avatar.ref.$link'),
+        (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.like' AND json_extract(x.value_json,'$.subject.uri')='at://' || r.did || '/app.bsky.feed.post/' || r.rkey),
+        (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.post' AND json_extract(x.value_json,'$.reply.parent.uri')='at://' || r.did || '/app.bsky.feed.post/' || r.rkey),
+        (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.repost' AND json_extract(x.value_json,'$.subject.uri')='at://' || r.did || '/app.bsky.feed.post/' || r.rkey),
+        (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.post' AND (json_extract(x.value_json,'$.embed.record.uri')='at://' || r.did || '/app.bsky.feed.post/' || r.rkey OR json_extract(x.value_json,'$.embed.record.record.uri')='at://' || r.did || '/app.bsky.feed.post/' || r.rkey))
+      FROM atproto_federated_records r JOIN atproto_federated_repos repos ON repos.did=r.did
+      LEFT JOIN atproto_federated_records profile ON profile.did=r.did AND profile.collection='app.bsky.actor.profile' AND profile.rkey='self'
+      WHERE r.collection='app.bsky.feed.post' AND NOT EXISTS (SELECT 1 FROM forum_accounts a WHERE a.atproto_did=r.did)
+    )
+    SELECT c.*,NULL AS parent_id FROM candidates c
+    WHERE instr(lower(c.title || ' ' || c.body_markdown),lower(?12))>0
+      AND (?10='top' AND (?6='' OR c.likes<CAST(?6 AS INTEGER) OR (c.likes=CAST(?6 AS INTEGER) AND c.id<?7))
+        OR ?10<>'top' AND (?6='' OR c.published_at<?6 OR (c.published_at=?6 AND c.id<?7)))
+      {filter_sql} {extra}
+    ORDER BY CASE WHEN ?10='top' THEN c.likes ELSE 0 END DESC,
+      CASE WHEN ?10<>'top' THEN c.published_at ELSE '' END DESC,c.id DESC LIMIT ?8");
+    let time = cursor.as_ref().map_or("", |c| c.0.as_str());
+    let id = cursor.as_ref().map_or("", |c| c.1.as_str());
+    let sort = params.get("sort").map_or("", String::as_str);
+    let rows = env
+        .d1("DB")?
+        .prepare(&sql)
+        .bind_refs([
+            &D1Type::Text(viewer),
+            &D1Type::Text(method),
+            &D1Type::Text("[]"),
+            &D1Type::Text(""),
+            &D1Type::Text(q),
+            &D1Type::Text(time),
+            &D1Type::Text(id),
+            &D1Type::Integer(limit as i32 + 1),
+            &D1Type::Text(""),
+            &D1Type::Text(sort),
+            &D1Type::Text(&filters),
+            &D1Type::Text(q),
+        ])?
+        .all()
+        .await?
+        .results::<SearchPost>()?;
+    let more = rows.len() > limit as usize;
+    let rows: Vec<_> = rows.into_iter().take(limit as usize).collect();
+    let next = if more {
+        rows.last().map(|r| {
+            let time = if sort == "top" {
+                r.post.likes.to_string()
+            } else {
+                r.published_at.clone()
+            };
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&(time, &r.post.id)).unwrap_or_default())
+        })
+    } else {
+        None
+    };
+    let posts = rows
+        .iter()
+        .map(|r| view(&r.post))
+        .collect::<Result<Vec<_>>>()?;
+    let output = if skeleton {
+        json!({"posts":posts.iter().map(|p|json!({"uri":p["uri"]})).collect::<Vec<_>>(),"cursor":next})
+    } else {
+        json!({"posts":posts,"cursor":next})
+    };
+    labeled_response(env, output, accepted, origin).await
+}
+
+#[derive(Deserialize)]
+struct SearchPost {
+    #[serde(flatten)]
+    post: Post,
+    published_at: String,
 }
