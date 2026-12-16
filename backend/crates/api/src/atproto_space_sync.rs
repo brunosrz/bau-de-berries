@@ -242,11 +242,17 @@ pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Respon
     let Some((authority, _, _)) = super::atproto_spaces::parse_ref(uri) else {
         return fail("InvalidSpaceUri", 400);
     };
-    let Some(repo) = p
-        .get("repo")
-        .filter(|s| s.starts_with("did:") && s.len() <= 2048)
-    else {
-        return fail("InvalidRequest", 400);
+    let repo = if method == "listWriters" {
+        authority
+    } else {
+        let Some(repo) = p
+            .get("repo")
+            .map(String::as_str)
+            .filter(|s| s.starts_with("did:") && s.len() <= 2048)
+        else {
+            return fail("InvalidRequest", 400);
+        };
+        repo
     };
     let Some(audience) = req.headers().get("Atproto-Space-Audience")? else {
         return fail("InvalidCredential", 401);
@@ -257,7 +263,7 @@ pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Respon
     let Some(signature) = req.headers().get("Signature")? else {
         return fail("InvalidCredential", 401);
     };
-    if &audience != repo {
+    if audience != repo {
         return fail("BadSpaceAudience", 401);
     }
     let db = env.d1("DB")?;
@@ -312,6 +318,9 @@ pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Respon
         .is_some();
     if !available {
         return fail("RepoNotFound", 400);
+    }
+    if method == "listWriters" {
+        return list_writers(&db, uri, &p, o).await;
     }
     if method == "getLatestCommit" {
         return commit_response(&req, env, uri, repo, true).await;
@@ -506,4 +515,83 @@ async fn commit_response(
         )?;
     }
     Ok(response)
+}
+
+#[derive(Deserialize)]
+struct Writer {
+    repo_did: String,
+    repo_rev: String,
+    space_rev: String,
+    removed: i32,
+}
+
+async fn list_writers(
+    db: &worker::D1Database,
+    uri: &str,
+    params: &std::collections::BTreeMap<String, String>,
+    origin: Option<&str>,
+) -> Result<Response> {
+    use base64::engine::general_purpose::STANDARD;
+    let reply = |v: Value, status| {
+        let mut r = super::api_cors_response(Response::from_json(&v)?.with_status(status), origin)?;
+        r.headers_mut().set("Cache-Control", "private, no-store")?;
+        Ok(r)
+    };
+    let Some(limit) = params
+        .get("limit")
+        .map_or(Some(100), |s| s.parse::<i32>().ok())
+        .filter(|v| (1..=1000).contains(v))
+    else {
+        return reply(json!({"error":"InvalidRequest"}), 400);
+    };
+    let cursor = params.get("cursor").map(String::as_str).unwrap_or("");
+    if !cursor.is_empty()
+        && (cursor.len() != 13
+            || !cursor
+                .bytes()
+                .all(|b| b"234567abcdefghijklmnopqrstuvwxyz".contains(&b)))
+    {
+        return reply(json!({"error":"InvalidCursor"}), 400);
+    }
+    let writers = db.prepare("SELECT repo_did,repo_rev,space_rev,removed FROM atproto_space_writers WHERE space_uri=?1 AND space_rev>?2 ORDER BY space_rev,repo_did LIMIT ?3")
+        .bind_refs([&D1Type::Text(uri),&D1Type::Text(cursor),&D1Type::Integer(limit)])?.all().await?.results::<Writer>()?;
+    let dids = serde_json::to_string(
+        &writers
+            .iter()
+            .filter(|w| w.removed == 0)
+            .map(|w| &w.repo_did)
+            .collect::<Vec<_>>(),
+    )
+    .map_err(|e| worker::Error::RustError(e.to_string()))?;
+    #[derive(Deserialize)]
+    struct WriterRecord {
+        repo_did: String,
+        collection: String,
+        rkey: String,
+        cid: String,
+    }
+    let records = db.prepare("SELECT repo_did,collection,rkey,cid FROM atproto_space_records WHERE space_uri=?1 AND repo_did IN (SELECT value FROM json_each(?2)) LIMIT 100001")
+        .bind_refs([&D1Type::Text(uri),&D1Type::Text(&dids)])?.all().await?.results::<WriterRecord>()?;
+    if records.len() > 100000 {
+        return reply(json!({"error":"RepoTooLarge"}), 400);
+    }
+    let mut hashes = std::collections::HashMap::<String, crate::atproto_space_kem::LtHash>::new();
+    for r in records {
+        hashes
+            .entry(r.repo_did)
+            .or_default()
+            .update(&r.collection, &r.rkey, &r.cid, false);
+    }
+    let repos = writers.iter().map(|w| {
+        if w.removed!=0 { json!({"$type":"com.atproto.space.defs#repoRemoved","repo":w.repo_did,"spaceRev":w.space_rev}) }
+        else {
+            let digest = hashes.remove(&w.repo_did).unwrap_or_default().digest();
+            json!({"$type":"com.atproto.space.defs#repoWrite","repo":w.repo_did,"repoRev":w.repo_rev,"spaceRev":w.space_rev,"data":{"$bytes":STANDARD.encode(digest)}})
+        }
+    }).collect::<Vec<_>>();
+    let mut out = json!({"repos":repos});
+    if let Some(last) = writers.last() {
+        out["cursor"] = json!(last.space_rev);
+    }
+    reply(out, 200)
 }

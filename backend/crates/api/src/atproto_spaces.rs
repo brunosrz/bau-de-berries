@@ -202,9 +202,38 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         }
         let did = p["spaceDid"].as_str().unwrap_or("");
         let kind = p["spaceType"].as_str().unwrap_or("");
-        let rows=db.prepare("SELECT s.uri,s.revision,s.authority_id FROM atproto_spaces s WHERE s.uri>?1 AND (?2='' OR s.space_type=?2) AND (?3='' OR s.uri LIKE 'at:space/' || ?3 || '/%') AND (s.authority_id=?4 OR EXISTS(SELECT 1 FROM atproto_space_members m WHERE m.space_uri=s.uri AND m.did=?5 AND m.can_write=1)) ORDER BY s.uri LIMIT ?6")
-          .bind_refs([&D1Type::Text(cursor),&D1Type::Text(kind),&D1Type::Text(did),&D1Type::Text(&actor.account_id),&D1Type::Text(&actor.atproto_did),&D1Type::Integer(limit)])?.all().await?.results::<Value>()?;
-        let mut out = json!({"spaces":rows.iter().map(|r| if r["authority_id"]==actor.account_id {json!({"space":r["uri"],"spaceRev":r["revision"]})} else {json!({"space":r["uri"]})}).collect::<Vec<_>>()});
+        let rows=db.prepare("SELECT s.uri,w.repo_rev,w.space_rev FROM atproto_spaces s JOIN atproto_space_writers w ON w.space_uri=s.uri AND w.repo_did=?1 WHERE s.uri>?2 AND (?3='' OR s.space_type=?3) AND (?4='' OR s.uri LIKE 'at:space/' || ?4 || '/%') ORDER BY s.uri LIMIT ?5")
+          .bind_refs([&D1Type::Text(&actor.atproto_did),&D1Type::Text(cursor),&D1Type::Text(kind),&D1Type::Text(did),&D1Type::Integer(limit)])?.all().await?.results::<Value>()?;
+        #[derive(Deserialize)]
+        struct Entry {
+            space_uri: String,
+            collection: String,
+            rkey: String,
+            cid: String,
+        }
+        let uris = json!(rows.iter().map(|r| &r["uri"]).collect::<Vec<_>>()).to_string();
+        let entries = db.prepare("SELECT space_uri,collection,rkey,cid FROM atproto_space_records WHERE repo_did=?1 AND space_uri IN (SELECT value FROM json_each(?2)) LIMIT 100001")
+            .bind_refs([&D1Type::Text(&actor.atproto_did), &D1Type::Text(&uris)])?.all().await?.results::<Entry>()?;
+        if entries.len() > 100000 {
+            return fail("RepoTooLarge", 400);
+        }
+        let mut hashes =
+            std::collections::HashMap::<String, crate::atproto_space_kem::LtHash>::new();
+        for entry in entries {
+            hashes.entry(entry.space_uri).or_default().update(
+                &entry.collection,
+                &entry.rkey,
+                &entry.cid,
+                false,
+            );
+        }
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let spaces = rows.iter().map(|row| {
+            let uri = row["uri"].as_str().unwrap_or("");
+            let digest = hashes.remove(uri).unwrap_or_default().digest();
+            json!({"space":uri,"repoRev":row["repo_rev"],"spaceRev":row["space_rev"],"data":{"$bytes":STANDARD.encode(digest)}})
+        }).collect::<Vec<_>>();
+        let mut out = json!({"spaces":spaces});
         if rows.len() == limit as usize {
             out["cursor"] = rows.last().unwrap()["uri"].clone();
         }
@@ -248,6 +277,28 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
             .bind_refs([&D1Type::Text(uri), &D1Type::Text(&actor.account_id)])?
             .run()
             .await?;
+        return reply(json!({}), 200);
+    }
+    if method == "removeWriter" {
+        let Some(repo) = p["repo"]
+            .as_str()
+            .filter(|s| crate::atproto_data::document_url(s).is_some())
+        else {
+            return fail("InvalidRequest", 400);
+        };
+        let Some(rev) = super::atproto_records_worker::tid(
+            worker::Date::now().as_millis() * 1000,
+            &row.revision,
+            0,
+        ) else {
+            return fail("InternalError", 500);
+        };
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let guard = db.prepare("UPDATE atproto_spaces SET revision=?1,write_nonce=?2 WHERE uri=?3 AND revision=?4 AND authority_id=?5 AND EXISTS(SELECT 1 FROM atproto_space_writers WHERE space_uri=?3 AND repo_did=?6 AND removed=0)")
+            .bind_refs([&D1Type::Text(&rev),&D1Type::Text(&nonce),&D1Type::Text(uri),&D1Type::Text(&row.revision),&D1Type::Text(&actor.account_id),&D1Type::Text(repo)])?;
+        let remove = db.prepare("UPDATE atproto_space_writers SET removed=1,space_rev=?1 WHERE space_uri=?2 AND repo_did=?3 AND removed=0 AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?2 AND write_nonce=?4)")
+            .bind_refs([&D1Type::Text(&rev),&D1Type::Text(uri),&D1Type::Text(repo),&D1Type::Text(&nonce)])?;
+        db.batch(vec![guard, remove]).await?;
         return reply(json!({}), 200);
     }
     if method == "updateSpace" {

@@ -5791,10 +5791,10 @@ ${workerOutput}`,
   if (publishedSpacePolicy.body.value?.policy?.publishMembers !== true || publishedSpaceMember.body.value?.write !== true)
     throw new Error('Space publication failed: ' + JSON.stringify([publishedSpacePolicy.body, publishedSpaceMember.body]));
   const members = await xrpcRequest('/xrpc/com.atproto.memberspace.listMembers?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
-  const memberSpaces = await xrpcRequest('/xrpc/com.atproto.space.listSpaces', { token: memberCredentialSession.body.accessJwt });
   const spaceRecordInput = { space: spaceUri, repo: memberCredentialSession.body.did,
     collection: 'com.example.note', rkey: 'first', record: { $type: 'com.example.note', text: 'private' } };
   const recordCreated = await spaceCall('createRecord', spaceRecordInput, memberCredentialSession.body.accessJwt);
+  const memberSpaces = await xrpcRequest('/xrpc/com.atproto.space.listSpaces', { token: memberCredentialSession.body.accessJwt });
   const duplicateSpaceRecord = await spaceCall('createRecord', spaceRecordInput, memberCredentialSession.body.accessJwt);
   const spaceRecordQuery = new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo, collection: spaceRecordInput.collection, rkey: spaceRecordInput.rkey });
   const recordRead = await xrpcRequest('/xrpc/com.atproto.space.getRecord?' + spaceRecordQuery, { token: memberCredentialSession.body.accessJwt });
@@ -5831,6 +5831,18 @@ ${workerOutput}`,
         !commitResponse.headers.get('Atproto-Space-Commit') || !commitResponse.headers.get('Signature'))
       throw new Error('Space commit failed: ' + JSON.stringify(commitBody));
   }
+  const writerAudience = adminProtocolSession.body.did;
+  const writerBase = `"authorization": ${authorization}\n"atproto-space-audience": ${writerAudience}\n"@signature-params": ${signatureParams}`;
+  const writerProof = sign('sha256', Buffer.from(writerBase), { key: proofSigner, dsaEncoding: 'ieee-p1363' }).toString('base64');
+  const writerHeaders = { ...proofHeaders, 'Atproto-Space-Audience': writerAudience, Signature: 'sig=:' + writerProof + ':' };
+  const writersUrl = baseUrl + '/xrpc/com.atproto.space.listWriters?' + new URLSearchParams({ space: spaceUri });
+  const writersBefore = await (await fetch(writersUrl, { headers: writerHeaders })).json();
+  const removedWriter = await xrpcRequest('/xrpc/com.atproto.space.removeWriter', { method: 'POST', token: adminToken,
+    payload: { space: spaceUri, repo: spaceRecordInput.repo } });
+  const writersAfter = await (await fetch(writersUrl, { headers: writerHeaders })).json();
+  if (!writersBefore.repos?.some(r => r.repo === spaceRecordInput.repo && r.$type.endsWith('#repoWrite')) ||
+      removedWriter.response.status !== 200 || !writersAfter.repos?.some(r => r.repo === spaceRecordInput.repo && r.$type.endsWith('#repoRemoved')))
+    throw new Error('Writer set failed: ' + JSON.stringify([writersBefore, removedWriter.body, writersAfter]));
   }
   const recordUpdated = await spaceCall('putRecord', { ...spaceRecordInput, record: { ...spaceRecordInput.record, text: 'updated' } }, memberCredentialSession.body.accessJwt);
   const recordList = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
