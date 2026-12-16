@@ -82,6 +82,44 @@ pub fn decapsulate(recipient: &SecretKey, key_share: &str) -> Option<[u8; 32]> {
 mod tests {
     use super::*;
     #[test]
+    fn rejects_noncanonical_and_invalid_key_shares() {
+        let key = SecretKey::from_slice(&[7; 32]).unwrap();
+        let did = public_did(&key.public_key());
+        assert!(parse_did(&did).is_some());
+        for invalid in [
+            String::new(),
+            "did:key:invalid".to_owned(),
+            format!("{did}#fragment"),
+            format!("{did} "),
+            did.replacen("did:key:", "did:web:", 1),
+            format!("did:key:{}", multibase::encode(multibase::Base::Base58Btc, [0xed, 0x01, 1, 2])),
+        ] {
+            assert!(parse_did(&invalid).is_none(), "{invalid}");
+            assert!(decapsulate(&key, &invalid).is_none());
+        }
+    }
+
+    #[test]
+    fn commit_mac_binds_repository_space_revision_and_digest() {
+        let recipient = SecretKey::from_slice(&[3; 32]).unwrap();
+        let ephemeral = SecretKey::from_slice(&[4; 32]).unwrap();
+        let (share, _) = encapsulate(&ephemeral, &recipient.public_key());
+        let accept = format!("sig=(\"atproto-space-commit\";sf);keyid=\"{share}\";tag=\"atproto-space-commit\"");
+        let base = commit_mac(&accept, &recipient, "did:example:alice", "space", "rev", &[1; 32]).unwrap();
+        assert_eq!(base, commit_mac(&accept, &recipient, "did:example:alice", "space", "rev", &[1; 32]).unwrap());
+        for (repo, space, rev, digest) in [
+            ("did:example:bob", "space", "rev", [1; 32]),
+            ("did:example:alice", "other", "rev", [1; 32]),
+            ("did:example:alice", "space", "other", [1; 32]),
+            ("did:example:alice", "space", "rev", [2; 32]),
+        ] {
+            assert_ne!(base.2, commit_mac(&accept, &recipient, repo, space, rev, &digest).unwrap().2);
+        }
+        assert!(commit_mac(&accept, &recipient, "bad\"repo", "space", "rev", &[1; 32]).is_none());
+        assert!(commit_mac(&accept.replace("tag=", "wrong="), &recipient, "repo", "space", "rev", &[1; 32]).is_none());
+        assert!(commit_mac(&accept, &ephemeral, "repo", "space", "rev", &[1; 32]).is_some_and(|v| v.2 != base.2));
+    }
+    #[test]
     fn interoperable_p256_export() {
         let mut a = [0u8; 32];
         a[31] = 1;
