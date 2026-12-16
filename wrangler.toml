@@ -47,9 +47,17 @@ preview_bucket_name = "bau-de-berries-preview"
 name = "ATPROTO_FIREHOSE"
 class_name = "AtprotoFirehose"
 
+[[durable_objects.bindings]]
+name = "ATPROTO_RELAY"
+class_name = "AtprotoRelayConsumer"
+
 [[migrations]]
 tag = "atproto-firehose-v1"
 new_sqlite_classes = ["AtprotoFirehose"]
+
+[[migrations]]
+tag = "atproto-relay-v1"
+new_sqlite_classes = ["AtprotoRelayConsumer"]
 
 [[ratelimits]]
 name = "GRAPHQL_RATE_LIMITER"
@@ -100,6 +108,10 @@ bucket_name = "bau-de-berries-local"
 [[env.local.durable_objects.bindings]]
 name = "ATPROTO_FIREHOSE"
 class_name = "AtprotoFirehose"
+
+[[env.local.durable_objects.bindings]]
+name = "ATPROTO_RELAY"
+class_name = "AtprotoRelayConsumer"
 
 [[env.local.ratelimits]]
 name = "GRAPHQL_RATE_LIMITER"

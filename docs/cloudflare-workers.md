@@ -129,26 +129,18 @@ dispositivo e credenciais válidos.
 Configure `ATPROTO_DISCOVERY_RELAY_URL` e
 `ATPROTO_PREVIEW_DISCOVERY_RELAY_URL` com a origem HTTPS de um relay confiável
 que ofereça `com.atproto.sync.listReposByCollection`. Execute `scons env`.
-A tarefa agendada consulta páginas de 25 DIDs com a coleção de perfil, guarda
-o cursor e enfileira novos repositórios. Cada importação verifica o documento
-DID e a assinatura e integridade do CAR antes de indexar. Falhas recebem novas
-tentativas com espera crescente. A fila processa um repositório por execução
-para limitar o consumo do Worker.
+A tarefa agendada consulta páginas de 25 DIDs com a coleção de perfil e
+persiste o cursor. Um Durable Object mantém a conexão com
+`com.atproto.sync.subscribeRepos` em janelas de até 45 segundos e 2.000 eventos,
+reconectando com o cursor persistido. Outro objeto processa até quatro
+importações simultâneas com leases no D1. O cron restaura os alarmes após
+interrupções. A remoção do secret encerra os consumidores na próxima execução.
 
-A descoberta está desativada sem a configuração. A remoção de um valor local
-não apaga o secret remoto. Para desativar a descoberta já configurada, remova
-o secret do Worker correspondente. A atualização de repositórios indexados
-continua pela rotação agendada. Esta estratégia usa snapshots periódicos e
-não consome o firehose de um relay externo.
-
-Quando o relay configurado oferece `com.atproto.sync.subscribeRepos`, a tarefa
-agendada também lê uma janela de até 15 segundos ou 100 eventos. O cursor
-é persistido junto com a fila de DIDs. Eventos são sinais para buscar snapshots
-assinados e verificados. A consulta ao PDS confirma o estado inativo antes de
-remover um repositório indexado. A janela limitada pode acumular atraso em
-relays movimentados. Para consumo contínuo em escala, opere um consumidor
-dedicado com armazenamento e monitoramento próprios. Valide a conexão com o
-relay escolhido antes de habilitar a integração em produção.
+Os eventos são sinais para buscar snapshots assinados e verificados. Falhas
+recebem novas tentativas com espera crescente. A remoção exige confirmação de
+inatividade pelo PDS. A atualização de repositórios já indexados continua pela
+rotação agendada. A capacidade e os custos dependem do volume do relay e dos
+limites de Workers e D1. Monitore o atraso da fila antes de habilitar em produção.
 
 ### Handles sociais
 
