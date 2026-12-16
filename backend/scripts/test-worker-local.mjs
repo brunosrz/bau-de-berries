@@ -1486,6 +1486,13 @@ async function main() {
       },
     },
   );
+  const adminMailPath = '/xrpc/com.atproto.admin.sendEmail';
+  const adminMailPayload = { recipientDid: fixtureSession.body.did, senderDid: adminProtocolSession.body.did, subject: 'Teste', content: 'Mensagem de teste' };
+  const deniedMail = await xrpcRequest(adminMailPath, { method: 'POST', token: memberCredentialSession.body.accessJwt, payload: adminMailPayload });
+  const sentMail = await xrpcRequest(adminMailPath, { method: 'POST', token: adminToken, payload: adminMailPayload });
+  const spoofedMail = await xrpcRequest(adminMailPath, { method: 'POST', token: adminToken, payload: { ...adminMailPayload, senderDid: fixtureSession.body.did } });
+  if (deniedMail.response.status !== 403 || sentMail.body.sent !== true || spoofedMail.response.status !== 400)
+    throw new Error('Administrative email failed: ' + JSON.stringify([deniedMail.body, sentMail.body, spoofedMail.body]));
   const passwordAdmin = '/xrpc/com.atproto.admin.updateAccountPassword';
   const replacementPassword = 'Replacement integration password 42!';
   const targetDid = fixtureSession.body.did;

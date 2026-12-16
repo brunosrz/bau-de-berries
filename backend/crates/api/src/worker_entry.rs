@@ -38,6 +38,8 @@ mod atproto_account_deletion;
 mod atproto_account_lifecycle;
 #[path = "atproto_admin_accounts.rs"]
 mod atproto_admin_accounts;
+#[path = "atproto_admin_email.rs"]
+mod atproto_admin_email;
 #[path = "atproto_appview.rs"]
 mod atproto_appview;
 #[path = "atproto_blobs.rs"]
@@ -1355,6 +1357,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         )
         .await;
     }
+    if path == "/xrpc/com.atproto.admin.sendEmail" {
+        return atproto_admin_email::handle(request, &env).await;
+    }
     if path == "/xrpc/com.atproto.admin.updateAccountEmail" {
         return atproto_admin_accounts::update_email(request, &env).await;
     }
@@ -2655,13 +2660,20 @@ async fn send_email_confirmation(
     let api_key = env.secret("RESEND_API_KEY")?.to_string();
     let text = body_template.replace("{verificationUrl}", verify_url);
     let html = confirmation_email_html(body_template, verify_url);
+    let body = resend_confirmation_payload(&from, recipient, subject, &text, &html);
+    send_resend_email(&api_key, &hash_token(verify_url), body).await
+}
+
+async fn send_resend_email(
+    api_key: &str,
+    idempotency_key: &str,
+    body: serde_json::Value,
+) -> Result<()> {
     let headers = worker::Headers::new();
     headers.set("Accept", "application/json")?;
     headers.set("Authorization", &format!("Bearer {api_key}"))?;
     headers.set("Content-Type", "application/json")?;
-    headers.set("Idempotency-Key", &hash_token(verify_url))?;
-
-    let body = resend_confirmation_payload(&from, recipient, subject, &text, &html);
+    headers.set("Idempotency-Key", idempotency_key)?;
     let mut init = worker::RequestInit::new();
     init.with_method(Method::Post)
         .with_headers(headers)
