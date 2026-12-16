@@ -280,3 +280,12 @@ O inventário estático atualizado contém 20 contratos sem evidência de despac
 A sondagem de runtime registrada acima é uma fotografia anterior a essas
 alterações. A cobertura de casos upstream segue parcial, especialmente
 interoperabilidade entre serviços, recuperação distribuída e provedores reais.
+
+### Exportação de chat
+
+`chat.bsky.actor.exportAccountData` agora entrega JSONL em páginas, limitado
+à conta autenticada. A exportação inclui conversas visíveis, mensagens,
+reações próprias e preferências. Mensagens ocultas e conversas abandonadas
+ficam fora da exportação. O Worker e os testes SQL verificam isolamento e
+paginação. A exportação continua acessível quando o chat é bloqueado.
+O inventário passa a ter 19 contratos sem evidência de despacho.

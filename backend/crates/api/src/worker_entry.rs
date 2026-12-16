@@ -1169,6 +1169,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/chat.bsky.actor.getStatus" {
         return social_chat::actor_status(request, &env).await;
     }
+    if path == "/xrpc/chat.bsky.actor.exportAccountData" {
+        return social_chat::export_account_data(request, &env).await;
+    }
     if path == "/xrpc/chat.bsky.notification.getPreferences" || path == "/xrpc/chat.bsky.notification.putPreferences" {
         return social_chat::notification_preferences(request, &env, path.ends_with(".putPreferences")).await;
     }
