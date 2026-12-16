@@ -592,7 +592,10 @@ pub(super) async fn write_records(
             // bypass the native block and notification checks.
             if matches!(
                 collection,
-                "app.bsky.graph.follow" | "app.bsky.feed.like" | "app.bsky.feed.repost"
+                "app.bsky.graph.follow"
+                    | "app.bsky.graph.block"
+                    | "app.bsky.feed.like"
+                    | "app.bsky.feed.repost"
             ) && old.is_some()
             {
                 let previous = rows
@@ -727,6 +730,14 @@ pub(super) async fn write_records(
                     .bind_refs([&id, &D1Type::Text(&projection)])?,
             );
         }
+        statements.push(db.prepare("DELETE FROM forum_blocks WHERE actor_account_id = ?1 AND target_account_id IN (SELECT b.target_id FROM atproto_native_blocks b JOIN json_each(?2) m ON b.rkey = json_extract(m.value, '$.rkey') WHERE b.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.block' AND json_extract(m.value, '$.action') = 'delete')")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("DELETE FROM atproto_native_blocks WHERE account_id = ?1 AND rkey IN (SELECT json_extract(value, '$.rkey') FROM json_each(?2) WHERE json_extract(value, '$.collection') = 'app.bsky.graph.block' AND json_extract(value, '$.action') = 'delete')")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("INSERT INTO atproto_native_blocks (account_id, target_id, rkey) SELECT ?1, a.id, json_extract(m.value, '$.rkey') FROM json_each(?2) m JOIN forum_accounts a ON a.atproto_did = json_extract(m.value, '$.value.subject') AND a.status = 'active' WHERE json_extract(m.value, '$.collection') = 'app.bsky.graph.block' AND json_extract(m.value, '$.operation') = 'create' AND a.id <> ?1")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("INSERT OR IGNORE INTO forum_blocks (actor_account_id, target_account_id) SELECT b.account_id, b.target_id FROM atproto_native_blocks b JOIN json_each(?2) m ON b.rkey = json_extract(m.value, '$.rkey') WHERE b.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.block' AND json_extract(m.value, '$.operation') = 'create'")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
         statements.push(db.prepare("DELETE FROM forum_follows WHERE follower_account_id = ?1 AND followed_account_id IN (SELECT l.target_id FROM atproto_native_follows l JOIN json_each(?2) m ON l.rkey = json_extract(m.value, '$.rkey') WHERE l.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(m.value, '$.action') = 'delete')")
             .bind_refs([&id, &D1Type::Text(&projection)])?);
         statements.push(db.prepare("DELETE FROM atproto_native_follows WHERE account_id = ?1 AND rkey IN (SELECT json_extract(value, '$.rkey') FROM json_each(?2) WHERE json_extract(value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(value, '$.action') = 'delete')")

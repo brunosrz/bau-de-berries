@@ -2105,6 +2105,79 @@ async function main() {
   ) {
     throw new Error('Protocol like deletion was not projected');
   }
+  const nativeBlock = await accountRequest(
+    `/social/accounts/${bobSession.account.id}/block`,
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+    },
+  );
+  const relationshipPath = `/xrpc/app.bsky.graph.getRelationships?${new URLSearchParams(
+    [
+      ['actor', repoDid],
+      ['others', bobDid],
+      ['others', 'did:plc:invalid'],
+    ],
+  )}`;
+  const blockedRelationship = await xrpcRequest(relationshipPath);
+  const signedBlocks = await xrpcRequest(
+    `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: repoDid, collection: 'app.bsky.graph.block' })}`,
+  );
+  if (
+    nativeBlock.response.status !== 200 ||
+    signedBlocks.body.records?.length !== 1 ||
+    blockedRelationship.body.relationships?.[0]?.blocking !==
+      signedBlocks.body.records[0].uri ||
+    blockedRelationship.body.relationships?.[1]?.notFound !== true
+  ) {
+    throw new Error('Native block was not projected to the signed graph');
+  }
+  const nativeUnblock = await accountRequest(
+    `/social/accounts/${bobSession.account.id}/block`,
+    {
+      method: 'DELETE',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+    },
+  );
+  const protocolBlock = await xrpcRequest(
+    '/xrpc/com.atproto.repo.createRecord',
+    {
+      method: 'POST',
+      token: bobProtocolToken,
+      payload: {
+        repo: bobDid,
+        collection: 'app.bsky.graph.block',
+        record: {
+          $type: 'app.bsky.graph.block',
+          subject: repoDid,
+          createdAt: new Date().toISOString(),
+        },
+      },
+    },
+  );
+  const reverseRelationship = await xrpcRequest(relationshipPath);
+  const protocolUnblock = await xrpcRequest(
+    '/xrpc/com.atproto.repo.deleteRecord',
+    {
+      method: 'POST',
+      token: bobProtocolToken,
+      payload: {
+        repo: bobDid,
+        collection: 'app.bsky.graph.block',
+        rkey: protocolBlock.body.uri?.split('/').at(-1),
+      },
+    },
+  );
+  if (
+    nativeUnblock.response.status !== 200 ||
+    protocolBlock.response.status !== 200 ||
+    reverseRelationship.body.relationships?.[0]?.blockedBy !==
+      protocolBlock.body.uri ||
+    protocolUnblock.response.status !== 200
+  )
+    throw new Error('Protocol block graph synchronization failed');
   const interactionFeed = await fetch(
     `${baseUrl}/social/posts?q=${encodeURIComponent('Jogo da Alice')}`,
     { headers: { Origin: 'http://localhost:5173', Cookie: bobCookie } },
