@@ -5708,6 +5708,18 @@ ${workerOutput}`,
       inboxSubject.body.actions?.[0]?.type !== 'labelApplied' || inboxStanding.body.standing !== 'good' ||
       inboxSubjectNotOwned.body.error !== 'NotFound')
     throw new Error('Ozone inbox subjects failed: ' + JSON.stringify([inboxLabel.body, inboxSubjects.body, inboxSubject.body, inboxStanding.body, inboxSubjectNotOwned.body]));
+  const appealInput = { subject: ozoneSubject, action: { id: inboxLabel.body.id }, reason: 'Revisar rótulo' };
+  const appealCall = (token, payload = appealInput) => xrpcRequest('/xrpc/tools.ozone.inbox.appealActionedSubject',
+    { method: 'POST', token, payload });
+  const appealDenied = await appealCall(memberCredentialSession.body.accessJwt);
+  const appeal = await appealCall(integrationToken);
+  const appealAgain = await appealCall(integrationToken);
+  const appealView = await inboxCall('listActionedSubjects?filter=pending');
+  if (appealDenied.body.error !== 'InvalidAppealSubject' || appeal.response.status !== 200 ||
+      appeal.body.subject?.did !== repoDid || appeal.body.appeal?.state !== 'pending' ||
+      !appealView.body.subjects?.some((s) => s.subject?.did === repoDid && s.appeal?.state === 'pending' && s.availableActions?.length === 0) ||
+      appealAgain.body.error !== 'AlreadyAppealed')
+    throw new Error('Ozone appeal failed: ' + JSON.stringify([appealDenied.body, appeal.body, appealAgain.body]));
   const inboxReport = await inboxCall('getReport?' + new URLSearchParams({ id: String(targetReport.body.id) }));
   const inboxReports = await inboxCall('listReports?filter=resolved&limit=1');
   const inboxOtherReport = await inboxCall('getReport?' + new URLSearchParams({ id: String(targetReport.body.id) }), memberCredentialSession.body.accessJwt);

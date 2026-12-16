@@ -57,6 +57,10 @@ struct SubjectRow {
     deactivated: Option<i32>,
     seen_at: Option<String>,
     labels: String,
+    appeal_json: Option<String>,
+    appeal_until: Option<String>,
+    appeal_open: i32,
+    appeal_available: i32,
 }
 const PUBLIC: &str =
     "'modEventTakedown','modEventReverseTakedown','modEventLabel','modEventResolveAppeal'";
@@ -73,7 +77,29 @@ const SUBJECTS:&str="SELECT i.subject_json,i.subject_key,
  (SELECT json_group_array(val) FROM atproto_label_events l WHERE l.uri=i.subject_key
  AND l.seq=(SELECT max(x.seq) FROM atproto_label_events x WHERE x.uri=l.uri AND x.val=l.val)
  AND coalesce(json_extract(l.label_json,'$.neg'),0)=0
- AND (json_extract(l.label_json,'$.exp') IS NULL OR julianday(json_extract(l.label_json,'$.exp'))>julianday('now'))) labels
+ AND (json_extract(l.label_json,'$.exp') IS NULL OR julianday(json_extract(l.label_json,'$.exp'))>julianday('now'))) labels,
+ (SELECT json_object('state',CASE WHEN r.status IN ('resolved','dismissed') THEN 'resolved' ELSE 'pending' END,
+ 'appealedAt',strftime('%Y-%m-%dT%H:%M:%fZ',r.created_at),
+ 'resolvedAt',CASE WHEN r.status IN ('resolved','dismissed') THEN strftime('%Y-%m-%dT%H:%M:%fZ',r.reviewed_at) END,
+ 'appealedAction',CASE WHEN ae.event_type='modEventLabel' THEN 'label' ELSE 'takedown' END)
+ FROM forum_reports r LEFT JOIN ozone_moderation_events ae ON ae.id=r.appealed_event_id
+ WHERE r.reason_type='com.atproto.moderation.defs#reasonAppeal'
+ AND coalesce(json_extract(r.subject_json,'$.uri'),json_extract(r.subject_json,'$.did'))=i.subject_key
+ ORDER BY r.report_number DESC LIMIT 1) appeal_json,
+ (SELECT strftime('%Y-%m-%dT%H:%M:%fZ',x.created_at,'+6 months','floor') FROM ozone_moderation_events x
+ WHERE x.subject_key=i.subject_key AND x.state='applied' AND
+ (x.event_type='modEventTakedown' OR (x.event_type='modEventLabel' AND coalesce(json_array_length(x.event_json,'$.createLabelVals'),0)>0))
+ ORDER BY x.id DESC LIMIT 1) appeal_until,
+ coalesce((SELECT julianday(x.created_at,'+6 months','floor')>julianday('now') FROM ozone_moderation_events x
+ WHERE x.subject_key=i.subject_key AND x.state='applied' AND
+ (x.event_type='modEventTakedown' OR (x.event_type='modEventLabel' AND coalesce(json_array_length(x.event_json,'$.createLabelVals'),0)>0))
+ ORDER BY x.id DESC LIMIT 1),0) appeal_open,
+ coalesce((SELECT NOT EXISTS(SELECT 1 FROM forum_reports r WHERE r.reason_type='com.atproto.moderation.defs#reasonAppeal'
+ AND coalesce(json_extract(r.subject_json,'$.uri'),json_extract(r.subject_json,'$.did'))=i.subject_key
+ AND (r.status IN ('open','reviewing') OR coalesce(r.reviewed_at,r.created_at)>=x.created_at))
+ FROM ozone_moderation_events x WHERE x.subject_key=i.subject_key AND x.state='applied' AND
+ (x.event_type='modEventTakedown' OR (x.event_type='modEventLabel' AND coalesce(json_array_length(x.event_json,'$.createLabelVals'),0)>0))
+ ORDER BY x.id DESC LIMIT 1),0) appeal_available
  FROM ozone_subject_index i JOIN ozone_moderation_events e ON e.subject_key=i.subject_key AND e.state='applied'
  LEFT JOIN atproto_subject_status s ON s.subject_key=i.subject_key
  LEFT JOIN ozone_inbox_seen seen ON seen.account_id=?1 AND seen.section='subjects'
@@ -119,6 +145,20 @@ fn subject_view(r: SubjectRow) -> Option<Value> {
    "isRead":r.seen_at.as_deref().unwrap_or(EPOCH)>=r.updated_at.as_str(),
    "createdAt":r.created_at,"updatedAt":r.updated_at,"actionCount":r.action_count,
    "latestAction":action(r.latest_id,&r.latest_type,&r.latest_json,&r.latest_at)});
+    let mut appeal = r.appeal_json.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .unwrap_or_else(|| json!({"state":if r.appeal_until.is_some() && r.appeal_open==0 {"expired"} else {"none"}}));
+    if let Some(obj) = appeal.as_object_mut() {
+        obj.retain(|_, v| !v.is_null());
+    }
+    if let Some(until) = r.appeal_until {
+        appeal["appealableUntil"] = json!(until);
+    }
+    out["appeal"] = appeal;
+    out["availableActions"] = if r.appeal_open != 0 && r.appeal_available != 0 {
+        json!(["appeal"])
+    } else {
+        json!([])
+    };
     if state == "labeled" {
         out["enforcement"]["labels"] = serde_json::from_str(&r.labels).unwrap_or(json!([]));
         out["enforcement"]["scope"] = json!("labelOnly");

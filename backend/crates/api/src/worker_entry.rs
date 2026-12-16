@@ -100,6 +100,8 @@ mod atproto_trends;
 mod atproto_video_worker;
 #[path = "ozone_account_views.rs"]
 mod ozone_account_views;
+#[path = "ozone_appeal.rs"]
+mod ozone_appeal;
 #[path = "ozone_communication.rs"]
 mod ozone_communication;
 #[path = "ozone_events.rs"]
@@ -1413,6 +1415,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_account_views::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/tools.ozone.inbox.appealActionedSubject" {
+        return ozone_appeal::handle(request, &env).await;
     }
     if let Some(
         method @ ("claimPushNotifications" | "ackPushNotifications" | "getPushPreference"),
