@@ -1376,6 +1376,83 @@ async function main() {
     },
   );
   const adminToken = adminProtocolSession.body.accessJwt;
+  const inviteDenied = await xrpcRequest(
+    '/xrpc/com.atproto.server.createInviteCode',
+    {
+      method: 'POST',
+      payload: { useCount: 1 },
+    },
+  );
+  const inviteBatch = await xrpcRequest(
+    '/xrpc/com.atproto.server.createInviteCodes',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { codeCount: 2, useCount: 1 },
+    },
+  );
+  const [invite, disabledInvite] = inviteBatch.body.codes?.[0]?.codes ?? [];
+  if (
+    inviteDenied.response.status !== 401 ||
+    inviteBatch.response.status !== 200 ||
+    !invite ||
+    !disabledInvite
+  )
+    throw new Error('Invite creation failed');
+  const inviteSignup = await xrpcRequest(
+    '/xrpc/com.atproto.server.createAccount',
+    {
+      method: 'POST',
+      payload: {
+        ...pdsSignup,
+        handle: 'invite-test.social.baudeberries.com',
+        email: 'invite-fixture@example.test',
+        inviteCode: invite,
+      },
+    },
+  );
+  const disableInvite = await xrpcRequest(
+    '/xrpc/com.atproto.admin.disableInviteCodes',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { codes: [disabledInvite] },
+    },
+  );
+  const disabledSignup = await xrpcRequest(
+    '/xrpc/com.atproto.server.createAccount',
+    {
+      method: 'POST',
+      payload: {
+        ...pdsSignup,
+        handle: 'invite-disabled.social.baudeberries.com',
+        email: 'invite-disabled@example.test',
+        inviteCode: disabledInvite,
+      },
+    },
+  );
+  const inviteInventory = await xrpcRequest(
+    '/xrpc/com.atproto.admin.getInviteCodes',
+    { token: adminToken },
+  );
+  const usedInvite = inviteInventory.body.codes?.find(
+    (item) => item.code === invite,
+  );
+  if (
+    inviteSignup.body.error !== 'EmailVerificationRequired' ||
+    disableInvite.response.status !== 200 ||
+    disabledSignup.body.error !== 'InvalidInviteCode' ||
+    usedInvite?.available !== 0 ||
+    usedInvite?.uses?.length !== 1
+  )
+    throw new Error(
+      'Invite redemption failed: ' +
+        JSON.stringify([
+          inviteSignup.body.error,
+          disabledSignup.body.error,
+          usedInvite?.available,
+        ]),
+    );
   const passwordFixture = await jsonRequest('/auth/email/register', {
     email: 'credential-fixture@example.com',
     password: 'Original fixture password 123!',

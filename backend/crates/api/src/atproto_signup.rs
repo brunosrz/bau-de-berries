@@ -5,6 +5,7 @@ use serde::Deserialize;
 #[serde(rename_all = "camelCase")]
 struct Signup {
     handle: String,
+    invite_code: Option<String>,
     email: Option<String>,
     password: Option<String>,
     did: Option<String>,
@@ -73,15 +74,39 @@ pub(super) async fn create(
     else {
         return reply(json!({"error":"InvalidPassword"}), 400);
     };
+    if input
+        .invite_code
+        .as_ref()
+        .is_some_and(|code| code.len() > 256 || code.is_empty())
+    {
+        return reply(json!({"error":"InvalidInviteCode"}), 400);
+    }
+    if let Some(code) = &input.invite_code
+        && !super::atproto_invites::available(env, code, None).await?
+    {
+        // A retry after a successful redemption is checked against the account below.
+        let existing = env
+            .d1("DB")?
+            .prepare("SELECT atproto_did FROM forum_accounts WHERE provider='email' AND email=?1")
+            .bind_refs([&D1Type::Text(&email)])?
+            .first::<String>(Some("atproto_did"))
+            .await?;
+        if existing.as_deref().is_none()
+            || !super::atproto_invites::available(env, code, existing.as_deref()).await?
+        {
+            return reply(json!({"error":"InvalidInviteCode"}), 400);
+        }
+    }
     let db = env.d1("DB")?;
     #[derive(Deserialize)]
     struct Account {
         id: String,
         password_hash: Option<String>,
         email_verified_at: Option<String>,
+        atproto_did: String,
         status: String,
     }
-    let account = db.prepare("SELECT id,password_hash,email_verified_at,status FROM forum_accounts WHERE provider='email' AND email=?1")
+    let account = db.prepare("SELECT id,password_hash,email_verified_at,status,atproto_did FROM forum_accounts WHERE provider='email' AND email=?1")
         .bind_refs([&D1Type::Text(&email)])?.first::<Account>(None).await?;
     if let Some(account) = account {
         if account.status != "active"
@@ -99,6 +124,11 @@ pub(super) async fn create(
         }
         if account.email_verified_at.is_none() {
             return reply(json!({"error":"EmailVerificationRequired"}), 400);
+        }
+        if let Some(code) = &input.invite_code
+            && !super::atproto_invites::redeem(env, code, &account.atproto_did).await?
+        {
+            return reply(json!({"error":"InvalidInviteCode"}), 400);
         }
         let updated = db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND NOT EXISTS(SELECT 1 FROM forum_accounts other WHERE other.handle=?1 AND other.id<>?2)")
             .bind_refs([&D1Type::Text(label), &D1Type::Text(&account.id)])?.run().await;
@@ -182,6 +212,18 @@ pub(super) async fn create(
         .bind_refs([&D1Type::Text(id),&D1Type::Text(label)])?.run().await;
     if saved.is_err() {
         return reply(json!({"error":"HandleNotAvailable"}), 409);
+    }
+    if let Some(code) = &input.invite_code {
+        let did = db
+            .prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1")
+            .bind_refs([&D1Type::Text(id)])?
+            .first::<String>(Some("atproto_did"))
+            .await?;
+        if let Some(did) = did
+            && !super::atproto_invites::redeem(env, code, &did).await?
+        {
+            return reply(json!({"error":"InvalidInviteCode"}), 400);
+        }
     }
     let local: Value = if super::is_local(env) {
         response.json().await.unwrap_or(Value::Null)
