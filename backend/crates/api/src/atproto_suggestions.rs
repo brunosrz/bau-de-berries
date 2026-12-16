@@ -158,3 +158,86 @@ pub(super) async fn unspecced_users(
         .set("Cache-Control", "private, no-store")?;
     Ok(response)
 }
+
+/// The recommendation service contract exposes actor DIDs and the same cursor
+/// used by the hydrated actor suggestions endpoint.
+pub(super) async fn suggestions_skeleton(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return super::api_error(
+            origin.as_deref(),
+            403,
+            "OriginNotAllowed",
+            "Origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return super::api_error(
+            origin.as_deref(),
+            405,
+            "MethodNotAllowed",
+            "Método não permitido",
+        );
+    }
+    let params: std::collections::BTreeMap<_, _> =
+        request.url()?.query_pairs().into_owned().collect();
+    if let Some(viewer) = params.get("viewer") {
+        let session = if let Some(token) = super::bearer_token(&request)? {
+            super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+        } else {
+            None
+        };
+        if session
+            .as_ref()
+            .is_none_or(|s| s.atproto_did != *viewer || s.status != "active")
+        {
+            return super::api_error(
+                origin.as_deref(),
+                403,
+                "Forbidden",
+                "Identidade do visitante inválida",
+            );
+        }
+    }
+    // Relative recommendations are restricted to the authenticated account.
+    if params
+        .get("relativeToDid")
+        .is_some_and(|did| params.get("viewer") != Some(did))
+    {
+        return super::api_error(
+            origin.as_deref(),
+            403,
+            "Forbidden",
+            "Identidade relativa inválida",
+        );
+    }
+    let mut result = super::handle_atproto_actor_suggestions(request, env).await?;
+    if result.status_code() != 200 {
+        return Ok(result);
+    }
+    let body: serde_json::Value = result.json().await?;
+    let actors: Vec<_> = body["actors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|actor| actor["did"].as_str())
+        .map(|did| json!({"did":did}))
+        .collect();
+    let mut output = json!({"actors":actors});
+    for key in ["cursor", "recIdStr"] {
+        if let Some(value) = body.get(key) {
+            output[key] = value.clone();
+        }
+    }
+    if let Some(did) = params.get("relativeToDid") {
+        output["relativeToDid"] = json!(did);
+    }
+    let mut response = super::api_cors_response(Response::from_json(&output)?, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}

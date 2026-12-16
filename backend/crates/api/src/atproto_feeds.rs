@@ -33,6 +33,9 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return fail("OriginNotAllowed", 403);
     }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
     if request.method() != Method::Get {
         return fail("MethodNotAllowed", 405);
     }
@@ -40,8 +43,22 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     let params: BTreeMap<_, _> = pairs.iter().cloned().collect();
     let limit = params
         .get("limit")
-        .map_or(Some(50), |v| v.parse::<i32>().ok())
-        .filter(|v| (1..=100).contains(v));
+        .map_or(
+            Some(if method.starts_with("getSuggestedFeeds") {
+                10
+            } else {
+                50
+            }),
+            |v| v.parse::<i32>().ok(),
+        )
+        .filter(|v| {
+            (1..=if method.starts_with("getSuggestedFeeds") {
+                25
+            } else {
+                100
+            })
+                .contains(v)
+        });
     let Some(limit) = limit else {
         return fail("InvalidRequest", 400);
     };
@@ -56,6 +73,22 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             return fail("AccountTakedown", 403);
         }
         viewer = actor.account_id;
+    }
+    if method == "getSuggestedFeedsSkeleton"
+        && let Some(did) = params.get("viewer")
+    {
+        let actor = if viewer.is_empty() {
+            None
+        } else {
+            env.d1("DB")?
+                .prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1")
+                .bind_refs([&D1Type::Text(&viewer)])?
+                .first::<Value>(None)
+                .await?
+        };
+        if actor.as_ref().and_then(|a| a["atproto_did"].as_str()) != Some(did.as_str()) {
+            return fail("Forbidden", 403);
+        }
     }
     let db = env.d1("DB")?;
     let base = "SELECT 'at://' || a.atproto_did || '/app.bsky.feed.generator/' || r.rkey AS uri,r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url,strftime('%Y-%m-%dT%H:%M:%fZ',a.created_at) AS created_at,(SELECT COUNT(*) FROM atproto_repo_records l WHERE l.collection='app.bsky.feed.like' AND json_extract(l.value_json,'$.subject.uri')='at://' || a.atproto_did || '/app.bsky.feed.generator/' || r.rkey) AS likes FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id WHERE r.collection='app.bsky.feed.generator' AND a.status='active' AND (?1='' OR NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?1 AND b.target_account_id=a.id) OR (b.target_account_id=?1 AND b.actor_account_id=a.id)))";
@@ -105,7 +138,10 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
                 json!({"feeds":views})
             }
         }
-        "getActorFeeds" | "getSuggestedFeeds" | "getPopularFeedGenerators" => {
+        "getActorFeeds"
+        | "getSuggestedFeeds"
+        | "getSuggestedFeedsSkeleton"
+        | "getPopularFeedGenerators" => {
             let actor = params.get("actor").map_or("", String::as_str);
             if method == "getActorFeeds" && actor.is_empty() {
                 return fail("InvalidRequest", 400);
@@ -119,12 +155,20 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             } else {
                 None
             };
-            let feeds = rows
-                .iter()
-                .take(limit as usize)
-                .map(generator_view)
-                .collect::<Result<Vec<_>>>()?;
-            json!({"feeds":feeds,"cursor":next})
+            if method == "getSuggestedFeedsSkeleton" {
+                json!({"feeds":rows.iter().take(limit as usize).map(|r| r["uri"].clone()).collect::<Vec<_>>()})
+            } else {
+                let feeds = rows
+                    .iter()
+                    .take(limit as usize)
+                    .map(generator_view)
+                    .collect::<Result<Vec<_>>>()?;
+                if method == "getSuggestedFeeds" {
+                    json!({"feeds":feeds})
+                } else {
+                    json!({"feeds":feeds,"cursor":next})
+                }
+            }
         }
         "getFeedSkeleton" | "getFeed" => {
             let Some(uri) = params.get("feed") else {

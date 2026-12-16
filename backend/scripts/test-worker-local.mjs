@@ -3888,6 +3888,34 @@ ${workerOutput}`,
   );
   const bobProtocolToken = bobProtocolSession.body.accessJwt;
   const bobDid = bobProtocolSession.body.did;
+  for (const [method, field] of [
+    ['getSuggestionsSkeleton', 'actors'],
+    ['getSuggestedFeedsSkeleton', 'feeds'],
+    ['getSuggestedFeeds', 'feeds'],
+  ]) {
+    const result = await xrpcRequest(
+      '/xrpc/app.bsky.unspecced.' + method + '?limit=2',
+    );
+    const invalid = await xrpcRequest(
+      '/xrpc/app.bsky.unspecced.' +
+        method +
+        '?viewer=' +
+        encodeURIComponent(bobDid),
+    );
+    if (
+      result.response.status !== 200 ||
+      !Array.isArray(result.body[field]) ||
+      (method.endsWith('Skeleton') && invalid.response.status !== 403) ||
+      (method === 'getSuggestionsSkeleton' &&
+        result.body.actors.some((a) => typeof a.did !== 'string')) ||
+      (method === 'getSuggestedFeedsSkeleton' &&
+        result.body.feeds.some((uri) => typeof uri !== 'string'))
+    )
+      throw new Error(
+        'Suggestion skeleton failed: ' +
+          JSON.stringify([method, result.body, invalid.body]),
+      );
+  }
   const gateWrite = (token, repo, collection, record, rkey) =>
     xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
       method: 'POST',
