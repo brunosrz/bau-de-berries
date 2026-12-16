@@ -79,6 +79,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             | "unassignModerator"
             | "closeReports"
             | "reassignQueue"
+            | "refreshStats"
             | "createActivity"
     );
     if request.method() == Method::Options {
@@ -117,6 +118,36 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     .allowed
     {
         return reply(o, json!({"error":"Forbidden"}), 403);
+    }
+    if method == "refreshStats" {
+        return super::ozone_report_stats::refresh(request, &db, o).await;
+    }
+    if matches!(
+        method,
+        "getLiveStats" | "getHistoricalStats" | "getStatGroupDetails"
+    ) {
+        let admin = crate::authorization::authorize(
+            &principal,
+            crate::authorization::Action::ManageAccountCredentials,
+            None,
+            None,
+        )
+        .allowed;
+        if method == "getStatGroupDetails" {
+            return super::ozone_report_stats::details(request, &db, admin, &actor.atproto_did, o)
+                .await;
+        }
+        if method == "getHistoricalStats" {
+            return super::ozone_report_stats::historical(
+                request,
+                &db,
+                admin,
+                &actor.atproto_did,
+                o,
+            )
+            .await;
+        }
+        return super::ozone_report_stats::live(request, &db, admin, &actor.atproto_did, o).await;
     }
     if method == "queryModeratorActivity" {
         return super::ozone_moderator_activity::handle(request, &db, o).await;
