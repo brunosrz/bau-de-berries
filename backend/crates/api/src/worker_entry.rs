@@ -106,6 +106,8 @@ mod ozone_queues;
 mod ozone_reports;
 #[path = "ozone_scheduled.rs"]
 mod ozone_scheduled;
+#[path = "ozone_sets.rs"]
+mod ozone_sets;
 #[path = "ozone_subjects.rs"]
 mod ozone_subjects;
 #[path = "store.rs"]
@@ -1384,6 +1386,13 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     ) = path.strip_prefix("/xrpc/tools.ozone.queue.")
     {
         return ozone_queues::handle(request, &env, method).await;
+    }
+    if let Some(
+        method @ ("upsertSet" | "deleteSet" | "addValues" | "deleteValues" | "getValues"
+        | "querySets"),
+    ) = path.strip_prefix("/xrpc/tools.ozone.set.")
+    {
+        return ozone_sets::handle(request, &env, method).await;
     }
     if let Some(
         method @ ("getRepo" | "getRepos" | "searchRepos" | "getSubjects" | "queryStatuses"),
