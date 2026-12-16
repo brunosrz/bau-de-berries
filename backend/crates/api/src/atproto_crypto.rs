@@ -1,0 +1,154 @@
+//! Cryptographic primitives for AT Protocol repository identity and commits.
+
+use hmac::{Hmac, Mac};
+use k256::ecdsa::{
+    Signature, SigningKey, VerifyingKey,
+    signature::{Signer, Verifier},
+};
+use sha2::Sha256;
+use thiserror::Error;
+
+type HmacSha256 = Hmac<Sha256>;
+const REPOSITORY_KEY_DOMAIN: &[u8] = b"baudeberries-atproto-repo-secp256k1-v1\0";
+const SECP256K1_PUB_MULTICODEC: [u8; 2] = [0xe7, 0x01];
+
+#[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
+pub enum AtprotoCryptoError {
+    #[error("repository signing secret must contain at least 32 bytes")]
+    InvalidSecret,
+    #[error("repository DID is invalid")]
+    InvalidDid,
+    #[error("could not derive a secp256k1 signing key")]
+    KeyDerivation,
+    #[error("commit signature is invalid")]
+    InvalidSignature,
+    #[error("commit signature verification key is invalid")]
+    InvalidPublicKey,
+}
+
+/// Derives a stable per-DID secp256k1 repository key from a protected master secret.
+///
+/// Keep the input secret outside source control and distinct from user passwords.
+pub fn derive_repository_signing_key(
+    master_secret: &[u8],
+    did: &str,
+) -> Result<SigningKey, AtprotoCryptoError> {
+    if master_secret.len() < 32 {
+        return Err(AtprotoCryptoError::InvalidSecret);
+    }
+    if !did.starts_with("did:") || did.len() > 2048 || did.chars().any(char::is_control) {
+        return Err(AtprotoCryptoError::InvalidDid);
+    }
+
+    for counter in 0_u8..=u8::MAX {
+        let mut mac = HmacSha256::new_from_slice(master_secret)
+            .map_err(|_| AtprotoCryptoError::KeyDerivation)?;
+        mac.update(REPOSITORY_KEY_DOMAIN);
+        mac.update(did.as_bytes());
+        mac.update(&[counter]);
+        let seed = mac.finalize().into_bytes();
+        if let Ok(key) = SigningKey::from_slice(&seed) {
+            return Ok(key);
+        }
+    }
+    Err(AtprotoCryptoError::KeyDerivation)
+}
+
+/// Signs an unsigned AT Protocol commit's canonical DAG-CBOR bytes.
+pub fn sign_commit(key: &SigningKey, unsigned_commit: &[u8]) -> Vec<u8> {
+    let signature: Signature = key.sign(unsigned_commit);
+    signature.to_bytes().to_vec()
+}
+
+/// Verifies a 64-byte secp256k1 signature over canonical commit bytes.
+pub fn verify_commit_signature(
+    public_key_sec1: &[u8],
+    unsigned_commit: &[u8],
+    signature: &[u8],
+) -> Result<(), AtprotoCryptoError> {
+    let public_key = VerifyingKey::from_sec1_bytes(public_key_sec1)
+        .map_err(|_| AtprotoCryptoError::InvalidPublicKey)?;
+    let signature =
+        Signature::from_slice(signature).map_err(|_| AtprotoCryptoError::InvalidSignature)?;
+    public_key
+        .verify(unsigned_commit, &signature)
+        .map_err(|_| AtprotoCryptoError::InvalidSignature)
+}
+
+/// Returns the DID Multikey public key (`z` base58btc, secp256k1-pub multicodec).
+pub fn repository_public_key_multibase(key: &SigningKey) -> String {
+    let mut multicodec_key = SECP256K1_PUB_MULTICODEC.to_vec();
+    multicodec_key.extend_from_slice(key.verifying_key().to_encoded_point(true).as_bytes());
+    multibase::encode(multibase::Base::Base58Btc, multicodec_key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        AtprotoCryptoError, derive_repository_signing_key, repository_public_key_multibase,
+        sign_commit, verify_commit_signature,
+    };
+
+    #[test]
+    fn derives_stable_keys_per_did_and_signs_verifiable_commit_bytes() {
+        let did = "did:web:api.baudeberries.com:users:account-a";
+        let key = derive_repository_signing_key(&[0x42; 32], did).unwrap();
+        let repeated = derive_repository_signing_key(&[0x42; 32], did).unwrap();
+        let other_account = derive_repository_signing_key(
+            &[0x42; 32],
+            "did:web:api.baudeberries.com:users:account-b",
+        )
+        .unwrap();
+        assert_eq!(key.to_bytes(), repeated.to_bytes());
+        assert_ne!(key.to_bytes(), other_account.to_bytes());
+
+        let unsigned_commit = b"canonical unsigned commit bytes";
+        let signature = sign_commit(&key, unsigned_commit);
+        assert_eq!(signature.len(), 64);
+        assert_eq!(
+            verify_commit_signature(
+                key.verifying_key().to_encoded_point(true).as_bytes(),
+                unsigned_commit,
+                &signature,
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            verify_commit_signature(
+                key.verifying_key().to_encoded_point(true).as_bytes(),
+                b"modified commit",
+                &signature,
+            ),
+            Err(AtprotoCryptoError::InvalidSignature)
+        );
+    }
+
+    #[test]
+    fn emits_secp256k1_did_multikey_public_key() {
+        let key = derive_repository_signing_key(
+            &[0x24; 32],
+            "did:web:api.baudeberries.com:users:account-c",
+        )
+        .unwrap();
+        let multibase = repository_public_key_multibase(&key);
+        assert!(multibase.starts_with('z'));
+        let (_, decoded) = multibase::decode(multibase).unwrap();
+        assert_eq!(&decoded[..2], &[0xe7, 0x01]);
+        assert_eq!(
+            &decoded[2..],
+            key.verifying_key().to_encoded_point(true).as_bytes()
+        );
+    }
+
+    #[test]
+    fn rejects_short_secrets_and_invalid_dids() {
+        assert!(matches!(
+            derive_repository_signing_key(b"short", "did:web:example.com"),
+            Err(AtprotoCryptoError::InvalidSecret)
+        ));
+        assert!(matches!(
+            derive_repository_signing_key(&[0; 32], "https://example.com"),
+            Err(AtprotoCryptoError::InvalidDid)
+        ));
+    }
+}

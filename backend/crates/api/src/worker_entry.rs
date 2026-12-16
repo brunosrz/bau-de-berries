@@ -1,4 +1,5 @@
 use crate::account_auth::{hash_password, normalize_email, verify_password};
+use crate::atproto_crypto::{derive_repository_signing_key, repository_public_key_multibase};
 use crate::authorization::{
     self, AccountAttributes, Action as AuthorizationAction, MediaAttributes, Permission,
     PostAttributes, SiteRole, SubjectAttributes,
@@ -735,12 +736,6 @@ struct SocialMediaObjectRecord {
     content_type: String,
     sha256: String,
     published_at: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct SocialExpiredMediaRecord {
-    id: String,
-    object_key: String,
 }
 
 #[derive(Serialize)]
@@ -3044,7 +3039,17 @@ async fn handle_atproto_resolve_identity(
         return api_error(origin.as_deref(), 400, code, message);
     };
     let handle = format!("{}.social.baudeberries.com", account.handle);
-    let did_doc = atproto_account_did_document(&account.atproto_did, &handle);
+    let did_doc = match atproto_account_did_document(env, &account.atproto_did, &handle) {
+        Ok(document) => document,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                503,
+                "ServerUnavailable",
+                "identidade AT Protocol indisponível",
+            );
+        }
+    };
     let body = match operation {
         "handle" => serde_json::json!({ "did": account.atproto_did }),
         "did" => serde_json::json!({ "didDoc": did_doc }),
@@ -3070,17 +3075,25 @@ fn atproto_pds_did_document() -> serde_json::Value {
     })
 }
 
-fn atproto_account_did_document(did: &str, handle: &str) -> serde_json::Value {
-    serde_json::json!({
+fn atproto_account_did_document(env: &Env, did: &str, handle: &str) -> Result<serde_json::Value> {
+    let key = atproto_repository_signing_key(env, did)?;
+    let public_key = repository_public_key_multibase(&key);
+    Ok(serde_json::json!({
         "@context": ["https://www.w3.org/ns/did/v1"],
         "id": did,
         "alsoKnownAs": [format!("at://{handle}")],
+        "verificationMethod": [{
+            "id": format!("{did}#atproto"),
+            "type": "Multikey",
+            "controller": did,
+            "publicKeyMultibase": public_key,
+        }],
         "service": [{
             "id": "#atproto_pds",
             "type": "AtprotoPersonalDataServer",
             "serviceEndpoint": "https://api.baudeberries.com",
         }],
-    })
+    }))
 }
 
 async fn handle_atproto_create_session(mut request: Request, env: &Env) -> Result<Response> {
@@ -3230,10 +3243,11 @@ async fn handle_atproto_create_session(mut request: Request, env: &Env) -> Resul
         .run()
         .await?;
     let mut response = Response::from_json(&atproto_session_response(
+        env,
         account,
         Some(access_jwt),
         Some(refresh_jwt),
-    ))?;
+    )?)?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
@@ -3282,7 +3296,8 @@ async fn handle_atproto_get_session(request: Request, env: &Env) -> Result<Respo
     if record.status != "active" {
         return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
     }
-    let mut response = Response::from_json(&atproto_session_response(record.into(), None, None))?;
+    let mut response =
+        Response::from_json(&atproto_session_response(env, record.into(), None, None)?)?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response
         .headers_mut()
@@ -3379,10 +3394,11 @@ async fn handle_atproto_refresh_session(request: Request, env: &Env) -> Result<R
         status: record.status,
     };
     let mut response = Response::from_json(&atproto_session_response(
+        env,
         account,
         Some(access_jwt),
         Some(refresh_jwt),
-    ))?;
+    )?)?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
@@ -4687,7 +4703,7 @@ async fn load_atproto_graph_page(
             })
         })
         .collect::<Vec<_>>();
-    let mut subject_view = serde_json::json!({
+    let subject_view = serde_json::json!({
         "did": subject.atproto_did,
         "handle": format!("{}.social.baudeberries.com", subject.handle),
         "displayName": subject.display_name,
@@ -4782,8 +4798,18 @@ async fn handle_atproto_account_did_document(
         );
     };
     let handle = format!("{}.social.baudeberries.com", account.handle);
-    let mut response =
-        Response::from_json(&atproto_account_did_document(&account.atproto_did, &handle))?;
+    let did_document = match atproto_account_did_document(env, &account.atproto_did, &handle) {
+        Ok(document) => document,
+        Err(_) => {
+            return api_error(
+                origin.as_deref(),
+                503,
+                "ServerUnavailable",
+                "identidade AT Protocol indisponível",
+            );
+        }
+    };
+    let mut response = Response::from_json(&did_document)?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response
         .headers_mut()
@@ -5375,33 +5401,39 @@ fn protocol_handle_identifier(identifier: &str) -> String {
 }
 
 fn atproto_session_response(
+    env: &Env,
     account: AtprotoAccountRow,
     access_jwt: Option<String>,
     refresh_jwt: Option<String>,
-) -> AtprotoSessionResponse {
+) -> Result<AtprotoSessionResponse> {
     let did = account.atproto_did;
     let handle = format!("{}.social.baudeberries.com", account.handle);
-    AtprotoSessionResponse {
+    Ok(AtprotoSessionResponse {
         access_jwt,
         refresh_jwt,
         did: did.clone(),
-        did_doc: serde_json::json!({
-            "@context": ["https://www.w3.org/ns/did/v1"],
-            "id": did,
-            "alsoKnownAs": [format!("at://{handle}")],
-            "service": [{
-                "id": "#atproto_pds",
-                "type": "AtprotoPersonalDataServer",
-                "serviceEndpoint": "https://api.baudeberries.com",
-            }],
-        }),
+        did_doc: atproto_account_did_document(env, &did, &handle)?,
         handle,
         email: account.email,
         email_confirmed: account.email_verified_at.is_some(),
         email_auth_factor: false,
         active: account.status == "active",
         status: (account.status != "active").then_some("deactivated"),
-    }
+    })
+}
+
+fn atproto_repository_signing_key(env: &Env, did: &str) -> Result<k256::ecdsa::SigningKey> {
+    let secret = match env.secret("ATPROTO_REPO_SIGNING_SECRET") {
+        Ok(secret) => secret.to_string(),
+        Err(_) if is_local(env) => "local-only-atproto-repository-key-not-for-deploy".to_owned(),
+        Err(_) => {
+            return Err(worker::Error::RustError(
+                "ATPROTO_REPO_SIGNING_SECRET is required".to_owned(),
+            ));
+        }
+    };
+    derive_repository_signing_key(secret.as_bytes(), did)
+        .map_err(|error| worker::Error::RustError(error.to_string()))
 }
 
 fn atproto_jwt_secret(env: &Env) -> Result<String> {

@@ -1,0 +1,30 @@
+"""Select Cloudflare secret sources without crossing environment boundaries."""
+
+import re
+
+PREVIEW_WORKER = re.compile(r"bau-de-berries-api-pr-([1-9][0-9]*)")
+
+
+def atproto_secret_sources(worker_name=None):
+    if worker_name is None:
+        return {
+            "ATPROTO_JWT_SECRET": "ATPROTO_JWT_SECRET",
+            "ATPROTO_REPO_SIGNING_SECRET": "ATPROTO_REPO_SIGNING_SECRET",
+        }
+    if not PREVIEW_WORKER.fullmatch(worker_name):
+        raise ValueError("Unexpected Cloudflare preview Worker name")
+    return {
+        "ATPROTO_JWT_SECRET": "ATPROTO_PREVIEW_JWT_SECRET",
+        "ATPROTO_REPO_SIGNING_SECRET": "ATPROTO_PREVIEW_REPO_SIGNING_SECRET",
+    }
+
+
+def preview_worker_names(workers, open_pr_ids):
+    allowed = set(open_pr_ids) | {1212}
+    return sorted({
+        name
+        for worker in workers
+        if isinstance((name := worker.get("name")), str)
+        and (match := PREVIEW_WORKER.fullmatch(name))
+        and int(match.group(1)) in allowed
+    })
