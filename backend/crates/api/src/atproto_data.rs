@@ -20,6 +20,8 @@ pub enum AtprotoDataError {
     RecordMustBeObject,
     #[error("record has no valid $type for the requested collection")]
     RecordTypeMismatch,
+    #[error("record does not satisfy its known Lexicon schema")]
+    InvalidRecord,
     #[error("invalid DAG-CBOR link")]
     InvalidLink,
     #[error("DAG-CBOR encoding failed")]
@@ -43,8 +45,42 @@ pub fn encode_record(record: &Value, collection: &str) -> Result<Vec<u8>, Atprot
     if object.get("$type").and_then(Value::as_str) != Some(collection) {
         return Err(AtprotoDataError::RecordTypeMismatch);
     }
+    validate_known_record(record, collection)?;
     let ipld = json_to_ipld(record)?;
     serde_ipld_dagcbor::to_vec(&ipld).map_err(|_| AtprotoDataError::Encoding)
+}
+
+/// Validates collection records for which Atrium ships a generated Lexicon type.
+/// Unknown/custom collections remain available for validation against the
+/// account's Lexicon registry when that repository capability is added.
+pub fn validate_known_record(record: &Value, collection: &str) -> Result<(), AtprotoDataError> {
+    const KNOWN_RECORDS: &[&str] = &[
+        "app.bsky.actor.contentVisibilityDeclaration",
+        "app.bsky.actor.profile",
+        "app.bsky.actor.status",
+        "app.bsky.feed.generator",
+        "app.bsky.feed.like",
+        "app.bsky.feed.post",
+        "app.bsky.feed.postgate",
+        "app.bsky.feed.repost",
+        "app.bsky.feed.threadgate",
+        "app.bsky.graph.block",
+        "app.bsky.graph.follow",
+        "app.bsky.graph.list",
+        "app.bsky.graph.listblock",
+        "app.bsky.graph.listitem",
+        "app.bsky.graph.starterpack",
+        "app.bsky.graph.verification",
+        "app.bsky.labeler.service",
+        "app.bsky.notification.declaration",
+        "chat.bsky.actor.declaration",
+        "com.atproto.lexicon.schema",
+    ];
+    if KNOWN_RECORDS.contains(&collection) {
+        serde_json::from_value::<atrium_api::record::KnownRecord>(record.clone())
+            .map_err(|_| AtprotoDataError::InvalidRecord)?;
+    }
+    Ok(())
 }
 
 /// Computes the CIDv1 DAG-CBOR/SHA-256 identifier for an encoded record.
@@ -183,7 +219,11 @@ mod tests {
 
     #[test]
     fn record_cid_is_stable_and_uses_dag_cbor_sha256() {
-        let record = serde_json::json!({ "$type": "app.bsky.feed.post", "text": "hello" });
+        let record = serde_json::json!({
+            "$type": "app.bsky.feed.post",
+            "createdAt": "2024-01-01T00:00:00.000Z",
+            "text": "hello"
+        });
         let first = record_cid(&record, "app.bsky.feed.post").unwrap();
         let second = record_cid(&record, "app.bsky.feed.post").unwrap();
         assert_eq!(first, second);
@@ -197,11 +237,13 @@ mod tests {
     fn encodes_json_link_markers_as_dag_cbor_links() {
         let linked_record = serde_json::json!({
             "$type": "app.bsky.feed.post",
+            "createdAt": "2024-01-01T00:00:00.000Z",
             "text": "linked"
         });
         let cid = record_cid(&linked_record, "app.bsky.feed.post").unwrap();
         let record = serde_json::json!({
             "$type": "app.bsky.feed.post",
+            "createdAt": "2024-01-01T00:00:00.000Z",
             "text": "contains a strong link",
             "link": { "$link": cid.to_string() }
         });
@@ -223,6 +265,25 @@ mod tests {
         assert_eq!(
             encode_record(&serde_json::json!([1, 2]), "app.bsky.feed.post"),
             Err(AtprotoDataError::RecordMustBeObject)
+        );
+    }
+
+    #[test]
+    fn validates_generated_atrium_lexicon_records() {
+        let valid = serde_json::json!({
+            "$type": "app.bsky.graph.follow",
+            "createdAt": "2024-01-01T00:00:00.000Z",
+            "subject": "did:web:api.baudeberries.com:users:abc"
+        });
+        assert!(encode_record(&valid, "app.bsky.graph.follow").is_ok());
+
+        let missing_required_field = serde_json::json!({
+            "$type": "app.bsky.graph.follow",
+            "createdAt": "2024-01-01T00:00:00.000Z"
+        });
+        assert_eq!(
+            encode_record(&missing_required_field, "app.bsky.graph.follow"),
+            Err(AtprotoDataError::InvalidRecord)
         );
     }
 

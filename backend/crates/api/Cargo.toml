@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 async-graphql.workspace = true
+atrium-api.workspace = true
 cid.workspace = true
 ipld-core.workspace = true
 serde.workspace = true
