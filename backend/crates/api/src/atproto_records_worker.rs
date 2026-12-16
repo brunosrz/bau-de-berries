@@ -1025,3 +1025,116 @@ mod tests {
         assert!(!valid_path("app.bsky.feed.post", ".."));
     }
 }
+
+/// Restore a signed CAR into an empty repository owned by the authenticated account.
+/// Writes use the same validation, projections, blob checks and event transaction as normal writes.
+pub(super) async fn import_repo(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return error("MethodNotAllowed", 405);
+    }
+    if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
+        return error("RateLimitExceeded", 429);
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return error("AuthenticationRequired", 401);
+    };
+    let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return error("InvalidToken", 401);
+    };
+    if actor.status != "active" || actor.privileged != 1 {
+        return error("Forbidden", 403);
+    }
+    if request
+        .headers()
+        .get("Content-Type")?
+        .as_deref()
+        .and_then(|v| v.split(';').next())
+        != Some("application/vnd.ipld.car")
+    {
+        return error("UnsupportedMediaType", 415);
+    }
+    let Some(length) = request
+        .headers()
+        .get("Content-Length")?
+        .and_then(|v| v.parse::<usize>().ok())
+    else {
+        return error("LengthRequired", 411);
+    };
+    if length == 0 || length > 8 * 1024 * 1024 {
+        return error("PayloadTooLarge", 413);
+    }
+    let car = request.bytes().await?;
+    if car.len() != length {
+        return error("InvalidRequest", 400);
+    }
+    let key = atproto_repository_signing_key(env, &actor.atproto_did)?;
+    let public = key.verifying_key().to_encoded_point(true);
+    let Ok(repo) =
+        crate::atproto_repo::verify_repository_car(&car, &actor.atproto_did, public.as_bytes())
+    else {
+        return error("InvalidRepository", 400);
+    };
+    if repo.records.len() > 200 {
+        return error("RepositoryTooLarge", 400);
+    }
+    let Some(account) = account(env, &actor.atproto_did).await? else {
+        return error("RepoNotFound", 404);
+    };
+    let head = ensure_head(env, &account).await?;
+    let count = env
+        .d1("DB")?
+        .prepare("SELECT COUNT(*) AS count FROM atproto_repo_records WHERE account_id=?1")
+        .bind_refs([&D1Type::Text(&actor.account_id)])?
+        .first::<Value>(None)
+        .await?;
+    if count.as_ref().and_then(|v| v["count"].as_i64()) != Some(0) {
+        return error("RepositoryNotEmpty", 409);
+    }
+    if repo.records.is_empty() {
+        return response(&json!({}), origin.as_deref());
+    }
+    let Ok((_, blocks)) = crate::atproto_repo::read_car(&car) else {
+        return error("InvalidRepository", 400);
+    };
+    let mut writes = Vec::new();
+    for (path, cid) in repo.records {
+        let Some((collection, rkey)) = path.split_once('/') else {
+            return error("InvalidRepository", 400);
+        };
+        let Some(bytes) = blocks.get(&cid) else {
+            return error("InvalidRepository", 400);
+        };
+        let Ok(ipld) = serde_ipld_dagcbor::from_slice(bytes) else {
+            return error("InvalidRepository", 400);
+        };
+        let Ok(value) = crate::atproto_data::ipld_to_json(ipld) else {
+            return error("InvalidRepository", 400);
+        };
+        if crate::atproto_data::record_cid(&value, collection).ok() != Some(cid) {
+            return error("InvalidRepository", 400);
+        }
+        writes.push(json!({"$type":"com.atproto.repo.applyWrites#create","collection":collection,"rkey":rkey,"value":value}));
+    }
+    let result = write_records(
+        env,
+        &actor.account_id,
+        &actor.atproto_did,
+        json!({"swapCommit":head.commit_cid}),
+        writes,
+        "applyWrites",
+        origin.as_deref(),
+        Vec::new(),
+    )
+    .await?;
+    if result.status_code() >= 400 {
+        return Ok(result);
+    }
+    response(&json!({}), origin.as_deref())
+}

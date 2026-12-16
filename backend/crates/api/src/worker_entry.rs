@@ -1077,6 +1077,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.sync.getBlob" || path == "/xrpc/com.atproto.sync.listBlobs" {
         return atproto_blobs::get(request, &env, path.ends_with("listBlobs")).await;
     }
+    if path == "/xrpc/com.atproto.repo.importRepo" {
+        return atproto_records_worker::import_repo(request, &env).await;
+    }
     if path == "/xrpc/com.atproto.repo.describeRepo" {
         return atproto_records_worker::describe_repo(request, &env).await;
     }
