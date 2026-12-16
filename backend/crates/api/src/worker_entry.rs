@@ -34,6 +34,8 @@ const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
 #[path = "atproto_appview.rs"]
 mod atproto_appview;
+#[path = "atproto_graph_lists.rs"]
+mod atproto_graph_lists;
 #[path = "atproto_moderation.rs"]
 mod atproto_moderation;
 #[path = "atproto_oauth_worker.rs"]
@@ -909,6 +911,16 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     ) = path.strip_prefix("/xrpc/app.bsky.feed.")
     {
         return atproto_appview::handle(request, &env, method).await;
+    }
+    if let Some(
+        method @ ("getList"
+        | "getLists"
+        | "getStarterPack"
+        | "getStarterPacks"
+        | "getActorStarterPacks"),
+    ) = path.strip_prefix("/xrpc/app.bsky.graph.")
+    {
+        return atproto_graph_lists::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.moderation.createReport" {
         return atproto_moderation::create(request, &env).await;
