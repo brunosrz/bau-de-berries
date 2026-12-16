@@ -116,6 +116,8 @@ mod ozone_scheduled;
 mod ozone_server;
 #[path = "ozone_sets.rs"]
 mod ozone_sets;
+#[path = "ozone_settings.rs"]
+mod ozone_settings;
 #[path = "ozone_subjects.rs"]
 mod ozone_subjects;
 #[path = "ozone_team.rs"]
@@ -1410,6 +1412,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         && let Some(response) = ozone_team::guard(&request, &env, &path).await?
     {
         return Ok(response);
+    }
+    if let Some(method @ ("listOptions" | "upsertOption" | "removeOptions")) =
+        path.strip_prefix("/xrpc/tools.ozone.setting.")
+    {
+        return ozone_settings::handle(request, &env, method).await;
     }
     if let Some(
         method @ ("addMember" | "updateMember" | "deleteMember" | "listMembers"
