@@ -52,10 +52,6 @@ pub(super) async fn authorize(mut req: Request, env: &Env) -> Result<Response> {
     else {
         return fail("InvalidRequest", 400);
     };
-    // Do not silently ignore attestations or unconfirmed callback registrations.
-    if !p["clientAttestation"].is_null() {
-        return fail("InvalidClientAttestation", 400);
-    }
     if !p["notify"].is_null() {
         return fail("RegistrationNotConfirmed", 400);
     }
@@ -84,6 +80,43 @@ pub(super) async fn authorize(mut req: Request, env: &Env) -> Result<Response> {
     let policy: Value = serde_json::from_str(&space.policy_json)
         .map_err(|e| worker::Error::RustError(e.to_string()))?;
     let now = super::unix_timestamp();
+    let mut client_id = None;
+    if let Some(attestation) = p.get("clientAttestation").filter(|v| !v.is_null()) {
+        let Some(token) = attestation.as_str().filter(|s| s.len() <= 8192) else {
+            return fail("InvalidClientAttestation", 400);
+        };
+        let issuer = token.split('.').nth(1)
+            .and_then(|v| URL_SAFE_NO_PAD.decode(v).ok())
+            .and_then(|v| serde_json::from_slice::<Value>(&v).ok())
+            .and_then(|v| v["iss"].as_str().map(str::to_owned));
+        let Some(issuer) = issuer else { return fail("InvalidClientAttestation", 400); };
+        let Some(metadata) = super::atproto_federation::fetch_bytes(&issuer, 65536).await
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .filter(|m| m["client_id"] == issuer) else {
+            return fail("InvalidClientAttestation", 400);
+        };
+        let jwks = if let Some(keys) = metadata.get("jwks") {
+            keys.clone()
+        } else {
+            let Some(uri) = metadata["jwks_uri"].as_str() else { return fail("InvalidClientAttestation", 400); };
+            let Some(keys) = super::atproto_federation::fetch_bytes(uri, 65536).await
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
+                return fail("InvalidClientAttestation", 400);
+            };
+            keys
+        };
+        let Some((_, jti)) = crate::atproto_oauth::verify_client_jwt(token, &jwks, &issuer,
+            &format!("{authority}#atproto_pds"), now as i64, Some("atproto-client-attestation+jwt")) else {
+            return fail("InvalidClientAttestation", 400);
+        };
+        let hash = super::hash_token(&format!("space-attestation:{issuer}:{jti}"));
+        let used = db.prepare("INSERT OR IGNORE INTO atproto_oauth_proofs(proof_hash,expires_at) VALUES (?1,?2)")
+            .bind_refs([&D1Type::Text(&hash), &D1Type::Integer((now + 600) as i32)])?.run().await?;
+        if used.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+            return fail("InvalidClientAttestation", 400);
+        }
+        client_id = Some(issuer);
+    }
     let mut delegation = None;
     if let Some(token) = p.get("delegationToken").filter(|v| !v.is_null()) {
         let Some(token) = token.as_str() else {
@@ -164,8 +197,12 @@ pub(super) async fn authorize(mut req: Request, env: &Env) -> Result<Response> {
     if !authorized {
         return fail("SpaceNotFound", 400);
     }
-    if space.policy_type == "members" && policy.get("allowedApps").is_some_and(|v| !v.is_null()) {
-        return fail("AppNotAuthorized", 400);
+    if space.policy_type == "members" {
+        if let Some(apps) = policy["allowedApps"].as_array() {
+            if !client_id.as_ref().is_some_and(|id| apps.iter().any(|v| v == id)) {
+                return fail("AppNotAuthorized", 400);
+            }
+        }
     }
     if let Some(claims) = delegation {
         let used = db.prepare("INSERT OR IGNORE INTO atproto_space_delegations_used(issuer,jti,expires_at) SELECT ?1,?2,?3 WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?4 AND revision=?5)")
