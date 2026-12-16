@@ -42,6 +42,8 @@ mod atproto_graph_lists;
 mod atproto_moderation;
 #[path = "atproto_oauth_worker.rs"]
 mod atproto_oauth_worker;
+#[path = "atproto_private.rs"]
+mod atproto_private;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
 #[path = "store.rs"]
@@ -930,6 +932,19 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     ) = path.strip_prefix("/xrpc/app.bsky.graph.")
     {
         return atproto_graph_lists::handle(request, &env, method).await;
+    }
+    if let Some(method) = path.strip_prefix("/xrpc/app.bsky.bookmark.")
+        && matches!(method, "createBookmark" | "deleteBookmark" | "getBookmarks")
+    {
+        return atproto_private::handle(request, &env, method).await;
+    }
+    if let Some(method) = path.strip_prefix("/xrpc/app.bsky.draft.")
+        && matches!(
+            method,
+            "createDraft" | "deleteDraft" | "getDrafts" | "updateDraft"
+        )
+    {
+        return atproto_private::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.moderation.createReport" {
         return atproto_moderation::create(request, &env).await;
