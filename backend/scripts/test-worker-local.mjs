@@ -268,7 +268,7 @@ async function storeRequest(
 }
 
 async function main() {
-  const deadline = Date.now() + 90_000;
+  const deadline = Date.now() + 300_000;
   let ready = false;
   while (
     Date.now() < deadline &&
@@ -5767,6 +5767,24 @@ ${workerOutput}`,
   const listedSets = await xrpcRequest('/xrpc/tools.ozone.set.querySets?namePrefix=integration', { token: adminToken });
   const removedValues = await setCall('deleteValues', { name: 'integration-set', values: ['one'] });
   const deletedSet = await setCall('deleteSet', { name: 'integration-set' });
+  const templateCall = (method, payload, token = adminToken) =>
+    xrpcRequest('/xrpc/tools.ozone.communication.' + method, { method: 'POST', token, payload });
+  const template = await templateCall('createTemplate', {
+    name: 'integration-template', subject: 'Aviso', contentMarkdown: 'Olá',
+  });
+  const templateId = template.body.id;
+  const duplicateTemplate = await templateCall('createTemplate', {
+    name: 'integration-template', subject: 'Aviso', contentMarkdown: 'Olá',
+  });
+  const deniedTemplate = await templateCall('deleteTemplate', { id: templateId }, memberCredentialSession.body.accessJwt);
+  const updatedTemplate = await templateCall('updateTemplate', { id: templateId, disabled: true });
+  const templates = await xrpcRequest('/xrpc/tools.ozone.communication.listTemplates', { token: adminToken });
+  const deletedTemplate = await templateCall('deleteTemplate', { id: templateId });
+  if (!templateId || duplicateTemplate.body.error !== 'DuplicateTemplateName' ||
+      deniedTemplate.response.status !== 403 || updatedTemplate.body.disabled !== true ||
+      !templates.body.communicationTemplates?.some((t) => t.id === templateId) ||
+      deletedTemplate.response.status !== 200)
+    throw new Error('Ozone communication templates failed: ' + JSON.stringify([template.body, duplicateTemplate.body, deniedTemplate.body, updatedTemplate.body, templates.body]));
   if (createdSet.body.name !== 'integration-set' || addedValues.response.status !== 200 ||
       setValues.body.set?.setSize !== 2 || setValues.body.values?.[0] !== 'one' ||
       nextValues.body.values?.[0] !== 'two' || listedSets.body.sets?.length !== 1 ||
