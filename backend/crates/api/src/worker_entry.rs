@@ -108,6 +108,8 @@ mod ozone_events;
 mod ozone_queues;
 #[path = "ozone_reports.rs"]
 mod ozone_reports;
+#[path = "ozone_safelink.rs"]
+mod ozone_safelink;
 #[path = "ozone_scheduled.rs"]
 mod ozone_scheduled;
 #[path = "ozone_server.rs"]
@@ -1399,6 +1401,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_account_views::handle(request, &env, method).await;
+    }
+    if let Some(method @ ("addRule" | "updateRule" | "removeRule" | "queryRules")) =
+        path.strip_prefix("/xrpc/tools.ozone.safelink.")
+    {
+        return ozone_safelink::handle(request, &env, method).await;
     }
     if let Some(method @ ("getCapabilities" | "getConfig")) =
         path.strip_prefix("/xrpc/tools.ozone.server.")
@@ -6811,6 +6818,23 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
             "título e texto são obrigatórios e têm limite de tamanho",
         );
     }
+    if ozone_safelink::blocked(
+        &env.d1("DB")?,
+        &format!(
+            "{} {}",
+            input.body_markdown,
+            input.project_url.as_deref().unwrap_or("")
+        ),
+    )
+    .await?
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "UNSAFE_LINK",
+            "A publicação contém um link bloqueado.",
+        );
+    }
     if input
         .project_url
         .as_deref()
@@ -7136,6 +7160,23 @@ async fn handle_update_social_post(
             400,
             "INVALID_CONTENT",
             "título e texto são obrigatórios e têm limite de tamanho",
+        );
+    }
+    if ozone_safelink::blocked(
+        &env.d1("DB")?,
+        &format!(
+            "{} {}",
+            input.body_markdown,
+            input.project_url.as_deref().unwrap_or("")
+        ),
+    )
+    .await?
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "UNSAFE_LINK",
+            "A publicação contém um link bloqueado.",
         );
     }
     if input
