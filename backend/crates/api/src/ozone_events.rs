@@ -103,6 +103,15 @@ fn validate(event: &Value) -> Option<&str> {
     {
         return None;
     }
+    if event
+        .get("strikeCount")
+        .is_some_and(|v| v.as_i64().is_none_or(|n| !(0..=100).contains(&n)))
+        || event
+            .get("strikeExpiresAt")
+            .is_some_and(|v| v.as_str().is_none_or(|s| s.len() > 64))
+    {
+        return None;
+    }
     if typ == "modEventPriorityScore"
         && event["score"]
             .as_i64()
