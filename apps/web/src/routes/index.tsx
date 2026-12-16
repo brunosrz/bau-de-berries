@@ -7,7 +7,7 @@ import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
 import { HeroBackdrop } from '../components/HeroBackdrop.js';
 import { WhatsAppGroupLink } from '../components/WhatsAppGroupLink.js';
-import { getSocialAppOrigin, getStoreAppOrigin } from '../lib/app-origins.js';
+import { getPublicAppUrl } from '../lib/app-origins.js';
 
 export const Route = createFileRoute('/')({
   head: () => {
@@ -272,9 +272,9 @@ function HomeFeatureSection({ feature }: { feature: HomeFeature }) {
         <a
           href={
             feature.id === 'loja'
-              ? `${getStoreAppOrigin()}${getLocale() === 'en' ? '/en' : '/'}`
+              ? getPublicAppUrl('store', getLocale() === 'en' ? '/en' : '/')
               : feature.id === 'social'
-                ? `${getSocialAppOrigin()}${getLocale() === 'en' ? '/en/' : '/'}`
+                ? getPublicAppUrl('social', getLocale() === 'en' ? '/en' : '/')
                 : localizeHref(feature.path)
           }
           className={`mt-6 inline-flex min-h-11 w-fit items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold text-white/90 transition hover:-translate-y-0.5 hover:border-white/40 ${buttonStyles[feature.accent]}`}

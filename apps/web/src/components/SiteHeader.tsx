@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { m } from '../paraglide/messages.js';
 import { getLocale, localizeHref } from '../paraglide/runtime.js';
 import { getAccountSession } from '@baudeberries/api-client/graphql';
-import { getSocialAppOrigin, getStoreAppOrigin } from '../lib/app-origins.js';
+import { getPublicAppUrl } from '../lib/app-origins.js';
 
 type SitePath =
   | '/'
@@ -30,8 +30,11 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const locale = getLocale();
   const nextLocale = locale === 'pt' ? 'en' : 'pt';
-  const socialHomeUrl = `${getSocialAppOrigin()}${locale === 'en' ? '/en/' : '/'}`;
-  const storeHomeUrl = `${getStoreAppOrigin()}${locale === 'en' ? '/en' : '/'}`;
+  const socialHomeUrl = getPublicAppUrl(
+    'social',
+    locale === 'en' ? '/en' : '/',
+  );
+  const storeHomeUrl = getPublicAppUrl('store', locale === 'en' ? '/en' : '/');
   const loginHref = `${localizeHref('/login')}?returnTo=${encodeURIComponent(socialHomeUrl)}`;
   const registerHref = `${localizeHref('/register')}?returnTo=${encodeURIComponent(socialHomeUrl)}`;
   const session = useQuery({
