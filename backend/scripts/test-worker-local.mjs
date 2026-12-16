@@ -1532,6 +1532,61 @@ async function main() {
           replacementSession.body.error,
         ]),
     );
+  const emailChange = await xrpcRequest(
+    '/xrpc/com.atproto.admin.updateAccountEmail',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { account: targetDid, email: 'credential-new@example.com' },
+    },
+  );
+  const beforeEmailConfirm = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'credential-fixture@example.com',
+        password: replacementPassword,
+      },
+    },
+  );
+  if (!emailChange.body.localVerifyUrl)
+    throw new Error('Missing email change verification');
+  const confirmedAdminEmail = await fetch(emailChange.body.localVerifyUrl);
+  const replayEmail = await fetch(emailChange.body.localVerifyUrl);
+  const afterEmailConfirm = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'credential-new@example.com',
+        password: replacementPassword,
+      },
+    },
+  );
+  const oldEmailSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.getSession',
+    { token: beforeEmailConfirm.body.accessJwt },
+  );
+  if (
+    emailChange.response.status !== 200 ||
+    beforeEmailConfirm.response.status !== 200 ||
+    confirmedAdminEmail.status !== 200 ||
+    replayEmail.status !== 400 ||
+    afterEmailConfirm.response.status !== 200 ||
+    oldEmailSession.response.status !== 401
+  )
+    throw new Error(
+      'Administrative email change failed: ' +
+        JSON.stringify([
+          emailChange.response.status,
+          beforeEmailConfirm.response.status,
+          confirmedAdminEmail.status,
+          replayEmail.status,
+          afterEmailConfirm.response.status,
+          oldEmailSession.response.status,
+        ]),
+    );
   const adminInfo = await xrpcRequest(
     '/xrpc/com.atproto.admin.getAccountInfo?' +
       new URLSearchParams({ did: adminProtocolSession.body.did }),
