@@ -17,6 +17,7 @@ rust-version = "1.91"
 
 [workspace.dependencies]
 async-graphql = { version = "7.0.17", default-features = false }
+atrium-api = { version = "0.26.0", default-features = false, features = ["namespace-appbsky", "namespace-chatbsky"] }
 cid = { version = "0.11.4", features = ["serde"] }
 ipld-core = "0.4.2"
 async-trait = "0.1.89"
