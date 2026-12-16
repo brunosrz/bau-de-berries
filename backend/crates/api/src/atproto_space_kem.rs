@@ -149,6 +149,7 @@ pub struct Confirmation {
 pub fn verify_token(
     token: &str,
     public_key: &[u8],
+    p256: bool,
     typ: &str,
     now: u64,
 ) -> Option<SpaceTokenClaims> {
@@ -163,15 +164,23 @@ pub fn verify_token(
     }
     let h: serde_json::Value =
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(header).ok()?).ok()?;
-    if h["alg"] != "ES256K" || h["typ"] != typ || h["kid"] != "#atproto" {
+    if h["alg"] != if p256 { "ES256" } else { "ES256K" }
+        || h["typ"] != typ
+        || h["kid"] != "#atproto"
+    {
         return None;
     }
-    crate::atproto_crypto::verify_commit_signature(
-        public_key,
-        format!("{header}.{payload}").as_bytes(),
-        &URL_SAFE_NO_PAD.decode(signature).ok()?,
-    )
-    .ok()?;
+    let input = format!("{header}.{payload}");
+    let signature = URL_SAFE_NO_PAD.decode(signature).ok()?;
+    if p256 {
+        use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+        let key = VerifyingKey::from_sec1_bytes(public_key).ok()?;
+        key.verify(input.as_bytes(), &Signature::from_slice(&signature).ok()?)
+            .ok()?;
+    } else {
+        crate::atproto_crypto::verify_commit_signature(public_key, input.as_bytes(), &signature)
+            .ok()?;
+    }
     let c: SpaceTokenClaims =
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
     let max_age = match typ {
@@ -443,4 +452,63 @@ pub fn commit_mac(
         format!("{label}={params}"),
         format!("{label}=:{}:", STANDARD.encode(mac.finalize().into_bytes())),
     ))
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+
+    #[test]
+    fn verifies_external_p256_delegations_without_algorithm_confusion() {
+        let key = SigningKey::from_slice(&[7; 32]).unwrap();
+        let header = URL_SAFE_NO_PAD
+            .encode(br##"{"alg":"ES256","typ":"atproto-space-delegation+jwt","kid":"#atproto"}"##);
+        let payload = URL_SAFE_NO_PAD.encode(br#"{"iss":"did:example:alice","sub":"at:space/did:example:bob/com.example.group/key","aud":"did:example:bob#atproto_pds","iat":100,"exp":160,"jti":"one"}"#);
+        let input = format!("{header}.{payload}");
+        let sig: Signature = key.sign(input.as_bytes());
+        let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()));
+        let public = key.verifying_key().to_encoded_point(true);
+        assert!(
+            verify_token(
+                &token,
+                public.as_bytes(),
+                true,
+                "atproto-space-delegation+jwt",
+                120
+            )
+            .is_some()
+        );
+        assert!(
+            verify_token(
+                &token,
+                public.as_bytes(),
+                false,
+                "atproto-space-delegation+jwt",
+                120
+            )
+            .is_none()
+        );
+        assert!(
+            verify_token(
+                &token,
+                public.as_bytes(),
+                true,
+                "atproto-space-credential+jwt",
+                120
+            )
+            .is_none()
+        );
+        assert!(
+            verify_token(
+                &token,
+                public.as_bytes(),
+                true,
+                "atproto-space-delegation+jwt",
+                160
+            )
+            .is_none()
+        );
+    }
 }
