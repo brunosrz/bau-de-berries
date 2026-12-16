@@ -952,6 +952,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/app.bsky.actor.putPreferences" {
         return handle_atproto_put_preferences(request, &env).await;
     }
+    if path == "/xrpc/app.bsky.graph.getRelationships" {
+        return handle_atproto_relationships(request, &env).await;
+    }
     if path == "/xrpc/app.bsky.graph.getFollows" {
         return handle_atproto_graph_list(request, &env, false).await;
     }
@@ -4299,6 +4302,100 @@ async fn handle_atproto_actor_suggestions(request: Request, env: &Env) -> Result
         },
     )?;
     Ok(response)
+}
+
+#[derive(Deserialize)]
+struct GraphRelationshipRow {
+    requested: String,
+    did: Option<String>,
+    following: Option<String>,
+    followed_by: Option<String>,
+    blocking: Option<String>,
+    blocked_by: Option<String>,
+}
+
+async fn handle_atproto_relationships(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "OriginNotAllowed",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "MethodNotAllowed",
+            "método não permitido",
+        );
+    }
+    let pairs: Vec<_> = request.url()?.query_pairs().into_owned().collect();
+    let actor = pairs
+        .iter()
+        .find(|(k, _)| k == "actor")
+        .map(|(_, v)| v.as_str())
+        .unwrap_or("");
+    let others: Vec<_> = pairs
+        .iter()
+        .filter(|(k, _)| k == "others")
+        .map(|(_, v)| v)
+        .collect();
+    if actor.is_empty()
+        || others.len() > 100
+        || others.iter().any(|v| v.is_empty() || v.len() > 2048)
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "InvalidRequest",
+            "identificadores inválidos",
+        );
+    }
+    let db = env.d1("DB")?;
+    let owner = db.prepare("SELECT id, atproto_did FROM forum_accounts WHERE status = 'active' AND (atproto_did = ?1 OR handle = ?1 OR handle || '.social.baudeberries.com' = ?1)")
+        .bind_refs([&worker::D1Type::Text(actor)])?.first::<serde_json::Value>(None).await?;
+    let Some(owner) = owner else {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "ActorNotFound",
+            "usuário não encontrado",
+        );
+    };
+    let id = owner["id"].as_str().unwrap_or_default();
+    let did = owner["atproto_did"].as_str().unwrap_or_default();
+    let encoded =
+        serde_json::to_string(&others).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let rows = db.prepare("SELECT j.value AS requested, a.atproto_did AS did,
+        CASE WHEN f.rkey IS NOT NULL THEN 'at://' || ?2 || '/app.bsky.graph.follow/' || f.rkey END AS following,
+        CASE WHEN g.rkey IS NOT NULL THEN 'at://' || a.atproto_did || '/app.bsky.graph.follow/' || g.rkey END AS followed_by,
+        CASE WHEN b.rkey IS NOT NULL THEN 'at://' || ?2 || '/app.bsky.graph.block/' || b.rkey END AS blocking,
+        CASE WHEN c.rkey IS NOT NULL THEN 'at://' || a.atproto_did || '/app.bsky.graph.block/' || c.rkey END AS blocked_by
+        FROM json_each(?3) j LEFT JOIN forum_accounts a ON a.status = 'active' AND (a.atproto_did = j.value OR a.handle = j.value OR a.handle || '.social.baudeberries.com' = j.value)
+        LEFT JOIN atproto_native_follows f ON f.account_id = ?1 AND f.target_id = a.id
+        LEFT JOIN atproto_native_follows g ON g.account_id = a.id AND g.target_id = ?1
+        LEFT JOIN atproto_native_blocks b ON b.account_id = ?1 AND b.target_id = a.id
+        LEFT JOIN atproto_native_blocks c ON c.account_id = a.id AND c.target_id = ?1 ORDER BY CAST(j.key AS INTEGER)")
+        .bind_refs([&worker::D1Type::Text(id), &worker::D1Type::Text(did), &worker::D1Type::Text(&encoded)])?.all().await?.results::<GraphRelationshipRow>()?;
+    let relationships: Vec<_> = rows.into_iter().map(|row| {
+        if let Some(did) = row.did {
+            let mut result = serde_json::json!({"$type":"app.bsky.graph.defs#relationship","did":did});
+            for (name, value) in [("following",row.following),("followedBy",row.followed_by),("blocking",row.blocking),("blockedBy",row.blocked_by)] {
+                if let Some(value) = value { result[name] = value.into(); }
+            }
+            result
+        } else { serde_json::json!({"$type":"app.bsky.graph.defs#notFoundActor","actor":row.requested,"notFound":true}) }
+    }).collect();
+    api_cors_response(
+        Response::from_json(&serde_json::json!({"actor":did,"relationships":relationships}))?,
+        origin.as_deref(),
+    )
 }
 
 async fn handle_atproto_graph_list(
@@ -8524,6 +8621,9 @@ async fn handle_social_relationship(
             );
         }
     }
+    if relationship == "block" {
+        return native_block(env, &user.account.id, target_id, method, origin.as_deref()).await;
+    }
     if relationship == "follow" {
         #[derive(Deserialize)]
         struct FollowIdentity {
@@ -8663,6 +8763,80 @@ async fn handle_social_relationship(
     }
     let mut response = Response::from_json(&serde_json::json!({ "ok": true }))?;
     api_cors_headers(&mut response, origin.as_deref())?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+#[derive(Deserialize)]
+struct BlockIdentity {
+    actor_did: String,
+    target_did: String,
+    created_at: String,
+    rkey: Option<String>,
+    blocked: i64,
+}
+
+async fn native_block(
+    env: &Env,
+    account_id: &str,
+    target_id: &str,
+    method: Method,
+    origin: Option<&str>,
+) -> Result<Response> {
+    let db = env.d1("DB")?;
+    let actor = worker::D1Type::Text(account_id);
+    let target = worker::D1Type::Text(target_id);
+    let Some(identity) = db.prepare("SELECT a.atproto_did AS actor_did, t.atproto_did AS target_did, strftime('%Y-%m-%dT%H:%M:%fZ', CURRENT_TIMESTAMP) AS created_at, b.rkey, EXISTS(SELECT 1 FROM forum_blocks f WHERE f.actor_account_id = a.id AND f.target_account_id = t.id) AS blocked FROM forum_accounts a JOIN forum_accounts t ON t.id = ?2 LEFT JOIN atproto_native_blocks b ON b.account_id = a.id AND b.target_id = t.id WHERE a.id = ?1")
+        .bind_refs([&actor, &target])?.first::<BlockIdentity>(None).await? else {
+        return api_error(origin, 404, "ACCOUNT_NOT_FOUND", "conta não encontrada");
+    };
+    if (method == Method::Post && identity.blocked == 0)
+        || (method == Method::Delete && identity.blocked != 0)
+    {
+        let (write, extra) = if method == Method::Post {
+            let random = uuid::Uuid::new_v4();
+            let clock = u16::from_be_bytes([random.as_bytes()[0], random.as_bytes()[1]]);
+            let rkey =
+                atproto_records_worker::tid(worker::Date::now().as_millis() * 1000, "", clock)
+                    .ok_or_else(|| worker::Error::RustError("Invalid timestamp".into()))?;
+            let write = serde_json::json!({"action":"create","collection":"app.bsky.graph.block","rkey":rkey,
+                "value":{"$type":"app.bsky.graph.block","subject":identity.target_did,"createdAt":identity.created_at}});
+            let extra = vec![
+                db.prepare("INSERT INTO atproto_native_blocks (account_id, target_id, rkey) VALUES (?1, ?2, ?3)").bind_refs([&actor, &target, &worker::D1Type::Text(&rkey)])?,
+                db.prepare("INSERT OR IGNORE INTO forum_blocks (actor_account_id, target_account_id) VALUES (?1, ?2)").bind_refs([&actor, &target])?,
+            ];
+            (write, extra)
+        } else {
+            let Some(rkey) = identity.rkey else {
+                db.prepare("DELETE FROM forum_blocks WHERE actor_account_id = ?1 AND target_account_id = ?2").bind_refs([&actor, &target])?.run().await?;
+                return block_response(origin);
+            };
+            (serde_json::json!({"action":"delete","collection":"app.bsky.graph.block","rkey":rkey}), vec![
+                db.prepare("DELETE FROM atproto_native_blocks WHERE account_id = ?1 AND target_id = ?2").bind_refs([&actor, &target])?,
+                db.prepare("DELETE FROM forum_blocks WHERE actor_account_id = ?1 AND target_account_id = ?2").bind_refs([&actor, &target])?,
+            ])
+        };
+        let response = atproto_records_worker::write_records(
+            env,
+            account_id,
+            &identity.actor_did,
+            serde_json::json!({}),
+            vec![write],
+            "putRecord",
+            None,
+            extra,
+        )
+        .await?;
+        if response.status_code() >= 300 {
+            return api_error(origin, 409, "RELATIONSHIP_CONFLICT", "tente novamente");
+        }
+    }
+    block_response(origin)
+}
+
+fn block_response(origin: Option<&str>) -> Result<Response> {
+    let mut response = Response::from_json(&serde_json::json!({"ok":true}))?;
+    api_cors_headers(&mut response, origin)?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
