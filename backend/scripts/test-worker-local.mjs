@@ -5237,6 +5237,22 @@ ${workerOutput}`,
     sent.body.text !== 'Mensagem privada de teste'
   )
     throw new Error('Chat message was not stored');
+  const exportChat = (token) => fetch(
+    `${baseUrl}/xrpc/chat.bsky.actor.exportAccountData`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  );
+  const exported = await exportChat(chatToken);
+  const exportRows = (await exported.text()).trim().split('\n').map(JSON.parse);
+  const otherExport = await exportChat(adminToken);
+  const otherRows = (await otherExport.text()).trim().split('\n').filter(Boolean).map(JSON.parse);
+  const anonymousExport = await exportChat();
+  if (exported.status !== 200 || !exported.headers.get('content-type')?.includes('application/jsonl') ||
+      exported.headers.get('cache-control') !== 'private, no-store' ||
+      !exportRows.some((r) => r.type === 'message' && r.id === sent.body.id &&
+        r.input?.text === 'Mensagem privada de teste') ||
+      otherExport.status !== 200 || otherRows.some((r) => r.type === 'message' && r.id === sent.body.id) ||
+      anonymousExport.status !== 401)
+    throw new Error('Chat account export isolation failed');
   const chatSubject = {
     $type: 'chat.bsky.convo.defs#messageRef',
     did: chatSession.body.did,

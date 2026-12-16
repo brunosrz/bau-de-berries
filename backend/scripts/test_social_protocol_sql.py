@@ -1,5 +1,6 @@
 """Integration tests for protocol SQL against the complete D1 migration schema."""
 import json
+import re
 import sqlite3
 import unittest
 from pathlib import Path
@@ -20,6 +21,33 @@ class ProtocolSqlTests(unittest.TestCase):
             "INSERT INTO forum_accounts(id,provider,provider_subject,display_name,age_attested_at,handle) "
             "VALUES (?,'local',?,?,CURRENT_TIMESTAMP,?)", (name, name, name, name)
         )
+
+    def test_chat_export_pages_are_scoped_and_hide_deleted_messages(self):
+        source = (ROOT / "crates/api/src/social_chat_export.rs").read_text()
+        queries = re.findall(r'"([^"]+)"', source.split("const PAGES:")[1].split("];", 1)[0])
+        self.assertEqual(len(queries), 4)
+        for name in ("alice", "bob", "outsider"):
+            self.account(name)
+        self.db.execute("INSERT INTO atproto_chat_convos(id,pair_key,created_by) VALUES ('c','a:b','alice')")
+        self.db.executemany("INSERT INTO atproto_chat_members(convo_id,account_id,status) VALUES ('c',?,'accepted')",
+                            [("alice",), ("bob",)])
+        self.db.executemany("INSERT INTO atproto_chat_messages(id,convo_id,sender_id,input_json) VALUES (?,'c','alice','{\"text\":\"hello\"}')",
+                            [(f"m{i}",) for i in range(105)])
+        self.db.execute("INSERT INTO atproto_chat_hidden VALUES ('m0','bob')")
+        self.db.execute("INSERT INTO atproto_chat_reactions(message_id,account_id,value) VALUES ('m1','bob','ok')")
+        def page(stage, account, cursor=0):
+            return self.db.execute(queries[stage], (account, str(cursor))).fetchall()
+        first = page(1, "bob")
+        second = page(1, "bob", first[-1][0])
+        self.assertEqual((len(first), len(second)), (100, 4))
+        self.assertNotIn("m0", [json.loads(line)["id"] for _, line in first + second])
+        self.assertEqual(page(0, "outsider"), [])
+        self.assertEqual(page(1, "outsider"), [])
+        self.assertEqual(len(page(2, "bob")), 1)
+        self.assertEqual(page(2, "alice"), [])
+        self.db.execute("UPDATE atproto_chat_members SET status='left' WHERE account_id='bob'")
+        self.assertEqual(page(1, "bob"), [])
+        self.assertEqual(page(2, "bob"), [])
 
     def test_chat_access_audit_is_idempotent_and_survives_operator_deletion(self):
         for name in ("alice", "moderator"):
