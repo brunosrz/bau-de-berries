@@ -1376,6 +1376,85 @@ async function main() {
     },
   );
   const adminToken = adminProtocolSession.body.accessJwt;
+  const passwordFixture = await jsonRequest('/auth/email/register', {
+    email: 'credential-fixture@example.com',
+    password: 'Original fixture password 123!',
+    displayName: 'Credential fixture',
+    ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-08',
+    confirmationSubject: 'Confirme seu e-mail',
+    confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (!passwordFixture.body.localVerifyUrl)
+    throw new Error('Credential fixture registration failed');
+  await fetch(passwordFixture.body.localVerifyUrl, { redirect: 'manual' });
+  const fixtureSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'credential-fixture@example.com',
+        password: 'Original fixture password 123!',
+      },
+    },
+  );
+  const memberCredentialSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'member@example.com',
+        password: 'Correct Horse Battery Staple!',
+      },
+    },
+  );
+  const passwordAdmin = '/xrpc/com.atproto.admin.updateAccountPassword';
+  const replacementPassword = 'Replacement integration password 42!';
+  const targetDid = fixtureSession.body.did;
+  const deniedPassword = await xrpcRequest(passwordAdmin, {
+    method: 'POST',
+    token: memberCredentialSession.body.accessJwt,
+    payload: { did: targetDid, password: replacementPassword },
+  });
+  const shortPassword = await xrpcRequest(passwordAdmin, {
+    method: 'POST',
+    token: adminToken,
+    payload: { did: targetDid, password: 'short' },
+  });
+  const changedPassword = await xrpcRequest(passwordAdmin, {
+    method: 'POST',
+    token: adminToken,
+    payload: { did: targetDid, password: replacementPassword },
+  });
+  const revokedFixture = await xrpcRequest(
+    '/xrpc/com.atproto.server.getSession',
+    { token: fixtureSession.body.accessJwt },
+  );
+  const replacementSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: { identifier: targetDid, password: replacementPassword },
+    },
+  );
+  if (
+    deniedPassword.response.status !== 403 ||
+    shortPassword.response.status !== 400 ||
+    changedPassword.response.status !== 200 ||
+    revokedFixture.response.status !== 401 ||
+    replacementSession.response.status !== 200
+  )
+    throw new Error(
+      'Administrative password reset failed: ' +
+        JSON.stringify([
+          deniedPassword.body.error,
+          shortPassword.body.error,
+          changedPassword.body.error,
+          revokedFixture.body.error,
+          replacementSession.body.error,
+        ]),
+    );
   const adminInfo = await xrpcRequest(
     '/xrpc/com.atproto.admin.getAccountInfo?' +
       new URLSearchParams({ did: adminProtocolSession.body.did }),
