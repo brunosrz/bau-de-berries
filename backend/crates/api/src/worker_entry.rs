@@ -90,6 +90,8 @@ mod atproto_private;
 mod atproto_push;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
+#[path = "atproto_reserved_handles.rs"]
+mod atproto_reserved_handles;
 #[path = "atproto_signup.rs"]
 mod atproto_signup;
 #[path = "atproto_subject_status.rs"]
@@ -1518,6 +1520,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_events::handle(request, &env, method).await;
+    }
+    if let Some(method @ ("addReservedHandle" | "checkSignupQueue")) =
+        path.strip_prefix("/xrpc/com.atproto.temp.")
+    {
+        return atproto_reserved_handles::handle(request, &env, method).await;
     }
     if path == "/xrpc/tools.ozone.hosting.getAccountHistory" {
         return ozone_hosting::handle(request, &env).await;
@@ -6754,6 +6761,16 @@ async fn handle_update_account_profile(mut request: Request, env: &Env) -> Resul
         }
         None => None,
     };
+    if handle.as_ref().is_some_and(|h| {
+        atproto_handles::managed_label(&format!("{h}.social.baudeberries.com")).is_none()
+    }) {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "INVALID_HANDLE",
+            "identificador inválido",
+        );
+    }
     let bio = input.bio.map(|value| value.trim().to_owned());
     let location = input.location.map(|value| value.trim().to_owned());
     if bio
@@ -6803,14 +6820,31 @@ async fn handle_update_account_profile(mut request: Request, env: &Env) -> Resul
     let bio_present = worker::D1Type::Integer(i32::from(bio.is_some()));
     let location_present = worker::D1Type::Integer(i32::from(location.is_some()));
     let website_present = worker::D1Type::Integer(i32::from(website_url.is_some()));
-    if let Err(error) = database
-        .prepare("UPDATE forum_accounts SET display_name = ?1, handle = CASE WHEN ?3 = 1 THEN ?4 ELSE handle END, bio = CASE WHEN ?5 = 1 THEN ?6 ELSE bio END, location = CASE WHEN ?7 = 1 THEN ?8 ELSE location END, website_url = CASE WHEN ?9 = 1 THEN NULLIF(?10, '') ELSE website_url END WHERE id = ?2 AND status = 'active'")
+    let update = database
+        .prepare("UPDATE forum_accounts SET display_name = ?1, handle = CASE WHEN ?3 = 1 THEN ?4 ELSE handle END, bio = CASE WHEN ?5 = 1 THEN ?6 ELSE bio END, location = CASE WHEN ?7 = 1 THEN ?8 ELSE location END, website_url = CASE WHEN ?9 = 1 THEN NULLIF(?10, '') ELSE website_url END WHERE id = ?2 AND status = 'active' AND (?3=0 OR NOT EXISTS(SELECT 1 FROM atproto_reserved_handles WHERE handle=?4))")
         .bind_refs([&name, &id, &handle_present, &handle_param, &bio_present, &bio_param, &location_present, &location_param, &website_present, &website_param])?
         .run()
-        .await
+        .await;
+    if handle.is_some()
+        && update
+            .as_ref()
+            .is_ok_and(|r| r.meta().ok().flatten().and_then(|m| m.changes).unwrap_or(0) == 0)
     {
+        return api_error(
+            origin.as_deref(),
+            409,
+            "HANDLE_TAKEN",
+            "esse identificador já está em uso",
+        );
+    }
+    if let Err(error) = update {
         if handle.is_some() {
-            return api_error(origin.as_deref(), 409, "HANDLE_TAKEN", "esse identificador já está em uso");
+            return api_error(
+                origin.as_deref(),
+                409,
+                "HANDLE_TAKEN",
+                "esse identificador já está em uso",
+            );
         }
         return Err(error);
     }

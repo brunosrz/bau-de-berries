@@ -72,7 +72,7 @@ pub(super) async fn update(
         return reply(json!({"error":"InvalidHandle"}), 400);
     };
     let db = env.d1("DB")?;
-    let result = db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND status='active' AND NOT EXISTS(SELECT 1 FROM forum_accounts other WHERE other.handle=?1 AND other.id<>?2)")
+    let result = db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND status='active' AND NOT EXISTS(SELECT 1 FROM forum_accounts other WHERE other.handle=?1 AND other.id<>?2) AND NOT EXISTS(SELECT 1 FROM atproto_reserved_handles WHERE handle=?1)")
         .bind_refs([&D1Type::Text(label), &D1Type::Text(&session.account_id)])?.run().await?;
     if result
         .meta()?
@@ -238,7 +238,7 @@ pub(super) async fn availability(
     };
     let db = env.d1("DB")?;
     let existing: Option<String> = db
-        .prepare("SELECT handle FROM forum_accounts WHERE handle=?1")
+        .prepare("SELECT handle FROM forum_accounts WHERE handle=?1 UNION ALL SELECT handle FROM atproto_reserved_handles WHERE handle=?1")
         .bind_refs([&D1Type::Text(label)])?
         .first(Some("handle"))
         .await?;
@@ -253,7 +253,7 @@ pub(super) async fn availability(
             .to_owned();
         let candidates: Vec<_> = (2..=12).map(|n| format!("{base}-{n}")).collect();
         let encoded = json!(candidates).to_string();
-        let used = db.prepare("SELECT handle FROM forum_accounts WHERE handle IN (SELECT value FROM json_each(?1))")
+        let used = db.prepare("SELECT handle FROM forum_accounts WHERE handle IN (SELECT value FROM json_each(?1)) UNION ALL SELECT handle FROM atproto_reserved_handles WHERE handle IN (SELECT value FROM json_each(?1))")
             .bind_refs([&D1Type::Text(&encoded)])?.all().await?.results::<Value>()?;
         let suggestions: Vec<_> = candidates.into_iter()
             .filter(|candidate| !used.iter().any(|r| r["handle"] == *candidate))

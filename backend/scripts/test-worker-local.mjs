@@ -1503,6 +1503,17 @@ async function main() {
   const spoofedMail = await xrpcRequest(adminMailPath, { method: 'POST', token: adminToken, payload: { ...adminMailPayload, senderDid: fixtureSession.body.did } });
   if (deniedMail.response.status !== 403 || sentMail.body.sent !== true || spoofedMail.response.status !== 400)
     throw new Error('Administrative email failed: ' + JSON.stringify([deniedMail.body, sentMail.body, spoofedMail.body]));
+  const newReservedHandle = await xrpcRequest('/xrpc/com.atproto.temp.addReservedHandle', {
+    method: 'POST', token: adminToken, payload: { handle: 'reserved-test.social.baudeberries.com' },
+  });
+  const deniedReserve = await xrpcRequest('/xrpc/com.atproto.temp.addReservedHandle', {
+    method: 'POST', token: memberCredentialSession.body.accessJwt, payload: { handle: 'other-test.social.baudeberries.com' },
+  });
+  const reservedAvailability = await xrpcRequest('/xrpc/com.atproto.temp.checkHandleAvailability?' +
+    new URLSearchParams({ handle: 'reserved-test.social.baudeberries.com' }), { token: adminToken });
+  if (newReservedHandle.response.status !== 200 || deniedReserve.response.status !== 403 ||
+      !reservedAvailability.body.result?.$type?.endsWith('resultUnavailable'))
+    throw new Error('Reserved handle failed: ' + JSON.stringify([newReservedHandle.body, deniedReserve.body, reservedAvailability.body]));
   const passwordAdmin = '/xrpc/com.atproto.admin.updateAccountPassword';
   const replacementPassword = 'Replacement integration password 42!';
   const targetDid = fixtureSession.body.did;
