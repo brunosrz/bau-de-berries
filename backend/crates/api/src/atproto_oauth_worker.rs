@@ -755,11 +755,13 @@ pub(super) async fn resource(request: &Request, env: &Env, path: &str) -> Result
         .scope
         .split_whitespace()
         .any(|s| atproto_oauth::repo_permission(s).is_some());
+    let blob_grant = row.scope.split_whitespace().any(|s| atproto_oauth::blob_permission(s).is_some());
     let chat = row
         .scope
         .split_whitespace()
         .any(|s| s == "transition:chat.bsky");
     let allowed = (chat && endpoint.starts_with("chat.bsky."))
+        || (blob_grant && endpoint == "com.atproto.repo.uploadBlob")
         || endpoint == "com.atproto.server.getSession"
         || (repo_grant
             && matches!(
