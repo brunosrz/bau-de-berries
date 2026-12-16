@@ -46,7 +46,7 @@ fn valid_path(collection: &str, rkey: &str) -> bool {
         .is_ok()
 }
 
-fn tid(now_micros: u64, previous: &str, clock: u16) -> Option<String> {
+pub(super) fn tid(now_micros: u64, previous: &str, clock: u16) -> Option<String> {
     const ALPHABET: &[u8] = b"234567abcdefghijklmnopqrstuvwxyz";
     let prior = if previous.is_empty() {
         0
@@ -469,8 +469,31 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             json!({"action": action, "collection": input["collection"], "rkey": input["rkey"], "value": input["record"], "swapRecord": input.get("swapRecord")}),
         ]
     };
+    write_records(
+        env,
+        &viewer.account_id,
+        &viewer.atproto_did,
+        input,
+        writes,
+        method,
+        origin.as_deref(),
+        Vec::new(),
+    )
+    .await
+}
+
+pub(super) async fn write_records(
+    env: &Env,
+    account_id: &str,
+    did: &str,
+    input: Value,
+    writes: Vec<Value>,
+    method: &str,
+    origin: Option<&str>,
+    extra: Vec<worker::D1PreparedStatement>,
+) -> Result<Response> {
     let db = env.d1("DB")?;
-    let id = D1Type::Text(&viewer.account_id);
+    let id = D1Type::Text(account_id);
     db.prepare("INSERT OR IGNORE INTO atproto_repo_heads (account_id) VALUES (?1)")
         .bind_refs([&id])?
         .run()
@@ -557,7 +580,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         {
             return error("InvalidSwap", 400);
         }
-        let uri = format!("at://{}/{path}", viewer.atproto_did);
+        let uri = format!("at://{}/{path}", did);
         if action == "delete" {
             entries.remove(&path);
             operations.push(json!({"action": "delete", "path": path, "cid": null, "prev": old.map(|c| c.to_string())}));
@@ -565,6 +588,20 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             results.push(json!({"$type": "com.atproto.repo.applyWrites#deleteResult"}));
         } else if matches!(action, "create" | "update" | "put") {
             let value = &write["value"];
+            // A follow's subject identifies the relationship. Changing it would
+            // bypass the native block and notification checks.
+            if collection == "app.bsky.graph.follow" && old.is_some() {
+                let previous = rows
+                    .iter()
+                    .find(|row| row.collection == collection && row.rkey == rkey)
+                    .and_then(|row| serde_json::from_str::<Value>(&row.value_json).ok());
+                if previous
+                    .as_ref()
+                    .is_some_and(|previous| previous["subject"] != value["subject"])
+                {
+                    return error("InvalidRecord", 400);
+                }
+            }
             let Ok(bytes) = encode_record(value, collection) else {
                 return error("InvalidRecord", 400);
             };
@@ -575,7 +612,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             entries.insert(path.clone(), cid);
             let op = if old.is_some() { "update" } else { "create" };
             operations.push(json!({"action": op, "path": path, "cid": cid.to_string(), "prev": old.map(|c| c.to_string())}));
-            mutations.push(json!({"action": "put", "collection": collection, "rkey": rkey, "cid": cid.to_string(), "value": value}));
+            mutations.push(json!({"action": "put", "operation": op, "nativeId": uuid::Uuid::new_v4().to_string(), "collection": collection, "rkey": rkey, "cid": cid.to_string(), "value": value}));
             let tag = if op == "create" {
                 "com.atproto.repo.applyWrites#createResult"
             } else {
@@ -592,8 +629,8 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     let Ok(mst) = build_mst(&entries) else {
         return error("InvalidRecord", 400);
     };
-    let key = atproto_repository_signing_key(env, &viewer.atproto_did)?;
-    let commit = sign_repository_commit(&key, &viewer.atproto_did, &rev, mst.root)
+    let key = atproto_repository_signing_key(env, did)?;
+    let commit = sign_repository_commit(&key, did, &rev, mst.root)
         .map_err(|e| worker::Error::RustError(e.to_string()))?;
     let commit_cid = commit.cid.to_string();
     let commit_bytes = STANDARD.encode(&commit.bytes);
@@ -604,7 +641,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         serde_json::to_string(&operations).map_err(|e| worker::Error::RustError(e.to_string()))?;
     let mutations =
         serde_json::to_string(&mutations).map_err(|e| worker::Error::RustError(e.to_string()))?;
-    let statements = vec![
+    let mut statements = vec![
         db.prepare("INSERT INTO atproto_repo_events (account_id, previous_rev, rev, commit_cid, commit_bytes, operations_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")
             .bind_refs([&id, &D1Type::Text(&head.rev), &D1Type::Text(&rev), &D1Type::Text(&commit_cid), &D1Type::Text(&commit_bytes), &D1Type::Text(&operations)])?,
         db.prepare("INSERT OR IGNORE INTO atproto_repo_blocks (cid, bytes_base64) SELECT json_extract(value, '$.cid'), json_extract(value, '$.bytes') FROM json_each(?1)")
@@ -616,23 +653,47 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         db.prepare("INSERT INTO atproto_repo_records (account_id, collection, rkey, cid, value_json) SELECT ?1, json_extract(value, '$.collection'), json_extract(value, '$.rkey'), json_extract(value, '$.cid'), json_extract(value, '$.value') FROM json_each(?2) WHERE json_extract(value, '$.action') = 'put' ON CONFLICT(account_id, collection, rkey) DO UPDATE SET cid=excluded.cid, value_json=excluded.value_json")
             .bind_refs([&id, &D1Type::Text(&mutations)])?,
     ];
+    // XRPC writes to the social collection use the same public posts as the Baú UI.
+    // Native writes already carry their own statements in the same transaction.
+    if extra.is_empty() {
+        let projection = &mutations;
+        statements.push(db.prepare("INSERT INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, author_account_id, status, published_at, post_type, topic) SELECT json_extract(m.value, '$.nativeId'), substr(replace(COALESCE(NULLIF(trim(json_extract(m.value, '$.value.text')), ''), 'Mídia'), char(10), ' '), 1, 120), COALESCE(NULLIF(trim(json_extract(m.value, '$.value.text')), ''), 'Mídia'), a.display_name, a.avatar_url, a.id, 'published', CURRENT_TIMESTAMP, 'discussion', 'games' FROM json_each(?2) m JOIN forum_accounts a ON a.id = ?1 WHERE json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.operation') = 'create' ")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("INSERT INTO atproto_native_posts (post_id, account_id, rkey) SELECT p.id, ?1, json_extract(m.value, '$.rkey') FROM json_each(?2) m JOIN forum_posts p ON p.id = json_extract(m.value, '$.nativeId') WHERE json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.operation') = 'create'")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("UPDATE forum_posts SET body_markdown = json_extract(m.value, '$.value.text'), updated_at = CURRENT_TIMESTAMP FROM atproto_native_posts l, json_each(?2) m WHERE forum_posts.id = l.post_id AND l.account_id = ?1 AND l.rkey = json_extract(m.value, '$.rkey') AND json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.operation') = 'update' AND forum_posts.status = 'published' ")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("UPDATE forum_posts SET status = 'deleted', updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT l.post_id FROM atproto_native_posts l JOIN json_each(?2) m ON l.rkey = json_extract(m.value, '$.rkey') WHERE l.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.action') = 'delete') AND status = 'published'")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("DELETE FROM atproto_native_posts WHERE account_id = ?1 AND rkey IN (SELECT json_extract(value, '$.rkey') FROM json_each(?2) WHERE json_extract(value, '$.collection') = 'app.bsky.feed.post' AND json_extract(value, '$.action') = 'delete')")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("DELETE FROM forum_follows WHERE follower_account_id = ?1 AND followed_account_id IN (SELECT l.target_id FROM atproto_native_follows l JOIN json_each(?2) m ON l.rkey = json_extract(m.value, '$.rkey') WHERE l.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(m.value, '$.action') = 'delete')")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("DELETE FROM atproto_native_follows WHERE account_id = ?1 AND rkey IN (SELECT json_extract(value, '$.rkey') FROM json_each(?2) WHERE json_extract(value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(value, '$.action') = 'delete')")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("INSERT INTO atproto_native_follows (account_id, target_id, rkey) SELECT ?1, a.id, json_extract(m.value, '$.rkey') FROM json_each(?2) m JOIN forum_accounts a ON a.atproto_did = json_extract(m.value, '$.value.subject') AND a.status = 'active' WHERE json_extract(m.value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(m.value, '$.operation') = 'create' AND a.id <> ?1")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("INSERT INTO forum_notifications (id, recipient_account_id, actor_account_id, kind) SELECT lower(hex(randomblob(16))), l.target_id, ?1, 'follow' FROM atproto_native_follows l JOIN json_each(?2) m ON l.rkey = json_extract(m.value, '$.rkey') WHERE l.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(m.value, '$.operation') = 'create' AND NOT EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?1 AND f.followed_account_id = l.target_id) AND COALESCE((SELECT follows_enabled FROM forum_notification_preferences WHERE account_id = l.target_id), 1) = 1")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+        statements.push(db.prepare("INSERT OR IGNORE INTO forum_follows (follower_account_id, followed_account_id) SELECT l.account_id, l.target_id FROM atproto_native_follows l JOIN json_each(?2) m ON l.rkey = json_extract(m.value, '$.rkey') WHERE l.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(m.value, '$.operation') = 'create'")
+            .bind_refs([&id, &D1Type::Text(&projection)])?);
+    }
+    statements.extend(extra);
+
     if db.batch(statements).await.is_err() {
         return error("InvalidSwap", 409);
     }
     let meta = json!({"cid": commit_cid, "rev": rev});
     if method == "applyWrites" {
-        return response(
-            &json!({"commit": meta, "results": results}),
-            origin.as_deref(),
-        );
+        return response(&json!({"commit": meta, "results": results}), origin);
     }
     let result = &results[0];
     if method == "deleteRecord" {
-        return response(&json!({"commit": meta}), origin.as_deref());
+        return response(&json!({"commit": meta}), origin);
     }
     response(
         &json!({"uri": result["uri"], "cid": result["cid"], "commit": meta}),
-        origin.as_deref(),
+        origin,
     )
 }
 

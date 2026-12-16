@@ -1022,7 +1022,10 @@ async function main() {
       reject(new Error('Repository stream connection failed'));
     };
   });
-  if (streamFrame.length < 20 || !new TextDecoder().decode(streamFrame).includes('#commit')) {
+  if (
+    streamFrame.length < 20 ||
+    !new TextDecoder().decode(streamFrame).includes('#commit')
+  ) {
     throw new Error('Repository stream did not deliver a commit frame');
   }
   const actorPreferencesBeforeWrite = await xrpcRequest(
@@ -1567,6 +1570,118 @@ async function main() {
   const updatedPostDetail = await accountRequest(
     `/social/posts/${alicePost.body.id}`,
   );
+  const nativeRecords = await xrpcRequest(
+    `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: repoDid, collection: 'app.bsky.feed.post' })}`,
+  );
+  if (
+    !nativeRecords.body.records?.some((record) =>
+      record.value.text.includes('Jogo da Alice atualizado'),
+    )
+  ) {
+    throw new Error('Native post edits did not update the signed repository');
+  }
+  const integrationPassword = await accountRequest(
+    '/xrpc/com.atproto.server.createAppPassword',
+    {
+      method: 'POST',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+      payload: { name: 'Integration test', privileged: true },
+    },
+  );
+  const integrationSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: repoDid,
+        password: integrationPassword.body.password,
+      },
+    },
+  );
+  const integrationToken = integrationSession.body.accessJwt;
+  const protocolPost = await xrpcRequest(
+    '/xrpc/com.atproto.repo.createRecord',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Publicação via protocolo para integração',
+          createdAt: new Date().toISOString(),
+        },
+      },
+    },
+  );
+  const protocolSearch = await (
+    await fetch(
+      `${baseUrl}/social/posts?q=${encodeURIComponent('Publicação via protocolo para integração')}`,
+    )
+  ).json();
+  if (
+    protocolPost.response.status !== 200 ||
+    !protocolSearch.nodes?.some((post) =>
+      post.bodyMarkdown?.includes('Publicação via protocolo'),
+    )
+  ) {
+    throw new Error(
+      `Protocol post failed: ${protocolPost.response.status} ${JSON.stringify(protocolPost.body)} search ${JSON.stringify(protocolSearch)}\n${workerOutput.slice(-5000)}`,
+    );
+  }
+  const protocolViews = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getPosts?${new URLSearchParams({ uris: protocolPost.body.uri })}`,
+  );
+  const authorFeed = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: repoDid, limit: '50' })}`,
+  );
+  const timelineWithoutAuth = await xrpcRequest(
+    '/xrpc/app.bsky.feed.getTimeline',
+  );
+  const timeline = await xrpcRequest('/xrpc/app.bsky.feed.getTimeline', {
+    token: integrationToken,
+  });
+  const protocolViewsSearch = await xrpcRequest(
+    `/xrpc/app.bsky.feed.searchPosts?${new URLSearchParams({ q: 'Publicação via protocolo para integração' })}`,
+  );
+  if (
+    protocolViews.body.posts?.[0]?.cid !== protocolPost.body.cid ||
+    !authorFeed.body.feed?.some(
+      (item) => item.post.uri === protocolPost.body.uri,
+    ) ||
+    timelineWithoutAuth.response.status !== 401 ||
+    timeline.response.status !== 200 ||
+    protocolViewsSearch.body.posts?.[0]?.uri !== protocolPost.body.uri
+  ) {
+    throw new Error(
+      'AppView did not return shared posts or enforce timeline authentication',
+    );
+  }
+  const protocolDelete = await xrpcRequest(
+    '/xrpc/com.atproto.repo.deleteRecord',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.feed.post',
+        rkey: protocolPost.body.uri?.split('/').at(-1),
+      },
+    },
+  );
+  const afterProtocolDelete = await (
+    await fetch(
+      `${baseUrl}/social/posts?q=${encodeURIComponent('Publicação via protocolo para integração')}`,
+    )
+  ).json();
+  if (
+    protocolDelete.response.status !== 200 ||
+    afterProtocolDelete.nodes?.length !== 0
+  ) {
+    throw new Error('Protocol deletion did not remove the native social post');
+  }
   if (
     publicPostDetail.response.status !== 200 ||
     publicPostDetail.body.title !== 'Jogo da Alice' ||
@@ -1810,6 +1925,18 @@ async function main() {
   );
   if (aliceFollowsBob.response.status !== 200) {
     throw new Error('Alice could not follow Bob without an approval step');
+  }
+  const signedFollows = await xrpcRequest(
+    `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: repoDid, collection: 'app.bsky.graph.follow' })}`,
+  );
+  if (
+    !signedFollows.body.records?.some(
+      (record) =>
+        record.value.subject ===
+        `did:web:api.baudeberries.com:users:${bobSession.account.id}`,
+    )
+  ) {
+    throw new Error('Native follows did not update the signed repository');
   }
   const bobHandle = `member-${bobSession.account.id.replaceAll('-', '').slice(-12)}`;
   const aliceHandle = `member-${aliceSession.account.id.replaceAll('-', '').slice(-12)}`;

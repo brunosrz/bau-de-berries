@@ -32,6 +32,8 @@ const LOCAL_OPERATIONS_PATH: &str = "/__local/operations";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
 const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
+#[path = "atproto_appview.rs"]
+mod atproto_appview;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
 #[path = "store.rs"]
@@ -876,6 +878,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == AUTH_SESSION_PATH {
         return handle_auth_session(request, &env).await;
+    }
+    if let Some(method @ ("getPosts" | "getAuthorFeed" | "getTimeline" | "searchPosts")) =
+        path.strip_prefix("/xrpc/app.bsky.feed.")
+    {
+        return atproto_appview::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.sync.getRepo" {
         return atproto_records_worker::get_repo(request, &env).await;
@@ -6039,8 +6046,39 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
             .prepare("UPDATE forum_media SET published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?1 AND owner_account_id = ?2")
             .bind_refs([&media, &account_id])?);
     }
-    let stored = database.batch(statements).await;
-    if stored.is_err() {
+    #[derive(Deserialize)]
+    struct RepoIdentity {
+        atproto_did: String,
+        created_at: String,
+    }
+    let identity = database.prepare("SELECT atproto_did, strftime('%Y-%m-%dT%H:%M:%fZ', CURRENT_TIMESTAMP) AS created_at FROM forum_accounts WHERE id = ?1 AND status = 'active'")
+        .bind_refs([&account_id])?.first::<RepoIdentity>(None).await?;
+    let Some(identity) = identity else {
+        return api_error(origin.as_deref(), 403, "FORBIDDEN", "conta indisponível");
+    };
+    let random = uuid::Uuid::new_v4();
+    let clock = u16::from_be_bytes([random.as_bytes()[0], random.as_bytes()[1]]);
+    let Some(rkey) = atproto_records_worker::tid(worker::Date::now().as_millis() * 1000, "", clock)
+    else {
+        return api_error(
+            origin.as_deref(),
+            500,
+            "INTERNAL_SERVER_ERROR",
+            "serviço indisponível",
+        );
+    };
+    statements.push(
+        database
+            .prepare(
+                "INSERT INTO atproto_native_posts (post_id, account_id, rkey) VALUES (?1, ?2, ?3)",
+            )
+            .bind_refs([&id, &account_id, &worker::D1Type::Text(&rkey)])?,
+    );
+    let record = native_post_record(&input.title, &input.body_markdown, &identity.created_at);
+    let result = atproto_records_worker::write_records(env, &user.account.id, &identity.atproto_did,
+        serde_json::json!({}), vec![serde_json::json!({"action":"create", "collection":"app.bsky.feed.post", "rkey":rkey, "value":record})],
+        "createRecord", None, statements).await;
+    if !result.is_ok_and(|response| response.status_code() < 300) {
         return api_error(
             origin.as_deref(),
             500,
@@ -6052,6 +6090,29 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
+}
+
+fn native_post_record(title: &str, body: &str, created_at: &str) -> serde_json::Value {
+    let text = format!("{}\n\n{}", title.trim(), body);
+    let text = if text.chars().count() > 300 {
+        format!("{}…", text.chars().take(299).collect::<String>())
+    } else {
+        text
+    };
+    serde_json::json!({"$type":"app.bsky.feed.post", "text":text, "createdAt":created_at})
+}
+
+#[derive(Deserialize)]
+struct NativePostLink {
+    account_id: String,
+    atproto_did: String,
+    rkey: String,
+    created_at: String,
+}
+
+async fn native_post_link(env: &Env, post_id: &str) -> Result<Option<NativePostLink>> {
+    env.d1("DB")?.prepare("SELECT l.account_id, a.atproto_did, l.rkey, strftime('%Y-%m-%dT%H:%M:%fZ', p.published_at) AS created_at FROM atproto_native_posts l JOIN forum_accounts a ON a.id = l.account_id JOIN forum_posts p ON p.id = l.post_id WHERE l.post_id = ?1")
+        .bind_refs([&worker::D1Type::Text(post_id)])?.first(None).await
 }
 
 async fn handle_get_social_post(request: Request, env: &Env, post_id: &str) -> Result<Response> {
@@ -6319,14 +6380,23 @@ async fn handle_update_social_post(
     let topic = worker::D1Type::Text(input.topic.trim());
     let quote_id = worker::D1Type::Text(quote_post_id.as_deref().unwrap_or(""));
     let owner = worker::D1Type::Text(&user.account.id);
-    let changed = database
+    let update = database
         .prepare("UPDATE forum_posts SET title = ?1, body_markdown = ?2, project_url = NULLIF(?3, ''), post_type = ?4, topic = ?5, quote_post_id = NULLIF(?6, ''), updated_at = CURRENT_TIMESTAMP WHERE id = ?7 AND author_account_id = ?8 AND status = 'published'")
-        .bind_refs([&title, &markdown, &project_url, &post_type, &topic, &quote_id, &id, &owner])?
-        .run()
-        .await?
-        .meta()?
-        .and_then(|meta| meta.changes)
-        .is_some_and(|changes| changes > 0);
+        .bind_refs([&title, &markdown, &project_url, &post_type, &topic, &quote_id, &id, &owner])?;
+    let changed = if let Some(link) = native_post_link(env, post_id).await? {
+        let record = native_post_record(&input.title, &input.body_markdown, &link.created_at);
+        let response = atproto_records_worker::write_records(env, &link.account_id, &link.atproto_did,
+            serde_json::json!({}), vec![serde_json::json!({"action":"update", "collection":"app.bsky.feed.post", "rkey":link.rkey, "value":record})],
+            "putRecord", None, vec![update]).await?;
+        response.status_code() < 300
+    } else {
+        update
+            .run()
+            .await?
+            .meta()?
+            .and_then(|meta| meta.changes)
+            .is_some_and(|changes| changes > 0)
+    };
     if !changed {
         return api_error(
             origin.as_deref(),
@@ -6431,14 +6501,22 @@ async fn handle_delete_post(request: Request, env: &Env, post_id: &str) -> Resul
             "você não pode excluir esta publicação",
         );
     }
-    let changed = database
+    let update = database
         .prepare("UPDATE forum_posts SET status = 'deleted', updated_at = CURRENT_TIMESTAMP WHERE id = ?1 AND status = 'published'")
-        .bind_refs([&id])?
-        .run()
-        .await?
-        .meta()?
-        .and_then(|meta| meta.changes)
-        .is_some_and(|changes| changes > 0);
+        .bind_refs([&id])?;
+    let changed = if let Some(link) = native_post_link(env, post_id).await? {
+        let response = atproto_records_worker::write_records(env, &link.account_id, &link.atproto_did,
+            serde_json::json!({}), vec![serde_json::json!({"action":"delete", "collection":"app.bsky.feed.post", "rkey":link.rkey})],
+            "deleteRecord", None, vec![update, database.prepare("DELETE FROM atproto_native_posts WHERE post_id = ?1").bind_refs([&id])?]).await?;
+        response.status_code() < 300
+    } else {
+        update
+            .run()
+            .await?
+            .meta()?
+            .and_then(|meta| meta.changes)
+            .is_some_and(|changes| changes > 0)
+    };
     if !changed {
         return api_error(
             origin.as_deref(),
@@ -8261,6 +8339,86 @@ async fn handle_social_relationship(
                 "não é possível seguir esta conta",
             );
         }
+    }
+    if relationship == "follow" {
+        #[derive(Deserialize)]
+        struct FollowIdentity {
+            actor_did: String,
+            target_did: String,
+            created_at: String,
+            rkey: Option<String>,
+            following: i64,
+        }
+        let identity = database.prepare("SELECT a.atproto_did AS actor_did, t.atproto_did AS target_did, strftime('%Y-%m-%dT%H:%M:%fZ', CURRENT_TIMESTAMP) AS created_at, l.rkey, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = a.id AND f.followed_account_id = t.id) AS following FROM forum_accounts a JOIN forum_accounts t ON t.id = ?2 LEFT JOIN atproto_native_follows l ON l.account_id = a.id AND l.target_id = t.id WHERE a.id = ?1")
+            .bind_refs([&actor_id, &target])?.first::<FollowIdentity>(None).await?;
+        let Some(identity) = identity else {
+            return api_error(
+                origin.as_deref(),
+                404,
+                "ACCOUNT_NOT_FOUND",
+                "conta não encontrada",
+            );
+        };
+        let needs_change = (method == Method::Post && identity.following == 0)
+            || (method == Method::Delete && identity.following != 0);
+        if needs_change {
+            let rkey = match identity.rkey.clone() {
+                Some(key) => key,
+                None => {
+                    let random = uuid::Uuid::new_v4();
+                    let clock = u16::from_be_bytes([random.as_bytes()[0], random.as_bytes()[1]]);
+                    atproto_records_worker::tid(worker::Date::now().as_millis() * 1000, "", clock)
+                        .ok_or_else(|| worker::Error::RustError("Invalid timestamp".into()))?
+                }
+            };
+            if method == Method::Delete && identity.rkey.is_none() {
+                database.prepare("DELETE FROM forum_follows WHERE follower_account_id = ?1 AND followed_account_id = ?2")
+                    .bind_refs([&actor_id, &target])?.run().await?;
+            } else {
+                let (write, extra) = if method == Method::Post {
+                    let write = serde_json::json!({"action":"create", "collection":"app.bsky.graph.follow", "rkey":rkey,
+                        "value":{"$type":"app.bsky.graph.follow", "subject":identity.target_did, "createdAt":identity.created_at}});
+                    let extra = vec![
+                        database.prepare("INSERT INTO atproto_native_follows (account_id, target_id, rkey) VALUES (?1, ?2, ?3)")
+                            .bind_refs([&actor_id, &target, &worker::D1Type::Text(&rkey)])?,
+                        database.prepare("INSERT OR IGNORE INTO forum_follows (follower_account_id, followed_account_id) VALUES (?1, ?2)")
+                            .bind_refs([&actor_id, &target])?,
+                    ];
+                    (write, extra)
+                } else {
+                    (serde_json::json!({"action":"delete", "collection":"app.bsky.graph.follow", "rkey":rkey}), vec![
+                        database.prepare("DELETE FROM atproto_native_follows WHERE account_id = ?1 AND target_id = ?2").bind_refs([&actor_id, &target])?,
+                        database.prepare("DELETE FROM forum_follows WHERE follower_account_id = ?1 AND followed_account_id = ?2").bind_refs([&actor_id, &target])?,
+                    ])
+                };
+                let response = atproto_records_worker::write_records(
+                    env,
+                    &user.account.id,
+                    &identity.actor_did,
+                    serde_json::json!({}),
+                    vec![write],
+                    "putRecord",
+                    None,
+                    extra,
+                )
+                .await?;
+                if response.status_code() >= 300 {
+                    return api_error(
+                        origin.as_deref(),
+                        409,
+                        "RELATIONSHIP_CONFLICT",
+                        "não foi possível atualizar a relação",
+                    );
+                }
+            }
+            if method == Method::Post {
+                create_follow_notification(&database, target_id, &user.account.id).await?;
+            }
+        }
+        let mut response = Response::from_json(&serde_json::json!({ "ok": true }))?;
+        api_cors_headers(&mut response, origin.as_deref())?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        return Ok(response);
     }
     let mutation = if method == Method::Post {
         database
