@@ -265,6 +265,13 @@ pub fn verify_client_assertion(
     issuer: &str,
     now: i64,
 ) -> Option<(String, String)> {
+    verify_client_jwt(assertion, jwks, client_id, issuer, now, None)
+}
+
+pub fn verify_client_jwt(
+    assertion: &str, jwks: &serde_json::Value, client_id: &str, issuer: &str,
+    now: i64, typ: Option<&str>,
+) -> Option<(String, String)> {
     use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
     if assertion.len() > 8192 {
         return None;
@@ -277,8 +284,9 @@ pub fn verify_client_assertion(
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[0]).ok()?).ok()?;
     let claims: serde_json::Value =
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[1]).ok()?).ok()?;
-    let kid = header["kid"].as_str()?;
-    if header["alg"] != "ES256"
+    let kid = header["kid"].as_str();
+    if (typ.is_none() && kid.is_none()) || typ.is_some_and(|t| header["typ"] != t)
+        || header["alg"] != "ES256"
         || header.get("jwk").is_some()
         || header.get("crit").is_some()
         || claims["iss"] != client_id
@@ -300,7 +308,10 @@ pub fn verify_client_assertion(
         return None;
     }
     let keys = jwks["keys"].as_array()?;
-    let matching: Vec<_> = keys.iter().filter(|key| key["kid"] == kid).collect();
+    let matching: Vec<_> = keys.iter().filter(|key| match kid {
+        Some(id) => key["kid"] == id,
+        None => keys.len() == 1,
+    }).collect();
     if matching.len() != 1 {
         return None;
     }
@@ -424,5 +435,29 @@ mod permission_tests {
             "create"
         ));
         assert!(!permits_record("atproto", "app.bsky.feed.post", "create"));
+    }
+}
+
+#[cfg(test)]
+mod client_attestation_tests {
+    use super::*;
+    use p256::ecdsa::{SigningKey, signature::Signer};
+
+    #[test]
+    fn attestation_requires_matching_type_audience_and_published_key() {
+        let key = SigningKey::from_slice(&[7; 32]).unwrap();
+        let point = key.verifying_key().to_encoded_point(false);
+        let jwks = serde_json::json!({"keys":[{"kty":"EC","crv":"P-256",
+            "x":URL_SAFE_NO_PAD.encode(point.x().unwrap()),
+            "y":URL_SAFE_NO_PAD.encode(point.y().unwrap())}]});
+        let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256","typ":"atproto-client-attestation+jwt"}"#);
+        let payload = URL_SAFE_NO_PAD.encode(br#"{"iss":"https://app.example/client","sub":"https://app.example/client","aud":"did:web:example.com#atproto_pds","iat":100,"exp":160,"jti":"unique"}"#);
+        let input = format!("{header}.{payload}");
+        let sig: p256::ecdsa::Signature = key.sign(input.as_bytes());
+        let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()));
+        let check = |aud, typ| verify_client_jwt(&token, &jwks, "https://app.example/client", aud, 120, Some(typ)).is_some();
+        assert!(check("did:web:example.com#atproto_pds", "atproto-client-attestation+jwt"));
+        assert!(!check("did:web:other#atproto_pds", "atproto-client-attestation+jwt"));
+        assert!(!check("did:web:example.com#atproto_pds", "JWT"));
     }
 }
