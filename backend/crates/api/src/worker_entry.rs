@@ -112,6 +112,8 @@ mod atproto_subject_status;
 mod atproto_suggestions;
 #[path = "atproto_trends.rs"]
 mod atproto_trends;
+#[path = "atproto_topic_search.rs"]
+mod atproto_topic_search;
 #[path = "atproto_video_worker.rs"]
 mod atproto_video_worker;
 #[path = "ozone_account_views.rs"]
@@ -956,6 +958,9 @@ pub async fn scheduled(
     if let Err(error) = ozone_events::maintain(&env).await {
         worker::console_error!("Moderation maintenance failed: {}", error);
     }
+    if let Err(error) = atproto_handles::process_updates(&env).await {
+        worker::console_error!("PLC handle update failed: {}", error);
+    }
     if let Err(error) = atproto_plc_worker::process(&env).await {
         worker::console_error!("PLC provisioning failed: {}", error);
     }
@@ -1124,6 +1129,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/app.bsky.unspecced.getPostThreadOtherV2" {
         return atproto_appview::thread_v2(request, &env, true).await;
+    }
+    if path == "/xrpc/app.bsky.feed.searchTopics" {
+        return atproto_topic_search::handle(request, &env).await;
     }
     if path == "/xrpc/app.bsky.unspecced.getPopularFeedGenerators" {
         return atproto_feeds::handle(request, &env, "getPopularFeedGenerators").await;
