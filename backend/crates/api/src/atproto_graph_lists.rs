@@ -479,3 +479,77 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     };
     super::api_cors_response(Response::from_json(&result)?, origin.as_deref())
 }
+
+/// Recommend existing starter packs from the shared signed-record index.
+pub(super) async fn suggested_packs(
+    request: Request,
+    env: &Env,
+    skeleton: bool,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return error("MethodNotAllowed", 405);
+    }
+    let params: BTreeMap<_, _> = request.url()?.query_pairs().into_owned().collect();
+    let Some(limit) = params
+        .get("limit")
+        .map_or(Some(10), |v| v.parse::<i32>().ok())
+        .filter(|n| (1..=25).contains(n))
+    else {
+        return error("InvalidRequest", 400);
+    };
+    let session = if let Some(token) = bearer_token(&request)? {
+        let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
+            return error("InvalidToken", 401);
+        };
+        if actor.status != "active" {
+            return error("AccountTakedown", 403);
+        }
+        Some(actor)
+    } else {
+        None
+    };
+    if let Some(viewer) = params.get("viewer")
+        && session.as_ref().is_none_or(|s| s.atproto_did != *viewer)
+    {
+        return error("Forbidden", 403);
+    }
+    let viewer = session.as_ref().map_or("", |s| s.account_id.as_str());
+    let rows = env.d1("DB")?.prepare("SELECT 'at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey AS uri
+      FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+      WHERE r.collection='app.bsky.graph.starterpack' AND a.status='active'
+      AND (?1='' OR (a.id<>?1 AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE
+      (b.actor_account_id=?1 AND b.target_account_id=a.id) OR (b.target_account_id=?1 AND b.actor_account_id=a.id))
+      AND NOT EXISTS(SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id=?1 AND m.target_account_id=a.id)))
+      ORDER BY (SELECT COUNT(*) FROM atproto_repo_records i WHERE i.account_id=r.account_id AND i.collection='app.bsky.graph.listitem'
+      AND json_extract(i.value_json,'$.list')=json_extract(r.value_json,'$.list')) DESC,
+      (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id=a.id) DESC,uri LIMIT ?2")
+      .bind_refs([&D1Type::Text(viewer),&D1Type::Integer(limit)])?.all().await?.results::<Value>()?;
+    let mut packs = Vec::new();
+    for row in rows {
+        let uri = row["uri"].as_str().unwrap_or("");
+        if skeleton {
+            packs.push(json!(uri));
+        } else if let Some(record) = records(env, "app.bsky.graph.starterpack", uri, "", "", 1)
+            .await?
+            .first()
+        {
+            packs.push(view(record, false));
+        }
+    }
+    let mut response = super::api_cors_response(
+        Response::from_json(&json!({"starterPacks":packs}))?,
+        origin.as_deref(),
+    )?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
