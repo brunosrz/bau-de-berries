@@ -728,6 +728,20 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     {
         return error("InvalidRequest", 400);
     }
+    if method == "getQuotes" {
+        return federated_search(
+            env,
+            &params,
+            &pairs,
+            viewer.as_deref().unwrap_or(""),
+            limit,
+            false,
+            method,
+            accepted.as_deref(),
+            origin.as_deref(),
+        )
+        .await;
+    }
     if method == "getAuthorFeed" && !params.contains_key("actor") {
         return error("InvalidRequest", 400);
     }
@@ -912,6 +926,14 @@ async fn federated_search(
     } else {
         ""
     };
+    let quote_gate = if method == "getQuotes" {
+        let uri = params.get("uri").map_or("", String::as_str);
+        let gate = interaction_gate(env, uri, "app.bsky.feed.postgate").await?;
+        serde_json::to_string(&gate.unwrap_or(Value::Null))
+            .map_err(|e| worker::Error::RustError(e.to_string()))?
+    } else {
+        "null".to_owned()
+    };
     let timeline = method == "getTimeline";
     let (events, projection, source, cursor_filter, order) = if timeline {
         (
@@ -960,6 +982,13 @@ async fn federated_search(
             "CASE WHEN ?10='top' THEN c.likes ELSE 0 END DESC, CASE WHEN ?10<>'top' THEN c.published_at ELSE '' END DESC,c.id DESC",
         )
     };
+    let quote_filter = if method == "getQuotes" {
+        "AND (COALESCE(json_extract(c.value_json,'$.embed.record.uri'),json_extract(c.value_json,'$.embed.record.record.uri'))=?4)
+         AND (?9='' OR COALESCE(json_extract(c.value_json,'$.embed.record.cid'),json_extract(c.value_json,'$.embed.record.record.cid'))=?9)
+         AND NOT EXISTS (SELECT 1 FROM json_each(?3,'$.detachedEmbeddingUris') detached WHERE detached.value=c.uri)"
+    } else {
+        ""
+    };
     let sql = format!("WITH candidates AS (
       SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,
         r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url AS avatar,
@@ -1001,7 +1030,7 @@ async fn federated_search(
     SELECT {projection} FROM {source}
     WHERE instr(lower(c.title || ' ' || c.body_markdown),lower(?12))>0
       AND {cursor_filter}
-      {filter_sql} {extra}
+      {quote_filter} {filter_sql} {extra}
     ORDER BY {order} LIMIT ?8");
     let time = cursor.as_ref().map_or("", |c| c.0.as_str());
     let id = cursor.as_ref().map_or("", |c| c.1.as_str());
@@ -1016,13 +1045,13 @@ async fn federated_search(
         .bind_refs([
             &D1Type::Text(viewer),
             &D1Type::Text(method),
-            &D1Type::Text("[]"),
-            &D1Type::Text(""),
+            &D1Type::Text(&quote_gate),
+            &D1Type::Text(params.get("uri").map_or("", String::as_str)),
             &D1Type::Text(q),
             &D1Type::Text(time),
             &D1Type::Text(id),
             &D1Type::Integer(limit as i32 + 1),
-            &D1Type::Text(""),
+            &D1Type::Text(params.get("cid").map_or("", String::as_str)),
             &D1Type::Text(sort),
             &D1Type::Text(&filters),
             &D1Type::Text(q),
@@ -1050,6 +1079,8 @@ async fn federated_search(
         .collect::<Result<Vec<_>>>()?;
     let output = if skeleton {
         json!({"posts":posts.iter().map(|p|json!({"uri":p["uri"]})).collect::<Vec<_>>(),"cursor":next})
+    } else if method == "getQuotes" {
+        json!({"uri":params.get("uri"),"cid":params.get("cid"),"posts":posts,"cursor":next})
     } else if timeline {
         let feed: Vec<_> = posts
             .into_iter()
@@ -1084,7 +1115,7 @@ struct SearchPost {
 
 /// Read the gate from the root author's repository. A record in another
 /// repository, or pointing at another post, cannot control this thread.
-async fn thread_gate(env: &Env, root: &str) -> Result<Option<Value>> {
+async fn interaction_gate(env: &Env, root: &str, collection: &str) -> Result<Option<Value>> {
     let Ok(parsed) = crate::atproto_data::parse_at_uri(root) else {
         return Ok(None);
     };
@@ -1097,10 +1128,10 @@ async fn thread_gate(env: &Env, root: &str) -> Result<Option<Value>> {
     }
     let gate = env.d1("DB")?.prepare(
         "SELECT r.value_json FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
-         WHERE a.atproto_did=?1 AND r.collection='app.bsky.feed.threadgate' AND r.rkey=?2
+         WHERE a.atproto_did=?1 AND r.collection=?3 AND r.rkey=?2
          UNION ALL SELECT value_json FROM atproto_federated_records
-         WHERE did=?1 AND collection='app.bsky.feed.threadgate' AND rkey=?2 LIMIT 1"
-    ).bind_refs([&D1Type::Text(&parsed.authority), &D1Type::Text(&parsed.rkey)])?
+         WHERE did=?1 AND collection=?3 AND rkey=?2 LIMIT 1"
+    ).bind_refs([&D1Type::Text(&parsed.authority), &D1Type::Text(&parsed.rkey), &D1Type::Text(collection)])?
       .first::<Gate>(None).await?;
     let value = gate.and_then(|g| serde_json::from_str::<Value>(&g.value_json).ok());
     Ok(value.filter(|v| v["post"].as_str() == Some(root)))
@@ -1355,7 +1386,7 @@ pub(super) async fn thread_v2(request: Request, env: &Env, other_only: bool) -> 
     let gate_root = node["post"]["record"]["reply"]["root"]["uri"]
         .as_str()
         .unwrap_or(anchor);
-    let gate = thread_gate(env, gate_root).await?;
+    let gate = interaction_gate(env, gate_root, "app.bsky.feed.threadgate").await?;
     let hidden: std::collections::HashSet<String> = gate
         .as_ref()
         .and_then(|g| g["hiddenReplies"].as_array())
