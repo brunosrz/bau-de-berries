@@ -18,7 +18,7 @@ const PAGES: [&str; 4] = [
     "SELECT msg.seq AS position,json_object('type','message','id',msg.id,'convoId',msg.convo_id,'sender',a.atproto_did,'sentAt',msg.sent_at,'input',json(msg.input_json)) AS line
      FROM atproto_chat_messages msg JOIN atproto_chat_members m ON m.convo_id=msg.convo_id
      JOIN forum_accounts a ON a.id=msg.sender_id
-     WHERE m.account_id=?1 AND m.status<>'left' AND msg.seq>CAST(?2 AS INTEGER)
+     WHERE m.account_id=?1 AND m.status<>'left' AND msg.deleted_at IS NULL AND msg.seq>CAST(?2 AS INTEGER)
        AND NOT EXISTS(SELECT 1 FROM atproto_chat_hidden h WHERE h.message_id=msg.id AND h.account_id=?1)
      ORDER BY msg.seq LIMIT 100",
     "SELECT r.rowid AS position,json_object('type','reaction','messageId',r.message_id,'value',r.value,'createdAt',r.created_at) AS line
@@ -96,5 +96,60 @@ pub(crate) async fn export_account_data(request: Request, env: &Env) -> Result<R
         "Content-Disposition",
         "attachment; filename=chat-export.jsonl",
     )?;
+    Ok(response)
+}
+
+/// Erase only this account's chat data. Keep tombstones for other members
+/// and leave the platform identity and its non-chat data untouched.
+pub(crate) async fn delete_account(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    let error = |name: &str, status| -> Result<Response> {
+        Ok(Response::from_json(&json!({"error":name}))?.with_status(status))
+    };
+    if !super::super::request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::super::api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return error("MethodNotAllowed", 405);
+    }
+    let Some(token) = super::super::bearer_token(&request)? else {
+        return error("AuthenticationRequired", 401);
+    };
+    let Some(actor) =
+        super::super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+    else {
+        return error("InvalidToken", 401);
+    };
+    if actor.status != "active" || (actor.privileged == 0 && !token.starts_with("bdbat_")) {
+        return error("Forbidden", 403);
+    }
+    if !super::super::is_local(env) && !super::super::rate_limit_allowed(&request, env).await {
+        return error("RateLimitExceeded", 429);
+    }
+    let db = env.d1("DB")?;
+    let account = D1Type::Text(&actor.account_id);
+    let statements = [
+        "UPDATE atproto_chat_messages SET input_json='{}',deleted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE sender_id=?1 AND deleted_at IS NULL",
+        "DELETE FROM atproto_chat_join_links WHERE convo_id IN (SELECT convo_id FROM atproto_chat_groups WHERE owner_id=?1)",
+        "DELETE FROM atproto_chat_join_requests WHERE account_id=?1",
+        "UPDATE atproto_chat_members SET status='left' WHERE account_id=?1 AND status<>'left'",
+        "DELETE FROM atproto_chat_reactions WHERE account_id=?1",
+        "DELETE FROM atproto_chat_hidden WHERE account_id=?1",
+        "DELETE FROM atproto_chat_notification_preferences WHERE account_id=?1",
+        "DELETE FROM atproto_chat_events WHERE account_id=?1",
+    ];
+    let mut batch = Vec::with_capacity(statements.len());
+    for sql in statements {
+        batch.push(db.prepare(sql).bind_refs([&account])?);
+    }
+    db.batch(batch).await?;
+    let mut response =
+        super::super::api_cors_response(Response::from_json(&json!({}))?, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
     Ok(response)
 }

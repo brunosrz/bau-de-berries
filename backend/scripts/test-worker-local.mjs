@@ -5652,6 +5652,24 @@ ${workerOutput}`,
     privateStatus.response.status !== 401
   )
     throw new Error('Account inventory failed');
+  const deleteChat = (token) => xrpcRequest('/xrpc/chat.bsky.actor.deleteAccount', {
+    method: 'POST', token,
+  });
+  const eraseProbe = await xrpcRequest(chat + 'sendMessage', {
+    method: 'POST', token: chatToken,
+    payload: { convoId, message: { text: 'Conteúdo para apagar' } },
+  });
+  const anonymousDelete = await deleteChat();
+  const erased = await deleteChat(chatToken);
+  const erasedAgain = await deleteChat(chatToken);
+  const remaining = await xrpcRequest(chat + 'getMessages?' + new URLSearchParams({ convoId }),
+    { token: bobAtprotoSession.body.accessJwt });
+  const tombstone = remaining.body.messages?.find((m) => m.id === eraseProbe.body.id);
+  const stillActive = await xrpcRequest('/xrpc/com.atproto.server.checkAccountStatus', { token: chatToken });
+  if (eraseProbe.response.status !== 200 || anonymousDelete.response.status !== 401 || erased.response.status !== 200 ||
+      erasedAgain.response.status !== 200 || stillActive.response.status !== 200 ||
+      tombstone?.$type !== 'chat.bsky.convo.defs#deletedMessageView' || tombstone.text !== undefined)
+    throw new Error('Chat erasure isolation or idempotency failed');
   const authenticatedAtprotoFollowers = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}`,
     { token: bobAtprotoSession.body.accessJwt },
