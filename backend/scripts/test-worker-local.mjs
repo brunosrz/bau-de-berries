@@ -5791,6 +5791,10 @@ ${workerOutput}`,
   const ozoneConfigDenied = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: memberCredentialSession.body.accessJwt });
   const ozonePreferences = await xrpcRequest('/xrpc/tools.ozone.moderation.getAccountPreferences?' + new URLSearchParams({ did: repoDid }), { token: adminToken });
   const ozoneTimeline = await xrpcRequest('/xrpc/tools.ozone.moderation.getAccountTimeline?' + new URLSearchParams({ did: repoDid }), { token: adminToken });
+  const ozoneReporterStats = await xrpcRequest('/xrpc/tools.ozone.moderation.getReporterStats?' + new URLSearchParams({ dids: repoDid }), { token: adminToken });
+  if (ozoneReporterStats.body.stats?.[0]?.did !== repoDid ||
+      typeof ozoneReporterStats.body.stats?.[0]?.accountReportCount !== 'number')
+    throw new Error('Ozone reporter stats failed: ' + JSON.stringify(ozoneReporterStats.body));
   const ozonePreferencesDenied = await xrpcRequest('/xrpc/tools.ozone.moderation.getAccountPreferences?' + new URLSearchParams({ did: repoDid }), { token: memberCredentialSession.body.accessJwt });
   if (!Array.isArray(ozonePreferences.body.preferences) || !Array.isArray(ozoneTimeline.body.timeline) ||
       ozonePreferencesDenied.response.status !== 403)

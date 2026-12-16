@@ -1395,7 +1395,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         )
         .await;
     }
-    if let Some(method @ ("getAccountPreferences" | "getAccountTimeline")) =
+    if let Some(method @ ("getAccountPreferences" | "getAccountTimeline" | "getReporterStats")) =
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_account_views::handle(request, &env, method).await;

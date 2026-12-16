@@ -51,6 +51,67 @@ pub(super) async fn handle(req: Request, env: &Env, method: &str) -> Result<Resp
     {
         return reply(json!({"error":"Forbidden"}), 403);
     }
+    if method == "getReporterStats" {
+        let dids: Vec<String> = req
+            .url()?
+            .query_pairs()
+            .filter(|(key, _)| key == "dids")
+            .map(|(_, v)| v.into_owned())
+            .collect();
+        if dids.is_empty()
+            || dids.len() > 100
+            || dids
+                .iter()
+                .any(|d| crate::atproto_data::document_url(d).is_none())
+        {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Stats {
+            did: String,
+            account_report_count: i64,
+            record_report_count: i64,
+            reported_account_count: i64,
+            reported_record_count: i64,
+            takendown_account_count: i64,
+            takendown_record_count: i64,
+            labeled_account_count: i64,
+            labeled_record_count: i64,
+        }
+        let encoded =
+            serde_json::to_string(&dids).map_err(|e| worker::Error::RustError(e.to_string()))?;
+        let rows = db.prepare("WITH requested AS (SELECT DISTINCT value did FROM json_each(?1)),
+          reports AS (SELECT a.atproto_did reporter,r.report_number,
+            CASE WHEN json_extract(r.subject_json,'$.uri') IS NOT NULL THEN 'record' ELSE 'account' END kind,
+            coalesce(json_extract(r.subject_json,'$.uri'),json_extract(r.subject_json,'$.did')) subject
+            FROM forum_reports r JOIN forum_accounts a ON a.id=r.reporter_account_id
+            WHERE a.atproto_did IN (SELECT did FROM requested)),
+          actions AS (SELECT DISTINCT r.report_number,e.event_type FROM reports r
+            JOIN ozone_event_reports er ON er.report_number=r.report_number
+            JOIN ozone_moderation_events e ON e.id=er.event_id AND e.state='applied')
+          SELECT q.did,
+            count(DISTINCT CASE WHEN r.kind='account' THEN r.report_number END) accountReportCount,
+            count(DISTINCT CASE WHEN r.kind='record' THEN r.report_number END) recordReportCount,
+            count(DISTINCT CASE WHEN r.kind='account' THEN r.subject END) reportedAccountCount,
+            count(DISTINCT CASE WHEN r.kind='record' THEN r.subject END) reportedRecordCount,
+            count(DISTINCT CASE WHEN r.kind='account' AND t.event_type='modEventTakedown' THEN r.subject END) takendownAccountCount,
+            count(DISTINCT CASE WHEN r.kind='record' AND t.event_type='modEventTakedown' THEN r.subject END) takendownRecordCount,
+            count(DISTINCT CASE WHEN r.kind='account' AND t.event_type='modEventLabel' THEN r.subject END) labeledAccountCount,
+            count(DISTINCT CASE WHEN r.kind='record' AND t.event_type='modEventLabel' THEN r.subject END) labeledRecordCount
+          FROM requested q LEFT JOIN reports r ON r.reporter=q.did LEFT JOIN actions t ON t.report_number=r.report_number
+          GROUP BY q.did ORDER BY q.did")
+            .bind_refs([&D1Type::Text(&encoded)])?.all().await?.results::<Stats>()?;
+        return reply(
+            json!({"stats":rows.into_iter().map(|r| json!({
+            "did":r.did,"accountReportCount":r.account_report_count,"recordReportCount":r.record_report_count,
+            "reportedAccountCount":r.reported_account_count,"reportedRecordCount":r.reported_record_count,
+            "takendownAccountCount":r.takendown_account_count,"takendownRecordCount":r.takendown_record_count,
+            "labeledAccountCount":r.labeled_account_count,"labeledRecordCount":r.labeled_record_count
+        })).collect::<Vec<_>>() }),
+            200,
+        );
+    }
     let did = req
         .url()?
         .query_pairs()
