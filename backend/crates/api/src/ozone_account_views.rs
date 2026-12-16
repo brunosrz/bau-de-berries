@@ -34,7 +34,7 @@ pub(super) async fn handle(req: Request, env: &Env, method: &str) -> Result<Resp
         return reply(json!({"error":"Forbidden"}), 403);
     }
     let db = env.d1("DB")?;
-    let (roles, permissions) = super::account_roles_and_permissions(&db, &actor.account_id).await?;
+    let (roles, permissions) = super::ozone_team::permissions(&db, &actor.account_id).await?;
     let principal = crate::authorization::SubjectAttributes {
         account_id: actor.account_id,
         active: actor.status == "active",

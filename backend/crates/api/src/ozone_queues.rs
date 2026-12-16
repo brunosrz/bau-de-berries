@@ -108,7 +108,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         return reply(o, json!({"error":"Forbidden"}), 403);
     }
     let db = env.d1("DB")?;
-    let (roles, permissions) = super::account_roles_and_permissions(&db, &actor.account_id).await?;
+    let (roles, permissions) = super::ozone_team::permissions(&db, &actor.account_id).await?;
     let principal = crate::authorization::SubjectAttributes {
         account_id: actor.account_id,
         active: true,
@@ -286,7 +286,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     let Some(target) = target else {
         return reply(o, json!({"error":"InvalidAssignment"}), 400);
     };
-    let (roles, permissions) = super::account_roles_and_permissions(&db, &target).await?;
+    let (roles, permissions) = super::ozone_team::permissions(&db, &target).await?;
     let subject = crate::authorization::SubjectAttributes {
         account_id: target,
         active: true,

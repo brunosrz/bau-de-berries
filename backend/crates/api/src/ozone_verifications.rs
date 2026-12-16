@@ -51,16 +51,15 @@ pub(super) async fn attach(env: &Env, profile: &mut Value) -> Result<()> {
     }
     let rows=db.prepare("SELECT v.uri,v.issuer,v.handle,v.display_name,v.created_at,a.handle issuer_handle,a.display_name issuer_name
       FROM ozone_verifications v JOIN forum_accounts a ON a.atproto_did=v.issuer AND a.status='active'
-      JOIN site_account_roles role ON role.account_id=a.id AND role.role_key='site_admin'
+      JOIN ozone_effective_team role ON role.account_id=a.id AND role.role IN ('admin','verifier') AND role.disabled=0 AND role.deleted=0
       JOIN atproto_visible_repo_records r ON r.account_id=a.id AND r.collection='app.bsky.graph.verification'
         AND v.uri='at://' || a.atproto_did || '/app.bsky.graph.verification/' || r.rkey
         AND json_extract(r.value_json,'$.subject')=v.subject AND json_extract(r.value_json,'$.handle')=v.handle
         AND json_extract(r.value_json,'$.displayName')=v.display_name
-      WHERE v.subject=?1 AND v.revoked_at IS NULL AND (role.expires_at IS NULL OR role.expires_at>CURRENT_TIMESTAMP)
+      WHERE v.subject=?1 AND v.revoked_at IS NULL
       ORDER BY v.created_at DESC")
         .bind_refs([&D1Type::Text(&did)])?.all().await?.results::<Badge>()?;
-    let trusted=db.prepare("SELECT 1 AS found FROM forum_accounts a JOIN site_account_roles r ON r.account_id=a.id
-      WHERE a.atproto_did=?1 AND a.status='active' AND r.role_key='site_admin' AND (r.expires_at IS NULL OR r.expires_at>CURRENT_TIMESTAMP)")
+    let trusted=db.prepare("SELECT 1 AS found FROM ozone_effective_team WHERE did=?1 AND role IN ('admin','verifier') AND disabled=0 AND deleted=0")
       .bind_refs([&D1Type::Text(&did)])?.first::<i32>(Some("found")).await?.is_some();
     let mut valid = false;
     let mut badges = Vec::new();
@@ -115,8 +114,12 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         return reply(json!({"error":"Forbidden"}), 403);
     }
     let db = env.d1("DB")?;
-    let (roles, _) = super::account_roles_and_permissions(&db, &actor.account_id).await?;
-    if !roles.contains(&crate::authorization::SiteRole::SiteAdmin) {
+    if !matches!(
+        super::ozone_team::role(&db, &actor.account_id)
+            .await?
+            .as_deref(),
+        Some("admin" | "verifier")
+    ) {
         return reply(json!({"error":"Forbidden"}), 403);
     }
     if list {

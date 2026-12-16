@@ -118,6 +118,8 @@ mod ozone_server;
 mod ozone_sets;
 #[path = "ozone_subjects.rs"]
 mod ozone_subjects;
+#[path = "ozone_team.rs"]
+mod ozone_team;
 #[path = "ozone_verifications.rs"]
 mod ozone_verifications;
 #[path = "store.rs"]
@@ -1403,6 +1405,18 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_account_views::handle(request, &env, method).await;
+    }
+    if path.starts_with("/xrpc/tools.ozone.")
+        && let Some(response) = ozone_team::guard(&request, &env, &path).await?
+    {
+        return Ok(response);
+    }
+    if let Some(
+        method @ ("addMember" | "updateMember" | "deleteMember" | "listMembers"
+        | "listOnlineMembers"),
+    ) = path.strip_prefix("/xrpc/tools.ozone.team.")
+    {
+        return ozone_team::handle(request, &env, method).await;
     }
     if let Some(method @ ("grantVerifications" | "revokeVerifications" | "listVerifications")) =
         path.strip_prefix("/xrpc/tools.ozone.verification.")

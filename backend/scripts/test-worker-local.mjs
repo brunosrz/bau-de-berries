@@ -5823,6 +5823,28 @@ ${workerOutput}`,
       revokedProfile.body.verification?.verifiedStatus !== 'none' ||
       verificationList.body.verifications?.[0]?.uri !== verificationUri)
     throw new Error('Ozone verification failed: ' + JSON.stringify([deniedVerification.body, grantedVerification.body, duplicateVerification.body, badgeProfile.body, revokedVerification.body, revokedProfile.body, verificationList.body]));
+  const teamCall = (method, payload, token = adminToken) =>
+    xrpcRequest('/xrpc/tools.ozone.team.' + method, { method: 'POST', token, payload });
+  const verifierRole = 'tools.ozone.team.defs#roleVerifier';
+  const teamDenied = await teamCall('addMember', { did: memberCredentialSession.body.did, role: verifierRole }, memberCredentialSession.body.accessJwt);
+  const teamAdded = await teamCall('addMember', { did: memberCredentialSession.body.did, role: verifierRole });
+  const teamDuplicate = await teamCall('addMember', { did: memberCredentialSession.body.did, role: verifierRole });
+  const verifierList = await xrpcRequest('/xrpc/tools.ozone.verification.listVerifications', { token: memberCredentialSession.body.accessJwt });
+  const verifierDenied = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses', { token: memberCredentialSession.body.accessJwt });
+  const onlineTeam = await xrpcRequest('/xrpc/tools.ozone.team.listOnlineMembers', { token: adminToken });
+  const disabledTeam = await teamCall('updateMember', { did: memberCredentialSession.body.did, disabled: true });
+  const disabledVerifier = await xrpcRequest('/xrpc/tools.ozone.verification.listVerifications', { token: memberCredentialSession.body.accessJwt });
+  const updatedTeam = await teamCall('updateMember', { did: memberCredentialSession.body.did, disabled: false, role: 'tools.ozone.team.defs#roleModerator' });
+  const moderatorList = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses', { token: memberCredentialSession.body.accessJwt });
+  const deletedTeam = await teamCall('deleteMember', { did: memberCredentialSession.body.did });
+  const removedVerifier = await xrpcRequest('/xrpc/tools.ozone.verification.listVerifications', { token: memberCredentialSession.body.accessJwt });
+  if (teamDenied.response.status !== 403 || teamAdded.body.role !== verifierRole ||
+      teamDuplicate.body.error !== 'MemberAlreadyExists' || verifierList.response.status !== 200 ||
+      verifierDenied.response.status !== 403 || !onlineTeam.body.members?.some((m) => m.did === memberCredentialSession.body.did) ||
+      disabledTeam.body.disabled !== true || disabledVerifier.response.status !== 403 ||
+      updatedTeam.body.role !== 'tools.ozone.team.defs#roleModerator' || moderatorList.response.status !== 200 ||
+      deletedTeam.response.status !== 200 || removedVerifier.response.status !== 403)
+    throw new Error('Ozone team failed: ' + JSON.stringify([teamDenied.body, teamAdded.body, teamDuplicate.body, verifierList.body, verifierDenied.body, onlineTeam.body, disabledTeam.body, disabledVerifier.body, updatedTeam.body, moderatorList.body, deletedTeam.body, removedVerifier.body]));
   const ozoneCapabilities = await xrpcRequest('/xrpc/tools.ozone.server.getCapabilities', { token: adminToken });
   const ozoneConfig = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: adminToken });
   const ozoneConfigDenied = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: memberCredentialSession.body.accessJwt });
