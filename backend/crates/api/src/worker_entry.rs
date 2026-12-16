@@ -38,6 +38,8 @@ mod atproto_appview;
 mod atproto_blobs;
 #[path = "atproto_graph_lists.rs"]
 mod atproto_graph_lists;
+#[path = "atproto_labels.rs"]
+mod atproto_labels;
 #[path = "atproto_moderation.rs"]
 mod atproto_moderation;
 #[path = "atproto_notifications.rs"]
@@ -952,6 +954,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         )
     {
         return atproto_private::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/com.atproto.label.subscribeLabels" {
+        return crate::atproto_firehose::subscribe_labels(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.label.queryLabels" {
+        return atproto_labels::query(request, &env).await;
+    }
+    if path == "/site/admin/moderation/labels" {
+        return atproto_labels::issue(request, &env).await;
     }
     if path == "/xrpc/com.atproto.moderation.createReport" {
         return atproto_moderation::create(request, &env).await;
@@ -3141,7 +3152,7 @@ async fn handle_atproto_resolve_identity(
     };
     if operation == "did" && identifier == "did:web:api.baudeberries.com" {
         let mut response =
-            Response::from_json(&serde_json::json!({ "didDoc": atproto_pds_did_document() }))?;
+            Response::from_json(&serde_json::json!({ "didDoc": atproto_pds_did_document(env)? }))?;
         api_cors_headers(&mut response, origin.as_deref())?;
         response
             .headers_mut()
@@ -3193,16 +3204,23 @@ async fn handle_atproto_resolve_identity(
     Ok(response)
 }
 
-fn atproto_pds_did_document() -> serde_json::Value {
-    serde_json::json!({
+fn atproto_pds_did_document(env: &Env) -> Result<serde_json::Value> {
+    let key = atproto_labels::key(env)?;
+    Ok(serde_json::json!({
         "@context": ["https://www.w3.org/ns/did/v1"],
         "id": "did:web:api.baudeberries.com",
+        "verificationMethod": [{
+          "id":"did:web:api.baudeberries.com#atproto_label", "type":"Multikey",
+          "controller":"did:web:api.baudeberries.com", "publicKeyMultibase":repository_public_key_multibase(&key)
+        }],
         "service": [{
             "id": "#atproto_pds",
             "type": "AtprotoPersonalDataServer",
             "serviceEndpoint": "https://api.baudeberries.com",
-        }],
-    })
+        },{
+            "id":"#atproto_labeler","type":"AtprotoLabeler","serviceEndpoint":"https://api.baudeberries.com"
+        }]
+    }))
 }
 
 fn atproto_account_did_document(env: &Env, did: &str, handle: &str) -> Result<serde_json::Value> {
@@ -5112,7 +5130,7 @@ async fn handle_atproto_pds_did_document(request: Request, env: &Env) -> Result<
     if request.method() != Method::Get {
         return Response::error("method not allowed", 405);
     }
-    let mut response = Response::from_json(&atproto_pds_did_document())?;
+    let mut response = Response::from_json(&atproto_pds_did_document(env)?)?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response
         .headers_mut()

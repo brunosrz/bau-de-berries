@@ -3,6 +3,7 @@ use crate::atproto_repo::{CommitEvent, commit_data_root, encode_commit_event, ex
 use base64::{Engine, engine::general_purpose::STANDARD};
 use cid::Cid;
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use worker::{
     D1Type, DurableObject, Env, Request, Response, Result, State, WebSocket,
@@ -99,7 +100,10 @@ impl AtprotoFirehose {
         let sockets = self.state.get_websockets();
         let mut cursors = Vec::new();
         for socket in sockets {
-            if let Some(cursor) = socket.deserialize_attachment::<i64>()? {
+            if let Some(cursor) = socket
+                .deserialize_attachment::<Value>()?
+                .and_then(|v| v.as_i64())
+            {
                 cursors.push((socket, cursor));
             }
         }
@@ -126,6 +130,72 @@ impl AtprotoFirehose {
         }
         Ok(())
     }
+    async fn latest_label_seq(&self) -> Result<i64> {
+        #[derive(Deserialize)]
+        struct Seq {
+            seq: i64,
+        }
+        Ok(self
+            .env
+            .d1("DB")?
+            .prepare("SELECT COALESCE(MAX(seq),0) AS seq FROM atproto_label_events")
+            .first::<Seq>(None)
+            .await?
+            .map_or(0, |r| r.seq))
+    }
+
+    async fn pump_labels(&self) -> Result<()> {
+        let mut sockets = Vec::new();
+        for socket in self.state.get_websockets() {
+            if let Some(value) = socket.deserialize_attachment::<Value>()? {
+                if let Some(seq) = value.get("labelCursor").and_then(Value::as_i64) {
+                    sockets.push((socket, seq));
+                }
+            }
+        }
+        let Some(minimum) = sockets.iter().map(|(_, seq)| *seq).min() else {
+            return Ok(());
+        };
+        #[derive(Deserialize)]
+        struct Label {
+            seq: i64,
+            label_json: String,
+        }
+        let labels=self.env.d1("DB")?.prepare("SELECT e.seq,e.label_json FROM atproto_label_events e WHERE e.seq>?1 AND NOT EXISTS (SELECT 1 FROM atproto_label_events n WHERE n.uri=e.uri AND n.val=e.val AND n.seq>e.seq) ORDER BY e.seq LIMIT 100")
+            .bind_refs([&D1Type::Text(&minimum.to_string())])?.all().await?.results::<Label>()?;
+        for label in labels {
+            let value: Value = serde_json::from_str(&label.label_json)
+                .map_err(|_| failure("Invalid stored label"))?;
+            let signature = value["sig"]["$bytes"]
+                .as_str()
+                .ok_or_else(|| failure("Invalid label signature"))?;
+            let mut ipld =
+                crate::atproto_data::json_to_ipld(&value).map_err(|e| failure(&e.to_string()))?;
+            let ipld_core::ipld::Ipld::Map(ref mut fields) = ipld else {
+                return Err(failure("Invalid label"));
+            };
+            let bytes = STANDARD
+                .decode(signature)
+                .map_err(|_| failure("Invalid label signature"))?;
+            fields.insert("sig".into(), ipld_core::ipld::Ipld::Bytes(bytes));
+            let body = ipld_core::ipld::Ipld::Map(BTreeMap::from([
+                (
+                    "seq".into(),
+                    ipld_core::ipld::Ipld::Integer(i128::from(label.seq)),
+                ),
+                ("labels".into(), ipld_core::ipld::Ipld::List(vec![ipld])),
+            ]));
+            let frame = crate::atproto_repo::encode_stream_message("labels", &body)
+                .map_err(|e| failure(&e.to_string()))?;
+            for (socket, cursor) in &mut sockets {
+                if label.seq > *cursor && socket.send_with_bytes(&frame).is_ok() {
+                    *cursor = label.seq;
+                    socket.serialize_attachment(serde_json::json!({"labelCursor":*cursor}))?;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 impl DurableObject for AtprotoFirehose {
@@ -144,20 +214,31 @@ impl DurableObject for AtprotoFirehose {
             .map(|(_, value)| value.parse::<i64>())
             .transpose()
             .map_err(|_| failure("Invalid cursor"))?;
-        let latest = self.latest_seq().await?;
-        let cursor = cursor.unwrap_or(latest);
+        let labels = request.url()?.path().ends_with("subscribeLabels");
+        let latest = if labels {
+            self.latest_label_seq().await?
+        } else {
+            self.latest_seq().await?
+        };
+        let cursor = cursor.unwrap_or(if labels { 0 } else { latest });
         if cursor < 0 || cursor > latest {
             return Response::error("FutureCursor", 400);
         }
         let pair = WebSocketPair::new()?;
         self.state.accept_web_socket(&pair.server);
-        pair.server.serialize_attachment(cursor)?;
+        if labels {
+            pair.server
+                .serialize_attachment(serde_json::json!({"labelCursor":cursor}))?;
+        } else {
+            pair.server.serialize_attachment(cursor)?;
+        }
         self.state.storage().set_alarm(1000_i64).await?;
         Response::from_websocket(pair.client)
     }
 
     async fn alarm(&self) -> Result<Response> {
         self.pump().await?;
+        self.pump_labels().await?;
         if !self.state.get_websockets().is_empty() {
             self.state.storage().set_alarm(1000_i64).await?;
         }
@@ -191,6 +272,14 @@ impl DurableObject for AtprotoFirehose {
 pub async fn subscribe(request: Request, env: &Env) -> Result<Response> {
     env.durable_object("ATPROTO_FIREHOSE")?
         .get_by_name("repository-stream")?
+        .fetch_with_request(request)
+        .await
+}
+
+/// A separate coordinator isolates label subscribers from repository subscribers.
+pub async fn subscribe_labels(request: Request, env: &Env) -> Result<Response> {
+    env.durable_object("ATPROTO_FIREHOSE")?
+        .get_by_name("label-stream")?
         .fetch_with_request(request)
         .await
 }
