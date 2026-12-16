@@ -40,6 +40,8 @@ mod atproto_blobs;
 mod atproto_graph_lists;
 #[path = "atproto_moderation.rs"]
 mod atproto_moderation;
+#[path = "atproto_notifications.rs"]
+mod atproto_notifications;
 #[path = "atproto_oauth_worker.rs"]
 mod atproto_oauth_worker;
 #[path = "atproto_private.rs"]
@@ -1050,6 +1052,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.identity.resolveIdentity" {
         return handle_atproto_resolve_identity(request, &env, "identity").await;
+    }
+    if path == "/xrpc/app.bsky.notification.listNotifications" {
+        return atproto_notifications::list(request, &env).await;
     }
     if path == "/xrpc/app.bsky.notification.getUnreadCount" {
         return handle_atproto_get_unread_count(request, &env).await;
