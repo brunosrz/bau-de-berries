@@ -51,7 +51,7 @@ pub(super) async fn fetch_bytes(url: &str, max: usize) -> Option<Vec<u8>> {
     let mut init = worker::RequestInit::new();
     init.with_redirect(worker::RequestRedirect::Error);
     let request = Request::new_with_init(url, &init).ok()?;
-    let mut response = worker::Fetch::Request(request).send().await.ok()?;
+    let response = worker::Fetch::Request(request).send().await.ok()?;
     if response.status_code() != 200
         || response
             .headers()
@@ -63,6 +63,10 @@ pub(super) async fn fetch_bytes(url: &str, max: usize) -> Option<Vec<u8>> {
     {
         return None;
     }
+    bounded_body(response, max).await
+}
+
+async fn bounded_body(mut response: Response, max: usize) -> Option<Vec<u8>> {
     let mut stream = response.stream().ok()?;
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next().await {
@@ -73,6 +77,77 @@ pub(super) async fn fetch_bytes(url: &str, max: usize) -> Option<Vec<u8>> {
         bytes.extend_from_slice(&chunk);
     }
     Some(bytes)
+}
+
+/// Accept only DNS hostnames suitable for AT handles before making network requests.
+fn handle_alias(doc: &Value) -> Option<&str> {
+    let handle = doc["alsoKnownAs"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .find_map(|alias| alias.strip_prefix("at://"))?;
+    let labels: Vec<_> = handle.split('.').collect();
+    if handle.len() > 253
+        || labels.len() < 2
+        || labels.iter().any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        })
+        || !labels.last()?.bytes().all(|c| c.is_ascii_lowercase())
+        || labels.last()?.len() < 2
+    {
+        return None;
+    }
+    crate::atproto_oauth::public_https_url(&format!("https://{handle}/"))?;
+    Some(handle)
+}
+
+fn dns_handle_did(body: &Value) -> Option<&str> {
+    if body["Status"] != 0 {
+        return None;
+    }
+    let mut values = body["Answer"]
+        .as_array()?
+        .iter()
+        .filter(|answer| answer["type"] == 16)
+        .filter_map(|answer| answer["data"].as_str())
+        .map(|data| data.trim_matches('"'))
+        .filter_map(|data| data.strip_prefix("did="));
+    let did = values.next()?;
+    if values.any(|other| other != did) {
+        return None;
+    }
+    Some(did)
+}
+
+async fn verified_handle(doc: &Value, did: &str) -> Option<String> {
+    let handle = handle_alias(doc)?;
+    let mut dns = url::Url::parse("https://cloudflare-dns.com/dns-query").ok()?;
+    dns.query_pairs_mut()
+        .append_pair("name", &format!("_atproto.{handle}"))
+        .append_pair("type", "TXT");
+    let mut init = worker::RequestInit::new();
+    init.with_redirect(worker::RequestRedirect::Error);
+    let headers = worker::Headers::new();
+    headers.set("Accept", "application/dns-json").ok()?;
+    init.with_headers(headers);
+    let request = Request::new_with_init(dns.as_str(), &init).ok()?;
+    if let Ok(response) = worker::Fetch::Request(request).send().await
+        && response.status_code() == 200
+        && let Some(bytes) = bounded_body(response, 65536).await
+        && let Ok(body) = serde_json::from_slice::<Value>(&bytes)
+        && let Some(resolved) = dns_handle_did(&body)
+    {
+        return (resolved == did).then(|| handle.to_owned());
+    }
+    let bytes = fetch_bytes(&format!("https://{handle}/.well-known/atproto-did"), 2048).await?;
+    let resolved = std::str::from_utf8(&bytes).ok()?.trim();
+    (resolved == did).then(|| handle.to_owned())
 }
 
 fn to_json(value: &Ipld) -> Value {
@@ -102,7 +177,7 @@ pub(super) async fn post_view(env: &Env, uri: &str) -> Result<Option<Value>> {
         return Ok(None);
     }
     let db = env.d1("DB")?;
-    let row = db.prepare("SELECT r.did,r.cid,r.value_json,p.pds,p.indexed_at,profile.value_json AS profile_json,
+    let row = db.prepare("SELECT r.did,r.cid,r.value_json,p.pds,p.indexed_at,p.verified_handle,profile.value_json AS profile_json,
       (SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.collection='app.bsky.feed.like' AND x.subject_uri=?1) AS likes,
       (SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.kind='reply' AND x.subject_uri=?1) AS replies,
       (SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.collection='app.bsky.feed.repost' AND x.subject_uri=?1) AS reposts,
@@ -117,7 +192,7 @@ pub(super) async fn post_view(env: &Env, uri: &str) -> Result<Option<Value>> {
     let profile: Value =
         serde_json::from_str(row["profile_json"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
     // A handle is only trustworthy after bidirectional resolution. DID remains authoritative.
-    let mut author = json!({"did":row["did"],"handle":"handle.invalid"});
+    let mut author = json!({"did":row["did"],"handle":row["verified_handle"].as_str().unwrap_or("handle.invalid")});
     if let Some(name) = profile["displayName"].as_str() {
         author["displayName"] = json!(name);
     }
@@ -193,6 +268,7 @@ pub(super) async fn sync_did(did: &str, env: &Env, origin: Option<&str>) -> Resu
     let Some((pds, key, p256)) = identity(&doc, did) else {
         return error("InvalidDidDocument", 400);
     };
+    let handle = verified_handle(&doc, did).await;
     let url = format!("{pds}/xrpc/com.atproto.sync.getRepo?did={did}");
     let Some(car) = fetch_bytes(&url, 8 * 1024 * 1024).await else {
         // An untrusted relay event cannot remove data. Confirm hosting status
@@ -265,6 +341,15 @@ pub(super) async fn sync_did(did: &str, env: &Env, origin: Option<&str>) -> Resu
             return error("RevisionConflict", 409);
         }
         if current.rev == repo.rev {
+            db.prepare(
+                "UPDATE atproto_federated_repos SET verified_handle=NULLIF(?1,'') WHERE did=?2",
+            )
+            .bind_refs([
+                &D1Type::Text(handle.as_deref().unwrap_or("")),
+                &D1Type::Text(did),
+            ])?
+            .run()
+            .await?;
             return super::api_cors_response(
                 Response::from_json(&json!({"did":did,"rev":repo.rev,"unchanged":true}))?,
                 origin,
@@ -273,8 +358,10 @@ pub(super) async fn sync_did(did: &str, env: &Env, origin: Option<&str>) -> Resu
     }
     // A database trigger rejects stale revisions inside the same transaction.
     let mut statements = vec![
-        db.prepare("INSERT INTO atproto_federated_repos(did,pds,rev,commit_cid,indexed_at) VALUES (?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(did) DO UPDATE SET pds=excluded.pds,rev=excluded.rev,commit_cid=excluded.commit_cid,indexed_at=excluded.indexed_at")
-            .bind_refs([&D1Type::Text(did), &D1Type::Text(&pds), &D1Type::Text(&repo.rev), &D1Type::Text(&commit)])?,
+        db.prepare("UPDATE atproto_federated_repos SET verified_handle=NULL WHERE verified_handle=?1 AND did<>?2")
+            .bind_refs([&D1Type::Text(handle.as_deref().unwrap_or("")), &D1Type::Text(did)])?,
+        db.prepare("INSERT INTO atproto_federated_repos(did,pds,rev,commit_cid,indexed_at,verified_handle) VALUES (?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now'),NULLIF(?5,'')) ON CONFLICT(did) DO UPDATE SET pds=excluded.pds,rev=excluded.rev,commit_cid=excluded.commit_cid,indexed_at=excluded.indexed_at,verified_handle=excluded.verified_handle")
+            .bind_refs([&D1Type::Text(did), &D1Type::Text(&pds), &D1Type::Text(&repo.rev), &D1Type::Text(&commit), &D1Type::Text(handle.as_deref().unwrap_or(""))])?,
         db.prepare("DELETE FROM atproto_federated_records WHERE did=?1").bind_refs([&D1Type::Text(did)])?,
     ];
     // Bound JSON values stay below D1's per-value limit.
@@ -333,7 +420,7 @@ pub(super) async fn profile_view(env: &Env, did: &str) -> Result<Option<Value>> 
     if !did.starts_with("did:") {
         return Ok(None);
     }
-    let row = env.d1("DB")?.prepare("SELECT p.did,p.pds,p.indexed_at,r.value_json,
+    let row = env.d1("DB")?.prepare("SELECT p.did,p.pds,p.indexed_at,p.verified_handle,r.value_json,
       (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.did=p.did AND x.collection='app.bsky.feed.post') AS posts,
       (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.did=p.did AND x.collection='app.bsky.graph.follow') AS follows,
       (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.graph.follow' AND json_extract(x.value_json,'$.subject')=p.did) AS followers
@@ -342,7 +429,7 @@ pub(super) async fn profile_view(env: &Env, did: &str) -> Result<Option<Value>> 
     let Some(row) = row else { return Ok(None) };
     let profile: Value =
         serde_json::from_str(row["value_json"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
-    let mut out = json!({"did":did,"handle":"handle.invalid","indexedAt":row["indexed_at"],
+    let mut out = json!({"did":did,"handle":row["verified_handle"].as_str().unwrap_or("handle.invalid"),"indexedAt":row["indexed_at"],
         "postsCount":row["posts"],"followsCount":row["follows"],"followersCount":row["followers"]});
     for (source, dest) in [
         ("displayName", "displayName"),
@@ -496,4 +583,45 @@ pub(super) async fn import_discovered(env: &Env) -> Result<()> {
             .bind_refs([&D1Type::Text(did), &D1Type::Integer(delay)])?.run().await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod handle_tests {
+    use super::{dns_handle_did, handle_alias};
+    use serde_json::json;
+
+    #[test]
+    fn aliases_require_public_dns_hostnames() {
+        assert_eq!(
+            handle_alias(&json!({"alsoKnownAs":["at://alice.example.com"]})),
+            Some("alice.example.com")
+        );
+        for handle in [
+            "at://localhost",
+            "at://127.0.0.1",
+            "at://a.example.com/path",
+            "at://a.example.com:443",
+            "at://-bad.example.com",
+            "at://a.local",
+        ] {
+            assert_eq!(handle_alias(&json!({"alsoKnownAs":[handle]})), None);
+        }
+    }
+
+    #[test]
+    fn dns_requires_a_consistent_txt_identity() {
+        assert_eq!(
+            dns_handle_did(
+                &json!({"Status":0,"Answer":[{"type":16,"data":"\"did=did:plc:abc\""}]})
+            ),
+            Some("did:plc:abc")
+        );
+        assert_eq!(
+            dns_handle_did(
+                &json!({"Status":0,"Answer":[{"type":16,"data":"did=did:plc:a"},{"type":16,"data":"did=did:plc:b"}]})
+            ),
+            None
+        );
+        assert_eq!(dns_handle_did(&json!({"Status":3})), None);
+    }
 }
