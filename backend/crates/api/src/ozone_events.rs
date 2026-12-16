@@ -33,7 +33,7 @@ fn view(e: Event) -> Option<Value> {
     Some(v)
 }
 
-fn strings(v: Option<&Value>, max: usize) -> Option<Vec<String>> {
+pub(super) fn strings(v: Option<&Value>, max: usize) -> Option<Vec<String>> {
     match v {
         None => Some(vec![]),
         Some(v) => {
@@ -407,7 +407,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     }
 }
 
-async fn emit(
+pub(super) async fn emit(
     db: &worker::D1Database,
     env: &Env,
     input: &Value,
@@ -487,10 +487,21 @@ async fn emit(
         },
     };
     let tool = input.get("modTool").map(Value::to_string);
+    let report_action = input
+        .get("reportAction")
+        .cloned()
+        .or_else(|| {
+            (kind == "account"
+                && event["acknowledgeAccountSubjects"] == true
+                && matches!(typ, "modEventTakedown" | "modEventAcknowledge"))
+            .then(|| json!({"allOwned":true}))
+        })
+        .map(|v| v.to_string())
+        .unwrap_or_default();
     let sj = subject.to_string();
     let ej = event.to_string();
     let inserted=db.prepare("INSERT INTO ozone_moderation_events(subject_key,subject_json,event_type,event_json,created_by,actor_account_id,external_id,tool_json,report_action_json) VALUES (?1,?2,?3,?4,?5,?6,nullif(?7,''),nullif(?8,''),nullif(?9,'')) ON CONFLICT DO NOTHING RETURNING id")
-      .bind_refs([&D1Type::Text(&key),&D1Type::Text(&sj),&D1Type::Text(typ),&D1Type::Text(&ej),&D1Type::Text(actor_did),&D1Type::Text(actor_id),&D1Type::Text(external.unwrap_or("")),&D1Type::Text(tool.as_deref().unwrap_or("")),&D1Type::Text(&input.get("reportAction").map(Value::to_string).unwrap_or_default())])?.first::<i32>(Some("id")).await?;
+      .bind_refs([&D1Type::Text(&key),&D1Type::Text(&sj),&D1Type::Text(typ),&D1Type::Text(&ej),&D1Type::Text(actor_did),&D1Type::Text(actor_id),&D1Type::Text(external.unwrap_or("")),&D1Type::Text(tool.as_deref().unwrap_or("")),&D1Type::Text(&report_action)])?.first::<i32>(Some("id")).await?;
     let Some(id) = inserted else {
         return Ok(Err(("DuplicateExternalId", 400)));
     };

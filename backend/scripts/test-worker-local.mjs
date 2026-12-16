@@ -5717,6 +5717,23 @@ ${workerOutput}`,
       !filteredEvents.body.events?.some((e) => e.id === emitted.body.id) ||
       filteredEvents.body.events?.some((e) => e.event.$type.endsWith('Acknowledge')))
     throw new Error('Ozone event linkage or filtering failed: ' + JSON.stringify([linkedClosure.body, filteredEvents.body]));
+  const scheduled = await xrpcRequest('/xrpc/tools.ozone.moderation.scheduleAction', {
+    method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subjects: [repoDid],
+      action: { $type: 'tools.ozone.moderation.scheduleAction#takedown', comment: 'Teste agendado' },
+      scheduling: { executeAt: new Date(Date.now() + 86400000).toISOString() } },
+  });
+  const scheduledList = await xrpcRequest('/xrpc/tools.ozone.moderation.listScheduledActions', {
+    method: 'POST', token: adminToken, payload: { statuses: ['pending'], subjects: [repoDid] },
+  });
+  const cancelledSchedule = await xrpcRequest('/xrpc/tools.ozone.moderation.cancelScheduledActions', {
+    method: 'POST', token: adminToken, payload: { subjects: [repoDid], comment: 'Teste concluído' },
+  });
+  const cancelledList = await xrpcRequest('/xrpc/tools.ozone.moderation.listScheduledActions', {
+    method: 'POST', token: adminToken, payload: { statuses: ['cancelled'], subjects: [repoDid] },
+  });
+  if (!scheduled.body.succeeded?.includes(repoDid) || !scheduledList.body.actions?.some((a) => a.did === repoDid) ||
+      !cancelledSchedule.body.succeeded?.includes(repoDid) || !cancelledList.body.actions?.some((a) => a.did === repoDid))
+    throw new Error('Scheduled moderation failed: ' + JSON.stringify([scheduled.body, scheduledList.body, cancelledSchedule.body, cancelledList.body]));
   const reportQueue = await accountRequest('/site/admin/moderation/reports', {
     cookie: adminCookie,
   });
