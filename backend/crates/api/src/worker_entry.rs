@@ -1030,7 +1030,10 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             .await;
     }
     if path == "/xrpc/app.bsky.unspecced.getPostThreadV2" {
-        return atproto_appview::thread_v2(request, &env).await;
+        return atproto_appview::thread_v2(request, &env, false).await;
+    }
+    if path == "/xrpc/app.bsky.unspecced.getPostThreadOtherV2" {
+        return atproto_appview::thread_v2(request, &env, true).await;
     }
     if path == "/xrpc/app.bsky.unspecced.getPopularFeedGenerators" {
         return atproto_feeds::handle(request, &env, "getPopularFeedGenerators").await;

@@ -2853,6 +2853,64 @@ async function main() {
       typeof threadV2.body.hasOtherReplies !== 'boolean'
     )
       throw new Error('Thread V2 failed: ' + JSON.stringify(threadV2.body));
+    const createThreadRecord = (collection, record, rkey) =>
+      xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
+        method: 'POST',
+        token: integrationToken,
+        payload: {
+          repo: repoDid,
+          collection,
+          record: {
+            $type: collection,
+            createdAt: new Date().toISOString(),
+            ...record,
+          },
+          ...(rkey ? { rkey } : {}),
+        },
+      });
+    const hiddenReply = await createThreadRecord('app.bsky.feed.post', {
+      text: 'Resposta ocultada',
+      reply: {
+        root: { uri: imagePost.body.uri, cid: imagePost.body.cid },
+        parent: { uri: imagePost.body.uri, cid: imagePost.body.cid },
+      },
+    });
+    const gate = await createThreadRecord(
+      'app.bsky.feed.threadgate',
+      {
+        post: imagePost.body.uri,
+        hiddenReplies: [hiddenReply.body.uri],
+      },
+      imagePost.body.uri.split('/').at(-1),
+    );
+    const threadQuery = new URLSearchParams({ anchor: imagePost.body.uri });
+    const visibleThread = await xrpcRequest(
+      '/xrpc/app.bsky.unspecced.getPostThreadV2?' + threadQuery,
+    );
+    const hiddenThread = await xrpcRequest(
+      '/xrpc/app.bsky.unspecced.getPostThreadOtherV2?' + threadQuery,
+    );
+    if (
+      hiddenReply.response.status !== 200 ||
+      gate.response.status !== 200 ||
+      visibleThread.body.thread?.some(
+        (entry) => entry.uri === hiddenReply.body.uri,
+      ) ||
+      !visibleThread.body.hasOtherReplies ||
+      !hiddenThread.body.thread?.some(
+        (entry) =>
+          entry.uri === hiddenReply.body.uri && entry.value.hiddenByThreadgate,
+      )
+    )
+      throw new Error(
+        'Threadgate projection failed: ' +
+          JSON.stringify([
+            hiddenReply.body,
+            gate.body,
+            visibleThread.body,
+            hiddenThread.body,
+          ]),
+      );
     const bookmarkPath = '/xrpc/app.bsky.bookmark.';
     const bookmarked = await xrpcRequest(bookmarkPath + 'createBookmark', {
       method: 'POST',

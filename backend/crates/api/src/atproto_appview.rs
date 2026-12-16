@@ -1082,8 +1082,38 @@ struct SearchPost {
     reason: Option<String>,
 }
 
+/// Read the gate from the root author's repository. A record in another
+/// repository, or pointing at another post, cannot control this thread.
+async fn hidden_replies(env: &Env, root: &str) -> Result<std::collections::HashSet<String>> {
+    let Ok(parsed) = crate::atproto_data::parse_at_uri(root) else {
+        return Ok(Default::default());
+    };
+    if parsed.collection != "app.bsky.feed.post" {
+        return Ok(Default::default());
+    }
+    #[derive(Deserialize)]
+    struct Gate {
+        value_json: String,
+    }
+    let gate = env.d1("DB")?.prepare(
+        "SELECT r.value_json FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+         WHERE a.atproto_did=?1 AND r.collection='app.bsky.feed.threadgate' AND r.rkey=?2
+         UNION ALL SELECT value_json FROM atproto_federated_records
+         WHERE did=?1 AND collection='app.bsky.feed.threadgate' AND rkey=?2 LIMIT 1"
+    ).bind_refs([&D1Type::Text(&parsed.authority), &D1Type::Text(&parsed.rkey)])?
+      .first::<Gate>(None).await?;
+    let value = gate.and_then(|g| serde_json::from_str::<Value>(&g.value_json).ok());
+    Ok(value
+        .filter(|v| v["post"].as_str() == Some(root))
+        .and_then(|v| v["hiddenReplies"].as_array().cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect())
+}
+
 /// Flatten a thread around its anchor for the V2 client contract.
-pub(super) async fn thread_v2(request: Request, env: &Env) -> Result<Response> {
+pub(super) async fn thread_v2(request: Request, env: &Env, other_only: bool) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !request_origin_allowed(origin.as_deref(), env) {
         return error("OriginNotAllowed", 403);
@@ -1135,13 +1165,21 @@ pub(super) async fn thread_v2(request: Request, env: &Env) -> Result<Response> {
     } else {
         String::new()
     };
-    let Some(node) = thread(env, anchor, &viewer, below, above).await? else {
+    let Some(node) = thread(
+        env,
+        anchor,
+        &viewer,
+        if other_only { 1 } else { below },
+        if other_only { 0 } else { above },
+    )
+    .await?
+    else {
         return error("NotFound", 400);
     };
-    fn item(post: &Value, depth: i32, more: usize, op: bool) -> Value {
+    fn item(post: &Value, depth: i32, more: usize, op: bool, hidden: bool) -> Value {
         json!({"uri":post["uri"],"depth":depth,"value":{
             "$type":"app.bsky.unspecced.defs#threadItemPost","post":post,"moreParents":false,
-            "moreReplies":more,"opThread":op,"hiddenByThreadgate":false,"mutedByViewer":false
+            "moreReplies":more,"opThread":op,"hiddenByThreadgate":hidden,"mutedByViewer":false
         }})
     }
     fn descend(
@@ -1153,12 +1191,19 @@ pub(super) async fn thread_v2(request: Request, env: &Env) -> Result<Response> {
         other: &mut bool,
         root_did: &str,
         parent_op: bool,
+        hidden: &std::collections::HashSet<String>,
+        other_only: bool,
     ) {
         let mut replies: Vec<_> = node["replies"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|n| n["post"].is_object())
+            .filter(|n| {
+                n["post"]["uri"]
+                    .as_str()
+                    .is_some_and(|uri| hidden.contains(uri) == other_only)
+            })
             .collect();
         replies.sort_by(|a, b| {
             let order = match sort {
@@ -1181,11 +1226,37 @@ pub(super) async fn thread_v2(request: Request, env: &Env) -> Result<Response> {
             *other = true;
         }
         let op = parent_op && node["post"]["author"]["did"].as_str() == Some(root_did);
-        out.push(item(&node["post"], depth, omitted, op));
+        out.push(item(
+            &node["post"],
+            depth,
+            omitted,
+            op,
+            node["post"]["uri"]
+                .as_str()
+                .is_some_and(|uri| hidden.contains(uri)),
+        ));
         for reply in replies.into_iter().take(limit) {
-            descend(reply, depth + 1, branch, sort, out, other, root_did, op);
+            descend(
+                reply,
+                depth + 1,
+                branch,
+                sort,
+                out,
+                other,
+                root_did,
+                op,
+                hidden,
+                other_only,
+            );
         }
     }
+    let hidden = hidden_replies(
+        env,
+        node["post"]["record"]["reply"]["root"]["uri"]
+            .as_str()
+            .unwrap_or(anchor),
+    )
+    .await?;
     let mut parents = Vec::new();
     let mut parent = &node["parent"];
     while parent["post"].is_object() && parents.len() < 80 {
@@ -1200,14 +1271,41 @@ pub(super) async fn thread_v2(request: Request, env: &Env) -> Result<Response> {
     let mut op = true;
     for (index, post) in parents.iter().rev().enumerate() {
         op = op && post["author"]["did"].as_str() == Some(root_did);
-        items.push(item(post, index as i32 - parents.len() as i32, 0, op));
+        items.push(item(
+            post,
+            index as i32 - parents.len() as i32,
+            0,
+            op,
+            post["uri"].as_str().is_some_and(|uri| hidden.contains(uri)),
+        ));
     }
     let mut other = false;
-    descend(&node, 0, branch, sort, &mut items, &mut other, root_did, op);
-    let mut response = super::api_cors_response(
-        Response::from_json(&json!({"thread":items,"hasOtherReplies":other}))?,
-        origin.as_deref(),
-    )?;
+    if other_only {
+        if let Some(replies) = node["replies"].as_array() {
+            for reply in replies {
+                let post = &reply["post"];
+                if post["uri"].as_str().is_some_and(|uri| hidden.contains(uri)) {
+                    items.push(item(
+                        post,
+                        1,
+                        0,
+                        post["author"]["did"].as_str() == Some(root_did),
+                        true,
+                    ));
+                }
+            }
+        }
+    } else {
+        descend(
+            &node, 0, branch, sort, &mut items, &mut other, root_did, op, &hidden, false,
+        );
+    }
+    let output = if other_only {
+        json!({"thread":items})
+    } else {
+        json!({"thread":items,"hasOtherReplies":other})
+    };
+    let mut response = super::api_cors_response(Response::from_json(&output)?, origin.as_deref())?;
     response
         .headers_mut()
         .set("Cache-Control", "private, no-store")?;
