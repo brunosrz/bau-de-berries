@@ -71,7 +71,7 @@ fn thread_node(
     Ok(node)
 }
 
-async fn thread(
+pub(super) async fn thread(
     env: &Env,
     uri: &str,
     viewer: &str,

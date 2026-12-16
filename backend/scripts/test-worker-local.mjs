@@ -1962,6 +1962,34 @@ async function main() {
         },
       },
     });
+    const bookmarkPath = '/xrpc/app.bsky.bookmark.';
+    const bookmarked = await xrpcRequest(bookmarkPath + 'createBookmark', {
+      method: 'POST', token: integrationToken,
+      payload: { uri: imagePost.body.uri, cid: imagePost.body.cid },
+    });
+    const bookmarks = await xrpcRequest(bookmarkPath + 'getBookmarks', { token: integrationToken });
+    const privateBookmarks = await xrpcRequest(bookmarkPath + 'getBookmarks');
+    const deletedBookmark = await xrpcRequest(bookmarkPath + 'deleteBookmark', {
+      method: 'POST', token: integrationToken, payload: { uri: imagePost.body.uri },
+    });
+    const draftPath = '/xrpc/app.bsky.draft.';
+    const draft = await xrpcRequest(draftPath + 'createDraft', {
+      method: 'POST', token: integrationToken, payload: { draft: { posts: [{ text: 'Rascunho privado' }] } },
+    });
+    const updatedDraft = await xrpcRequest(draftPath + 'updateDraft', {
+      method: 'POST', token: integrationToken,
+      payload: { draft: { id: draft.body.id, draft: { posts: [{ text: 'Atualizado' }] } } },
+    });
+    const drafts = await xrpcRequest(draftPath + 'getDrafts', { token: integrationToken });
+    const deletedDraft = await xrpcRequest(draftPath + 'deleteDraft', {
+      method: 'POST', token: integrationToken, payload: { id: draft.body.id },
+    });
+    if ([bookmarked, deletedBookmark, draft, updatedDraft, drafts, deletedDraft].some(r => r.response.status !== 200)
+      || !bookmarks.body.bookmarks?.some(b => b.subject.uri === imagePost.body.uri)
+      || privateBookmarks.response.status !== 401
+      || !drafts.body.drafts?.some(d => d.id === draft.body.id && d.draft.posts[0].text === 'Atualizado')) {
+      throw new Error('Private bookmarks/drafts lifecycle failed: ' + JSON.stringify([bookmarked.body, bookmarks.body, draft.body, drafts.body]));
+    }
     const publicBlob = await fetch(
       `${baseUrl}/xrpc/com.atproto.sync.getBlob?${blobQuery}`,
     );
