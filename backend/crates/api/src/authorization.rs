@@ -121,6 +121,7 @@ pub enum Action {
     UploadMedia,
     UpdateOwnAccount,
     ReadAccounts,
+    ManageAccountCredentials,
     DeleteAccount,
     ManageRoles,
     ReadMedia,
@@ -250,6 +251,9 @@ pub fn authorize(
             Decision::allow(DecisionReason::AllowedByPermission)
         }
         Action::UploadMedia if has(Permission::SocialMediaUpload) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ManageAccountCredentials if has(Permission::SiteAccountsDelete) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
         Action::ReadAccounts if has(Permission::SiteAccountsRead) => {

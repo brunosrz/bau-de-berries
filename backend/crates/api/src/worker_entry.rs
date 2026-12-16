@@ -1307,6 +1307,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/app.bsky.unspecced.searchPostsSkeleton" {
         return atproto_appview::handle(request, &env, "searchPostsSkeleton").await;
     }
+    if path == "/xrpc/com.atproto.admin.updateAccountPassword" {
+        return atproto_admin_accounts::update_password(request, &env).await;
+    }
     if let Some(method @ ("getAccountInfo" | "getAccountInfos" | "searchAccounts")) =
         path.strip_prefix("/xrpc/com.atproto.admin.")
     {
