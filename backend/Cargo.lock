@@ -41,6 +41,7 @@ dependencies = [
  "base64",
  "cid",
  "commerce",
+ "futures-util",
  "hmac",
  "ipld-core",
  "k256",

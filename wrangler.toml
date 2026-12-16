@@ -56,6 +56,9 @@ namespace_id = "1001"
 limit = 60
 period = 60
 
+[triggers]
+crons = ["*/10 * * * *"]
+
 [observability]
 enabled = true
 head_sampling_rate = 0.1

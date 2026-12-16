@@ -1,5 +1,6 @@
 //! Verify and index remote public repositories using independently resolved DID documents.
 use base64::{Engine, engine::general_purpose::STANDARD};
+use futures_util::StreamExt;
 use ipld_core::ipld::Ipld;
 use serde_json::{Value, json};
 use worker::{D1Type, Env, Method, Request, Response, Result};
@@ -91,8 +92,16 @@ async fn fetch_bytes(url: &str, max: usize) -> Option<Vec<u8>> {
     {
         return None;
     }
-    let bytes = response.bytes().await.ok()?;
-    (bytes.len() <= max).then_some(bytes)
+    let mut stream = response.stream().ok()?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.ok()?;
+        if chunk.len() > max.saturating_sub(bytes.len()) {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Some(bytes)
 }
 
 fn to_json(value: &Ipld) -> Value {
@@ -186,6 +195,11 @@ pub(super) async fn sync(mut request: Request, env: &Env) -> Result<Response> {
     let Some(did) = input["did"].as_str() else {
         return error("InvalidRequest", 400);
     };
+    sync_did(did, env, origin.as_deref()).await
+}
+
+/// Refresh a previously approved repository using the same verification path as manual sync.
+pub(super) async fn sync_did(did: &str, env: &Env, origin: Option<&str>) -> Result<Response> {
     let local: Option<i64> = env
         .d1("DB")?
         .prepare("SELECT 1 AS found FROM forum_accounts WHERE atproto_did=?1")
@@ -261,7 +275,7 @@ pub(super) async fn sync(mut request: Request, env: &Env) -> Result<Response> {
         if current.rev == repo.rev {
             return super::api_cors_response(
                 Response::from_json(&json!({"did":did,"rev":repo.rev,"unchanged":true}))?,
-                origin.as_deref(),
+                origin,
             );
         }
     }
@@ -298,6 +312,106 @@ pub(super) async fn sync(mut request: Request, env: &Env) -> Result<Response> {
     db.batch(statements).await?;
     super::api_cors_response(
         Response::from_json(&json!({"did":did,"rev":repo.rev,"records":records.len()}))?,
-        origin.as_deref(),
+        origin,
     )
+}
+
+/// Refresh one approved remote repository per tick, including failed attempts in the rotation.
+pub(super) async fn refresh_next(env: &Env) -> Result<()> {
+    let db = env.d1("DB")?;
+    let row = db.prepare("SELECT did FROM atproto_federated_repos ORDER BY COALESCE(last_attempt_at,'') ASC,did LIMIT 1")
+        .first::<Value>(None).await?;
+    let Some(did) = row.as_ref().and_then(|r| r["did"].as_str()) else {
+        return Ok(());
+    };
+    db.prepare("UPDATE atproto_federated_repos SET last_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE did=?1")
+        .bind_refs([&D1Type::Text(did)])?.run().await?;
+    let response = sync_did(did, env, None).await?;
+    if response.status_code() >= 400 {
+        worker::console_warn!(
+            "Remote repository refresh returned HTTP {}",
+            response.status_code()
+        );
+    }
+    Ok(())
+}
+
+/// Project the public profile from verified records without creating a local account.
+pub(super) async fn profile_view(env: &Env, did: &str) -> Result<Option<Value>> {
+    if !did.starts_with("did:") {
+        return Ok(None);
+    }
+    let row = env.d1("DB")?.prepare("SELECT p.did,p.pds,p.indexed_at,r.value_json,
+      (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.did=p.did AND x.collection='app.bsky.feed.post') AS posts,
+      (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.did=p.did AND x.collection='app.bsky.graph.follow') AS follows,
+      (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.graph.follow' AND json_extract(x.value_json,'$.subject')=p.did) AS followers
+      FROM atproto_federated_repos p LEFT JOIN atproto_federated_records r ON r.did=p.did AND r.collection='app.bsky.actor.profile' AND r.rkey='self' WHERE p.did=?1")
+      .bind_refs([&D1Type::Text(did)])?.first::<Value>(None).await?;
+    let Some(row) = row else { return Ok(None) };
+    let profile: Value =
+        serde_json::from_str(row["value_json"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
+    let mut out = json!({"did":did,"handle":"handle.invalid","indexedAt":row["indexed_at"],
+        "postsCount":row["posts"],"followsCount":row["follows"],"followersCount":row["followers"]});
+    for (source, dest) in [
+        ("displayName", "displayName"),
+        ("description", "description"),
+    ] {
+        if let Some(v) = profile.get(source) {
+            out[dest] = v.clone();
+        }
+    }
+    if let Some(cid) = profile["avatar"]["ref"]["$link"].as_str() {
+        let mut url = url::Url::parse(row["pds"].as_str().unwrap_or(""))
+            .map_err(|e| worker::Error::RustError(e.to_string()))?;
+        url.set_path("/xrpc/com.atproto.sync.getBlob");
+        url.query_pairs_mut()
+            .append_pair("did", did)
+            .append_pair("cid", cid);
+        out["avatar"] = json!(url.as_str());
+    }
+    Ok(Some(out))
+}
+
+/// Return a cursor-paginated author feed for an indexed remote DID.
+pub(super) async fn author_feed(
+    env: &Env,
+    did: &str,
+    limit: u32,
+    cursor: &str,
+) -> Result<Option<Value>> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    if profile_view(env, did).await?.is_none() {
+        return Ok(None);
+    }
+    let after: Option<String> = if cursor.is_empty() {
+        Some(String::new())
+    } else {
+        URL_SAFE_NO_PAD
+            .decode(cursor)
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+    };
+    let Some(after) = after else {
+        return Err(worker::Error::RustError("Invalid cursor".into()));
+    };
+    let rows = env.d1("DB")?.prepare("SELECT rkey FROM atproto_federated_records WHERE did=?1 AND collection='app.bsky.feed.post' AND (?2='' OR rkey<?2) ORDER BY rkey DESC LIMIT ?3")
+      .bind_refs([&D1Type::Text(did),&D1Type::Text(&after),&D1Type::Integer(limit as i32+1)])?.all().await?.results::<Value>()?;
+    let next = if rows.len() > limit as usize {
+        rows[limit as usize - 1]["rkey"]
+            .as_str()
+            .map(|key| URL_SAFE_NO_PAD.encode(key))
+    } else {
+        None
+    };
+    let mut feed = Vec::new();
+    for row in rows.iter().take(limit as usize) {
+        let uri = format!(
+            "at://{did}/app.bsky.feed.post/{}",
+            row["rkey"].as_str().unwrap_or("")
+        );
+        if let Some(post) = post_view(env, &uri).await? {
+            feed.push(json!({"post":post}));
+        }
+    }
+    Ok(Some(json!({"feed":feed,"cursor":next})))
 }
