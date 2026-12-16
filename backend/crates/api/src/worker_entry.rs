@@ -94,6 +94,8 @@ mod atproto_push;
 mod atproto_records_worker;
 #[path = "atproto_reserved_handles.rs"]
 mod atproto_reserved_handles;
+#[path = "atproto_migration.rs"]
+mod atproto_migration;
 #[path = "atproto_signup.rs"]
 mod atproto_signup;
 #[path = "atproto_space_records.rs"]
@@ -1374,6 +1376,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/internal/atproto/plc/provision" {
         return atproto_plc_worker::enqueue(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.server.reserveSigningKey" {
+        return atproto_migration::reserve(request, &env, false).await;
+    }
+    if path == "/xrpc/com.atproto.server.reserveKemKey" {
+        return atproto_migration::reserve(request, &env, true).await;
     }
     if path == "/xrpc/com.atproto.identity.getRecommendedDidCredentials" {
         return atproto_handles::recommended_credentials(request, &env).await;
