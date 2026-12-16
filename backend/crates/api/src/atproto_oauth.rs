@@ -392,6 +392,36 @@ pub fn permits_record(scope: &str, collection: &str, action: &str) -> bool {
     })
 }
 
+/// Parse a blob permission without accepting unknown parameters.
+pub fn blob_permission(scope: &str) -> Option<Vec<String>> {
+    let (resource, query) = scope.split_once('?').unwrap_or((scope, ""));
+    let mut accepts = Vec::new();
+    if let Some(value) = resource.strip_prefix("blob:") {
+        accepts.push(value.to_owned());
+    } else if resource != "blob" {
+        return None;
+    }
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        if key != "accept" { return None; }
+        accepts.push(value.into_owned());
+    }
+    if accepts.is_empty() || accepts.len() > 32 || accepts.iter().any(|mime| {
+        let Some((kind, subtype)) = mime.split_once('/') else { return true; };
+        let token = |s: &str| !s.is_empty() && s.bytes().all(|c|
+            c.is_ascii_lowercase() || c.is_ascii_digit() || b"!#$&^_.+-".contains(&c));
+        !(mime == "*/*" || (token(kind) && (subtype == "*" || token(subtype))))
+    }) { return None; }
+    Some(accepts)
+}
+
+pub fn permits_blob(scope: &str, mime: &str) -> bool {
+    scope.split_whitespace().any(|permission| permission == "transition:generic" ||
+        blob_permission(permission).is_some_and(|types| types.iter().any(|pattern|
+            pattern == "*/*" || pattern == mime ||
+            pattern.strip_suffix("/*").is_some_and(|kind|
+                mime.split_once('/').is_some_and(|(actual, _)| actual == kind)))))
+}
+
 fn supported_scope(scope: &str) -> bool {
     matches!(
         scope,
@@ -400,12 +430,22 @@ fn supported_scope(scope: &str) -> bool {
             | "transition:email"
             | "transition:chat.bsky"
             | "account:email"
-    ) || repo_permission(scope).is_some()
+    ) || repo_permission(scope).is_some() || blob_permission(scope).is_some()
 }
 
 #[cfg(test)]
 mod permission_tests {
     use super::*;
+
+    #[test]
+    fn blob_scopes_are_mime_limited_and_fail_closed() {
+        assert!(permits_blob("atproto blob:image/*", "image/png"));
+        assert!(!permits_blob("atproto blob:image/*", "video/mp4"));
+        assert!(permits_blob("blob?accept=image%2Fpng&accept=video%2Fmp4", "video/mp4"));
+        assert!(!permits_blob("blob:*/*?unknown=yes", "image/png"));
+        assert!(blob_permission("blob:*/png").is_none());
+        assert!(blob_permission("blob:image/png?unknown=yes").is_none());
+    }
 
     #[test]
     fn record_permissions_are_collection_and_action_specific() {
