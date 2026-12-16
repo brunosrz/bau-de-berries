@@ -402,7 +402,35 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     if request.method() != Method::Get {
         return error("MethodNotAllowed", 405);
     }
-    let pairs: Vec<(String, String)> = request.url()?.query_pairs().into_owned().collect();
+    let skeleton = method == "searchPostsSkeleton";
+    let mut pairs: Vec<(String, String)> = request.url()?.query_pairs().into_owned().collect();
+    if skeleton {
+        if pairs.len() > 150
+            || pairs.iter().any(|(_, v)| v.len() > 2048)
+            || !pairs.iter().any(|(k, v)| k == "q" && !v.trim().is_empty())
+            || pairs
+                .iter()
+                .any(|(k, v)| k == "sort" && v != "latest" && v != "top")
+        {
+            return error("BadQueryString", 400);
+        }
+        // Translate the public skeleton contract to the shared search filters.
+        // The viewer parameter never supplies identity; only the bearer token does.
+        pairs.retain(|(k, _)| k != "viewer");
+        for (key, value) in &mut pairs {
+            match key.as_str() {
+                "author" => *key = "authors".into(),
+                "lang" => *key = "languages".into(),
+                "domain" => *key = "domains".into(),
+                "url" => *key = "urls".into(),
+                "tag" => *key = "hashtags".into(),
+                "mentions" => *key = "skeletonMentions".into(),
+                "sort" if value == "latest" => *value = "recent".into(),
+                _ => {}
+            }
+        }
+    }
+    let method = if skeleton { "searchPostsV2" } else { method };
     let mut params: BTreeMap<_, _> = pairs.iter().cloned().collect();
     let search_v2 = method == "searchPostsV2";
     if search_v2 {
@@ -666,13 +694,21 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
                 .push(json!(value));
         }
     }
+    if skeleton && let Some(tags) = filter_map.remove("hashtags") {
+        filter_map.insert("skeletonTags".into(), tags);
+    }
     let filter_json =
         serde_json::to_string(&filter_map).map_err(|e| worker::Error::RustError(e.to_string()))?;
     let (selection, ordering) = sql
         .split_once(" ORDER BY CASE WHEN")
         .ok_or_else(|| worker::Error::RustError("Missing search ordering".into()))?;
+    let skeleton_tags = if skeleton {
+        " AND NOT EXISTS (SELECT 1 FROM json_each(?11,'$.skeletonTags') tag WHERE NOT EXISTS (SELECT 1 FROM json_tree(r.value_json,'$.facets') facet WHERE facet.key='tag' AND lower(facet.value)=lower(tag.value)) AND NOT EXISTS (SELECT 1 FROM json_each(r.value_json,'$.tags') t WHERE lower(t.value)=lower(tag.value))) AND (json_extract(?11,'$.skeletonMentions[0]') IS NULL OR EXISTS (SELECT 1 FROM json_tree(r.value_json,'$.facets') facet WHERE facet.key='did' AND facet.value IN (SELECT value FROM json_each(?11,'$.skeletonMentions') UNION SELECT atproto_did FROM forum_accounts WHERE handle=json_extract(?11,'$.skeletonMentions[0]') OR handle || '.social.baudeberries.com'=json_extract(?11,'$.skeletonMentions[0]'))))"
+    } else {
+        ""
+    };
     let sql = format!(
-        "{selection} {} ORDER BY CASE WHEN{ordering}",
+        "{selection} {} {skeleton_tags} ORDER BY CASE WHEN{ordering}",
         include_str!("atproto_search_filters.sql")
     );
     let rows = db
@@ -726,14 +762,18 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         None
     };
     let posts = rows.iter().map(view).collect::<Result<Vec<_>>>()?;
-    let output = match method {
-        "getPosts" => json!({"posts":posts}),
-        "searchPosts" | "searchPostsV2" => json!({"posts":posts,"cursor":next}),
-        "getQuotes" => {
-            json!({"uri":params.get("uri"),"cid":params.get("cid"),"posts":posts,"cursor":next})
-        }
-        _ => {
-            json!({"feed":posts.into_iter().map(|post| json!({"post":post})).collect::<Vec<_>>(),"cursor":next})
+    let output = if skeleton {
+        json!({"posts":posts.iter().map(|post| json!({"uri":post["uri"]})).collect::<Vec<_>>(),"cursor":next})
+    } else {
+        match method {
+            "getPosts" => json!({"posts":posts}),
+            "searchPosts" | "searchPostsV2" => json!({"posts":posts,"cursor":next}),
+            "getQuotes" => {
+                json!({"uri":params.get("uri"),"cid":params.get("cid"),"posts":posts,"cursor":next})
+            }
+            _ => {
+                json!({"feed":posts.into_iter().map(|post| json!({"post":post})).collect::<Vec<_>>(),"cursor":next})
+            }
         }
     };
     labeled_response(env, output, accepted.as_deref(), origin.as_deref()).await
