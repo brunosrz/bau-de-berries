@@ -124,7 +124,7 @@ fn validate(event: &Value) -> Option<&str> {
             if event.get(field).is_none()
                 || strings(event.get(field), 25)?
                     .iter()
-                    .any(|s| !super::atproto_labels::valid_value(s))
+                    .any(|s| !super::moderation_labels::valid_value(s))
             {
                 return None;
             }
@@ -350,7 +350,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         }
         let mut seen = std::collections::HashSet::new();
         for entry in subjects {
-            let Some((key, _)) = super::atproto_subject_status::subject_key(&entry["subject"])
+            let Some((key, _)) = super::moderation_subjects::subject_key(&entry["subject"])
             else {
                 return reply(o, json!({"error":"InvalidRequest"}), 400);
             };
@@ -428,7 +428,7 @@ pub(super) async fn emit(
         return Ok(Err(("Forbidden", 403)));
     }
     let subject = &input["subject"];
-    let Some((key, kind)) = super::atproto_subject_status::subject_key(subject) else {
+    let Some((key, kind)) = super::moderation_subjects::subject_key(subject) else {
         return Ok(Err(("InvalidSubject", 400)));
     };
     if kind == "blob" || !exists(db, subject, &key, kind).await? {
@@ -506,7 +506,7 @@ pub(super) async fn emit(
             if subjects.as_array().is_none_or(|a| {
                 a.len() > 100
                     || a.iter()
-                        .any(|s| super::atproto_subject_status::subject_key(s).is_none())
+                        .any(|s| super::moderation_subjects::subject_key(s).is_none())
             }) {
                 return Ok(Err(("InvalidRequest", 400)));
             }
@@ -567,7 +567,7 @@ async fn apply(
     let reference = format!("ozone:{id}");
     if matches!(typ, "modEventTakedown" | "modEventReverseTakedown") {
         let applied = i32::from(typ == "modEventTakedown");
-        if let Err(e) = super::atproto_subject_status::apply_status(
+        if let Err(e) = super::moderation_subjects::apply_status(
             db,
             actor_id,
             actor_did,
@@ -672,7 +672,7 @@ async fn apply(
             for (field, neg) in [("negateLabelVals", true), ("createLabelVals", false)] {
                 for val in strings(event.get(field), 25).unwrap_or_default() {
                     let label =
-                        super::atproto_labels::signed_label(env, key, &val, neg, &timestamp)?
+                        super::moderation_labels::signed_label(env, key, &val, neg, &timestamp)?
                             .to_string();
                     statements.push(db.prepare("INSERT INTO atproto_label_events(uri,val,label_json,created_at) SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM ozone_moderation_events WHERE id=?5 AND state='pending')")
                       .bind_refs([&D1Type::Text(key),&D1Type::Text(&val),&D1Type::Text(&label),&D1Type::Text(&timestamp),&D1Type::Integer(id)])?);
@@ -780,7 +780,7 @@ pub(super) async fn maintain(env: &Env) -> Result<()> {
                 let Ok(subject) = serde_json::from_str::<Value>(&j.subject_json) else {
                     continue;
                 };
-                if super::atproto_subject_status::apply_status(
+                if super::moderation_subjects::apply_status(
                     &db,
                     &j.actor_account_id,
                     &j.created_by,
@@ -815,7 +815,7 @@ pub(super) async fn maintain(env: &Env) -> Result<()> {
                     .await?
                     .ok_or_else(|| worker::Error::RustError("Missing timestamp".into()))?;
                 let label =
-                    super::atproto_labels::signed_label(env, &j.subject_key, val, true, &ts)?
+                    super::moderation_labels::signed_label(env, &j.subject_key, val, true, &ts)?
                         .to_string();
                 db.prepare("INSERT INTO atproto_label_events(uri,val,label_json,created_at) SELECT ?1,?2,?3,?4 WHERE (SELECT max(seq) FROM atproto_label_events WHERE uri=?1 AND val=?2)=?5")
                   .bind_refs([&D1Type::Text(&j.subject_key),&D1Type::Text(val),&D1Type::Text(&label),&D1Type::Text(&ts),&D1Type::Integer(seq as i32)])?.run().await?;

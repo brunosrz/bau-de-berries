@@ -208,7 +208,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
                     .take(limit as usize)
                     .filter_map(|r| r["uri"].as_str().map(str::to_owned))
                     .collect();
-                let posts: Vec<_> = super::atproto_appview::posts_by_uris(env, &uris, &viewer)
+                let posts: Vec<_> = super::social_views::posts_by_uris(env, &uris, &viewer)
                     .await?
                     .into_iter()
                     .map(|post| json!({"post":post}))

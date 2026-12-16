@@ -32,72 +32,72 @@ const LOCAL_OPERATIONS_PATH: &str = "/__local/operations";
 const MAX_GRAPHQL_BODY_BYTES: usize = 64 * 1024;
 const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
-#[path = "atproto_account_deletion.rs"]
-mod atproto_account_deletion;
-#[path = "atproto_account_lifecycle.rs"]
-mod atproto_account_lifecycle;
-#[path = "atproto_admin_accounts.rs"]
-mod atproto_admin_accounts;
-#[path = "atproto_admin_delete.rs"]
-mod atproto_admin_delete;
-#[path = "atproto_admin_email.rs"]
-mod atproto_admin_email;
-#[path = "atproto_admin_handle.rs"]
-mod atproto_admin_handle;
-#[path = "atproto_appview.rs"]
-mod atproto_appview;
+#[path = "account_deletion.rs"]
+mod account_deletion;
+#[path = "account_lifecycle.rs"]
+mod account_lifecycle;
+#[path = "admin_accounts.rs"]
+mod admin_accounts;
+#[path = "admin_account_deletion.rs"]
+mod admin_account_deletion;
+#[path = "admin_email.rs"]
+mod admin_email;
+#[path = "admin_handle.rs"]
+mod admin_handle;
+#[path = "social_views.rs"]
+mod social_views;
 #[path = "atproto_blobs.rs"]
 mod atproto_blobs;
-#[path = "atproto_chat.rs"]
-mod atproto_chat;
-#[path = "atproto_contacts.rs"]
-mod atproto_contacts;
-#[path = "atproto_email.rs"]
-mod atproto_email;
+#[path = "social_chat.rs"]
+mod social_chat;
+#[path = "contact_discovery.rs"]
+mod contact_discovery;
+#[path = "account_email_challenges.rs"]
+mod account_email_challenges;
 #[path = "atproto_federation.rs"]
 pub(crate) mod atproto_federation;
-#[path = "atproto_feeds.rs"]
-mod atproto_feeds;
-#[path = "atproto_graph_lists.rs"]
-mod atproto_graph_lists;
-#[path = "atproto_handles.rs"]
-mod atproto_handles;
-#[path = "atproto_interactions.rs"]
-mod atproto_interactions;
-#[path = "atproto_invites.rs"]
-mod atproto_invites;
-#[path = "atproto_labelers.rs"]
-mod atproto_labelers;
-#[path = "atproto_labels.rs"]
-mod atproto_labels;
+#[path = "social_feeds.rs"]
+mod social_feeds;
+#[path = "social_lists.rs"]
+mod social_lists;
+#[path = "social_handles.rs"]
+mod social_handles;
+#[path = "feed_interactions.rs"]
+mod feed_interactions;
+#[path = "account_invites.rs"]
+mod account_invites;
+#[path = "moderation_labelers.rs"]
+mod moderation_labelers;
+#[path = "moderation_labels.rs"]
+mod moderation_labels;
 #[path = "atproto_lexicons.rs"]
 mod atproto_lexicons;
 #[path = "atproto_migration.rs"]
 mod atproto_migration;
 #[path = "atproto_missing_blobs.rs"]
 mod atproto_missing_blobs;
-#[path = "atproto_moderation.rs"]
-mod atproto_moderation;
-#[path = "atproto_notifications.rs"]
-mod atproto_notifications;
+#[path = "moderation_reports.rs"]
+mod moderation_reports;
+#[path = "social_notifications.rs"]
+mod social_notifications;
 #[path = "atproto_oauth_worker.rs"]
 mod atproto_oauth_worker;
-#[path = "atproto_password_reset.rs"]
-mod atproto_password_reset;
-#[path = "atproto_plc_worker.rs"]
-mod atproto_plc_worker;
-#[path = "atproto_private.rs"]
-mod atproto_private;
-#[path = "atproto_push.rs"]
-mod atproto_push;
+#[path = "password_reset.rs"]
+mod password_reset;
+#[path = "plc_provisioning.rs"]
+mod plc_provisioning;
+#[path = "social_drafts.rs"]
+mod social_drafts;
+#[path = "push_notifications.rs"]
+mod push_notifications;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
-#[path = "atproto_reserved_handles.rs"]
-mod atproto_reserved_handles;
-#[path = "atproto_revoke_account.rs"]
-mod atproto_revoke_account;
-#[path = "atproto_signup.rs"]
-mod atproto_signup;
+#[path = "reserved_handles.rs"]
+mod reserved_handles;
+#[path = "admin_credentials.rs"]
+mod admin_credentials;
+#[path = "pds_signup.rs"]
+mod pds_signup;
 #[path = "atproto_space_archive.rs"]
 mod atproto_space_archive;
 #[path = "atproto_space_records.rs"]
@@ -106,16 +106,16 @@ mod atproto_space_records;
 mod atproto_space_sync;
 #[path = "atproto_spaces.rs"]
 mod atproto_spaces;
-#[path = "atproto_subject_status.rs"]
-mod atproto_subject_status;
-#[path = "atproto_suggestions.rs"]
-mod atproto_suggestions;
-#[path = "atproto_trends.rs"]
-mod atproto_trends;
-#[path = "atproto_topic_search.rs"]
-mod atproto_topic_search;
-#[path = "atproto_video_worker.rs"]
-mod atproto_video_worker;
+#[path = "moderation_subjects.rs"]
+mod moderation_subjects;
+#[path = "social_suggestions.rs"]
+mod social_suggestions;
+#[path = "social_trends.rs"]
+mod social_trends;
+#[path = "social_topic_search.rs"]
+mod social_topic_search;
+#[path = "social_video.rs"]
+mod social_video;
 #[path = "ozone_account_views.rs"]
 mod ozone_account_views;
 #[path = "ozone_appeal.rs"]
@@ -963,10 +963,10 @@ pub async fn scheduled(
     if let Err(error) = ozone_events::maintain(&env).await {
         worker::console_error!("Moderation maintenance failed: {}", error);
     }
-    if let Err(error) = atproto_handles::process_updates(&env).await {
+    if let Err(error) = social_handles::process_updates(&env).await {
         worker::console_error!("PLC handle update failed: {}", error);
     }
-    if let Err(error) = atproto_plc_worker::process(&env).await {
+    if let Err(error) = plc_provisioning::process(&env).await {
         worker::console_error!("PLC provisioning failed: {}", error);
     }
     if let Err(error) = crate::atproto_relay::ensure_running(&env).await {
@@ -989,10 +989,10 @@ pub async fn scheduled(
             worker::console_error!("Feed feedback cleanup failed: {}", error);
         }
     }
-    if let Err(error) = atproto_push::deliver(&env).await {
+    if let Err(error) = push_notifications::deliver(&env).await {
         worker::console_error!("Push delivery failed: {}", error);
     }
-    if let Err(error) = atproto_video_worker::maintain(&env).await {
+    if let Err(error) = social_video::maintain(&env).await {
         worker::console_error!("Video maintenance failed: {}", error);
     }
 }
@@ -1006,10 +1006,10 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             .host_str()
             .is_some_and(|host| host.ends_with(".social.baudeberries.com"))
     {
-        return atproto_handles::resolve_host(request, &env).await;
+        return social_handles::resolve_host(request, &env).await;
     }
     if request_path == "/xrpc/com.atproto.identity.updateHandle" {
-        return atproto_handles::update(request, &env).await;
+        return social_handles::update(request, &env).await;
     }
     let path = if env
         .var("APP_ENV")
@@ -1108,7 +1108,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         | "getSuggestedUsersForSeeMoreSkeleton"),
     ) = path.strip_prefix("/xrpc/app.bsky.unspecced.")
     {
-        return atproto_suggestions::unspecced_users(request, &env, method.ends_with("Skeleton"))
+        return social_suggestions::unspecced_users(request, &env, method.ends_with("Skeleton"))
             .await;
     }
     if let Some(
@@ -1118,33 +1118,33 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         | "getOnboardingSuggestedStarterPacksSkeleton"),
     ) = path.strip_prefix("/xrpc/app.bsky.unspecced.")
     {
-        return atproto_graph_lists::suggested_packs(request, &env, method.ends_with("Skeleton"))
+        return social_lists::suggested_packs(request, &env, method.ends_with("Skeleton"))
             .await;
     }
     if let Some(method @ ("getSuggestedFeeds" | "getSuggestedFeedsSkeleton")) =
         path.strip_prefix("/xrpc/app.bsky.unspecced.")
     {
-        return atproto_feeds::handle(request, &env, method).await;
+        return social_feeds::handle(request, &env, method).await;
     }
     if path == "/xrpc/app.bsky.unspecced.getSuggestionsSkeleton" {
-        return atproto_suggestions::suggestions_skeleton(request, &env).await;
+        return social_suggestions::suggestions_skeleton(request, &env).await;
     }
     if path == "/xrpc/app.bsky.unspecced.getPostThreadV2" {
-        return atproto_appview::thread_v2(request, &env, false).await;
+        return social_views::thread_v2(request, &env, false).await;
     }
     if path == "/xrpc/app.bsky.unspecced.getPostThreadOtherV2" {
-        return atproto_appview::thread_v2(request, &env, true).await;
+        return social_views::thread_v2(request, &env, true).await;
     }
     if path == "/xrpc/app.bsky.feed.searchTopics" {
-        return atproto_topic_search::handle(request, &env).await;
+        return social_topic_search::handle(request, &env).await;
     }
     if path == "/xrpc/app.bsky.unspecced.getPopularFeedGenerators" {
-        return atproto_feeds::handle(request, &env, "getPopularFeedGenerators").await;
+        return social_feeds::handle(request, &env, "getPopularFeedGenerators").await;
     }
     if let Some(method @ ("getTrends" | "getTrendsSkeleton" | "getTrendingTopics")) =
         path.strip_prefix("/xrpc/app.bsky.unspecced.")
     {
-        return atproto_trends::handle(request, &env, method).await;
+        return social_trends::handle(request, &env, method).await;
     }
     if let Some(
         method @ ("startPhoneVerification"
@@ -1156,25 +1156,25 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         | "removeData"),
     ) = path.strip_prefix("/xrpc/app.bsky.contact.")
     {
-        return atproto_contacts::handle(request, &env, method).await;
+        return contact_discovery::handle(request, &env, method).await;
     }
     if path == "/xrpc/chat.bsky.actor.getStatus" {
-        return atproto_chat::actor_status(request, &env).await;
+        return social_chat::actor_status(request, &env).await;
     }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.group.") {
-        return atproto_chat::handle_group(request, &env, method).await;
+        return social_chat::handle_group(request, &env, method).await;
     }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.convo.") {
-        return atproto_chat::handle(request, &env, method).await;
+        return social_chat::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.lexicon.resolveLexicon" {
         return atproto_lexicons::resolve(request, &env).await;
     }
     if path == "/xrpc/app.bsky.labeler.getServices" {
-        return atproto_labelers::services(request, &env).await;
+        return moderation_labelers::services(request, &env).await;
     }
     if path == "/xrpc/app.bsky.feed.sendInteractions" {
-        return atproto_interactions::handle(request, &env).await;
+        return feed_interactions::handle(request, &env).await;
     }
     if let Some(
         method @ ("describeFeedGenerator"
@@ -1186,7 +1186,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         | "getFeed"),
     ) = path.strip_prefix("/xrpc/app.bsky.feed.")
     {
-        return atproto_feeds::handle(request, &env, method).await;
+        return social_feeds::handle(request, &env, method).await;
     }
     if let Some(
         method @ ("getPosts" | "getPostThread" | "getAuthorFeed" | "getTimeline" | "searchPosts"
@@ -1194,15 +1194,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         | "getPostVersions" | "searchPostsV2"),
     ) = path.strip_prefix("/xrpc/app.bsky.feed.")
     {
-        return atproto_appview::handle(request, &env, method).await;
+        return social_views::handle(request, &env, method).await;
     }
     if path == "/xrpc/app.bsky.graph.muteThread" || path == "/xrpc/app.bsky.graph.unmuteThread" {
-        return atproto_private::mute_thread(request, &env, path.ends_with(".muteThread")).await;
+        return social_drafts::mute_thread(request, &env, path.ends_with(".muteThread")).await;
     }
     if path == "/xrpc/app.bsky.graph.muteActorList"
         || path == "/xrpc/app.bsky.graph.unmuteActorList"
     {
-        return atproto_graph_lists::mute(request, &env, path.ends_with(".muteActorList")).await;
+        return social_lists::mute(request, &env, path.ends_with(".muteActorList")).await;
     }
     if let Some(
         method @ ("getList"
@@ -1218,12 +1218,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         | "getActorStarterPacks"),
     ) = path.strip_prefix("/xrpc/app.bsky.graph.")
     {
-        return atproto_graph_lists::handle(request, &env, method).await;
+        return social_lists::handle(request, &env, method).await;
     }
     if let Some(method) = path.strip_prefix("/xrpc/app.bsky.bookmark.")
         && matches!(method, "createBookmark" | "deleteBookmark" | "getBookmarks")
     {
-        return atproto_private::handle(request, &env, method).await;
+        return social_drafts::handle(request, &env, method).await;
     }
     if let Some(method) = path.strip_prefix("/xrpc/app.bsky.draft.")
         && matches!(
@@ -1231,22 +1231,22 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             "createDraft" | "deleteDraft" | "getDrafts" | "updateDraft"
         )
     {
-        return atproto_private::handle(request, &env, method).await;
+        return social_drafts::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.label.subscribeLabels" {
         return crate::atproto_firehose::subscribe_labels(request, &env).await;
     }
     if path == "/xrpc/com.atproto.label.queryLabels" {
-        return atproto_labels::query(request, &env).await;
+        return moderation_labels::query(request, &env).await;
     }
     if path == "/site/admin/federation/sync" {
         return atproto_federation::sync(request, &env).await;
     }
     if path == "/site/admin/moderation/labels" {
-        return atproto_labels::issue(request, &env).await;
+        return moderation_labels::issue(request, &env).await;
     }
     if path == "/xrpc/com.atproto.moderation.createReport" {
-        return atproto_moderation::create(request, &env).await;
+        return moderation_reports::create(request, &env).await;
     }
     if path == "/xrpc/com.atproto.repo.uploadBlob" {
         return atproto_blobs::upload(request, &env).await;
@@ -1254,7 +1254,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if let Some(method @ ("getUploadLimits" | "uploadVideo" | "getJobStatus")) =
         path.strip_prefix("/xrpc/app.bsky.video.")
     {
-        return atproto_video_worker::handle(request, &env, method).await;
+        return social_video::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.sync.getBlob" || path == "/xrpc/com.atproto.sync.listBlobs" {
         return atproto_blobs::get(request, &env, path.ends_with("listBlobs")).await;
@@ -1316,7 +1316,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return handle_atproto_revoke_app_password(request, &env).await;
     }
     if path == "/xrpc/com.atproto.server.createAccount" {
-        return atproto_signup::create(request, &env).await;
+        return pds_signup::create(request, &env).await;
     }
     if path == "/xrpc/com.atproto.server.createSession" {
         return handle_atproto_create_session(request, &env).await;
@@ -1352,7 +1352,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return handle_atproto_search_actors_typeahead(request, &env).await;
     }
     if path == "/xrpc/app.bsky.graph.getSuggestedFollowsByActor" {
-        return atproto_suggestions::follows(request, &env).await;
+        return social_suggestions::follows(request, &env).await;
     }
     if path == "/xrpc/app.bsky.actor.getSuggestions" {
         return handle_atproto_actor_suggestions(request, &env).await;
@@ -1384,11 +1384,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         "submitPlcOperation",
     ] {
         if path == format!("/xrpc/com.atproto.identity.{method}") {
-            return atproto_plc_worker::identity_operation(request, &env, method).await;
+            return plc_provisioning::identity_operation(request, &env, method).await;
         }
     }
     if path == "/internal/atproto/plc/provision" {
-        return atproto_plc_worker::enqueue(request, &env).await;
+        return plc_provisioning::enqueue(request, &env).await;
     }
     if path == "/xrpc/com.atproto.server.reserveSigningKey" {
         return atproto_migration::reserve(request, &env, false).await;
@@ -1397,7 +1397,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return atproto_migration::reserve(request, &env, true).await;
     }
     if path == "/xrpc/com.atproto.identity.getRecommendedDidCredentials" {
-        return atproto_handles::recommended_credentials(request, &env).await;
+        return social_handles::recommended_credentials(request, &env).await;
     }
     if path == "/xrpc/com.atproto.identity.refreshIdentity" {
         return handle_atproto_refresh_identity(request, &env).await;
@@ -1406,7 +1406,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return handle_atproto_resolve_identity(request, &env, "handle").await;
     }
     if path == "/xrpc/com.atproto.temp.checkHandleAvailability" {
-        return atproto_handles::availability(request, &env).await;
+        return social_handles::availability(request, &env).await;
     }
     if path == "/xrpc/com.atproto.identity.resolveDid" {
         return handle_atproto_resolve_identity(request, &env, "did").await;
@@ -1415,12 +1415,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return handle_atproto_resolve_identity(request, &env, "identity").await;
     }
     if path == "/xrpc/app.bsky.unspecced.searchPostsSkeleton" {
-        return atproto_appview::handle(request, &env, "searchPostsSkeleton").await;
+        return social_views::handle(request, &env, "searchPostsSkeleton").await;
     }
     if let Some(method @ ("createInviteCode" | "createInviteCodes")) =
         path.strip_prefix("/xrpc/com.atproto.server.")
     {
-        return atproto_invites::handle(request, &env, method).await;
+        return account_invites::handle(request, &env, method).await;
     }
     if let Some(
         method @ ("getInviteCodes"
@@ -1429,12 +1429,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         | "enableAccountInvites"),
     ) = path.strip_prefix("/xrpc/com.atproto.admin.")
     {
-        return atproto_invites::handle(request, &env, method).await;
+        return account_invites::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.server.deactivateAccount"
         || path == "/xrpc/com.atproto.server.activateAccount"
     {
-        return atproto_account_lifecycle::handle(
+        return account_lifecycle::handle(
             request,
             &env,
             path == "/xrpc/com.atproto.server.activateAccount",
@@ -1444,13 +1444,13 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.server.requestAccountDelete"
         || path == "/xrpc/com.atproto.server.deleteAccount"
     {
-        return atproto_account_deletion::handle(request, &env, path.ends_with("deleteAccount"))
+        return account_deletion::handle(request, &env, path.ends_with("deleteAccount"))
             .await;
     }
     if path == "/xrpc/com.atproto.admin.getSubjectStatus"
         || path == "/xrpc/com.atproto.admin.updateSubjectStatus"
     {
-        return atproto_subject_status::handle(
+        return moderation_subjects::handle(
             request,
             &env,
             path.ends_with("updateSubjectStatus"),
@@ -1612,18 +1612,18 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return atproto_spaces::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.temp.revokeAccountCredentials" {
-        return atproto_revoke_account::handle(request, &env).await;
+        return admin_credentials::handle(request, &env).await;
     }
     if path == "/xrpc/com.atproto.temp.requestPhoneVerification" {
-        return atproto_contacts::request_phone_verification(request, &env).await;
+        return contact_discovery::request_phone_verification(request, &env).await;
     }
     if path == "/xrpc/com.atproto.temp.fetchLabels" {
-        return atproto_labels::fetch_labels(request, &env).await;
+        return moderation_labels::fetch_labels(request, &env).await;
     }
     if let Some(method @ ("addReservedHandle" | "checkSignupQueue")) =
         path.strip_prefix("/xrpc/com.atproto.temp.")
     {
-        return atproto_reserved_handles::handle(request, &env, method).await;
+        return reserved_handles::handle(request, &env, method).await;
     }
     if path == "/xrpc/tools.ozone.hosting.getAccountHistory" {
         return ozone_hosting::handle(request, &env).await;
@@ -1650,27 +1650,27 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return ozone_reports::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.admin.updateAccountHandle" {
-        return atproto_admin_handle::handle(request, &env).await;
+        return admin_handle::handle(request, &env).await;
     }
     if path == "/xrpc/com.atproto.admin.sendEmail" {
-        return atproto_admin_email::handle(request, &env).await;
+        return admin_email::handle(request, &env).await;
     }
     if path == "/xrpc/com.atproto.admin.updateAccountEmail" {
-        return atproto_admin_accounts::update_email(request, &env).await;
+        return admin_accounts::update_email(request, &env).await;
     }
     if path == "/auth/email/confirm-admin-change" {
-        return atproto_admin_accounts::confirm_email(request, &env).await;
+        return admin_accounts::confirm_email(request, &env).await;
     }
     if path == "/xrpc/com.atproto.admin.updateAccountPassword" {
-        return atproto_admin_accounts::update_password(request, &env).await;
+        return admin_accounts::update_password(request, &env).await;
     }
     if path == "/xrpc/com.atproto.admin.deleteAccount" {
-        return atproto_admin_delete::handle(request, &env).await;
+        return admin_account_deletion::handle(request, &env).await;
     }
     if let Some(method @ ("getAccountInfo" | "getAccountInfos" | "searchAccounts")) =
         path.strip_prefix("/xrpc/com.atproto.admin.")
     {
-        return atproto_admin_accounts::handle(request, &env, method).await;
+        return admin_accounts::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.server.checkAccountStatus" {
         return atproto_records_worker::account_status(request, &env).await;
@@ -1682,29 +1682,29 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         | "updateEmail"),
     ) = path.strip_prefix("/xrpc/com.atproto.server.")
     {
-        return atproto_email::handle(request, &env, method).await;
+        return account_email_challenges::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.server.requestPasswordReset"
         || path == "/xrpc/com.atproto.server.resetPassword"
     {
-        return atproto_password_reset::handle(request, &env, path.ends_with("resetPassword"))
+        return password_reset::handle(request, &env, path.ends_with("resetPassword"))
             .await;
     }
     if path == "/xrpc/app.bsky.notification.registerPush"
         || path == "/xrpc/app.bsky.notification.unregisterPush"
     {
-        return atproto_push::register(request, &env, path.ends_with("unregisterPush")).await;
+        return push_notifications::register(request, &env, path.ends_with("unregisterPush")).await;
     }
     if path == "/xrpc/app.bsky.notification.getGroupedNotifications" {
-        return atproto_notifications::grouped(request, &env).await;
+        return social_notifications::grouped(request, &env).await;
     }
     if path == "/xrpc/app.bsky.notification.listNotifications" {
-        return atproto_notifications::list(request, &env).await;
+        return social_notifications::list(request, &env).await;
     }
     if path == "/xrpc/app.bsky.notification.putActivitySubscription"
         || path == "/xrpc/app.bsky.notification.listActivitySubscriptions"
     {
-        return atproto_notifications::activity(
+        return social_notifications::activity(
             request,
             &env,
             path.ends_with("putActivitySubscription"),
@@ -1784,7 +1784,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/site/admin/moderation/reports"
         || path.starts_with("/site/admin/moderation/reports/")
     {
-        return atproto_moderation::review(request, &env, &path).await;
+        return moderation_reports::review(request, &env, &path).await;
     }
     if path == "/site/admin/accounts" || path.starts_with("/site/admin/accounts/") {
         return handle_site_admin_accounts(request, &env, &path).await;
@@ -3902,7 +3902,7 @@ async fn resolve_atproto_identity(
 }
 
 fn atproto_pds_did_document(env: &Env) -> Result<serde_json::Value> {
-    let key = atproto_labels::key(env)?;
+    let key = moderation_labels::key(env)?;
     Ok(serde_json::json!({
         "@context": ["https://www.w3.org/ns/did/v1"],
         "id": "did:web:api.baudeberries.com",
@@ -6908,7 +6908,7 @@ async fn handle_update_account_profile(mut request: Request, env: &Env) -> Resul
         None => None,
     };
     if handle.as_ref().is_some_and(|h| {
-        atproto_handles::managed_label(&format!("{h}.social.baudeberries.com")).is_none()
+        social_handles::managed_label(&format!("{h}.social.baudeberries.com")).is_none()
     }) {
         return api_error(
             origin.as_deref(),

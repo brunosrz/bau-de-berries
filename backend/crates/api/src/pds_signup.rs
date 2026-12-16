@@ -54,7 +54,7 @@ pub(super) async fn create(
     let Ok(input) = serde_json::from_slice::<Signup>(&bytes) else {
         return reply(json!({"error":"InvalidRequest"}), 400);
     };
-    let Some(label) = super::atproto_handles::managed_label(&input.handle) else {
+    let Some(label) = super::social_handles::managed_label(&input.handle) else {
         return reply(json!({"error":"InvalidHandle"}), 400);
     };
     let reserved = env
@@ -109,7 +109,7 @@ pub(super) async fn create(
         return reply(json!({"error":"InvalidInviteCode"}), 400);
     }
     if let Some(code) = &input.invite_code
-        && !super::atproto_invites::available(env, code, None).await?
+        && !super::account_invites::available(env, code, None).await?
     {
         // A retry after a successful redemption is checked against the account below.
         let existing = env
@@ -119,7 +119,7 @@ pub(super) async fn create(
             .first::<String>(Some("atproto_did"))
             .await?;
         if existing.as_deref().is_none()
-            || !super::atproto_invites::available(env, code, existing.as_deref()).await?
+            || !super::account_invites::available(env, code, existing.as_deref()).await?
         {
             return reply(json!({"error":"InvalidInviteCode"}), 400);
         }
@@ -153,7 +153,7 @@ pub(super) async fn create(
             return reply(json!({"error":"EmailVerificationRequired"}), 400);
         }
         if let Some(code) = &input.invite_code
-            && !super::atproto_invites::redeem(env, code, &account.atproto_did).await?
+            && !super::account_invites::redeem(env, code, &account.atproto_did).await?
         {
             return reply(json!({"error":"InvalidInviteCode"}), 400);
         }
@@ -250,7 +250,7 @@ pub(super) async fn create(
             .first::<String>(Some("atproto_did"))
             .await?;
         if let Some(did) = did
-            && !super::atproto_invites::redeem(env, code, &did).await?
+            && !super::account_invites::redeem(env, code, &did).await?
         {
             return reply(json!({"error":"InvalidInviteCode"}), 400);
         }

@@ -44,7 +44,7 @@ pub(super) async fn handle(mut req: Request, env: &Env) -> Result<Response> {
         return err("InvalidRequest", 400);
     };
     let subject = &input["subject"];
-    if !super::atproto_moderation::valid_subject(subject) {
+    if !super::moderation_reports::valid_subject(subject) {
         return err("InvalidAppealSubject", 400);
     }
     let key = subject["uri"]

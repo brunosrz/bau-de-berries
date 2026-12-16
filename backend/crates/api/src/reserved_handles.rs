@@ -66,7 +66,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     };
     let Some(label) = input["handle"]
         .as_str()
-        .and_then(super::atproto_handles::managed_label)
+        .and_then(super::social_handles::managed_label)
     else {
         return reply(json!({"error":"InvalidHandle"}), 400);
     };

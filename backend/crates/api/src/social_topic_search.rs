@@ -49,7 +49,7 @@ pub(super) async fn handle(request: Request, env: &Env) -> Result<Response> {
     }
     let rows = env
         .d1("DB")?
-        .prepare(include_str!("atproto_topic_search.sql"))
+        .prepare(include_str!("social_topic_search.sql"))
         .bind_refs([
             &D1Type::Text(&viewer),
             &D1Type::Text(query),

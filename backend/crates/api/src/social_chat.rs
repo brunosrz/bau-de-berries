@@ -1,5 +1,5 @@
 //! Private conversation API. Every read and mutation is scoped to the authenticated member.
-#[path = "atproto_chat_groups.rs"]
+#[path = "social_chat_groups.rs"]
 mod groups;
 pub(super) use groups::handle_group;
 use serde::Deserialize;
