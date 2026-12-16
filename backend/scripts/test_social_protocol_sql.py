@@ -49,6 +49,23 @@ class ProtocolSqlTests(unittest.TestCase):
         self.assertEqual(page(1, "bob"), [])
         self.assertEqual(page(2, "bob"), [])
 
+    def test_chat_erasure_keeps_other_accounts_and_emits_once(self):
+        for name in ("alice", "bob"):
+            self.account(name)
+        self.db.execute("INSERT INTO atproto_chat_convos(id,pair_key,created_by) VALUES ('c','a:b','alice')")
+        self.db.executemany("INSERT INTO atproto_chat_members(convo_id,account_id,status) VALUES ('c',?,'accepted')",
+                            [("alice",), ("bob",)])
+        self.db.executemany("INSERT INTO atproto_chat_messages(id,convo_id,sender_id,input_json) VALUES (?,'c',?,?)",
+                            [("a", "alice", '{"text":"secret"}'), ("b", "bob", '{"text":"keep"}')])
+        self.db.execute("INSERT INTO atproto_chat_reactions(message_id,account_id,value) VALUES ('a','bob','ok')")
+        erase = "UPDATE atproto_chat_messages SET input_json='{}',deleted_at=CURRENT_TIMESTAMP WHERE sender_id='alice' AND deleted_at IS NULL"
+        self.db.execute(erase)
+        self.db.execute(erase)
+        self.assertEqual(self.db.execute("SELECT input_json FROM atproto_chat_messages WHERE id='a'").fetchone()[0], "{}")
+        self.assertEqual(json.loads(self.db.execute("SELECT input_json FROM atproto_chat_messages WHERE id='b'").fetchone()[0]), {"text": "keep"})
+        self.assertEqual(self.db.execute("SELECT count(*) FROM atproto_chat_reactions WHERE message_id='a'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM atproto_chat_events WHERE kind='logDeleteMessage' AND account_id='bob'").fetchone()[0], 1)
+
     def test_chat_access_audit_is_idempotent_and_survives_operator_deletion(self):
         for name in ("alice", "moderator"):
             self.account(name)

@@ -131,7 +131,7 @@ app.bsky.video.getUploadStatus,query,packages/bsky/lexicons/app/bsky/video/getUp
 app.bsky.video.startUpload,procedure,packages/bsky/lexicons/app/bsky/video/startUpload.json,dispatch,1277,dispatch
 app.bsky.video.uploadPart,procedure,packages/bsky/lexicons/app/bsky/video/uploadPart.json,dispatch,1277,dispatch
 app.bsky.video.uploadVideo,procedure,packages/bsky/lexicons/app/bsky/video/uploadVideo.json,dispatch,1272,dispatch
-chat.bsky.actor.deleteAccount,procedure,packages/bsky/lexicons/chat/bsky/actor/deleteAccount.json,no-static-evidence,,no-static-evidence
+chat.bsky.actor.deleteAccount,procedure,packages/bsky/lexicons/chat/bsky/actor/deleteAccount.json,literal,1175,no-static-evidence
 chat.bsky.actor.exportAccountData,query,packages/bsky/lexicons/chat/bsky/actor/exportAccountData.json,literal,1172,no-static-evidence
 chat.bsky.actor.getStatus,query,packages/bsky/lexicons/chat/bsky/actor/getStatus.json,literal,1169,literal
 chat.bsky.convo.acceptConvo,procedure,packages/bsky/lexicons/chat/bsky/convo/acceptConvo.json,generic-handler-reference,1178,generic-handler-reference

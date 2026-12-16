@@ -3,7 +3,7 @@
 mod groups;
 #[path = "social_chat_export.rs"]
 mod export;
-pub(super) use export::export_account_data;
+pub(super) use export::{delete_account, export_account_data};
 pub(super) use groups::handle_group;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -127,12 +127,17 @@ struct Message {
     input_json: String,
     sent_at: String,
     did: String,
+    deleted_at: Option<String>,
 }
 async fn message_base(env: &Env, convo: &str, id: &str, viewer: &str) -> Result<Option<Value>> {
     let db = env.d1("DB")?;
-    let row = db.prepare("SELECT m.id,m.seq,m.input_json,m.sent_at,a.atproto_did AS did FROM atproto_chat_messages m JOIN forum_accounts a ON a.id=m.sender_id WHERE m.convo_id=?1 AND m.id=?2 AND NOT EXISTS(SELECT 1 FROM atproto_chat_hidden h WHERE h.message_id=m.id AND h.account_id=?3)")
+    let row = db.prepare("SELECT m.id,m.seq,m.input_json,m.sent_at,m.deleted_at,a.atproto_did AS did FROM atproto_chat_messages m JOIN forum_accounts a ON a.id=m.sender_id WHERE m.convo_id=?1 AND m.id=?2 AND NOT EXISTS(SELECT 1 FROM atproto_chat_hidden h WHERE h.message_id=m.id AND h.account_id=?3)")
         .bind_refs([&D1Type::Text(convo),&D1Type::Text(id),&D1Type::Text(viewer)])?.first::<Message>(None).await?;
     let Some(row) = row else { return Ok(None) };
+    if row.deleted_at.is_some() {
+        return Ok(Some(json!({"$type":"chat.bsky.convo.defs#deletedMessageView","id":row.id,
+            "rev":format!("{:016x}",row.seq),"sender":{"did":row.did},"sentAt":row.sent_at})));
+    }
     let input: Value = serde_json::from_str(&row.input_json)
         .map_err(|e| worker::Error::RustError(e.to_string()))?;
     let mut v = json!({"$type":"chat.bsky.convo.defs#messageView","id":row.id,"rev":format!("{:016x}",row.seq),"text":input["text"],"sender":{"did":row.did},"sentAt":row.sent_at});
