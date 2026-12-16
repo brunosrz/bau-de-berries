@@ -36,8 +36,6 @@ const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 mod atproto_account_deletion;
 #[path = "atproto_account_lifecycle.rs"]
 mod atproto_account_lifecycle;
-#[path = "atproto_revoke_account.rs"]
-mod atproto_revoke_account;
 #[path = "atproto_admin_accounts.rs"]
 mod atproto_admin_accounts;
 #[path = "atproto_admin_delete.rs"]
@@ -74,6 +72,8 @@ mod atproto_labelers;
 mod atproto_labels;
 #[path = "atproto_lexicons.rs"]
 mod atproto_lexicons;
+#[path = "atproto_migration.rs"]
+mod atproto_migration;
 #[path = "atproto_missing_blobs.rs"]
 mod atproto_missing_blobs;
 #[path = "atproto_moderation.rs"]
@@ -94,14 +94,14 @@ mod atproto_push;
 mod atproto_records_worker;
 #[path = "atproto_reserved_handles.rs"]
 mod atproto_reserved_handles;
-#[path = "atproto_migration.rs"]
-mod atproto_migration;
+#[path = "atproto_revoke_account.rs"]
+mod atproto_revoke_account;
 #[path = "atproto_signup.rs"]
 mod atproto_signup;
-#[path = "atproto_space_records.rs"]
-mod atproto_space_records;
 #[path = "atproto_space_archive.rs"]
 mod atproto_space_archive;
+#[path = "atproto_space_records.rs"]
+mod atproto_space_records;
 #[path = "atproto_space_sync.rs"]
 mod atproto_space_sync;
 #[path = "atproto_spaces.rs"]
@@ -1548,7 +1548,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.space.getLatestCommit" {
         return atproto_space_sync::latest_commit(request, &env).await;
     }
-    if let Some(method @ ("getBlob" | "listBlobs")) = path.strip_prefix("/xrpc/com.atproto.space.") {
+    if let Some(method @ ("getBlob" | "listBlobs")) = path.strip_prefix("/xrpc/com.atproto.space.")
+    {
         return atproto_space_archive::get_blob(request, &env, method == "listBlobs").await;
     }
     if path == "/xrpc/com.atproto.space.importRepo" {
@@ -3049,7 +3050,10 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
     };
     if account.status != "active"
         || account.email_verified_at.is_none()
-        || !account.password_hash.as_deref().is_some_and(|hash| verify_password(&input.password, hash))
+        || !account
+            .password_hash
+            .as_deref()
+            .is_some_and(|hash| verify_password(&input.password, hash))
     {
         return api_error(
             origin.as_deref(),
@@ -4143,7 +4147,7 @@ async fn handle_atproto_service_auth(request: Request, env: &Env) -> Result<Resp
     let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
         return api_error(origin.as_deref(), 401, "InvalidToken", "token inválido");
     };
-    if session.status != "active" || session.privileged == 0 {
+    if session.status != "active" || (session.privileged == 0 && !token.starts_with("bdbat_")) {
         return api_error(
             origin.as_deref(),
             403,
@@ -4175,6 +4179,25 @@ async fn handle_atproto_service_auth(request: Request, env: &Env) -> Result<Resp
             "audiência ou método inválido",
         );
     }
+    if token.starts_with("bdbat_") {
+        let hash = hash_token(&token);
+        let grant = env.d1("DB")?.prepare("SELECT coalesce(effective_scope,scope) AS scope FROM atproto_oauth_sessions WHERE access_hash=?1 AND revoked=0 AND access_expires_at>?2")
+            .bind_refs([&worker::D1Type::Text(&hash), &worker::D1Type::Integer(unix_timestamp() as i32)])?
+            .first::<atproto_oauth_worker::ResourceGrant>(None).await?;
+        if !lxm.is_some_and(|method| {
+            grant
+                .as_ref()
+                .is_some_and(|g| crate::atproto_oauth::permits_rpc(&g.scope, method, aud))
+        }) {
+            return api_error(
+                origin.as_deref(),
+                403,
+                "InsufficientScope",
+                "acesso insuficiente",
+            );
+        }
+    }
+
     let now = unix_timestamp();
     let exp = match get("exp").map(str::parse::<u64>).transpose() {
         Ok(value) => value.unwrap_or(now + 60),

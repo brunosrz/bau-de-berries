@@ -62,7 +62,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     else {
         return fail("InvalidToken", 401);
     };
-    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() {
+    if actor.status != "active" || (!token.starts_with("bdbat_") && (actor.privileged != 1 || actor.app_password_id.is_some())) {
         return fail("NotAuthorized", 403);
     }
     let mut p = json!({});
@@ -131,6 +131,39 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     if !allowed {
         return fail("NotAuthorized", 403);
     }
+    if token.starts_with("bdbat_") && matches!(method, "applyWrites" | "clearRecords") {
+        if method == "applyWrites" {
+            let Some(writes) = p["writes"].as_array() else { return fail("InvalidRequest", 400); };
+            for w in writes {
+                let action = match w["$type"].as_str() {
+                    Some("com.atproto.space.applyWrites#create") => "create",
+                    Some("com.atproto.space.applyWrites#update") => "update",
+                    Some("com.atproto.space.applyWrites#delete") => "delete",
+                    _ => return fail("InvalidRequest", 400),
+                };
+                let Some(collection) = w["collection"].as_str() else { return fail("InvalidRequest", 400); };
+                if !super::atproto_spaces::access(env, &token, &actor, uri, action, Some(collection), false).await? {
+                    return fail("NotAuthorized", 403);
+                }
+            }
+        } else {
+            let rows = db.prepare("SELECT DISTINCT collection FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2")
+                .bind_refs([&D1Type::Text(uri), &D1Type::Text(&actor.atproto_did)])?
+                .all().await?.results::<Value>()?;
+            // Even an empty repository requires a delete grant.
+            if rows.is_empty() {
+                if !super::atproto_spaces::access(env, &token, &actor, uri, "delete", None, false).await? {
+                    return fail("NotAuthorized", 403);
+                }
+            }
+            for row in rows {
+                let Some(collection) = row["collection"].as_str() else { return fail("InvalidRequest", 400); };
+                if !super::atproto_spaces::access(env, &token, &actor, uri, "delete", Some(collection), false).await? {
+                    return fail("NotAuthorized", 403);
+                }
+            }
+        }
+    }
     if matches!(method, "applyWrites" | "clearRecords") {
         return batch(&db, uri, &actor.atproto_did, &space.revision, &p, method, o).await;
     }
@@ -148,6 +181,9 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         return fail("InvalidRequest", 400);
     }
     if read {
+        if !super::atproto_spaces::access(env, &token, &actor, uri, "read_self", None, false).await? {
+            return fail("NotAuthorized", 403);
+        }
         let rows = if method == "getRecord" {
             db.prepare("SELECT collection,rkey,cid,value_json FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 AND collection=?3 AND rkey=?4 AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND revision=?5)")
               .bind_refs([&D1Type::Text(uri),&D1Type::Text(&actor.atproto_did),&D1Type::Text(collection),&D1Type::Text(rkey),&D1Type::Text(&space.revision)])?.all().await?.results::<Record>()?
@@ -219,6 +255,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     let key = if rkey.is_empty() { rev.as_str() } else { rkey };
     let old=db.prepare("SELECT cid FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 AND collection=?3 AND rkey=?4")
       .bind_refs([&D1Type::Text(uri),&D1Type::Text(&actor.atproto_did),&D1Type::Text(collection),&D1Type::Text(key)])?.first::<String>(Some("cid")).await?;
+    let action = if method == "deleteRecord" { "delete" } else if old.is_some() { "update" } else { "create" };
+    if !super::atproto_spaces::access(env, &token, &actor, uri, action, Some(collection), false).await? {
+        return fail("NotAuthorized", 403);
+    }
     if method == "createRecord" && old.is_some() {
         return fail("RecordAlreadyExists", 400);
     }

@@ -44,6 +44,70 @@ async fn fetch_json(url: &str) -> Option<serde_json::Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
+/// Resolve permission sets at authorization and refresh time. Access tokens retain
+/// the resulting snapshot until they expire.
+async fn effective_scopes(env: &Env, requested: &str) -> Option<String> {
+    let mut result = Vec::new();
+    let mut includes = 0;
+    for scope in requested.split_whitespace() {
+        let Some((nsid, aud)) = atproto_oauth::include_scope(scope) else {
+            result.push(scope.to_owned());
+            continue;
+        };
+        includes += 1;
+        if includes > 8 {
+            return None;
+        }
+        let db = env.d1("DB").ok()?;
+        let now = unix_timestamp();
+        let cached = db
+            .prepare(
+                "SELECT schema_json,resolved_at FROM atproto_permission_set_cache WHERE nsid=?1",
+            )
+            .bind_refs([&D1Type::Text(nsid)])
+            .ok()?
+            .first::<serde_json::Value>(None)
+            .await
+            .ok()?;
+        let cached_schema = cached.as_ref().and_then(|row| {
+            let age = now.saturating_sub(row["resolved_at"].as_u64()?);
+            if age > 86400 {
+                return None;
+            }
+            Some((
+                age,
+                serde_json::from_str::<serde_json::Value>(row["schema_json"].as_str()?).ok()?,
+            ))
+        });
+        let schema = if let Some((_, schema)) =
+            cached_schema.as_ref().filter(|(age, _)| *age < 3600)
+        {
+            schema.clone()
+        } else if let Some((_, _, schema)) =
+            super::atproto_lexicons::resolve_schema(nsid, env).await
+        {
+            if atproto_oauth::permission_set_scopes(nsid, &schema, aud.as_deref()).is_none() {
+                return None;
+            }
+            let encoded = schema.to_string();
+            db.prepare("INSERT INTO atproto_permission_set_cache(nsid,schema_json,resolved_at) VALUES (?1,?2,?3) ON CONFLICT(nsid) DO UPDATE SET schema_json=excluded.schema_json,resolved_at=excluded.resolved_at")
+                .bind_refs([&D1Type::Text(nsid), &D1Type::Text(&encoded), &D1Type::Integer(now as i32)]).ok()?.run().await.ok()?;
+            schema
+        } else {
+            cached_schema?.1
+        };
+        result.extend(atproto_oauth::permission_set_scopes(
+            nsid,
+            &schema,
+            aud.as_deref(),
+        )?);
+        if result.len() > 2048 {
+            return None;
+        }
+    }
+    Some(result.join(" "))
+}
+
 async fn client_metadata(env: &Env, id: &str) -> Option<atproto_oauth::ClientMetadata> {
     if is_local(env) {
         // The specification defines a virtual metadata document for localhost clients.
@@ -158,6 +222,9 @@ pub(super) async fn par(mut request: Request, env: &Env) -> Result<Response> {
     let Some(auth) = atproto_oauth::parse_request(body, &client) else {
         return failure("invalid_request", &current);
     };
+    let Some(effective_scope) = effective_scopes(env, &auth.scope).await else {
+        return failure("invalid_scope", &current);
+    };
     let mut client_key = None;
     if client.token_endpoint_auth_method == "private_key_jwt" {
         let get = |key: &str| {
@@ -215,11 +282,11 @@ pub(super) async fn par(mut request: Request, env: &Env) -> Result<Response> {
     let statements = vec![
         db.prepare("INSERT INTO atproto_oauth_challenges (challenge_hash, expires_at) VALUES (?1, ?2)")
             .bind_refs([&D1Type::Text(&challenge_hash), &D1Type::Integer((now + 86400) as i32)])?,
-        db.prepare("INSERT INTO atproto_oauth_requests (request_hash, client_id, redirect_uri, scope, state, challenge, dpop_jkt, login_hint, client_key_json, expires_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")
+        db.prepare("INSERT INTO atproto_oauth_requests (request_hash, client_id, redirect_uri, scope, state, challenge, dpop_jkt, login_hint, client_key_json, expires_at,effective_scope) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)")
             .bind_refs([&D1Type::Text(&request_hash), &D1Type::Text(&auth.client_id), &D1Type::Text(&auth.redirect_uri),
                 &D1Type::Text(&auth.scope), &D1Type::Text(&auth.state), &D1Type::Text(&auth.challenge),
                 &D1Type::Text(&proof.thumbprint), &D1Type::Text(auth.login_hint.as_deref().unwrap_or("")),
-                &D1Type::Text(client_key.as_deref().unwrap_or("")), &D1Type::Integer((now + 300) as i32)])?,
+                &D1Type::Text(client_key.as_deref().unwrap_or("")), &D1Type::Integer((now + 300) as i32), &D1Type::Text(&effective_scope)])?,
     ];
     if let Err(error) = db.batch(statements).await {
         let _ = error;
@@ -630,7 +697,7 @@ pub(super) async fn token(mut request: Request, env: &Env) -> Result<Response> {
             let id = new_token();
             // The insert is conditional on the still-unused code, within the same D1 transaction.
             let results = db.batch(vec![
-                db.prepare("INSERT INTO atproto_oauth_sessions (id, account_id, client_id, dpop_jkt, client_key_json, scope, access_hash, access_expires_at, refresh_hash, refresh_expires_at, created_at, authorization_hash) SELECT ?1, account_id, client_id, dpop_jkt, client_key_json, scope, ?2, ?3, ?4, ?5, ?6, ?7 FROM atproto_oauth_requests WHERE code_hash = ?7 AND consumed = 0 AND code_expires_at > ?6")
+                db.prepare("INSERT INTO atproto_oauth_sessions (id, account_id, client_id, dpop_jkt, client_key_json, scope, effective_scope, access_hash, access_expires_at, refresh_hash, refresh_expires_at, created_at, authorization_hash) SELECT ?1, account_id, client_id, dpop_jkt, client_key_json, scope, effective_scope, ?2, ?3, ?4, ?5, ?6, ?7 FROM atproto_oauth_requests WHERE code_hash = ?7 AND consumed = 0 AND code_expires_at > ?6")
                     .bind_refs([&D1Type::Text(&id), &D1Type::Text(&access_hash), &D1Type::Integer(access_exp as i32), &D1Type::Text(&refresh_hash), &D1Type::Integer(refresh_exp as i32), &D1Type::Integer(now as i32), &D1Type::Text(&code_hash)])?,
                 db.prepare("UPDATE atproto_oauth_requests SET consumed = 1 WHERE code_hash = ?1 AND consumed = 0")
                     .bind_refs([&D1Type::Text(&code_hash)])?,
@@ -661,8 +728,11 @@ pub(super) async fn token(mut request: Request, env: &Env) -> Result<Response> {
             else {
                 return failure("invalid_grant", &current);
             };
-            let result = db.prepare("UPDATE atproto_oauth_sessions SET access_hash = ?2, access_expires_at = ?3, refresh_hash = ?4 WHERE id = ?1 AND refresh_hash = ?5 AND revoked = 0")
-                .bind_refs([&D1Type::Text(&row.id), &D1Type::Text(&access_hash), &D1Type::Integer(access_exp as i32), &D1Type::Text(&refresh_hash), &D1Type::Text(&hash)])?.run().await?;
+            let Some(effective_scope) = effective_scopes(env, &row.scope).await else {
+                return failure("invalid_scope", &current);
+            };
+            let result = db.prepare("UPDATE atproto_oauth_sessions SET access_hash = ?2, access_expires_at = ?3, refresh_hash = ?4, effective_scope=?6 WHERE id = ?1 AND refresh_hash = ?5 AND revoked = 0")
+                .bind_refs([&D1Type::Text(&row.id), &D1Type::Text(&access_hash), &D1Type::Integer(access_exp as i32), &D1Type::Text(&refresh_hash), &D1Type::Text(&hash), &D1Type::Text(&effective_scope)])?.run().await?;
             if result.meta()?.and_then(|m| m.changes).unwrap_or(0) != 1 {
                 return failure("invalid_grant", &current);
             }
@@ -740,7 +810,7 @@ pub(super) async fn resource(request: &Request, env: &Env, path: &str) -> Result
     };
     let db = env.d1("DB")?;
     let hash = hash_token(token);
-    let row = db.prepare("SELECT s.scope FROM atproto_oauth_sessions s JOIN forum_accounts a ON a.id = s.account_id WHERE s.access_hash = ?1 AND s.dpop_jkt = ?2 AND s.revoked = 0 AND s.access_expires_at > ?3 AND a.status = 'active'")
+    let row = db.prepare("SELECT coalesce(s.effective_scope,s.scope) AS scope FROM atproto_oauth_sessions s JOIN forum_accounts a ON a.id = s.account_id WHERE s.access_hash = ?1 AND s.dpop_jkt = ?2 AND s.revoked = 0 AND s.access_expires_at > ?3 AND a.status = 'active'")
         .bind_refs([&D1Type::Text(&hash), &D1Type::Text(&proof.thumbprint), &D1Type::Integer(now as i32)])?
         .first::<ResourceGrant>(None).await?;
     let Some(row) = row else {
@@ -755,16 +825,47 @@ pub(super) async fn resource(request: &Request, env: &Env, path: &str) -> Result
         .scope
         .split_whitespace()
         .any(|s| atproto_oauth::repo_permission(s).is_some());
+    let rpc_grant = row
+        .scope
+        .split_whitespace()
+        .any(|s| atproto_oauth::rpc_permission(s).is_some());
     let email_grant = atproto_oauth::permits_account(&row.scope, "email", "manage");
     let import_grant = atproto_oauth::permits_account(&row.scope, "repo", "manage");
-    let blob_grant = row.scope.split_whitespace().any(|s| atproto_oauth::blob_permission(s).is_some());
+    let blob_grant = row
+        .scope
+        .split_whitespace()
+        .any(|s| atproto_oauth::blob_permission(s).is_some());
     let chat = row
         .scope
         .split_whitespace()
         .any(|s| s == "transition:chat.bsky");
-    let allowed = (chat && endpoint.starts_with("chat.bsky."))
-        || (email_grant && matches!(endpoint, "com.atproto.server.requestEmailConfirmation"
-            | "com.atproto.server.confirmEmail" | "com.atproto.server.requestEmailUpdate" | "com.atproto.server.updateEmail"))
+    let space_grant = row.scope.split_whitespace().any(|s| atproto_oauth::space_permission(s).is_some());
+    let allowed = (space_grant && matches!(endpoint,
+        "com.atproto.space.createSpace" | "com.atproto.space.getSpace" |
+        "com.atproto.space.updateSpace" | "com.atproto.space.deleteSpace" |
+        "com.atproto.space.listSpaces" | "com.atproto.space.getDelegationToken" |
+        "com.atproto.space.removeWriter" | "com.atproto.memberspace.putMembers" |
+        "com.atproto.memberspace.removeMembers" | "com.atproto.memberspace.listMembers" |
+        "com.atproto.space.createRecord" | "com.atproto.space.putRecord" |
+        "com.atproto.space.deleteRecord" | "com.atproto.space.getRecord" |
+        "com.atproto.space.listRecords" | "com.atproto.space.applyWrites" |
+        "com.atproto.space.clearRecords" | "com.atproto.space.getRepo" |
+        "com.atproto.space.listRepoOps" | "com.atproto.space.getLatestCommit" |
+        "com.atproto.space.getBlob" | "com.atproto.space.listBlobs" |
+        "com.atproto.space.exportSpaceMeta" | "com.atproto.space.importSpaceMeta" |
+        "com.atproto.space.importRepo" | "com.atproto.space.listWriters"
+    )) || (atproto_oauth::permits_identity(&row.scope, "handle")
+        && endpoint == "com.atproto.identity.updateHandle")
+        || (chat && endpoint.starts_with("chat.bsky."))
+        || (rpc_grant && endpoint == "com.atproto.server.getServiceAuth")
+        || (email_grant
+            && matches!(
+                endpoint,
+                "com.atproto.server.requestEmailConfirmation"
+                    | "com.atproto.server.confirmEmail"
+                    | "com.atproto.server.requestEmailUpdate"
+                    | "com.atproto.server.updateEmail"
+            ))
         || (import_grant && endpoint == "com.atproto.repo.importRepo")
         || (blob_grant && endpoint == "com.atproto.repo.uploadBlob")
         || endpoint == "com.atproto.server.getSession"

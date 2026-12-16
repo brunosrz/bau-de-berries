@@ -70,6 +70,38 @@ pub(super) fn parse_ref(uri: &str) -> Option<(&str, &str, &str)> {
         && key != "..")
         .then_some((did, kind, key))
 }
+/// OAuth tokens have already passed the DPoP resource middleware. Restrict each
+/// operation to a single matching grant, while retaining the account policy checks.
+pub(super) async fn access(
+    env: &Env, token: &str, actor: &super::AtprotoSessionRecord,
+    uri: &str, action: &str, collection: Option<&str>, management: bool,
+) -> Result<bool> {
+    if !token.starts_with("bdbat_") {
+        return Ok(actor.privileged == 1 && actor.app_password_id.is_none());
+    }
+    let Some((authority, kind, key)) = parse_ref(uri) else { return Ok(false); };
+    let hash = super::hash_token(token);
+    let grant = env.d1("DB")?.prepare("SELECT coalesce(effective_scope,scope) AS scope FROM atproto_oauth_sessions WHERE access_hash=?1 AND revoked=0 AND access_expires_at>?2")
+        .bind_refs([&D1Type::Text(&hash), &D1Type::Integer(super::unix_timestamp() as i32)])?
+        .first::<super::atproto_oauth_worker::ResourceGrant>(None).await?;
+    let Some(grant) = grant else { return Ok(false); };
+    let mut declared = Vec::new();
+    if collection.is_some_and(|c| c != "__all__") && !management && kind != "*" &&
+        grant.scope.split_whitespace().any(|s| crate::atproto_oauth::space_permission(s)
+            .is_some_and(|p| p.collections.is_empty() && p.space_type == kind)) {
+        if let Some((_, _, schema)) = super::atproto_lexicons::resolve_schema(kind, env).await {
+            if schema["defs"]["main"]["type"] == "space" {
+                if let Some(values) = schema["defs"]["main"]["collections"].as_array() {
+                    declared = values.iter().filter_map(|v| v.as_str())
+                        .filter(|v| crate::atproto_data::valid_nsid(v)).map(str::to_owned).collect();
+                }
+            }
+        }
+    }
+    Ok(crate::atproto_oauth::permits_space(&grant.scope, kind, authority, &actor.atproto_did,
+        key, action, collection, &declared, management))
+}
+
 fn revision() -> Option<String> {
     super::atproto_records_worker::tid(worker::Date::now().as_millis() * 1000, "", 0)
 }
@@ -128,7 +160,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     };
     // Space policy management requires full account access. App passwords and
     // OAuth tokens require separate space grants and cannot inherit this access.
-    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() {
+    if actor.status != "active" || (!token.starts_with("bdbat_") && (actor.privileged != 1 || actor.app_password_id.is_some())) {
         return fail("NotAuthorized", 403);
     }
     let db = env.d1("DB")?;
@@ -169,6 +201,9 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
             return fail("InvalidRequest", 400);
         }
         let uri = format!("at:space/{}/{kind}/{key}", actor.atproto_did);
+        if !access(env, &token, &actor, &uri, "create", None, true).await? {
+            return fail("NotAuthorized", 403);
+        }
         let nonce = uuid::Uuid::new_v4().to_string();
         let insert=db.prepare("INSERT OR IGNORE INTO atproto_spaces(uri,authority_id,space_type,skey,policy_json,policy_type,revision,write_nonce) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)")
           .bind_refs([&D1Type::Text(&uri),&D1Type::Text(&actor.account_id),&D1Type::Text(kind),&D1Type::Text(key),&D1Type::Text(&p["policy"].to_string()),&D1Type::Text(pt),&D1Type::Text(&rev),&D1Type::Text(&nonce)])?;
@@ -189,6 +224,16 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         return reply(json!({"space":uri}), 200);
     }
     if method == "listSpaces" {
+        if token.starts_with("bdbat_") {
+            let hash = super::hash_token(&token);
+            let grant = env.d1("DB")?.prepare("SELECT coalesce(effective_scope,scope) AS scope FROM atproto_oauth_sessions WHERE access_hash=?1 AND revoked=0 AND access_expires_at>?2")
+                .bind_refs([&D1Type::Text(&hash), &D1Type::Integer(super::unix_timestamp() as i32)])?
+                .first::<super::atproto_oauth_worker::ResourceGrant>(None).await?;
+            if !grant.is_some_and(|g| crate::atproto_oauth::permits_space_listing(
+                &g.scope, &actor.atproto_did, p["spaceType"].as_str(), p["spaceDid"].as_str())) {
+                return fail("NotAuthorized", 403);
+            }
+        }
         let Some(limit) = p
             .get("limit")
             .map_or(Some(50), |v| v.as_str()?.parse::<i32>().ok())
@@ -245,6 +290,16 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     let Some((did, _, _)) = parse_ref(uri) else {
         return fail("InvalidSpaceUri", 400);
     };
+    let (action, management) = match method {
+        "getDelegationToken" => ("read", false),
+        "getSpace" | "listMembers" => ("read_self", false),
+        "deleteSpace" => ("delete", true),
+        "updateSpace" | "removeWriter" | "putMembers" | "removeMembers" => ("update", true),
+        _ => return fail("MethodNotAllowed", 405),
+    };
+    if !access(env, &token, &actor, uri, action, None, management).await? {
+        return fail("NotAuthorized", 403);
+    }
     if method == "getDelegationToken" {
         let key = super::atproto_repository_signing_key(env, &actor.atproto_did)?;
         let Some(token) = crate::atproto_space_kem::delegation_token(

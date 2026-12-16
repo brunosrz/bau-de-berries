@@ -57,7 +57,17 @@ pub(super) async fn update(
     else {
         return reply(json!({"error":"AuthenticationRequired"}), 401);
     };
-    if session.status != "active" || session.privileged != 1 {
+    let permitted = if token.starts_with("bdbat_") {
+        let hash = super::hash_token(&token);
+        let grant = env.d1("DB")?
+            .prepare("SELECT coalesce(effective_scope,scope) AS scope FROM atproto_oauth_sessions WHERE access_hash=?1 AND revoked=0 AND access_expires_at>?2")
+            .bind_refs([&D1Type::Text(&hash), &D1Type::Integer(super::unix_timestamp() as i32)])?
+            .first::<super::atproto_oauth_worker::ResourceGrant>(None).await?;
+        grant.is_some_and(|g| crate::atproto_oauth::permits_identity(&g.scope, "handle"))
+    } else {
+        session.privileged == 1 && session.app_password_id.is_none()
+    };
+    if session.status != "active" || !permitted {
         return reply(json!({"error":"Forbidden"}), 403);
     }
     let bytes = request.bytes().await?;
@@ -189,10 +199,15 @@ pub(super) async fn recommended_credentials(
         "services": {"atproto_pds": {"type":"AtprotoPersonalDataServer","endpoint":"https://api.baudeberries.com"}}
     });
     // Offer the account's protected rotation key when PLC provisioning is configured.
-    if session.privileged == 1 && session.app_password_id.is_none()
-        && let Some(rotation) = super::atproto_plc_worker::account_rotation_key(env, &session.account_id)?
+    if session.privileged == 1
+        && session.app_password_id.is_none()
+        && let Some(rotation) =
+            super::atproto_plc_worker::account_rotation_key(env, &session.account_id)?
     {
-        result["rotationKeys"] = json!([format!("did:key:{}", super::repository_public_key_multibase(&rotation))]);
+        result["rotationKeys"] = json!([format!(
+            "did:key:{}",
+            super::repository_public_key_multibase(&rotation)
+        )]);
     }
     let kem = super::atproto_space_kem_key(env, &account.atproto_did)?;
     result["verificationMethods"]["atproto_kem"] =

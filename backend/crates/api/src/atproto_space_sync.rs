@@ -501,7 +501,7 @@ pub(super) async fn latest_commit(req: Request, env: &Env) -> Result<Response> {
     else {
         return fail("InvalidToken", 401);
     };
-    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() {
+    if actor.status != "active" || (!token.starts_with("bdbat_") && (actor.privileged != 1 || actor.app_password_id.is_some())) {
         return fail("NotAuthorized", 403);
     }
     let p: std::collections::BTreeMap<_, _> = req.url()?.query_pairs().into_owned().collect();
@@ -510,6 +510,9 @@ pub(super) async fn latest_commit(req: Request, env: &Env) -> Result<Response> {
     };
     if super::atproto_spaces::parse_ref(uri).is_none() || p.get("repo") != Some(&actor.atproto_did)
     {
+        return fail("NotAuthorized", 403);
+    }
+    if !super::atproto_spaces::access(env, &token, &actor, uri, "read_self", None, false).await? {
         return fail("NotAuthorized", 403);
     }
     let exists = env
@@ -917,10 +920,11 @@ pub(super) async fn list_repo_ops_owner(req: Request, env: &Env) -> Result<Respo
     if req.method() != Method::Get { return fail("MethodNotAllowed", 405); }
     let Some(token) = super::bearer_token(&req)? else { return fail("AuthenticationRequired", 401); };
     let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await? else { return fail("InvalidToken", 401); };
-    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() { return fail("NotAuthorized", 403); }
+    if actor.status != "active" || (!token.starts_with("bdbat_") && (actor.privileged != 1 || actor.app_password_id.is_some())) { return fail("NotAuthorized", 403); }
     let p: std::collections::BTreeMap<_,_> = req.url()?.query_pairs().into_owned().collect();
     let Some(uri) = p.get("space") else { return fail("InvalidSpaceUri", 400); };
     if super::atproto_spaces::parse_ref(uri).is_none() || p.get("repo") != Some(&actor.atproto_did) { return fail("NotAuthorized", 403); }
+    if !super::atproto_spaces::access(env, &token, &actor, uri, "read_self", None, false).await? { return fail("NotAuthorized", 403); }
     list_repo_ops(&req, env, uri, &actor.atproto_did, false).await
 }
 
