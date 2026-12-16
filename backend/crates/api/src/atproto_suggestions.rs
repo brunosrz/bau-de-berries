@@ -81,3 +81,80 @@ pub(super) async fn follows(request: Request, env: &Env) -> Result<Response> {
         .set("Cache-Control", "private, no-store")?;
     Ok(response)
 }
+
+/// Hydrated and skeleton recommendation contracts share the site's recommendation index.
+pub(super) async fn unspecced_users(
+    request: Request,
+    env: &Env,
+    skeleton: bool,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return super::api_error(
+            origin.as_deref(),
+            403,
+            "OriginNotAllowed",
+            "Origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return super::api_error(
+            origin.as_deref(),
+            405,
+            "MethodNotAllowed",
+            "Método não permitido",
+        );
+    }
+    let params: std::collections::BTreeMap<_, _> =
+        request.url()?.query_pairs().into_owned().collect();
+    let Some(limit) = params
+        .get("limit")
+        .map_or(Some(25), |v| v.parse::<usize>().ok())
+        .filter(|n| (1..=50).contains(n))
+    else {
+        return super::api_error(origin.as_deref(), 400, "InvalidRequest", "Limite inválido");
+    };
+    if let Some(viewer) = params.get("viewer") {
+        let session = if let Some(token) = super::bearer_token(&request)? {
+            super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+        } else {
+            None
+        };
+        if session
+            .as_ref()
+            .is_none_or(|s| s.atproto_did != *viewer || s.status != "active")
+        {
+            return super::api_error(
+                origin.as_deref(),
+                403,
+                "Forbidden",
+                "Identidade do visitante inválida",
+            );
+        }
+    }
+    let mut result = super::handle_atproto_actor_suggestions(request, env).await?;
+    if result.status_code() != 200 {
+        return Ok(result);
+    }
+    let body: serde_json::Value = result.json().await?;
+    let actors: Vec<_> = body["actors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(limit)
+        .cloned()
+        .collect();
+    let value = if skeleton {
+        json!({"dids":actors.iter().filter_map(|a|a["did"].as_str()).collect::<Vec<_>>()})
+    } else {
+        json!({"actors":actors})
+    };
+    let mut response = super::api_cors_response(Response::from_json(&value)?, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
