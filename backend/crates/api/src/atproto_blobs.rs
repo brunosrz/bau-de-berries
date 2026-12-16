@@ -94,17 +94,22 @@ pub(super) async fn upload(mut request: Request, env: &Env) -> Result<Response> 
     if bytes.is_empty() || bytes.len() > MAX_BLOB || !mime_matches(&bytes, &mime) {
         return error("InvalidBlob", 400);
     }
+    let blob = store(env, &actor.account_id, bytes, &mime).await?;
+    Ok(Response::from_json(&json!({"blob":blob}))?)
+}
+
+pub(super) async fn store(env: &Env, account: &str, bytes: Vec<u8>, mime: &str) -> Result<Value> {
     let Some(cid) = blob_cid(&bytes) else {
-        return error("InternalServerError", 500);
+        return Err(worker::Error::RustError("Invalid blob CID".into()));
     };
     let cid = cid.to_string();
     let size = bytes.len() as i32;
-    let key = format!("atproto-blobs/{}/{}", actor.account_id, cid);
+    let key = format!("atproto-blobs/{}/{}", account, cid);
     let digest = Sha256::digest(&bytes).to_vec();
     env.bucket("OBJECTS")?
         .put(&key, bytes)
         .http_metadata(worker::HttpMetadata {
-            content_type: Some(mime.clone()),
+            content_type: Some(mime.to_owned()),
             cache_control: Some("private, no-store".into()),
             ..Default::default()
         })
@@ -112,10 +117,8 @@ pub(super) async fn upload(mut request: Request, env: &Env) -> Result<Response> 
         .execute()
         .await?;
     env.d1("DB")?.prepare("INSERT INTO atproto_blobs (account_id,cid,mime_type,size,object_key) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(account_id,cid) DO NOTHING")
-        .bind_refs([&D1Type::Text(&actor.account_id),&D1Type::Text(&cid),&D1Type::Text(&mime),&D1Type::Integer(size),&D1Type::Text(&key)])?.run().await?;
-    Ok(Response::from_json(
-        &json!({"blob":{"$type":"blob","ref":{"$link":cid},"mimeType":mime,"size":size}}),
-    )?)
+        .bind_refs([&D1Type::Text(account),&D1Type::Text(&cid),&D1Type::Text(mime),&D1Type::Integer(size),&D1Type::Text(&key)])?.run().await?;
+    Ok(json!({"$type":"blob","ref":{"$link":cid},"mimeType":mime,"size":size}))
 }
 
 pub(super) async fn get(request: Request, env: &Env, list: bool) -> Result<Response> {

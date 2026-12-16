@@ -13,6 +13,7 @@ class CloudflareSecretConfigTests(unittest.TestCase):
             preview["ATPROTO_REPO_SIGNING_SECRET"], "ATPROTO_PREVIEW_REPO_SIGNING_SECRET"
         )
         self.assertTrue(set(production.values()).isdisjoint(preview.values()))
+        self.assertEqual(preview["ATPROTO_STREAM_API_TOKEN"], "ATPROTO_PREVIEW_STREAM_API_TOKEN")
 
     def test_rejects_unrecognized_worker_names(self):
         for name in ("other-worker", "bau-de-berries-api-pr-0", "bau-de-berries-api-pr-46-extra"):

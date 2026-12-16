@@ -91,3 +91,21 @@ Wrangler usa `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` para autenticar op
 Traces persistidos podem contar para o uso de observabilidade da conta; a Cloudflare começou a contabilizar esse armazenamento em 1º de dezembro de 2026. A amostragem de 10% limita o volume coletado.
 
 Outros bindings Cloudflare devem ser adicionados quando uma funcionalidade do produto realmente os usar, com configuração separada por ambiente e testes de integração correspondentes.
+# Processamento de vídeo AT Protocol
+
+Os endpoints `app.bsky.video` usam Cloudflare Stream para codificação e
+armazenam o MP4 resultante no R2 como blob endereçado por conteúdo. O Worker
+valida o JWT de serviço emitido por `com.atproto.server.getServiceAuth`, com
+audiência `did:web:api.baudeberries.com#video` e `lxm` igual ao método chamado.
+
+Para habilitar, configure no `.env` os valores `ATPROTO_STREAM_ACCOUNT_ID` e
+`ATPROTO_STREAM_API_TOKEN`, além de `ATPROTO_PREVIEW_STREAM_ACCOUNT_ID` e
+`ATPROTO_PREVIEW_STREAM_API_TOKEN` para previews. O token precisa de acesso
+Stream Write à conta correspondente. Execute `scons env` para sincronizar os
+segredos. O serviço Stream tem cobrança própria e precisa estar habilitado na
+conta. Sem configuração, `getUploadLimits` informa que uploads estão
+indisponíveis.
+
+O limite local é de 20 MiB por entrada, 180 segundos e 10 vídeos por conta por
+dia UTC. O Worker remove os vídeos temporários do Stream após copiar o MP4.
+A tarefa agendada tenta recuperar jobs e limpar recursos abandonados.
