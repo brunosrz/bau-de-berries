@@ -98,6 +98,8 @@ mod atproto_suggestions;
 mod atproto_trends;
 #[path = "atproto_video_worker.rs"]
 mod atproto_video_worker;
+#[path = "ozone_communication.rs"]
+mod ozone_communication;
 #[path = "ozone_events.rs"]
 mod ozone_events;
 #[path = "ozone_queues.rs"]
@@ -1388,6 +1390,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             path.ends_with("updateSubjectStatus"),
         )
         .await;
+    }
+    if let Some(
+        method @ ("createTemplate" | "updateTemplate" | "deleteTemplate" | "listTemplates"),
+    ) = path.strip_prefix("/xrpc/tools.ozone.communication.")
+    {
+        return ozone_communication::handle(request, &env, method).await;
     }
     if let Some(
         method @ ("createQueue" | "updateQueue" | "deleteQueue" | "listQueues" | "assignModerator"
