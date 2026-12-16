@@ -1084,12 +1084,12 @@ struct SearchPost {
 
 /// Read the gate from the root author's repository. A record in another
 /// repository, or pointing at another post, cannot control this thread.
-async fn hidden_replies(env: &Env, root: &str) -> Result<std::collections::HashSet<String>> {
+async fn thread_gate(env: &Env, root: &str) -> Result<Option<Value>> {
     let Ok(parsed) = crate::atproto_data::parse_at_uri(root) else {
-        return Ok(Default::default());
+        return Ok(None);
     };
     if parsed.collection != "app.bsky.feed.post" {
-        return Ok(Default::default());
+        return Ok(None);
     }
     #[derive(Deserialize)]
     struct Gate {
@@ -1103,13 +1103,106 @@ async fn hidden_replies(env: &Env, root: &str) -> Result<std::collections::HashS
     ).bind_refs([&D1Type::Text(&parsed.authority), &D1Type::Text(&parsed.rkey)])?
       .first::<Gate>(None).await?;
     let value = gate.and_then(|g| serde_json::from_str::<Value>(&g.value_json).ok());
-    Ok(value
-        .filter(|v| v["post"].as_str() == Some(root))
-        .and_then(|v| v["hiddenReplies"].as_array().cloned())
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(str::to_owned))
-        .collect())
+    Ok(value.filter(|v| v["post"].as_str() == Some(root)))
+}
+
+/// Resolve reply permissions for the actors present in this thread.
+async fn permitted_repliers(
+    env: &Env,
+    root: &str,
+    gate: &Value,
+    node: &Value,
+) -> Result<Option<std::collections::HashSet<String>>> {
+    use std::collections::HashSet;
+    let Some(rules) = gate.get("allow").and_then(Value::as_array) else {
+        return Ok(None);
+    };
+    let Ok(parsed) = crate::atproto_data::parse_at_uri(root) else {
+        return Ok(Some(HashSet::new()));
+    };
+    fn collect(node: &Value, actors: &mut HashSet<String>) {
+        if let Some(did) = node["post"]["author"]["did"].as_str() {
+            actors.insert(did.to_owned());
+        }
+        for child in node["replies"].as_array().into_iter().flatten() {
+            collect(child, actors);
+        }
+        if let Some(parent) = node.get("parent") {
+            collect(parent, actors);
+        }
+    }
+    let mut actors = HashSet::new();
+    collect(node, &mut actors);
+    let mut allowed = HashSet::from([parsed.authority.clone()]);
+    #[derive(Deserialize)]
+    struct Row {
+        did: String,
+        follows: i64,
+        followed: i64,
+        listed: i64,
+    }
+    let actors =
+        serde_json::to_string(&actors).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let gate_json =
+        serde_json::to_string(gate).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let rows = env.d1("DB")?.prepare(
+      "WITH items AS (
+         SELECT a.atproto_did AS owner,r.value_json AS val FROM atproto_repo_records r
+         JOIN forum_accounts a ON a.id=r.account_id WHERE r.collection='app.bsky.graph.listitem'
+         UNION ALL SELECT did,value_json FROM atproto_federated_records WHERE collection='app.bsky.graph.listitem'
+       ) SELECT candidate.value AS did,
+       EXISTS(SELECT 1 FROM atproto_public_follows f WHERE f.follower_did=candidate.value AND f.target_did=?2) AS follows,
+       EXISTS(SELECT 1 FROM atproto_public_follows f WHERE f.follower_did=?2 AND f.target_did=candidate.value) AS followed,
+       EXISTS(SELECT 1 FROM json_each(?3,'$.allow') rule JOIN items i
+          ON json_extract(i.val,'$.list')=json_extract(rule.value,'$.list')
+          AND substr(json_extract(i.val,'$.list'),1,length('at://' || i.owner || '/app.bsky.graph.list/'))='at://' || i.owner || '/app.bsky.graph.list/'
+          WHERE json_extract(rule.value,'$.\"$type\"')='app.bsky.feed.threadgate#listRule'
+          AND json_extract(i.val,'$.subject')=candidate.value) AS listed
+       FROM json_each(?1) candidate"
+    ).bind_refs([&D1Type::Text(&actors), &D1Type::Text(&parsed.authority), &D1Type::Text(&gate_json)])?
+      .all().await?.results::<Row>()?;
+    let mention_rule = rules
+        .iter()
+        .any(|r| r["$type"] == "app.bsky.feed.threadgate#mentionRule");
+    let follower_rule = rules
+        .iter()
+        .any(|r| r["$type"] == "app.bsky.feed.threadgate#followerRule");
+    let following_rule = rules
+        .iter()
+        .any(|r| r["$type"] == "app.bsky.feed.threadgate#followingRule");
+    let mentioned: HashSet<String> = if mention_rule {
+        #[derive(Deserialize)]
+        struct Record {
+            value_json: String,
+        }
+        let root_record = env.d1("DB")?.prepare(
+          "SELECT r.value_json FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+           WHERE a.atproto_did=?1 AND r.collection='app.bsky.feed.post' AND r.rkey=?2
+           UNION ALL SELECT value_json FROM atproto_federated_records WHERE did=?1 AND collection='app.bsky.feed.post' AND rkey=?2 LIMIT 1"
+        ).bind_refs([&D1Type::Text(&parsed.authority), &D1Type::Text(&parsed.rkey)])?.first::<Record>(None).await?;
+        let record = root_record.and_then(|r| serde_json::from_str::<Value>(&r.value_json).ok());
+        record
+            .as_ref()
+            .and_then(|r| r["facets"].as_array())
+            .into_iter()
+            .flatten()
+            .flat_map(|f| f["features"].as_array().into_iter().flatten())
+            .filter(|f| f["$type"] == "app.bsky.richtext.facet#mention")
+            .filter_map(|f| f["did"].as_str().map(str::to_owned))
+            .collect()
+    } else {
+        HashSet::new()
+    };
+    for row in rows {
+        if (follower_rule && row.follows != 0)
+            || (following_rule && row.followed != 0)
+            || row.listed != 0
+            || mentioned.contains(&row.did)
+        {
+            allowed.insert(row.did);
+        }
+    }
+    Ok(Some(allowed))
 }
 
 /// Flatten a thread around its anchor for the V2 client contract.
@@ -1193,12 +1286,20 @@ pub(super) async fn thread_v2(request: Request, env: &Env, other_only: bool) -> 
         parent_op: bool,
         hidden: &std::collections::HashSet<String>,
         other_only: bool,
+        allowed: Option<&std::collections::HashSet<String>>,
     ) {
         let mut replies: Vec<_> = node["replies"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|n| n["post"].is_object())
+            .filter(|n| {
+                allowed.is_none_or(|set| {
+                    n["post"]["author"]["did"]
+                        .as_str()
+                        .is_some_and(|did| set.contains(did))
+                })
+            })
             .filter(|n| {
                 n["post"]["uri"]
                     .as_str()
@@ -1247,16 +1348,26 @@ pub(super) async fn thread_v2(request: Request, env: &Env, other_only: bool) -> 
                 op,
                 hidden,
                 other_only,
+                allowed,
             );
         }
     }
-    let hidden = hidden_replies(
-        env,
-        node["post"]["record"]["reply"]["root"]["uri"]
-            .as_str()
-            .unwrap_or(anchor),
-    )
-    .await?;
+    let gate_root = node["post"]["record"]["reply"]["root"]["uri"]
+        .as_str()
+        .unwrap_or(anchor);
+    let gate = thread_gate(env, gate_root).await?;
+    let hidden: std::collections::HashSet<String> = gate
+        .as_ref()
+        .and_then(|g| g["hiddenReplies"].as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect();
+    let allowed = if let Some(gate) = &gate {
+        permitted_repliers(env, gate_root, gate, &node).await?
+    } else {
+        None
+    };
     let mut parents = Vec::new();
     let mut parent = &node["parent"];
     while parent["post"].is_object() && parents.len() < 80 {
@@ -1284,7 +1395,13 @@ pub(super) async fn thread_v2(request: Request, env: &Env, other_only: bool) -> 
         if let Some(replies) = node["replies"].as_array() {
             for reply in replies {
                 let post = &reply["post"];
-                if post["uri"].as_str().is_some_and(|uri| hidden.contains(uri)) {
+                if post["uri"].as_str().is_some_and(|uri| hidden.contains(uri))
+                    && allowed.as_ref().is_none_or(|set| {
+                        post["author"]["did"]
+                            .as_str()
+                            .is_some_and(|did| set.contains(did))
+                    })
+                {
                     items.push(item(
                         post,
                         1,
@@ -1297,7 +1414,17 @@ pub(super) async fn thread_v2(request: Request, env: &Env, other_only: bool) -> 
         }
     } else {
         descend(
-            &node, 0, branch, sort, &mut items, &mut other, root_did, op, &hidden, false,
+            &node,
+            0,
+            branch,
+            sort,
+            &mut items,
+            &mut other,
+            root_did,
+            op,
+            &hidden,
+            false,
+            allowed.as_ref(),
         );
     }
     let output = if other_only {
