@@ -74,6 +74,8 @@ mod atproto_private;
 mod atproto_push;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
+#[path = "atproto_signup.rs"]
+mod atproto_signup;
 #[path = "atproto_suggestions.rs"]
 mod atproto_suggestions;
 #[path = "atproto_trends.rs"]
@@ -1146,6 +1148,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.server.revokeAppPassword" {
         return handle_atproto_revoke_app_password(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.server.createAccount" {
+        return atproto_signup::create(request, &env).await;
     }
     if path == "/xrpc/com.atproto.server.createSession" {
         return handle_atproto_create_session(request, &env).await;
@@ -3549,6 +3554,14 @@ async fn handle_atproto_create_session(mut request: Request, env: &Env) -> Resul
     else {
         return api_error(origin.as_deref(), 401, "AuthenticationRequired", "identificador ou senha inválidos");
     };
+    if account.email.is_some() && account.email_verified_at.is_none() {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "EmailNotConfirmed",
+            "confirme seu e-mail antes de entrar",
+        );
+    }
     if account.status != "active" {
         return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
     }
