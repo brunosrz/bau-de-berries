@@ -147,7 +147,7 @@ pub(super) async fn enqueue(
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn publish(did: &str, operation: &str) -> bool {
+pub(super) async fn publish(did: &str, operation: &str) -> bool {
     use worker::{Method, Request, RequestInit};
     let url = format!("https://plc.directory/{did}");
     let headers = worker::Headers::new();

@@ -81,15 +81,10 @@ pub(super) async fn update(
     let Some(label) = input["handle"].as_str().and_then(managed_label) else {
         return reply(json!({"error":"InvalidHandle"}), 400);
     };
-    let db = env.d1("DB")?;
-    let result = db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND status='active' AND NOT EXISTS(SELECT 1 FROM forum_accounts other WHERE other.handle=?1 AND other.id<>?2) AND NOT EXISTS(SELECT 1 FROM atproto_reserved_handles WHERE handle=?1)")
-        .bind_refs([&D1Type::Text(label), &D1Type::Text(&session.account_id)])?.run().await?;
-    if result
-        .meta()?
-        .and_then(|m| m.changes)
-        .is_none_or(|changes| changes == 0)
-    {
-        return reply(json!({"error":"HandleNotAvailable"}), 409);
+    match change(env, &session.account_id, label, None).await? {
+        Change::Done => (),
+        Change::Unavailable => return reply(json!({"error":"HandleNotAvailable"}), 409),
+        Change::Pending => return reply(json!({"error":"DirectoryUpdatePending"}), 503),
     }
     reply(json!({}), 200)
 }
@@ -281,4 +276,139 @@ pub(super) async fn availability(
         json!({"$type":"com.atproto.temp.checkHandleAvailability#resultUnavailable","suggestions":suggestions})
     };
     reply(json!({"handle":handle,"result":result}), 200)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) enum Change {
+    Done,
+    Unavailable,
+    Pending,
+}
+
+/// Publish the signed directory operation before changing the local handle.
+/// The reservation and operation survive a worker restart.
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn change(
+    env: &worker::Env,
+    account_id: &str,
+    label: &str,
+    actor: Option<&str>,
+) -> worker::Result<Change> {
+    use worker::D1Type;
+    #[derive(serde::Deserialize)]
+    struct Account {
+        atproto_did: String,
+        handle: String,
+    }
+    let db = env.d1("DB")?;
+    let account = db
+        .prepare("SELECT atproto_did,handle FROM forum_accounts WHERE id=?1 AND status='active'")
+        .bind_refs([&D1Type::Text(account_id)])?
+        .first::<Account>(None)
+        .await?;
+    let Some(account) = account else {
+        return Ok(Change::Unavailable);
+    };
+    if account.handle == label {
+        return Ok(Change::Done);
+    }
+    let operation = if account.atproto_did.starts_with("did:plc:") {
+        let Some((mut op, head)) =
+            super::atproto_plc_worker::current_chain(&account.atproto_did).await
+        else {
+            return Ok(Change::Pending);
+        };
+        let Some(rotation) = super::atproto_plc_worker::account_rotation_key(env, account_id)?
+        else {
+            return Ok(Change::Pending);
+        };
+        let repo = super::atproto_repository_signing_key(env, &account.atproto_did)?;
+        if !super::atproto_plc_worker::permitted_update(
+            &op,
+            &account.atproto_did,
+            &account.handle,
+            &repo,
+            &rotation,
+        ) {
+            return Ok(Change::Pending);
+        }
+        let old = format!("at://{}.social.baudeberries.com", account.handle);
+        let new = format!("at://{label}.social.baudeberries.com");
+        op.also_known_as
+            .retain(|alias| alias != &old && alias != &new);
+        op.also_known_as.insert(0, new);
+        op.prev = Some(head);
+        op.sig = None;
+        let signed = crate::atproto_plc::sign_operation(op, &rotation)
+            .map_err(|e| worker::Error::RustError(e.to_string()))?;
+        Some(serde_json::to_string(&signed).map_err(|e| worker::Error::RustError(e.to_string()))?)
+    } else if account.atproto_did == format!("did:web:api.baudeberries.com:users:{account_id}") {
+        None
+    } else {
+        return Ok(Change::Unavailable);
+    };
+    let inserted = db.prepare("INSERT OR IGNORE INTO atproto_handle_updates(account_id,did,handle,operation_json,actor_account_id) SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS(SELECT 1 FROM forum_accounts WHERE handle=?3 AND id<>?1) AND NOT EXISTS(SELECT 1 FROM atproto_reserved_handles WHERE handle=?3) AND NOT EXISTS(SELECT 1 FROM atproto_plc_jobs WHERE account_id=?1 AND stage<>'complete')")
+        .bind_refs([&D1Type::Text(account_id), &D1Type::Text(&account.atproto_did), &D1Type::Text(label),
+            &operation.as_deref().map(D1Type::Text).unwrap_or(D1Type::Null),
+            &actor.map(D1Type::Text).unwrap_or(D1Type::Null)])?.run().await?;
+    if inserted.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+        let same = db
+            .prepare(
+                "SELECT 1 AS found FROM atproto_handle_updates WHERE account_id=?1 AND handle=?2",
+            )
+            .bind_refs([&D1Type::Text(account_id), &D1Type::Text(label)])?
+            .first::<serde_json::Value>(None)
+            .await?
+            .is_some();
+        if !same {
+            return Ok(Change::Unavailable);
+        }
+    }
+    process_one(env, Some(account_id)).await?;
+    let done = db
+        .prepare("SELECT 1 AS found FROM forum_accounts WHERE id=?1 AND handle=?2")
+        .bind_refs([&D1Type::Text(account_id), &D1Type::Text(label)])?
+        .first::<serde_json::Value>(None)
+        .await?
+        .is_some();
+    Ok(if done { Change::Done } else { Change::Pending })
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn process_one(env: &worker::Env, account: Option<&str>) -> worker::Result<()> {
+    use worker::D1Type;
+    #[derive(serde::Deserialize)]
+    struct Job {
+        account_id: String,
+        did: String,
+        handle: String,
+        operation_json: Option<String>,
+        actor_account_id: Option<String>,
+    }
+    let db = env.d1("DB")?;
+    let job = db.prepare("UPDATE atproto_handle_updates SET lease_until=unixepoch()+300 WHERE account_id=(SELECT u.account_id FROM atproto_handle_updates u JOIN forum_accounts a ON a.id=u.account_id AND a.atproto_did=u.did AND a.status='active' WHERE u.lease_until<=unixepoch() AND u.next_attempt_at<=unixepoch() AND (?1 IS NULL OR u.account_id=?1) ORDER BY u.next_attempt_at,u.account_id LIMIT 1) RETURNING account_id,did,handle,operation_json,actor_account_id")
+        .bind_refs([&account.map(D1Type::Text).unwrap_or(D1Type::Null)])?.first::<Job>(None).await?;
+    let Some(job) = job else { return Ok(()) };
+    if let Some(operation) = &job.operation_json
+        && !super::atproto_plc_worker::publish(&job.did, operation).await
+    {
+        db.prepare("UPDATE atproto_handle_updates SET attempts=attempts+1,lease_until=0,next_attempt_at=unixepoch()+MIN(86400,60*(1 << MIN(attempts,10))) WHERE account_id=?1")
+            .bind_refs([&D1Type::Text(&job.account_id)])?.run().await?;
+        return Ok(());
+    }
+    let audit_id = uuid::Uuid::new_v4().to_string();
+    db.batch(vec![
+        db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND atproto_did=?3 AND status='active'")
+            .bind_refs([&D1Type::Text(&job.handle), &D1Type::Text(&job.account_id), &D1Type::Text(&job.did)])?,
+        db.prepare("INSERT INTO atproto_admin_audit(id,actor_account_id,target_did,action) SELECT ?1,?2,?3,'updateAccountHandle' WHERE ?2 IS NOT NULL AND EXISTS(SELECT 1 FROM forum_accounts WHERE id=?4 AND handle=?5 AND atproto_did=?3)")
+            .bind_refs([&D1Type::Text(&audit_id), &job.actor_account_id.as_deref().map(D1Type::Text).unwrap_or(D1Type::Null), &D1Type::Text(&job.did), &D1Type::Text(&job.account_id), &D1Type::Text(&job.handle)])?,
+        db.prepare("DELETE FROM atproto_handle_updates WHERE account_id=?1 AND EXISTS(SELECT 1 FROM forum_accounts WHERE id=?1 AND handle=?2 AND atproto_did=?3)")
+            .bind_refs([&D1Type::Text(&job.account_id), &D1Type::Text(&job.handle), &D1Type::Text(&job.did)])?,
+    ]).await?;
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn process_updates(env: &worker::Env) -> worker::Result<()> {
+    process_one(env, None).await
 }
