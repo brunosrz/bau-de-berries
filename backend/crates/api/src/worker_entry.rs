@@ -40,6 +40,8 @@ mod atproto_blobs;
 mod atproto_chat;
 #[path = "atproto_federation.rs"]
 mod atproto_federation;
+#[path = "atproto_feeds.rs"]
+mod atproto_feeds;
 #[path = "atproto_graph_lists.rs"]
 mod atproto_graph_lists;
 #[path = "atproto_labels.rs"]
@@ -54,6 +56,8 @@ mod atproto_oauth_worker;
 mod atproto_private;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
+#[path = "atproto_trends.rs"]
+mod atproto_trends;
 #[path = "atproto_video_worker.rs"]
 mod atproto_video_worker;
 #[path = "store.rs"]
@@ -933,11 +937,31 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == AUTH_SESSION_PATH {
         return handle_auth_session(request, &env).await;
     }
+    if path == "/xrpc/app.bsky.unspecced.getPopularFeedGenerators" {
+        return atproto_feeds::handle(request, &env, "getPopularFeedGenerators").await;
+    }
+    if let Some(method @ ("getTrends" | "getTrendsSkeleton" | "getTrendingTopics")) =
+        path.strip_prefix("/xrpc/app.bsky.unspecced.")
+    {
+        return atproto_trends::handle(request, &env, method).await;
+    }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.group.") {
         return atproto_chat::handle_group(request, &env, method).await;
     }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.convo.") {
         return atproto_chat::handle(request, &env, method).await;
+    }
+    if let Some(
+        method @ ("describeFeedGenerator"
+        | "getFeedGenerator"
+        | "getFeedGenerators"
+        | "getActorFeeds"
+        | "getSuggestedFeeds"
+        | "getFeedSkeleton"
+        | "getFeed"),
+    ) = path.strip_prefix("/xrpc/app.bsky.feed.")
+    {
+        return atproto_feeds::handle(request, &env, method).await;
     }
     if let Some(
         method @ ("getPosts" | "getPostThread" | "getAuthorFeed" | "getTimeline" | "searchPosts"
@@ -1113,6 +1137,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.identity.resolveIdentity" {
         return handle_atproto_resolve_identity(request, &env, "identity").await;
+    }
+    if path == "/xrpc/app.bsky.notification.getGroupedNotifications" {
+        return atproto_notifications::grouped(request, &env).await;
     }
     if path == "/xrpc/app.bsky.notification.listNotifications" {
         return atproto_notifications::list(request, &env).await;

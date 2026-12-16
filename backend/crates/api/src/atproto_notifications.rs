@@ -137,6 +137,48 @@ pub(super) async fn activity(mut request: Request, env: &Env, put: bool) -> Resu
 }
 
 pub(super) async fn list(request: Request, env: &Env) -> Result<Response> {
+    list_mode(request, env, false).await
+}
+
+pub(super) async fn grouped(request: Request, env: &Env) -> Result<Response> {
+    list_mode(request, env, true).await
+}
+
+fn notification_group_key(n: &Notification) -> String {
+    match n.reason.as_str() {
+        "like" | "repost" => format!("{}:{}", n.reason, n.subject.as_deref().unwrap_or(&n.uri)),
+        "follow" | "subscribed-post" => n.reason.clone(),
+        _ => format!("{}:{}", n.reason, n.id),
+    }
+}
+
+fn notification_group(rows: &[Notification]) -> serde_json::Value {
+    let first = &rows[0];
+    let kind = match first.reason.as_str() {
+        "like" | "repost" => {
+            let items: Vec<_> = rows.iter().map(|n| json!({"actor":n.did})).collect();
+            json!({"$type":format!("app.bsky.notification.getGroupedNotifications#{}Group",first.reason),
+              "post":first.subject.as_ref().unwrap_or(&first.uri),"items":items})
+        }
+        "follow" => json!({"$type":"app.bsky.notification.getGroupedNotifications#followGroup",
+            "items":rows.iter().map(|n|json!({"actor":n.did})).collect::<Vec<_>>() }),
+        "subscribed-post" => {
+            json!({"$type":"app.bsky.notification.getGroupedNotifications#subscribedPostGroup",
+            "items":rows.iter().map(|n|json!({"actor":n.did,"post":n.uri})).collect::<Vec<_>>() })
+        }
+        "reply" if first.subject.is_some() => {
+            json!({"$type":"app.bsky.notification.getGroupedNotifications#replyNotification",
+            "post":first.uri,"parent":first.subject})
+        }
+        _ => {
+            json!({"$type":"app.bsky.notification.getGroupedNotifications#mentionNotification","post":first.uri})
+        }
+    };
+    json!({"id":first.id,"isRead":rows.iter().all(|n|n.is_read!=0),
+        "indexedAt":first.created_at.replace(' ',"T")+"Z","count":rows.len(),"kind":kind})
+}
+
+async fn list_mode(request: Request, env: &Env, grouped: bool) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return error("OriginNotAllowed", 403);
@@ -168,6 +210,29 @@ pub(super) async fn list(request: Request, env: &Env) -> Result<Response> {
     else {
         return error("InvalidRequest", 400);
     };
+    let feed = if grouped {
+        params.get("feed").map_or("all", String::as_str)
+    } else {
+        "all"
+    };
+    if !matches!(
+        feed,
+        "all" | "people-i-follow" | "conversations" | "followers" | "activity"
+    ) {
+        return error("InvalidRequest", 400);
+    }
+    let limit = if grouped {
+        if params.get("limit").is_none() {
+            30
+        } else {
+            limit
+        }
+    } else {
+        limit
+    };
+    if grouped && limit > 50 {
+        return error("InvalidRequest", 400);
+    }
     let cursor: (String, String) = match params.get("cursor") {
         Some(c) if c.len() <= 1024 => match URL_SAFE_NO_PAD
             .decode(c)
@@ -214,6 +279,10 @@ pub(super) async fn list(request: Request, env: &Env) -> Result<Response> {
       FROM events n JOIN atproto_repo_records r ON r.account_id=n.actor_account_id AND r.collection=n.collection AND r.rkey=n.rkey
       WHERE (?2='' OR n.created_at<?2 OR (n.created_at=?2 AND n.id<?3))
        AND (json_array_length(?4)=0 OR n.reason IN (SELECT value FROM json_each(?4)))
+       AND (?6='all' OR (?6='followers' AND n.reason='follow')
+         OR (?6='conversations' AND n.reason IN ('reply','mention'))
+         OR (?6='activity' AND n.reason='subscribed-post')
+         OR (?6='people-i-follow' AND EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id=n.actor_account_id)))
       ORDER BY n.created_at DESC,n.id DESC LIMIT ?5";
     let rows = env
         .d1("DB")?
@@ -223,11 +292,47 @@ pub(super) async fn list(request: Request, env: &Env) -> Result<Response> {
             &D1Type::Text(&cursor.0),
             &D1Type::Text(&cursor.1),
             &D1Type::Text(&reasons),
-            &D1Type::Integer(limit + 1),
+            &D1Type::Integer(if grouped { 501 } else { limit + 1 }),
+            &D1Type::Text(feed),
         ])?
         .all()
         .await?
         .results::<Notification>()?;
+    if grouped {
+        let mut groups = Vec::new();
+        let mut consumed = 0usize;
+        while consumed < rows.len().min(500) && groups.len() < limit as usize {
+            let start = consumed;
+            let key = notification_group_key(&rows[start]);
+            consumed += 1;
+            while consumed < rows.len().min(500)
+                && consumed - start < 100
+                && notification_group_key(&rows[consumed]) == key
+            {
+                consumed += 1;
+            }
+            groups.push(notification_group(&rows[start..consumed]));
+        }
+        let next = if consumed < rows.len() && consumed > 0 {
+            let row = &rows[consumed - 1];
+            Some(
+                URL_SAFE_NO_PAD.encode(
+                    serde_json::to_vec(&(&row.created_at, &row.id))
+                        .map_err(|e| worker::Error::RustError(e.to_string()))?,
+                ),
+            )
+        } else {
+            None
+        };
+        let mut result = super::api_cors_response(
+            Response::from_json(&json!({"groups":groups,"cursor":next}))?,
+            origin.as_deref(),
+        )?;
+        result
+            .headers_mut()
+            .set("Cache-Control", "private, no-store")?;
+        return Ok(result);
+    }
     let next = if rows.len() > limit as usize {
         let row = &rows[limit as usize - 1];
         Some(

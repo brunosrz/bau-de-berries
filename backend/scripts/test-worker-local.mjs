@@ -2479,6 +2479,7 @@ ${workerOutput}`,
   const versionRecord = {
     $type: 'app.bsky.feed.post',
     text: 'Versão original',
+    tags: ['tendenciateste'],
     createdAt: new Date().toISOString(),
   };
   const versionPost = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
@@ -2500,6 +2501,66 @@ ${workerOutput}`,
       record: { ...versionRecord, text: 'Versão editada' },
     },
   });
+  const trends = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getTrends?limit=25',
+  );
+  const skeletonTrends = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getTrendsSkeleton?limit=25',
+  );
+  if (
+    trends.response.status !== 200 ||
+    !trends.body.trends?.some(
+      (t) =>
+        t.topic === 'tendenciateste' && t.postCount >= 1 && t.actors.length > 0,
+    ) ||
+    !skeletonTrends.body.trends?.some(
+      (t) => t.topic === 'tendenciateste' && t.dids.includes(repoDid),
+    )
+  )
+    throw new Error(
+      'Trend discovery failed: ' +
+        JSON.stringify([trends.body, skeletonTrends.body]),
+    );
+  const generator = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
+    method: 'POST',
+    token: integrationToken,
+    payload: {
+      repo: repoDid,
+      collection: 'app.bsky.feed.generator',
+      record: {
+        $type: 'app.bsky.feed.generator',
+        did: 'did:web:api.baudeberries.com',
+        displayName: 'Comunidade',
+        createdAt: new Date().toISOString(),
+      },
+    },
+  });
+  const generatorView = await xrpcRequest(
+    '/xrpc/app.bsky.feed.getFeedGenerator?' +
+      new URLSearchParams({ feed: generator.body.uri }),
+  );
+  const skeleton = await xrpcRequest(
+    '/xrpc/app.bsky.feed.getFeedSkeleton?' +
+      new URLSearchParams({ feed: generator.body.uri, limit: '2' }),
+  );
+  const generatedFeed = await xrpcRequest(
+    '/xrpc/app.bsky.feed.getFeed?' +
+      new URLSearchParams({ feed: generator.body.uri, limit: '2' }),
+  );
+  if (
+    !generatorView.body.isOnline ||
+    !skeleton.body.feed?.length ||
+    generatedFeed.body.feed?.[0]?.post?.uri !== skeleton.body.feed[0].post
+  )
+    throw new Error(
+      'Feed generator failed: ' +
+        JSON.stringify([
+          generator.body,
+          generatorView.body,
+          skeleton.body,
+          generatedFeed.body,
+        ]),
+    );
   const versions = await xrpcRequest(
     `/xrpc/app.bsky.feed.getPostVersions?${new URLSearchParams({ uri: versionPost.body.uri })}`,
   );
@@ -2910,6 +2971,27 @@ ${workerOutput}`,
         JSON.stringify([notifications.body, notificationLikes.body]),
     );
   }
+  const groupedNotifications = await xrpcRequest(
+    '/xrpc/app.bsky.notification.getGroupedNotifications?feed=all&limit=50',
+    { token: integrationToken },
+  );
+  const anonymousGroups = await xrpcRequest(
+    '/xrpc/app.bsky.notification.getGroupedNotifications',
+  );
+  if (
+    groupedNotifications.response.status !== 200 ||
+    anonymousGroups.response.status !== 401 ||
+    !groupedNotifications.body.groups?.some(
+      (g) =>
+        g.kind?.$type.endsWith('#likeGroup') &&
+        g.kind.post === aliceRecord.uri &&
+        g.kind.items.some((item) => item.actor === bobDid),
+    )
+  )
+    throw new Error(
+      'Grouped notification projection failed: ' +
+        JSON.stringify(groupedNotifications.body),
+    );
   const likesView = await xrpcRequest(
     `/xrpc/app.bsky.feed.getLikes?${new URLSearchParams({ uri: aliceRecord.uri })}`,
   );
@@ -3607,13 +3689,20 @@ ${workerOutput}`,
   });
   const joinCode = createdLink.body.joinLink?.code;
   if (!joinCode) throw new Error('Group join link creation failed');
-  const join = await groupCall('requestJoin', { code: joinCode }, bobAtprotoSession.body.accessJwt);
-  if (join.body.status !== 'pending') throw new Error('Group join request failed');
+  const join = await groupCall(
+    'requestJoin',
+    { code: joinCode },
+    bobAtprotoSession.body.accessJwt,
+  );
+  if (join.body.status !== 'pending')
+    throw new Error('Group join request failed');
   const requests = await xrpcRequest(
     group + 'listJoinRequests?' + new URLSearchParams({ convoId: groupId }),
     { token: chatToken },
   );
-  if (requests.body.requests?.[0]?.requestedBy?.did !== bobAtprotoSession.body.did)
+  if (
+    requests.body.requests?.[0]?.requestedBy?.did !== bobAtprotoSession.body.did
+  )
     throw new Error('Group join request listing failed');
   const approved = await groupCall('approveJoinRequest', {
     convoId: groupId,
@@ -3624,14 +3713,20 @@ ${workerOutput}`,
     token: bobAtprotoSession.body.accessJwt,
     payload: { convoId: groupId, message: { text: 'Mensagem do grupo' } },
   });
-  if (approved.response.status !== 200 || groupMessage.body.text !== 'Mensagem do grupo')
+  if (
+    approved.response.status !== 200 ||
+    groupMessage.body.text !== 'Mensagem do grupo'
+  )
     throw new Error('Group approval or messaging failed');
   await groupCall('disableJoinLink', { convoId: groupId });
   const previews = await xrpcRequest(
     group + 'getJoinLinkPreviews?' + new URLSearchParams({ codes: joinCode }),
     { token: chatToken },
   );
-  if (previews.body.joinLinkPreviews?.[0]?.$type !== 'chat.bsky.group.defs#disabledJoinLinkPreviewView')
+  if (
+    previews.body.joinLinkPreviews?.[0]?.$type !==
+    'chat.bsky.group.defs#disabledJoinLinkPreviewView'
+  )
     throw new Error('Disabled group link preview failed');
   const authenticatedAtprotoFollowers = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}`,
