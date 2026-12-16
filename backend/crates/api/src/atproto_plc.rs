@@ -406,6 +406,15 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    #[ignore = "requires a downloaded public PLC audit log"]
+    fn public_audit_fixture() {
+        let path = std::env::var("PLC_AUDIT_FIXTURE").unwrap();
+        let bytes = std::fs::read(path).unwrap();
+        let audit: Vec<AuditEntry> = serde_json::from_slice(&bytes).unwrap();
+        assert!(!verify_audit(&audit[0].did, &audit).unwrap().is_empty());
+    }
+
+    #[test]
     fn audit_verifies_original_legacy_bytes_and_tombstone_recovery() {
         use serde_json::json;
         let high = SigningKey::from_slice(&[3; 32]).unwrap();
