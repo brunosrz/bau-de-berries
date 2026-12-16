@@ -5666,6 +5666,14 @@ ${workerOutput}`,
   const unroute = await xrpcRequest('/xrpc/tools.ozone.report.reassignQueue', {
     method: 'POST', token: adminToken, payload: { reportId: routedReport.body.id, queueId: -1, comment: 'Revisão' },
   });
+  const rerouted = await xrpcRequest('/xrpc/tools.ozone.queue.routeReports', {
+    method: 'POST', token: adminToken, payload: { startReportId: routedReport.body.id, endReportId: routedReport.body.id },
+  });
+  const invalidRoute = await xrpcRequest('/xrpc/tools.ozone.queue.routeReports', {
+    method: 'POST', token: adminToken, payload: { startReportId: 1, endReportId: 5001 },
+  });
+  if (rerouted.body.assigned !== 1 || invalidRoute.body.error !== 'OutOfRange')
+    throw new Error('Ozone bulk routing failed: ' + JSON.stringify([rerouted.body, invalidRoute.body]));
   const deletedQueue = await xrpcRequest('/xrpc/tools.ozone.queue.deleteQueue', {
     method: 'POST', token: adminToken, payload: { queueId },
   });
@@ -5703,6 +5711,16 @@ ${workerOutput}`,
       deniedEvent.response.status !== 403 || bulkEvents.body.events?.length !== 1 || bulkEvents.body.failedEvents?.length !== 1 ||
       acknowledged.response.status !== 200 || targetView.body.status !== 'closed')
     throw new Error('Ozone moderation events failed: ' + JSON.stringify([emitted.body, duplicateEvent.body, eventView.body, bulkEvents.body, acknowledged.body, targetView.body]));
+  const activityCreated = await xrpcRequest('/xrpc/tools.ozone.report.createActivity', {
+    method: 'POST', token: adminToken, payload: { reportId: targetReport.body.id,
+      activity: { $type: 'tools.ozone.report.defs#noteActivity' }, internalNote: 'Revisão interna' },
+  });
+  const activityList = await xrpcRequest('/xrpc/tools.ozone.report.listActivities?' +
+    new URLSearchParams({ reportId: String(targetReport.body.id) }), { token: adminToken });
+  const latestReport = await xrpcRequest('/xrpc/tools.ozone.report.getLatestReport', { token: adminToken });
+  if (!activityCreated.body.activity?.id || !activityList.body.activities?.some((a) => a.id === activityCreated.body.activity.id) ||
+      !latestReport.body.report?.id)
+    throw new Error('Ozone report activity failed: ' + JSON.stringify([activityCreated.body, activityList.body, latestReport.body]));
   const inboxCall = (method, token = integrationToken) => xrpcRequest('/xrpc/tools.ozone.inbox.' + method, { token });
   const inboxLabel = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
     method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subject: ozoneSubject,

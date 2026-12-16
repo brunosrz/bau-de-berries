@@ -116,6 +116,8 @@ mod ozone_inbox_push;
 mod ozone_inbox_views;
 #[path = "ozone_queues.rs"]
 mod ozone_queues;
+#[path = "ozone_report_activity.rs"]
+mod ozone_report_activity;
 #[path = "ozone_reports.rs"]
 mod ozone_reports;
 #[path = "ozone_safelink.rs"]
@@ -1482,7 +1484,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some(
         method @ ("createQueue" | "updateQueue" | "deleteQueue" | "listQueues" | "assignModerator"
-        | "unassignModerator"),
+        | "unassignModerator" | "routeReports"),
     ) = path.strip_prefix("/xrpc/tools.ozone.queue.")
     {
         return ozone_queues::handle(request, &env, method).await;
@@ -1512,8 +1514,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return ozone_events::handle(request, &env, method).await;
     }
     if let Some(
-        method @ ("getReport" | "queryReports" | "assignModerator" | "unassignModerator"
-        | "getAssignments" | "closeReports" | "reassignQueue"),
+        method @ ("getReport" | "getLatestReport" | "queryReports" | "assignModerator"
+        | "unassignModerator" | "getAssignments" | "closeReports" | "reassignQueue"
+        | "createActivity" | "listActivities" | "queryActivities"),
     ) = path.strip_prefix("/xrpc/tools.ozone.report.")
     {
         return ozone_reports::handle(request, &env, method).await;

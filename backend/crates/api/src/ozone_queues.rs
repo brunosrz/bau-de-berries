@@ -184,6 +184,32 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     let Ok(input): std::result::Result<Value, _> = serde_json::from_slice(&bytes) else {
         return reply(o, json!({"error":"InvalidRequest"}), 400);
     };
+    if method == "routeReports" {
+        let (Some(start), Some(end)) = (
+            input["startReportId"].as_i64(),
+            input["endReportId"].as_i64(),
+        ) else {
+            return reply(o, json!({"error":"OutOfRange"}), 400);
+        };
+        if start < 1 || end < start || end - start >= 5000 || end > i32::MAX as i64 {
+            return reply(o, json!({"error":"OutOfRange"}), 400);
+        }
+        let results=db.batch(vec![
+          db.prepare("UPDATE forum_reports SET queue_id=(SELECT queue_id FROM moderation_report_routes v WHERE v.report_number=forum_reports.report_number)
+            WHERE report_number BETWEEN ?1 AND ?2 AND status='open' AND queue_id IS NULL
+            AND EXISTS(SELECT 1 FROM moderation_report_routes v WHERE v.report_number=forum_reports.report_number AND v.queue_id IS NOT NULL)")
+            .bind_refs([&D1Type::Integer(start as i32),&D1Type::Integer(end as i32)])?,
+          db.prepare("SELECT count(*) n FROM forum_reports WHERE report_number BETWEEN ?1 AND ?2 AND status='open' AND queue_id IS NULL")
+            .bind_refs([&D1Type::Integer(start as i32),&D1Type::Integer(end as i32)])?
+        ]).await?;
+        let assigned = results[0].meta()?.and_then(|m| m.changes).unwrap_or(0);
+        let unmatched = results[1]
+            .results::<Value>()?
+            .first()
+            .and_then(|v| v["n"].as_i64())
+            .unwrap_or(0);
+        return reply(o, json!({"assigned":assigned,"unmatched":unmatched}), 200);
+    }
     if method == "createQueue" {
         let Some(name) = input["name"]
             .as_str()
