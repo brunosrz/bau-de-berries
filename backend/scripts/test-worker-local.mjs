@@ -5937,6 +5937,14 @@ ${workerOutput}`,
       record: { $type: 'app.bsky.feed.post', text: 'https://example.com/unsafe', createdAt: new Date().toISOString() } },
   });
   const removedRule = await safelinkCall('removeRule', ruleInput);
+  const sourceRule = { url: 'sync.example.com', pattern: 'domain', action: 'warn', reason: 'spam' };
+  const syncAdd = await safelinkCall('syncSource', { source: 'integration/sync', rules: [sourceRule] });
+  const syncUpdate = await safelinkCall('syncSource', { source: 'integration/sync', rules: [{ ...sourceRule, action: 'block' }] });
+  const syncOther = await safelinkCall('syncSource', { source: 'integration/other', rules: [sourceRule] });
+  const syncRemove = await safelinkCall('syncSource', { source: 'integration/sync', rules: [] });
+  if (syncAdd.body.added !== 1 || syncUpdate.body.updated !== 1 || syncOther.body.events !== 0 || syncRemove.body.removed !== 1)
+    throw new Error('SafeLink source sync failed: ' + JSON.stringify([syncAdd.body, syncUpdate.body, syncOther.body, syncRemove.body]));
+
   if (rule.body.eventType !== 'addRule' || duplicateRule.body.error !== 'RuleAlreadyExists' ||
       deniedRule.response.status !== 403 || updatedRule.body.eventType !== 'updateRule' ||
       rules.body.rules?.[0]?.action !== 'block' || blockedPost.body.error !== 'UnsafeLink' ||

@@ -199,6 +199,76 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     let Ok(input) = serde_json::from_slice::<Value>(&bytes) else {
         return reply(json!({"error":"InvalidRequest"}), 400);
     };
+    if method == "syncSource" {
+        let Some(source) = input["source"]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 128)
+        else {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        };
+        let Some(rules) = input["rules"].as_array().filter(|r| r.len() <= 1000) else {
+            return reply(json!({"error":"InvalidRequest"}), 400);
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut normalized = Vec::new();
+        for rule in rules {
+            let Some(pattern) = rule["pattern"].as_str() else {
+                return reply(json!({"error":"InvalidRequest"}), 400);
+            };
+            let Some(url) = rule["url"].as_str().and_then(|v| normalize(v, pattern)) else {
+                return reply(json!({"error":"InvalidUrl"}), 400);
+            };
+            let Some(action) = rule["action"]
+                .as_str()
+                .filter(|v| matches!(*v, "block" | "warn" | "whitelist"))
+            else {
+                return reply(json!({"error":"InvalidRequest"}), 400);
+            };
+            let Some(reason) = rule["reason"]
+                .as_str()
+                .filter(|v| matches!(*v, "csam" | "spam" | "phishing" | "none"))
+            else {
+                return reply(json!({"error":"InvalidRequest"}), 400);
+            };
+            if !seen.insert((url.clone(), pattern.to_string())) {
+                return reply(json!({"error":"DuplicateRule"}), 400);
+            }
+            normalized.push(json!({"url":url,"pattern":pattern,"action":action,"reason":reason}));
+        }
+        let data = json!(normalized).to_string();
+        let actor = &actor.atproto_did;
+        let counts = db.prepare("WITH incoming AS (SELECT json_extract(value,'$.url') url,json_extract(value,'$.pattern') pattern,json_extract(value,'$.action') action,json_extract(value,'$.reason') reason FROM json_each(?1))
+          SELECT (SELECT count(*) FROM incoming i WHERE NOT EXISTS(SELECT 1 FROM ozone_safelink_rules r WHERE r.url=i.url AND r.pattern=i.pattern)) added,
+          (SELECT count(*) FROM incoming i JOIN ozone_safelink_rules r ON r.url=i.url AND r.pattern=i.pattern WHERE r.source=?2 AND (r.action<>i.action OR r.reason<>i.reason)) updated,
+          (SELECT count(*) FROM ozone_safelink_rules r WHERE r.source=?2 AND NOT EXISTS(SELECT 1 FROM incoming i WHERE i.url=r.url AND i.pattern=r.pattern)) removed")
+          .bind_refs([&D1Type::Text(&data),&D1Type::Text(source)])?;
+        let audit = db.prepare("INSERT INTO ozone_safelink_events(event_type,url,pattern,action,reason,source,created_by)
+          SELECT 'removeRule',r.url,r.pattern,r.action,r.reason,r.source,?3 FROM ozone_safelink_rules r WHERE r.source=?2
+          AND NOT EXISTS(SELECT 1 FROM json_each(?1) i WHERE json_extract(i.value,'$.url')=r.url AND json_extract(i.value,'$.pattern')=r.pattern)")
+          .bind_refs([&D1Type::Text(&data),&D1Type::Text(source),&D1Type::Text(actor)])?;
+        let remove = db.prepare("DELETE FROM ozone_safelink_rules WHERE source=?2 AND NOT EXISTS
+          (SELECT 1 FROM json_each(?1) i WHERE json_extract(i.value,'$.url')=ozone_safelink_rules.url AND json_extract(i.value,'$.pattern')=ozone_safelink_rules.pattern)")
+          .bind_refs([&D1Type::Text(&data),&D1Type::Text(source)])?;
+        let upsert = db.prepare("INSERT INTO ozone_safelink_rules(url,pattern,action,reason,source,created_by,updated_by)
+          SELECT json_extract(value,'$.url'),json_extract(value,'$.pattern'),json_extract(value,'$.action'),json_extract(value,'$.reason'),?2,?3,?3 FROM json_each(?1) WHERE true
+          ON CONFLICT(url,pattern) DO UPDATE SET action=excluded.action,reason=excluded.reason,updated_by=excluded.updated_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+          WHERE ozone_safelink_rules.source=excluded.source AND (ozone_safelink_rules.action<>excluded.action OR ozone_safelink_rules.reason<>excluded.reason)")
+          .bind_refs([&D1Type::Text(&data),&D1Type::Text(source),&D1Type::Text(actor)])?;
+        let results = db.batch(vec![counts, audit, remove, upsert]).await?;
+        let c = results[0]
+            .results::<Value>()?
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| json!({}));
+        let events = ["added", "updated", "removed"]
+            .iter()
+            .map(|k| c[*k].as_i64().unwrap_or(0))
+            .sum::<i64>();
+        return reply(
+            json!({"added":c["added"],"updated":c["updated"],"removed":c["removed"],"events":events}),
+            200,
+        );
+    }
     if method == "queryRules" {
         let limit = input["limit"].as_i64().unwrap_or(50);
         let offset = input["cursor"]
