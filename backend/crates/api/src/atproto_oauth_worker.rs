@@ -767,6 +767,7 @@ pub(super) async fn resource(request: &Request, env: &Env, path: &str) -> Result
         || (generic
             && (endpoint.starts_with("app.bsky.")
                 || endpoint.starts_with("com.atproto.repo.")
+                || endpoint == "com.atproto.moderation.createReport"
                 || endpoint == "com.atproto.server.getServiceAuth"
                 || endpoint == "com.atproto.server.getAccountInviteCodes"
                 || endpoint == "com.atproto.sync.getRepoStatus"

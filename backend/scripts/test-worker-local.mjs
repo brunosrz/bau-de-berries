@@ -1883,6 +1883,45 @@ async function main() {
     },
   );
   const integrationToken = integrationSession.body.accessJwt;
+  const reportInput = {
+    reasonType: 'com.atproto.moderation.defs#reasonSpam',
+    subject: { $type: 'com.atproto.admin.defs#repoRef', did: repoDid },
+    reason: 'Teste de denúncia de conta',
+  };
+  const report = await xrpcRequest(
+    '/xrpc/com.atproto.moderation.createReport',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: reportInput,
+    },
+  );
+  const invalidReport = await xrpcRequest(
+    '/xrpc/com.atproto.moderation.createReport',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: { ...reportInput, subject: { did: 'invalid' } },
+    },
+  );
+  const anonymousReport = await xrpcRequest(
+    '/xrpc/com.atproto.moderation.createReport',
+    {
+      method: 'POST',
+      payload: reportInput,
+    },
+  );
+  if (
+    report.response.status !== 200 ||
+    !Number.isInteger(report.body.id) ||
+    report.body.reportedBy !== repoDid ||
+    invalidReport.response.status !== 400 ||
+    anonymousReport.response.status !== 401
+  )
+    throw new Error(
+      `Protocol moderation report failed: ${JSON.stringify(report)}`,
+    );
+
   const protocolPost = await xrpcRequest(
     '/xrpc/com.atproto.repo.createRecord',
     {
@@ -3010,6 +3049,44 @@ async function main() {
   ) {
     throw new Error('Local admin role was not loaded from the account record');
   }
+  const reportQueue = await accountRequest('/site/admin/moderation/reports', {
+    cookie: adminCookie,
+  });
+  const reportMember = await accountRequest('/site/admin/moderation/reports', {
+    cookie: aliceCookie,
+  });
+  const reportAnonymous = await accountRequest(
+    '/site/admin/moderation/reports',
+  );
+  const queued = reportQueue.body.reports?.find((r) => r.id === report.body.id);
+  const noReviewCsrf = await accountRequest(
+    `/site/admin/moderation/reports/${report.body.id}`,
+    {
+      method: 'PATCH',
+      cookie: adminCookie,
+      csrf: false,
+      payload: { status: 'resolved' },
+    },
+  );
+  const reviewed = await accountRequest(
+    `/site/admin/moderation/reports/${report.body.id}`,
+    {
+      method: 'PATCH',
+      cookie: adminCookie,
+      csrfToken: adminSession.csrfToken,
+      payload: { status: 'resolved' },
+    },
+  );
+  if (
+    reportQueue.response.status !== 200 ||
+    !queued ||
+    reportMember.response.status !== 403 ||
+    reportAnonymous.response.status !== 401 ||
+    noReviewCsrf.response.status !== 403 ||
+    reviewed.response.status !== 200 ||
+    reviewed.body.status !== 'resolved'
+  )
+    throw new Error('Moderation queue authorization or review failed');
   const newStoreGame = {
     title: 'Jogo de administração',
     genre: ['Aventura', 'Indie'],
