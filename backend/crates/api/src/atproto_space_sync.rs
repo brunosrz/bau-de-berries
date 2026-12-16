@@ -52,9 +52,6 @@ pub(super) async fn authorize(mut req: Request, env: &Env) -> Result<Response> {
     else {
         return fail("InvalidRequest", 400);
     };
-    if !p["notify"].is_null() {
-        return fail("RegistrationNotConfirmed", 400);
-    }
     let db = env.d1("DB")?;
     let account = db
         .prepare("SELECT id,status FROM forum_accounts WHERE atproto_did=?1")
@@ -216,6 +213,26 @@ pub(super) async fn authorize(mut req: Request, env: &Env) -> Result<Response> {
             return fail("InvalidDelegationToken", 400);
         }
     }
+    let notify = if let Some(n) = p.get("notify").filter(|v| !v.is_null()) {
+        let Some(endpoint) = n["endpoint"].as_str().filter(|s| s.len() <= 2048 && crate::atproto_oauth::public_https_url(s).is_some()) else {
+            return fail("RegistrationNotConfirmed", 400);
+        };
+        let Some(token) = n["token"].as_str().filter(|s| !s.is_empty() && s.len() <= 512) else {
+            return fail("RegistrationNotConfirmed", 400);
+        };
+        let exists = db.prepare("SELECT 1 AS found FROM atproto_space_notify WHERE space_uri=?1 AND endpoint=?2 AND token=?3")
+            .bind_refs([&D1Type::Text(uri), &D1Type::Text(endpoint), &D1Type::Text(token)])?
+            .first::<i32>(Some("found")).await?.is_some();
+        if !exists {
+            let challenge = uuid::Uuid::new_v4().to_string();
+            let body = json!({"space":uri,"token":token,"challenge":challenge});
+            let result = notify_request(endpoint, "com.atproto.space.confirmRegistration", &body).await;
+            if !result.is_some_and(|v| v["challenge"] == challenge) {
+                return fail("RegistrationNotConfirmed", 400);
+            }
+        }
+        Some((endpoint, token))
+    } else { None };
     let key = super::atproto_repository_signing_key(env, authority)?;
     let Some(credential) = crate::atproto_space_kem::space_credential(
         &key,
@@ -235,6 +252,10 @@ pub(super) async fn authorize(mut req: Request, env: &Env) -> Result<Response> {
         .await?;
     if !current.is_some_and(|r| r["revision"] == space.revision) {
         return fail("ConcurrentWrite", 409);
+    }
+    if let Some((endpoint, token)) = notify {
+        db.prepare("INSERT INTO atproto_space_notify(space_uri,endpoint,token,expires_at) VALUES (?1,?2,?3,?4) ON CONFLICT(space_uri,endpoint,token) DO UPDATE SET expires_at=excluded.expires_at")
+            .bind_refs([&D1Type::Text(uri), &D1Type::Text(endpoint), &D1Type::Text(token), &D1Type::Integer((now+600) as i32)])?.run().await?;
     }
     reply(
         json!({"credential":credential,"spaceRev":space.revision}),
@@ -690,4 +711,86 @@ pub(super) async fn managed_access(
     }
     let result: Value = serde_json::from_slice(&bytes).ok()?;
     Some((result["read"].as_bool()?, result["write"].as_bool()?))
+}
+
+async fn notify_request(endpoint: &str, method: &str, body: &Value) -> Option<Value> {
+    let mut url = crate::atproto_oauth::public_https_url(endpoint)?;
+    if url.query().is_some() { return None; }
+    url.set_path(&format!("{}/xrpc/{method}", url.path().trim_end_matches('/')));
+    let headers = worker::Headers::new();
+    headers.set("Content-Type", "application/json").ok()?;
+    let mut init = worker::RequestInit::new();
+    init.with_method(Method::Post).with_headers(headers)
+        .with_body(Some(serde_json::to_string(body).ok()?.into()))
+        .with_redirect(worker::RequestRedirect::Error);
+    let request = Request::new_with_init(url.as_str(), &init).ok()?;
+    let mut response = worker::Fetch::Request(request).send().await.ok()?;
+    if !(200..300).contains(&response.status_code()) { return None; }
+    let mut stream = response.stream().ok()?;
+    use futures_util::StreamExt;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.ok()?;
+        if chunk.len() > 65536usize.saturating_sub(bytes.len()) { return None; }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).ok().or(Some(Value::Null))
+}
+
+#[derive(Deserialize)]
+struct NotifyJob {
+    space_uri: String,
+    endpoint: String,
+    token: String,
+    repo_did: String,
+    space_rev: String,
+    attempts: i32,
+    expires_at: i64,
+    repo_rev: String,
+    removed: i32,
+}
+
+/// Deliver durable, coalesced space updates. A newer revision cannot be
+/// acknowledged by a delivery of an older revision.
+pub(super) async fn deliver_notifications(env: &Env) -> Result<()> {
+    use base64::engine::general_purpose::STANDARD;
+    let db = env.d1("DB")?;
+    let now = super::unix_timestamp();
+    let jobs = db.prepare("SELECT q.space_uri,q.endpoint,q.token,q.repo_did,q.space_rev,q.attempts,n.expires_at,w.repo_rev,w.removed FROM atproto_space_notify_queue q JOIN atproto_space_notify n USING(space_uri,endpoint,token) JOIN atproto_space_writers w USING(space_uri,repo_did) WHERE q.next_attempt<=?1 ORDER BY q.next_attempt LIMIT 20")
+        .bind_refs([&D1Type::Integer(now as i32)])?.all().await?.results::<NotifyJob>()?;
+    #[derive(Deserialize)]
+    struct Entry { collection: String, rkey: String, cid: String }
+    for job in jobs {
+        let update = if job.expires_at <= now as i64 {
+            json!({"$type":"com.atproto.space.notifySpaceUpdate#registrationExpired","spaceRev":job.space_rev})
+        } else if job.removed != 0 {
+            json!({"$type":"com.atproto.space.defs#repoRemoved","repo":job.repo_did,"spaceRev":job.space_rev})
+        } else {
+            let records = db.prepare("SELECT collection,rkey,cid FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 LIMIT 100001")
+                .bind_refs([&D1Type::Text(&job.space_uri), &D1Type::Text(&job.repo_did)])?
+                .all().await?.results::<Entry>()?;
+            if records.len() > 100000 { continue; }
+            let mut hash = crate::atproto_space_kem::LtHash::default();
+            for r in records { hash.update(&r.collection, &r.rkey, &r.cid, false); }
+            json!({"$type":"com.atproto.space.defs#repoWrite","repo":job.repo_did,"repoRev":job.repo_rev,
+                "spaceRev":job.space_rev,"data":{"$bytes":STANDARD.encode(hash.digest())}})
+        };
+        let body = json!({"space":job.space_uri,"token":job.token,"update":update});
+        let delivered = notify_request(&job.endpoint, "com.atproto.space.notifySpaceUpdate", &body).await.is_some();
+        let args = [&D1Type::Text(&job.space_uri), &D1Type::Text(&job.endpoint), &D1Type::Text(&job.token),
+            &D1Type::Text(&job.repo_did), &D1Type::Text(&job.space_rev)];
+        if delivered {
+            db.prepare("DELETE FROM atproto_space_notify_queue WHERE space_uri=?1 AND endpoint=?2 AND token=?3 AND repo_did=?4 AND space_rev=?5")
+                .bind_refs(args)?.run().await?;
+            if job.expires_at <= now as i64 {
+                db.prepare("DELETE FROM atproto_space_notify WHERE space_uri=?1 AND endpoint=?2 AND token=?3 AND expires_at<=?4")
+                    .bind_refs([&D1Type::Text(&job.space_uri), &D1Type::Text(&job.endpoint), &D1Type::Text(&job.token), &D1Type::Integer(now as i32)])?.run().await?;
+            }
+        } else {
+            let delay = [60, 600, 3600, 21600, 43200][(job.attempts.max(0) as usize).min(4)];
+            db.prepare("UPDATE atproto_space_notify_queue SET attempts=attempts+1,next_attempt=?6 WHERE space_uri=?1 AND endpoint=?2 AND token=?3 AND repo_did=?4 AND space_rev=?5")
+                .bind_refs([args[0],args[1],args[2],args[3],args[4],&D1Type::Integer((now as i32).saturating_add(delay))])?.run().await?;
+        }
+    }
+    Ok(())
 }

@@ -941,6 +941,9 @@ pub async fn scheduled(
     env: Env,
     _context: worker::ScheduleContext,
 ) {
+    if let Err(error) = atproto_space_sync::deliver_notifications(&env).await {
+        worker::console_error!("Space notification delivery failed: {}", error);
+    }
     if let Err(error) = ozone_scheduled::maintain(&env).await {
         worker::console_error!("Scheduled moderation failed: {}", error);
     }
