@@ -777,7 +777,14 @@ async function main() {
     aliceDidDocument.alsoKnownAs?.[0] !==
       'at://member-000000000101.social.baudeberries.com' ||
     aliceDidDocument.service?.[0]?.serviceEndpoint !==
-      'https://api.baudeberries.com'
+      'https://api.baudeberries.com' ||
+    aliceDidDocument.verificationMethod?.[0]?.id !==
+      `${aliceDidDocument.id}#atproto` ||
+    aliceDidDocument.verificationMethod?.[0]?.controller !==
+      aliceDidDocument.id ||
+    !aliceDidDocument.verificationMethod?.[0]?.publicKeyMultibase?.startsWith(
+      'z',
+    )
   ) {
     throw new Error(
       'AT Protocol DID documents did not resolve shared accounts',

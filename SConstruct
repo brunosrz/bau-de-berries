@@ -18,10 +18,15 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(Dir(".").abspath)
 DOTENV = ROOT / ".env"
+sys.path.insert(0, str(ROOT / "backend" / "scripts"))
+from cloudflare_secret_config import atproto_secret_sources, preview_worker_names
 
 CLOUDFLARE_RUNTIME_SECRETS = (
     "GOOGLE_OAUTH_CLIENT_ID",
@@ -30,7 +35,6 @@ CLOUDFLARE_RUNTIME_SECRETS = (
     "GITHUB_OAUTH_CLIENT_SECRET",
     "RESEND_API_KEY",
     "SITE_ADMIN_EMAIL",
-    "ATPROTO_JWT_SECRET",
 )
 VERCEL_BUILD_ENV = (
     "VITE_GA_MEASUREMENT_ID",
@@ -136,6 +140,7 @@ def _action_pitch(target, source, env):
 
 def _action_tests(target, source, env):
     for command in (
+        ["python3", "-m", "unittest", "discover", "-s", "backend/scripts", "-p", "test_cloudflare_secret_config.py"],
         [PNPM, "graphql:schema:check"],
         [PNPM, "cf:build"],
         [PNPM, "cf:test:local"],
@@ -180,6 +185,9 @@ def _sync_cloudflare_secrets(worker_name=None):
             value = CONFIG.get("RESEND_SENDING_API_KEY", "") or value
         if value.strip():
             secrets[name] = value
+    for name, source in atproto_secret_sources(worker_name).items():
+        if CONFIG.get(source, "").strip():
+            secrets[name] = CONFIG[source]
     if not secrets:
         print(">> nenhum secret OAuth foi definido; os existentes serão preservados")
         return
@@ -192,10 +200,56 @@ def _sync_cloudflare_secrets(worker_name=None):
     print(f">> secrets de runtime enviados ao Worker: {', '.join(sorted(secrets))}")
 
 
+def _require_atproto_keys(*names):
+    _require(names, "Sessões e identidade AT Protocol")
+    for name in names:
+        if len(CONFIG[name].encode("utf-8")) < 32:
+            raise SystemExit(f"{name} precisa conter pelo menos 32 bytes.")
+    if len({CONFIG[name] for name in names}) != len(names):
+        raise SystemExit("As chaves AT Protocol de sessão, repositório, produção e preview devem ser distintas.")
+
+
+def _existing_cloudflare_preview_workers():
+    """List only this project's existing PR Workers without exposing secrets."""
+    try:
+        prs = subprocess.run(
+            ["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "number"],
+            cwd=ROOT, capture_output=True, text=True, check=True,
+        )
+        open_ids = {int(pr["number"]) for pr in json.loads(prs.stdout)} | {1212}
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        raise SystemExit("Não foi possível listar os PRs abertos com gh.") from error
+    _require(("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"), "Cloudflare")
+    account = CONFIG["CLOUDFLARE_ACCOUNT_ID"]
+    token = CONFIG["CLOUDFLARE_API_TOKEN"]
+    workers = []
+    page = 1
+    while True:
+        request = urllib.request.Request(
+            f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/workers?page={page}&per_page=100",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                result = json.load(response)
+        except (OSError, ValueError, urllib.error.URLError) as error:
+            raise SystemExit("Não foi possível listar os Workers de preview na Cloudflare.") from error
+        if not result.get("success") or not isinstance(result.get("result"), list):
+            raise SystemExit("Resposta inválida ao listar os Workers da Cloudflare.")
+        workers.extend(result["result"])
+        total_pages = result.get("result_info", {}).get("total_pages")
+        if (total_pages is not None and page >= total_pages) or (
+            total_pages is None and len(result["result"]) < 100
+        ):
+            break
+        page += 1
+    return preview_worker_names(workers, open_ids)
+
+
 def _deploy_cloudflare_prod():
     _require_resend_key()
     _require(("SITE_ADMIN_EMAIL",), "Administrador global do site")
-    _require(("ATPROTO_JWT_SECRET",), "Sessões AT Protocol")
+    _require_atproto_keys("ATPROTO_JWT_SECRET", "ATPROTO_REPO_SIGNING_SECRET")
     _check_cloudflare()
     _run([PNPM, "cf:build"])
     _run([PNPM, "cf:d1:migrate:remote"])
@@ -215,7 +269,7 @@ def _deploy_cloudflare_preview(preview_id):
     _require(("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"), "Cloudflare preview")
     _require_resend_key()
     _require(("SITE_ADMIN_EMAIL",), "Administrador global do site")
-    _require(("ATPROTO_JWT_SECRET",), "Sessões AT Protocol")
+    _require_atproto_keys("ATPROTO_PREVIEW_JWT_SECRET", "ATPROTO_PREVIEW_REPO_SIGNING_SECRET")
     _run([PNPM, "cf:build"])
     _run(
         ["node", "backend/scripts/deploy-preview.mjs"],
@@ -226,6 +280,7 @@ def _deploy_cloudflare_preview(preview_id):
             "SITE_ADMIN_EMAIL": CONFIG.get("SITE_ADMIN_EMAIL", ""),
         },
     )
+    _sync_cloudflare_secrets(f"bau-de-berries-api-pr-{preview_id}")
     _run(
         [
             "node",
@@ -423,9 +478,13 @@ def _action_prod(target, source, env):
 
 
 def _action_env(target, source, env):
-    _require(("ATPROTO_JWT_SECRET",), "Sessões AT Protocol")
+    _require_atproto_keys(
+        "ATPROTO_JWT_SECRET", "ATPROTO_PREVIEW_JWT_SECRET",
+        "ATPROTO_REPO_SIGNING_SECRET", "ATPROTO_PREVIEW_REPO_SIGNING_SECRET"
+    )
     _check_cloudflare()
     _check_vercel()
+    preview_workers = _existing_cloudflare_preview_workers()
     for environment in _selected_vercel_environments():
         _sync_vercel_environment(
             environment, CONFIG["VERCEL_PROJECT_ID"], ROOT
@@ -441,7 +500,8 @@ def _action_env(target, source, env):
             ROOT / "apps" / "loja",
         )
     _sync_cloudflare_secrets()
-    _sync_cloudflare_secrets("bau-de-berries-api-pr-1212")
+    for worker_name in preview_workers:
+        _sync_cloudflare_secrets(worker_name)
 
 
 Environment(ENV=CONFIG)
