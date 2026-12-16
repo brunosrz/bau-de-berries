@@ -198,7 +198,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
                 .first()
                 .and_then(|r| r.meta().ok().flatten())
                 .and_then(|m| m.changes)
-                != Some(1)
+                .is_none_or(|changes| changes == 0)
             {
                 return error(origin.as_deref(), "InvalidToken", 400);
             }
