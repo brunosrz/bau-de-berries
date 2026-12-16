@@ -1538,6 +1538,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.space.getLatestCommit" {
         return atproto_space_sync::latest_commit(request, &env).await;
     }
+    if let Some(method @ ("getBlob" | "listBlobs")) = path.strip_prefix("/xrpc/com.atproto.space.") {
+        return atproto_space_archive::get_blob(request, &env, method == "listBlobs").await;
+    }
     if path == "/xrpc/com.atproto.space.importRepo" {
         return atproto_space_archive::import_repo(request, &env).await;
     }

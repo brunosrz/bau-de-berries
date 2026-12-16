@@ -248,3 +248,51 @@ pub(super) async fn import_repo(mut req: Request, env: &Env) -> Result<Response>
     if result[0].meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 { return fail("ConcurrentWrite", 409); }
     Response::from_json(&json!({}))
 }
+
+/// Read only blobs actually referenced by this writer's private space records.
+pub(super) async fn blob_query(req: &Request, env: &Env, uri: &str, repo: &str, list: bool) -> Result<Response> {
+    let fail = |e: &str, s| Ok(Response::from_json(&json!({"error":e}))?.with_status(s));
+    let p: std::collections::BTreeMap<_,_> = req.url()?.query_pairs().into_owned().collect();
+    let db = env.d1("DB")?;
+    let references = "FROM atproto_space_records r JOIN forum_accounts a ON a.atproto_did=r.repo_did JOIN atproto_blobs b ON b.account_id=a.id WHERE r.space_uri=?1 AND r.repo_did=?2 AND a.status='active' AND EXISTS(SELECT 1 FROM json_tree(r.value_json) j WHERE j.type='object' AND json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{}' END,'$.\"$type\"')='blob' AND json_extract(CASE WHEN j.type='object' THEN j.value ELSE '{}' END,'$.ref.\"$link\"')=b.cid) AND NOT EXISTS(SELECT 1 FROM atproto_subject_status s WHERE s.subject_key=a.atproto_did || '#' || b.cid AND s.takedown=1)";
+    if list {
+        let Some(limit) = p.get("limit").map_or(Some(500), |v| v.parse::<i32>().ok()).filter(|v| (1..=1000).contains(v)) else { return fail("InvalidRequest", 400); };
+        let cursor = p.get("cursor").map_or("", String::as_str);
+        #[derive(Deserialize)]
+        struct Row { cid: String }
+        let rows = db.prepare(&format!("SELECT DISTINCT b.cid {references} AND b.cid>?3 ORDER BY b.cid LIMIT ?4"))
+            .bind_refs([&D1Type::Text(uri),&D1Type::Text(repo),&D1Type::Text(cursor),&D1Type::Integer(limit+1)])?.all().await?.results::<Row>()?;
+        let more = rows.len() > limit as usize;
+        let cids = rows.into_iter().take(limit as usize).map(|r| r.cid).collect::<Vec<_>>();
+        let mut body = json!({"cids":cids});
+        if more { body["cursor"] = json!(cids.last()); }
+        return Response::from_json(&body);
+    }
+    let Some(cid) = p.get("cid").and_then(|v| v.parse::<cid::Cid>().ok()).filter(|v| v.codec()==0x55) else { return fail("InvalidRequest", 400); };
+    #[derive(Deserialize)]
+    struct Blob { object_key: String, mime_type: String }
+    let Some(row) = db.prepare(&format!("SELECT DISTINCT b.object_key,b.mime_type {references} AND b.cid=?3 LIMIT 1"))
+        .bind_refs([&D1Type::Text(uri),&D1Type::Text(repo),&D1Type::Text(&cid.to_string())])?.first::<Blob>(None).await? else { return fail("BlobNotFound", 404); };
+    let Some(object) = env.bucket("OBJECTS")?.get(&row.object_key).execute().await? else { return fail("BlobNotFound", 404); };
+    let Some(body) = object.body() else { return fail("BlobNotFound", 404); };
+    let mut response = Response::from_body(body.response_body()?)?;
+    response.headers_mut().set("Content-Type", &row.mime_type)?;
+    response.headers_mut().set("Cache-Control","private, no-store")?;
+    response.headers_mut().set("X-Content-Type-Options","nosniff")?;
+    Ok(response)
+}
+
+pub(super) async fn get_blob(req: Request, env: &Env, list: bool) -> Result<Response> {
+    if req.headers().get("Authorization")?.is_some_and(|s| s.starts_with("Atproto-Space-Credential ")) {
+        return super::atproto_space_sync::read(req, env, if list { "listBlobs" } else { "getBlob" }).await;
+    }
+    let fail = |e: &str, s| Ok(Response::from_json(&json!({"error":e}))?.with_status(s));
+    if req.method() != Method::Get { return fail("MethodNotAllowed", 405); }
+    let Some(token) = super::bearer_token(&req)? else { return fail("AuthenticationRequired", 401); };
+    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await? else { return fail("InvalidToken", 401); };
+    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() { return fail("NotAuthorized", 403); }
+    let p: std::collections::BTreeMap<_,_> = req.url()?.query_pairs().into_owned().collect();
+    let Some(uri) = p.get("space") else { return fail("InvalidSpaceUri", 400); };
+    if super::atproto_spaces::parse_ref(uri).is_none() || p.get("repo") != Some(&actor.atproto_did) { return fail("NotAuthorized", 403); }
+    blob_query(&req, env, uri, &actor.atproto_did, list).await
+}
