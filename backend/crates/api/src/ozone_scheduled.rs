@@ -78,7 +78,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         return reply(o, json!({"error":"Forbidden"}), 403);
     }
     let db = env.d1("DB")?;
-    let (roles, permissions) = super::account_roles_and_permissions(&db, &actor.account_id).await?;
+    let (roles, permissions) = super::ozone_team::permissions(&db, &actor.account_id).await?;
     let principal = crate::authorization::SubjectAttributes {
         account_id: actor.account_id.clone(),
         active: true,
@@ -225,7 +225,7 @@ pub(super) async fn maintain(env: &Env) -> Result<()> {
         }
         let active=db.prepare("SELECT 1 AS found FROM forum_accounts WHERE id=?1 AND atproto_did=?2 AND status='active'")
           .bind_refs([&D1Type::Text(&j.actor_id),&D1Type::Text(&j.actor_did)])?.first::<Value>(None).await?.is_some();
-        let (roles, permissions) = super::account_roles_and_permissions(&db, &j.actor_id).await?;
+        let (roles, permissions) = super::ozone_team::permissions(&db, &j.actor_id).await?;
         let principal = crate::authorization::SubjectAttributes {
             account_id: j.actor_id.clone(),
             active,

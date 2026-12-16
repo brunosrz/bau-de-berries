@@ -280,6 +280,15 @@ pub(super) async fn apply_status(
             return Ok(Err(("SubjectNotFound", 400)));
         }
     }
+    if kind == "account" {
+        let protected = db.prepare("SELECT 1 AS found FROM site_account_roles WHERE account_id=?1 AND role_key='site_admin' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)")
+            .bind_refs([&D1Type::Text(&account.id)])?.first::<i32>(Some("found")).await?.is_some();
+        let actor_is_site_admin = db.prepare("SELECT 1 AS found FROM site_account_roles WHERE account_id=?1 AND role_key='site_admin' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)")
+            .bind_refs([&D1Type::Text(actor_id)])?.first::<i32>(Some("found")).await?.is_some();
+        if protected && !actor_is_site_admin {
+            return Ok(Err(("Forbidden", 403)));
+        }
+    }
     if kind == "account" && did == actor_did {
         return Ok(Err(("Forbidden", 403)));
     }

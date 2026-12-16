@@ -186,7 +186,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         return reply(o, json!({"error":"Forbidden"}), 403);
     }
     let db = env.d1("DB")?;
-    let (roles, permissions) = super::account_roles_and_permissions(&db, &actor.account_id).await?;
+    let (roles, permissions) = super::ozone_team::permissions(&db, &actor.account_id).await?;
     let principal = crate::authorization::SubjectAttributes {
         account_id: actor.account_id.clone(),
         active: true,
@@ -457,6 +457,15 @@ pub(super) async fn emit(
         .allowed
     {
         return Ok(Err(("Forbidden", 403)));
+    }
+    if kind == "account" && matches!(typ, "modEventEmail" | "revokeAccountCredentialsEvent") {
+        let protected = db.prepare("SELECT 1 AS found FROM forum_accounts a JOIN site_account_roles r ON r.account_id=a.id WHERE a.atproto_did=?1 AND r.role_key='site_admin' AND (r.expires_at IS NULL OR r.expires_at>CURRENT_TIMESTAMP)")
+            .bind_refs([&D1Type::Text(&key)])?.first::<i32>(Some("found")).await?.is_some();
+        let site_admin = db.prepare("SELECT 1 AS found FROM site_account_roles WHERE account_id=?1 AND role_key='site_admin' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)")
+            .bind_refs([&D1Type::Text(actor_id)])?.first::<i32>(Some("found")).await?.is_some();
+        if protected && !site_admin {
+            return Ok(Err(("Forbidden", 403)));
+        }
     }
     if let Some(action) = input.get("reportAction") {
         if !action.is_object()

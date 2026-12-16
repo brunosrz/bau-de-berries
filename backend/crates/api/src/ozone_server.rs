@@ -3,7 +3,7 @@ use serde_json::json;
 use worker::{Env, Method, Request, Response, Result};
 
 pub(super) async fn handle(req: Request, env: &Env, method: &str) -> Result<Response> {
-    use crate::authorization::{Action, SiteRole, SubjectAttributes, authorize};
+    use crate::authorization::{Action, SubjectAttributes, authorize};
     let origin = req.headers().get("Origin")?;
     let o = origin.as_deref();
     let reply = |body, status| {
@@ -34,7 +34,7 @@ pub(super) async fn handle(req: Request, env: &Env, method: &str) -> Result<Resp
         return reply(json!({"error":"Forbidden"}), 403);
     }
     let db = env.d1("DB")?;
-    let (roles, permissions) = super::account_roles_and_permissions(&db, &actor.account_id).await?;
+    let (roles, permissions) = super::ozone_team::permissions(&db, &actor.account_id).await?;
     let principal = SubjectAttributes {
         account_id: actor.account_id,
         active: actor.status == "active",
@@ -49,10 +49,13 @@ pub(super) async fn handle(req: Request, env: &Env, method: &str) -> Result<Resp
     if method == "getCapabilities" {
         return reply(json!({"notifications":{"channels":["inApp"]}}), 200);
     }
-    let role = if principal.roles.contains(&SiteRole::SiteAdmin) {
-        "tools.ozone.team.defs#roleAdmin"
-    } else {
-        "tools.ozone.team.defs#roleModerator"
+    let role = match super::ozone_team::role(&db, &principal.account_id)
+        .await?
+        .as_deref()
+    {
+        Some("admin") => "tools.ozone.team.defs#roleAdmin",
+        Some("triage") => "tools.ozone.team.defs#roleTriage",
+        _ => "tools.ozone.team.defs#roleModerator",
     };
     let url = if super::is_local(env) {
         req.url()?.origin().ascii_serialization()
