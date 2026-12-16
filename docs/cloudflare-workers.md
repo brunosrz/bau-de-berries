@@ -140,3 +140,12 @@ não apaga o secret remoto. Para desativar a descoberta já configurada, remova
 o secret do Worker correspondente. A atualização de repositórios indexados
 continua pela rotação agendada. Esta estratégia usa snapshots periódicos e
 não consome o firehose de um relay externo.
+
+Quando o relay configurado oferece `com.atproto.sync.subscribeRepos`, a tarefa
+agendada também lê uma janela de até 15 segundos ou 100 eventos. O cursor
+é persistido junto com a fila de DIDs. Eventos são sinais para buscar snapshots
+assinados e verificados. A consulta ao PDS confirma o estado inativo antes de
+remover um repositório indexado. A janela limitada pode acumular atraso em
+relays movimentados. Para consumo contínuo em escala, opere um consumidor
+dedicado com armazenamento e monitoramento próprios. Valide a conexão com o
+relay escolhido antes de habilitar a integração em produção.
