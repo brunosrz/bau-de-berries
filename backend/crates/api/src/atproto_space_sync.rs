@@ -385,6 +385,9 @@ pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Respon
     if method == "listWriters" {
         return list_writers(&db, uri, &p, o).await;
     }
+    if matches!(method, "getBlob" | "listBlobs") {
+        return super::atproto_space_archive::blob_query(&req, env, uri, repo, method == "listBlobs").await;
+    }
     if method == "getRepo" {
         return super::atproto_space_archive::repo_response(&req, env, uri, repo, true).await;
     }

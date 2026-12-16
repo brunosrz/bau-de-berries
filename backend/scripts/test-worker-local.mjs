@@ -5908,6 +5908,24 @@ ${workerOutput}`,
   if (repoExport.status !== 200 || !repoBytes.subarray(0, 4).equals(Buffer.from([0x2a,0x6c,1,0])) ||
       repoImport.status !== 200 || invalidRepo.status !== 400)
     throw new Error('Space repo archive failed: ' + JSON.stringify([repoExport.status, repoImport.status, invalidRepo.status]));
+  {
+  const privateImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=', 'base64');
+  const privateUpload = await fetch(baseUrl + '/xrpc/com.atproto.repo.uploadBlob', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+      'Content-Type': 'image/png' }, body: privateImage });
+  const privateBlob = (await privateUpload.json()).blob;
+  const privateRecord = await spaceCall('createRecord', { ...spaceRecordInput, rkey: 'private-blob',
+    record: { $type: 'com.example.note', image: privateBlob } }, memberCredentialSession.body.accessJwt);
+  const privateQuery = new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo, cid: privateBlob.ref.$link });
+  const privateRead = await fetch(baseUrl + '/xrpc/com.atproto.space.getBlob?' + privateQuery,
+    { headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt } });
+  const privateDenied = await fetch(baseUrl + '/xrpc/com.atproto.space.getBlob?' + privateQuery,
+    { headers: { Authorization: 'Bearer ' + adminToken } });
+  if (privateRecord.response.status !== 200 || privateRead.status !== 200 ||
+      !Buffer.from(await privateRead.arrayBuffer()).equals(privateImage) || privateDenied.status !== 403)
+    throw new Error('Private space blob failed: ' + JSON.stringify([privateRecord.body, privateRead.status, privateDenied.status]));
+  await spaceCall('deleteRecord', { ...spaceRecordInput, rkey: 'private-blob' }, memberCredentialSession.body.accessJwt);
+  }
   const spaceTestCleared = await spaceCall('clearRecords', { space: spaceUri, repo: spaceRecordInput.repo }, memberCredentialSession.body.accessJwt);
   const spaceTestAfterClear = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
   if (spaceTestBatchWrites.body.results?.length !== 2 || spaceTestFailedBatch.body.error !== 'RecordNotFound' ||
