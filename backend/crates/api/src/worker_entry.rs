@@ -108,6 +108,8 @@ mod ozone_queues;
 mod ozone_reports;
 #[path = "ozone_scheduled.rs"]
 mod ozone_scheduled;
+#[path = "ozone_server.rs"]
+mod ozone_server;
 #[path = "ozone_sets.rs"]
 mod ozone_sets;
 #[path = "ozone_subjects.rs"]
@@ -1390,6 +1392,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             path.ends_with("updateSubjectStatus"),
         )
         .await;
+    }
+    if let Some(method @ ("getCapabilities" | "getConfig")) =
+        path.strip_prefix("/xrpc/tools.ozone.server.")
+    {
+        return ozone_server::handle(request, &env, method).await;
     }
     if let Some(
         method @ ("createTemplate" | "updateTemplate" | "deleteTemplate" | "listTemplates"),

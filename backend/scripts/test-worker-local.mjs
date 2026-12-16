@@ -5780,6 +5780,13 @@ ${workerOutput}`,
   const updatedTemplate = await templateCall('updateTemplate', { id: templateId, disabled: true });
   const templates = await xrpcRequest('/xrpc/tools.ozone.communication.listTemplates', { token: adminToken });
   const deletedTemplate = await templateCall('deleteTemplate', { id: templateId });
+  const ozoneCapabilities = await xrpcRequest('/xrpc/tools.ozone.server.getCapabilities', { token: adminToken });
+  const ozoneConfig = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: adminToken });
+  const ozoneConfigDenied = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: memberCredentialSession.body.accessJwt });
+  if (!ozoneCapabilities.body.notifications?.channels?.includes('inApp') ||
+      ozoneConfig.body.viewer?.role !== 'tools.ozone.team.defs#roleAdmin' ||
+      ozoneConfigDenied.response.status !== 403)
+    throw new Error('Ozone server discovery failed: ' + JSON.stringify([ozoneCapabilities.body, ozoneConfig.body, ozoneConfigDenied.body]));
   if (!templateId || duplicateTemplate.body.error !== 'DuplicateTemplateName' ||
       deniedTemplate.response.status !== 403 || updatedTemplate.body.disabled !== true ||
       !templates.body.communicationTemplates?.some((t) => t.id === templateId) ||
