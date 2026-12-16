@@ -120,6 +120,8 @@ mod ozone_moderator_activity;
 mod ozone_queues;
 #[path = "ozone_report_activity.rs"]
 mod ozone_report_activity;
+#[path = "ozone_report_stats.rs"]
+mod ozone_report_stats;
 #[path = "ozone_reports.rs"]
 mod ozone_reports;
 #[path = "ozone_safelink.rs"]
@@ -1518,6 +1520,10 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if let Some(
         method @ ("getReport"
         | "getLatestReport"
+        | "getLiveStats"
+        | "getHistoricalStats"
+        | "getStatGroupDetails"
+        | "refreshStats"
         | "queryReports"
         | "assignModerator"
         | "unassignModerator"

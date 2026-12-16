@@ -5730,6 +5730,29 @@ ${workerOutput}`,
   const activityNext = await xrpcRequest('/xrpc/tools.ozone.report.queryActivities?' + activityQuery, { token: adminToken });
   if (!activityNext.body.activities?.length || activityNext.body.activities[0].id === activityPage.body.activities[0].id)
     throw new Error('Activity query pagination failed: ' + JSON.stringify(activityNext.body));
+  const liveStats = await xrpcRequest('/xrpc/tools.ozone.report.getLiveStats', { token: adminToken });
+  const privateStats = await xrpcRequest('/xrpc/tools.ozone.report.getLiveStats?' +
+    new URLSearchParams({ moderatorDid: adminProtocolSession.body.did }), { token: memberCredentialSession.body.accessJwt });
+  if (!(liveStats.body.stats?.inboundCount > 0) || !(liveStats.body.stats?.closedCount > 0) ||
+      privateStats.response.status !== 403)
+    throw new Error('Ozone live stats failed: ' + JSON.stringify([liveStats.body, privateStats.body]));
+  const historyQuery = new URLSearchParams({ limit: '1' });
+  const history = await xrpcRequest('/xrpc/tools.ozone.report.getHistoricalStats?' + historyQuery, { token: adminToken });
+  if (!(history.body.stats?.[0]?.inboundCount > 0) || !history.body.stats[0].date)
+    throw new Error('Ozone historical stats failed: ' + JSON.stringify(history.body));
+  const restrictedHistory = await xrpcRequest('/xrpc/tools.ozone.report.getHistoricalStats?' +
+    new URLSearchParams({ moderatorDid: adminProtocolSession.body.did }), { token: memberCredentialSession.body.accessJwt });
+  if (restrictedHistory.response.status !== 403) throw new Error('Ozone historical stats authorization failed');
+  const today = new Date().toISOString().slice(0, 10);
+  const statsRefresh = await xrpcRequest('/xrpc/tools.ozone.report.refreshStats', {
+    method: 'POST', token: adminToken, payload: { startDate: today, endDate: today },
+  });
+  if (statsRefresh.response.status !== 200) throw new Error('Stats refresh failed: ' + JSON.stringify(statsRefresh.body));
+  const details = await xrpcRequest('/xrpc/tools.ozone.report.getStatGroupDetails', { token: adminToken });
+  const deniedDetails = await xrpcRequest('/xrpc/tools.ozone.report.getStatGroupDetails?' +
+    new URLSearchParams({ moderatorDid: adminProtocolSession.body.did }), { token: memberCredentialSession.body.accessJwt });
+  if (!(details.body.reportTypeBreakdown?.totalCount > 0) || deniedDetails.response.status !== 403)
+    throw new Error('Stats breakdown failed: ' + JSON.stringify([details.body, deniedDetails.body]));
   const moderatorQuery = new URLSearchParams({ moderator: adminProtocolSession.body.did,
     createdAfter: '2000-01-01T00:00:00.000Z', createdBefore: '2100-01-01T00:00:00.000Z', limit: '1' });
   const moderatorPage = await xrpcRequest('/xrpc/tools.ozone.report.queryModeratorActivity?' + moderatorQuery, { token: adminToken });
