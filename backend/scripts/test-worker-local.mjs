@@ -1543,8 +1543,24 @@ async function main() {
   const deletionSession = await xrpcRequest('/xrpc/com.atproto.server.createSession', {
     method: 'POST', payload: { identifier: 'deletion-fixture@example.com', password: 'Deletion fixture password 123!' },
   });
+  const deactivate = await xrpcRequest('/xrpc/com.atproto.server.deactivateAccount', {
+    method: 'POST', token: deletionSession.body.accessJwt, payload: {},
+  });
+  const revokedAfterDeactivate = await xrpcRequest('/xrpc/com.atproto.server.getSession', {
+    token: deletionSession.body.accessJwt,
+  });
+  const activationSession = await xrpcRequest('/xrpc/com.atproto.server.createSession', {
+    method: 'POST', payload: { identifier: 'deletion-fixture@example.com', password: 'Deletion fixture password 123!' },
+  });
+  const inactiveRead = await xrpcRequest('/xrpc/com.atproto.server.getSession', { token: activationSession.body.accessJwt });
+  const activate = await xrpcRequest('/xrpc/com.atproto.server.activateAccount', {
+    method: 'POST', token: activationSession.body.accessJwt,
+  });
+  if (deactivate.response.status !== 200 || revokedAfterDeactivate.response.status !== 401 ||
+      activationSession.response.status !== 200 || inactiveRead.response.status !== 401 || activate.response.status !== 200)
+    throw new Error('Account lifecycle failed: ' + JSON.stringify([deactivate.body, revokedAfterDeactivate.body, activationSession.response.status, inactiveRead.body, activate.body]));
   const deletionRequest = await xrpcRequest('/xrpc/com.atproto.server.requestAccountDelete', {
-    method: 'POST', token: deletionSession.body.accessJwt,
+    method: 'POST', token: activationSession.body.accessJwt,
   });
   const deletePath = '/xrpc/com.atproto.server.deleteAccount';
   const deletePayload = { did: deletionSession.body.did, token: deletionRequest.body.localDeleteToken, password: 'Deletion fixture password 123!' };

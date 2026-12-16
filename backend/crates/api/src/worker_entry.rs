@@ -34,6 +34,8 @@ const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
 #[path = "atproto_account_deletion.rs"]
 mod atproto_account_deletion;
+#[path = "atproto_account_lifecycle.rs"]
+mod atproto_account_lifecycle;
 #[path = "atproto_admin_accounts.rs"]
 mod atproto_admin_accounts;
 #[path = "atproto_appview.rs"]
@@ -1326,6 +1328,16 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     ) = path.strip_prefix("/xrpc/com.atproto.admin.")
     {
         return atproto_invites::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/com.atproto.server.deactivateAccount"
+        || path == "/xrpc/com.atproto.server.activateAccount"
+    {
+        return atproto_account_lifecycle::handle(
+            request,
+            &env,
+            path == "/xrpc/com.atproto.server.activateAccount",
+        )
+        .await;
     }
     if path == "/xrpc/com.atproto.server.requestAccountDelete"
         || path == "/xrpc/com.atproto.server.deleteAccount"
@@ -3675,7 +3687,13 @@ async fn handle_atproto_create_session(mut request: Request, env: &Env) -> Resul
             "confirme seu e-mail antes de entrar",
         );
     }
-    if account.status != "active" {
+    let self_deactivated = if account.status == "suspended" {
+        database.prepare("SELECT 1 AS found FROM atproto_account_deactivations WHERE account_id=?1 AND NOT EXISTS(SELECT 1 FROM atproto_subject_status WHERE subject_key=?2 AND (takedown=1 OR deactivated=1))")
+          .bind_refs([&worker::D1Type::Text(&account.id), &worker::D1Type::Text(&account.atproto_did)])?.first::<serde_json::Value>(None).await?.is_some()
+    } else {
+        false
+    };
+    if account.status != "active" && !self_deactivated {
         return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
     }
     let account_id = worker::D1Type::Text(&account.id);
@@ -3689,7 +3707,17 @@ async fn handle_atproto_create_session(mut request: Request, env: &Env) -> Resul
         .password_hash
         .as_deref()
         .is_some_and(|hash| verify_password(&input.password, hash));
-    let (app_password_id, privileged) = if let Some(password) = password {
+    if self_deactivated && !primary_password_valid {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AuthenticationRequired",
+            "identificador ou senha inválidos",
+        );
+    }
+    let (app_password_id, privileged) = if self_deactivated {
+        (None, true)
+    } else if let Some(password) = password {
         (Some(password.id), password.privileged > 0)
     } else if primary_password_valid {
         (None, true)
@@ -6229,6 +6257,16 @@ fn verify_atproto_token(
 }
 
 async fn atproto_session_from_token(
+    token: &str,
+    env: &Env,
+    scope: &str,
+) -> Result<Option<AtprotoSessionRecord>> {
+    let record = atproto_session_from_token_including_inactive(token, env, scope).await?;
+    Ok(record.filter(|r| r.status == "active"))
+}
+
+// Only the activation handler may consume a session belonging to an inactive account.
+async fn atproto_session_from_token_including_inactive(
     token: &str,
     env: &Env,
     scope: &str,
