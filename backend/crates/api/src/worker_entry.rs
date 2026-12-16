@@ -36,6 +36,10 @@ const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 mod atproto_appview;
 #[path = "atproto_blobs.rs"]
 mod atproto_blobs;
+#[path = "atproto_chat.rs"]
+mod atproto_chat;
+#[path = "atproto_federation.rs"]
+mod atproto_federation;
 #[path = "atproto_graph_lists.rs"]
 mod atproto_graph_lists;
 #[path = "atproto_labels.rs"]
@@ -913,6 +917,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == AUTH_SESSION_PATH {
         return handle_auth_session(request, &env).await;
     }
+    if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.convo.") {
+        return atproto_chat::handle(request, &env, method).await;
+    }
     if let Some(
         method @ ("getPosts" | "getPostThread" | "getAuthorFeed" | "getTimeline" | "searchPosts"
         | "getLikes" | "getRepostedBy" | "getActorLikes" | "getListFeed" | "getQuotes"),
@@ -960,6 +967,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.label.queryLabels" {
         return atproto_labels::query(request, &env).await;
+    }
+    if path == "/site/admin/federation/sync" {
+        return atproto_federation::sync(request, &env).await;
     }
     if path == "/site/admin/moderation/labels" {
         return atproto_labels::issue(request, &env).await;

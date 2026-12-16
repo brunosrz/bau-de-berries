@@ -384,7 +384,11 @@ pub fn permits_record(scope: &str, collection: &str, action: &str) -> bool {
 fn supported_scope(scope: &str) -> bool {
     matches!(
         scope,
-        "atproto" | "transition:generic" | "transition:email" | "account:email"
+        "atproto"
+            | "transition:generic"
+            | "transition:email"
+            | "transition:chat.bsky"
+            | "account:email"
     ) || repo_permission(scope).is_some()
 }
 

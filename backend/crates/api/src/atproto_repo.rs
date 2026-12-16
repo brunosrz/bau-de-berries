@@ -304,6 +304,14 @@ pub fn sign_repository_commit(
 
 /// Verifies the signature and canonical encoding of a v3 commit block.
 pub fn verify_repository_commit(bytes: &[u8], public_key: &[u8]) -> Result<(), RepoError> {
+    verify_repository_commit_curve(bytes, public_key, false)
+}
+
+fn verify_repository_commit_curve(
+    bytes: &[u8],
+    public_key: &[u8],
+    p256: bool,
+) -> Result<(), RepoError> {
     let value: Ipld = serde_ipld_dagcbor::from_slice(bytes).map_err(|_| RepoError::Encoding)?;
     if encode(&value)? != bytes {
         return Err(RepoError::Encoding);
@@ -323,7 +331,23 @@ pub fn verify_repository_commit(bytes: &[u8], public_key: &[u8]) -> Result<(), R
         return Err(RepoError::InvalidCommit);
     }
     let unsigned = encode(&Ipld::Map(fields))?;
-    verify_commit_signature(public_key, &unsigned, &signature).map_err(|_| RepoError::Signature)
+    if p256 {
+        use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+        let key = VerifyingKey::from_sec1_bytes(public_key).map_err(|_| RepoError::Signature)?;
+        let sig = Signature::from_slice(&signature).map_err(|_| RepoError::Signature)?;
+        if sig.normalize_s().is_some() {
+            return Err(RepoError::Signature);
+        }
+        key.verify(&unsigned, &sig)
+            .map_err(|_| RepoError::Signature)
+    } else {
+        let sig =
+            k256::ecdsa::Signature::from_slice(&signature).map_err(|_| RepoError::Signature)?;
+        if sig.normalize_s().is_some() {
+            return Err(RepoError::Signature);
+        }
+        verify_commit_signature(public_key, &unsigned, &signature).map_err(|_| RepoError::Signature)
+    }
 }
 
 /// Extracts the tree root from a stored canonical commit.
@@ -492,12 +516,22 @@ pub fn verify_repository_car(
     expected_did: &str,
     public_key: &[u8],
 ) -> Result<VerifiedRepository, RepoError> {
+    verify_repository_car_curve(car, expected_did, public_key, false)
+}
+
+/// Verify a repository using the curve explicitly identified by its DID Multikey.
+pub fn verify_repository_car_curve(
+    car: &[u8],
+    expected_did: &str,
+    public_key: &[u8],
+    p256: bool,
+) -> Result<VerifiedRepository, RepoError> {
     let (roots, blocks) = read_car(car)?;
     if roots.len() != 1 {
         return Err(RepoError::InvalidCar);
     }
     let commit = blocks.get(&roots[0]).ok_or(RepoError::InvalidCar)?;
-    verify_repository_commit(commit, public_key)?;
+    verify_repository_commit_curve(commit, public_key, p256)?;
     let Ipld::Map(fields) =
         serde_ipld_dagcbor::from_slice(commit).map_err(|_| RepoError::Encoding)?
     else {
@@ -855,6 +889,43 @@ mod tests {
         *car.last_mut().unwrap() ^= 1;
         assert_eq!(read_car(&car), Err(RepoError::InvalidCar));
         assert!(read_car(&[0x80, 0]).is_err());
+    }
+
+    #[test]
+    fn verifies_p256_repository_and_rejects_wrong_curve_and_identity() {
+        use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+        let did = "did:plc:abcdefghijklmnopqrstuvwx";
+        let key = SigningKey::from_slice(&[3; 32]).unwrap();
+        let record = encode(&Ipld::Map(BTreeMap::from([(
+            "$type".into(),
+            Ipld::String("app.bsky.feed.post".into()),
+        )])))
+        .unwrap();
+        let cid = cid_for(&record).unwrap();
+        let records = BTreeMap::from([("app.bsky.feed.post/abc".into(), cid)]);
+        let mst = build_mst(&records).unwrap();
+        let mut fields = commit_fields(did, "3jzfcijpj2z2a", mst.root).unwrap();
+        let unsigned = encode(&Ipld::Map(fields.clone())).unwrap();
+        let signature: Signature = key.sign(&unsigned);
+        let signature = signature.normalize_s().unwrap_or(signature);
+        fields.insert("sig".into(), Ipld::Bytes(signature.to_bytes().to_vec()));
+        let commit = encode(&Ipld::Map(fields)).unwrap();
+        let root = cid_for(&commit).unwrap();
+        let mut blocks = mst.blocks;
+        blocks.insert(cid, record);
+        blocks.insert(root, commit);
+        let car = export_car(root, &blocks).unwrap();
+        let public = key.verifying_key().to_encoded_point(true);
+        assert_eq!(
+            verify_repository_car_curve(&car, did, public.as_bytes(), true)
+                .unwrap()
+                .records,
+            records
+        );
+        assert!(verify_repository_car_curve(&car, did, public.as_bytes(), false).is_err());
+        assert!(
+            verify_repository_car_curve(&car, "did:plc:other", public.as_bytes(), true).is_err()
+        );
     }
 
     #[test]
