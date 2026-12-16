@@ -1489,6 +1489,14 @@ async function main() {
     },
   );
   const adminMailPath = '/xrpc/com.atproto.admin.sendEmail';
+  const adminDelete = (token, did) => xrpcRequest('/xrpc/com.atproto.admin.deleteAccount',
+    { method: 'POST', token, payload: { did } });
+  const deleteDenied = await adminDelete(memberCredentialSession.body.accessJwt, signupComplete.body.did);
+  const deletedPds = await adminDelete(adminToken, signupComplete.body.did);
+  const deletedAgain = await adminDelete(adminToken, signupComplete.body.did);
+  if (deleteDenied.response.status !== 403 || deletedPds.response.status !== 200 ||
+      deletedAgain.body.error !== 'AccountNotFound')
+    throw new Error('Ozone admin deletion failed: ' + JSON.stringify([deleteDenied.body, deletedPds.body, deletedAgain.body]));
   const adminMailPayload = { recipientDid: fixtureSession.body.did, senderDid: adminProtocolSession.body.did, subject: 'Teste', content: 'Mensagem de teste' };
   const deniedMail = await xrpcRequest(adminMailPath, { method: 'POST', token: memberCredentialSession.body.accessJwt, payload: adminMailPayload });
   const sentMail = await xrpcRequest(adminMailPath, { method: 'POST', token: adminToken, payload: adminMailPayload });

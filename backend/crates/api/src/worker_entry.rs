@@ -38,6 +38,8 @@ mod atproto_account_deletion;
 mod atproto_account_lifecycle;
 #[path = "atproto_admin_accounts.rs"]
 mod atproto_admin_accounts;
+#[path = "atproto_admin_delete.rs"]
+mod atproto_admin_delete;
 #[path = "atproto_admin_email.rs"]
 mod atproto_admin_email;
 #[path = "atproto_admin_handle.rs"]
@@ -1530,6 +1532,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.admin.updateAccountPassword" {
         return atproto_admin_accounts::update_password(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.admin.deleteAccount" {
+        return atproto_admin_delete::handle(request, &env).await;
     }
     if let Some(method @ ("getAccountInfo" | "getAccountInfos" | "searchAccounts")) =
         path.strip_prefix("/xrpc/com.atproto.admin.")
