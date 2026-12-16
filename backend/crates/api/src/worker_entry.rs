@@ -98,6 +98,10 @@ mod atproto_suggestions;
 mod atproto_trends;
 #[path = "atproto_video_worker.rs"]
 mod atproto_video_worker;
+#[path = "ozone_queues.rs"]
+mod ozone_queues;
+#[path = "ozone_reports.rs"]
+mod ozone_reports;
 #[path = "store.rs"]
 mod store;
 
@@ -1361,6 +1365,20 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             path.ends_with("updateSubjectStatus"),
         )
         .await;
+    }
+    if let Some(
+        method @ ("createQueue" | "updateQueue" | "deleteQueue" | "listQueues" | "assignModerator"
+        | "unassignModerator"),
+    ) = path.strip_prefix("/xrpc/tools.ozone.queue.")
+    {
+        return ozone_queues::handle(request, &env, method).await;
+    }
+    if let Some(
+        method @ ("getReport" | "queryReports" | "assignModerator" | "unassignModerator"
+        | "getAssignments" | "closeReports" | "reassignQueue"),
+    ) = path.strip_prefix("/xrpc/tools.ozone.report.")
+    {
+        return ozone_reports::handle(request, &env, method).await;
     }
     if path == "/xrpc/com.atproto.admin.updateAccountHandle" {
         return atproto_admin_handle::handle(request, &env).await;
