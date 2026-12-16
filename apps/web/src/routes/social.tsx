@@ -1,11 +1,11 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 
-const socialAppUrl = 'https://social.baudeberries.com/';
+import { getSocialAppOrigin } from '../lib/app-origins.js';
 
 export const Route = createFileRoute('/social')({
   beforeLoad: ({ location }) => {
     throw redirect({
-      href: `${socialAppUrl}${location.searchStr}${location.hash}`,
+      href: `${getSocialAppOrigin()}/${location.searchStr}${location.hash}`,
     });
   },
 });

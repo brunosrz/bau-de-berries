@@ -2,4 +2,3 @@ User-agent: *
 Allow: /
 
 Sitemap: https://www.baudeberries.com/sitemap.xml
-Sitemap: https://loja.baudeberries.com/sitemap.xml
