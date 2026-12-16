@@ -3728,6 +3728,50 @@ ${workerOutput}`,
     'chat.bsky.group.defs#disabledJoinLinkPreviewView'
   )
     throw new Error('Disabled group link preview failed');
+  const pushRegistration = {
+    serviceDid: 'did:web:api.baudeberries.com',
+    token: 'local-test-device-token',
+    platform: 'android',
+    appId: 'com.baudeberries.test',
+  };
+  const registerPush = await xrpcRequest(
+    '/xrpc/app.bsky.notification.registerPush',
+    {
+      method: 'POST',
+      token: chatToken,
+      payload: pushRegistration,
+    },
+  );
+  const invalidPush = await xrpcRequest(
+    '/xrpc/app.bsky.notification.registerPush',
+    {
+      method: 'POST',
+      token: chatToken,
+      payload: { ...pushRegistration, serviceDid: 'did:web:other.example' },
+    },
+  );
+  const anonymousPush = await xrpcRequest(
+    '/xrpc/app.bsky.notification.registerPush',
+    {
+      method: 'POST',
+      payload: pushRegistration,
+    },
+  );
+  const unregisterPush = await xrpcRequest(
+    '/xrpc/app.bsky.notification.unregisterPush',
+    {
+      method: 'POST',
+      token: chatToken,
+      payload: pushRegistration,
+    },
+  );
+  if (
+    registerPush.response.status !== 200 ||
+    invalidPush.response.status !== 400 ||
+    anonymousPush.response.status !== 401 ||
+    unregisterPush.response.status !== 200
+  )
+    throw new Error('Push registration authorization failed');
   const authenticatedAtprotoFollowers = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}`,
     { token: bobAtprotoSession.body.accessJwt },
