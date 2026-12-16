@@ -74,7 +74,11 @@ pub(super) async fn update(
     let db = env.d1("DB")?;
     let result = db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND status='active' AND NOT EXISTS(SELECT 1 FROM forum_accounts other WHERE other.handle=?1 AND other.id<>?2)")
         .bind_refs([&D1Type::Text(label), &D1Type::Text(&session.account_id)])?.run().await?;
-    if result.meta()?.and_then(|m| m.changes) != Some(1) {
+    if result
+        .meta()?
+        .and_then(|m| m.changes)
+        .is_none_or(|changes| changes == 0)
+    {
         return reply(json!({"error":"HandleNotAvailable"}), 409);
     }
     reply(json!({}), 200)

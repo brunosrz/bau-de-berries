@@ -132,10 +132,13 @@ pub(super) async fn create(
         }
         let updated = db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND NOT EXISTS(SELECT 1 FROM forum_accounts other WHERE other.handle=?1 AND other.id<>?2)")
             .bind_refs([&D1Type::Text(label), &D1Type::Text(&account.id)])?.run().await;
-        if !updated
-            .as_ref()
-            .is_ok_and(|r| r.meta().ok().flatten().and_then(|m| m.changes) == Some(1))
-        {
+        if !updated.as_ref().is_ok_and(|r| {
+            r.meta()
+                .ok()
+                .flatten()
+                .and_then(|m| m.changes)
+                .is_some_and(|changes| changes > 0)
+        }) {
             return reply(json!({"error":"HandleNotAvailable"}), 409);
         }
         db.prepare("DELETE FROM atproto_signup_requests WHERE account_id=?1")

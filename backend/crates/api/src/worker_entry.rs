@@ -108,6 +108,8 @@ mod ozone_appeal;
 mod ozone_communication;
 #[path = "ozone_events.rs"]
 mod ozone_events;
+#[path = "ozone_hosting.rs"]
+mod ozone_hosting;
 #[path = "ozone_inbox.rs"]
 mod ozone_inbox;
 #[path = "ozone_inbox_push.rs"]
@@ -1516,6 +1518,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_events::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/tools.ozone.hosting.getAccountHistory" {
+        return ozone_hosting::handle(request, &env).await;
     }
     if let Some(
         method @ ("getReport"

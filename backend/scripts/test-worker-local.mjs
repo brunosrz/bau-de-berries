@@ -1626,6 +1626,18 @@ async function main() {
       },
     },
   );
+  const historyPath = '/xrpc/tools.ozone.hosting.getAccountHistory?';
+  const historyParams = new URLSearchParams({ did: targetDid, limit: '1' });
+  const identityHistory = await xrpcRequest(historyPath + historyParams, { token: adminToken });
+  const deniedHistory = await xrpcRequest(historyPath + historyParams, { token: memberCredentialSession.body.accessJwt });
+  if (!identityHistory.body.events?.length || !identityHistory.body.cursor || deniedHistory.response.status !== 403 ||
+      identityHistory.body.events[0].createdBy !== adminProtocolSession.body.did)
+    throw new Error('Identity history failed: ' + JSON.stringify([identityHistory.body, deniedHistory.body]));
+  historyParams.set('cursor', identityHistory.body.cursor);
+  const nextHistory = await xrpcRequest(historyPath + historyParams, { token: adminToken });
+  if (!nextHistory.body.events?.length || nextHistory.body.events[0].createdAt === identityHistory.body.events[0].createdAt &&
+      nextHistory.body.events[0].details.$type === identityHistory.body.events[0].details.$type)
+    throw new Error('Identity history pagination failed: ' + JSON.stringify(nextHistory.body));
   const oldEmailSession = await xrpcRequest(
     '/xrpc/com.atproto.server.getSession',
     { token: beforeEmailConfirm.body.accessJwt },

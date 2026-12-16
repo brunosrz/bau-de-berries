@@ -78,8 +78,10 @@ pub(super) async fn handle(mut request: Request, env: &Env) -> Result<Response> 
     };
     let audit = uuid::Uuid::new_v4().to_string();
     db.batch(vec![
-      db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND status='active' AND NOT EXISTS(SELECT 1 FROM forum_accounts a WHERE a.handle=?1 AND a.id<>?2)")
+      db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND status='active' AND handle<>?1 AND NOT EXISTS(SELECT 1 FROM forum_accounts a WHERE a.handle=?1 AND a.id<>?2)")
         .bind_refs([&D1Type::Text(label),&D1Type::Text(&id)])?,
+      db.prepare("UPDATE atproto_account_history SET actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?2) WHERE changes()>0 AND id=(SELECT max(id) FROM atproto_account_history WHERE account_id=?1 AND event='handleUpdated')")
+        .bind_refs([&D1Type::Text(&id), &D1Type::Text(&actor.account_id)])?,
       db.prepare("INSERT INTO atproto_admin_audit(id,actor_account_id,target_did,action) SELECT ?1,?2,?3,'updateAccountHandle' WHERE EXISTS(SELECT 1 FROM forum_accounts WHERE id=?4 AND handle=?5 AND status='active')")
         .bind_refs([&D1Type::Text(&audit),&D1Type::Text(&actor.account_id),&D1Type::Text(did),&D1Type::Text(&id),&D1Type::Text(label)])?,
     ]).await?;

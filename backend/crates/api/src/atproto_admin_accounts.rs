@@ -218,6 +218,8 @@ pub(super) async fn update_password(mut request: Request, env: &Env) -> Result<R
     let results = db.batch(vec![
         db.prepare("UPDATE forum_accounts SET password_hash=?1 WHERE id=?2 AND status='active' AND provider='email'")
           .bind_refs([&D1Type::Text(&hash), &D1Type::Text(&id)])?,
+        db.prepare("UPDATE atproto_account_history SET actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?2) WHERE changes()>0 AND id=(SELECT max(id) FROM atproto_account_history WHERE account_id=?1 AND event='passwordUpdated')")
+          .bind_refs([&D1Type::Text(&id), &D1Type::Text(&actor.account_id)])?,
         db.prepare("DELETE FROM forum_sessions WHERE account_id=?1").bind_refs([&D1Type::Text(&id)])?,
         db.prepare("UPDATE atproto_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=?1 AND revoked_at IS NULL").bind_refs([&D1Type::Text(&id)])?,
         db.prepare("UPDATE atproto_oauth_sessions SET revoked=1 WHERE account_id=?1").bind_refs([&D1Type::Text(&id)])?,
@@ -230,7 +232,7 @@ pub(super) async fn update_password(mut request: Request, env: &Env) -> Result<R
         .first()
         .and_then(|r| r.meta().ok().flatten())
         .and_then(|m| m.changes)
-        != Some(1)
+        .is_none_or(|changes| changes == 0)
     {
         return error("AccountNotFound", 400);
     }
@@ -375,6 +377,8 @@ pub(super) async fn confirm_email(request: Request, env: &Env) -> Result<Respons
     let results = db.batch(vec![
       db.prepare("UPDATE forum_accounts SET email=(SELECT email FROM atproto_admin_email_changes WHERE token_hash=?1),email_verified_at=CURRENT_TIMESTAMP,provider_subject=CASE WHEN provider='email' THEN (SELECT email FROM atproto_admin_email_changes WHERE token_hash=?1) ELSE provider_subject END WHERE id=(SELECT account_id FROM atproto_admin_email_changes WHERE token_hash=?1 AND expires_at>CURRENT_TIMESTAMP) AND NOT EXISTS(SELECT 1 FROM forum_accounts other JOIN atproto_admin_email_changes c ON c.email=other.email WHERE c.token_hash=?1 AND other.id<>forum_accounts.id)")
         .bind_refs([&D1Type::Text(&hash)])?,
+      db.prepare("UPDATE atproto_account_history SET actor_did=(SELECT a.atproto_did FROM forum_accounts a JOIN atproto_admin_email_changes c ON c.actor_account_id=a.id WHERE c.token_hash=?1) WHERE changes()>0 AND id IN (SELECT h.id FROM atproto_account_history h JOIN atproto_admin_email_changes c ON c.account_id=h.account_id WHERE c.token_hash=?1 AND h.event IN ('emailUpdated','emailConfirmed') ORDER BY h.id DESC LIMIT 2)")
+        .bind_refs([&D1Type::Text(&hash)])?,
       db.prepare("INSERT INTO atproto_admin_audit(id,actor_account_id,target_did,action) SELECT ?2,c.actor_account_id,a.atproto_did,'updateAccountEmail' FROM atproto_admin_email_changes c JOIN forum_accounts a ON a.id=c.account_id AND a.email=c.email WHERE c.token_hash=?1 AND c.expires_at>CURRENT_TIMESTAMP")
         .bind_refs([&D1Type::Text(&hash),&D1Type::Text(&audit)])?,
       db.prepare("DELETE FROM forum_sessions WHERE account_id IN (SELECT c.account_id FROM atproto_admin_email_changes c JOIN forum_accounts a ON a.id=c.account_id AND a.email=c.email WHERE c.token_hash=?1 AND c.expires_at>CURRENT_TIMESTAMP)")
@@ -392,7 +396,7 @@ pub(super) async fn confirm_email(request: Request, env: &Env) -> Result<Respons
         .first()
         .and_then(|r| r.meta().ok().flatten())
         .and_then(|m| m.changes)
-        != Some(1)
+        .is_none_or(|changes| changes == 0)
     {
         return error("InvalidToken", 400);
     }
