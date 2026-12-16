@@ -2150,6 +2150,37 @@ async function main() {
     throw new Error(
       `Could not create graph records: ${JSON.stringify([list.body, listItem.body, pack.body])}`,
     );
+  const membershipQuery = new URLSearchParams({ actor: repoDid });
+  const listMembership = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getListsWithMembership?${membershipQuery}`,
+    { token: integrationToken },
+  );
+  const packMembership = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getStarterPacksWithMembership?${membershipQuery}`,
+    { token: integrationToken },
+  );
+  const privateMembership = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getListsWithMembership?${membershipQuery}`,
+  );
+  if (
+    listMembership.response.status !== 200 ||
+    packMembership.response.status !== 200 ||
+    privateMembership.response.status !== 401 ||
+    !listMembership.body.listsWithMembership?.some(
+      (x) =>
+        x.list.uri === list.body.uri && x.listItem?.subject.did === repoDid,
+    ) ||
+    !packMembership.body.starterPacksWithMembership?.some(
+      (x) =>
+        x.starterPack.uri === pack.body.uri &&
+        x.listItem?.subject.did === repoDid,
+    )
+  ) {
+    throw new Error(
+      'Graph membership failed: ' +
+        JSON.stringify([listMembership.body, packMembership.body]),
+    );
+  }
   const listFeed = await xrpcRequest(
     `/xrpc/app.bsky.feed.getListFeed?${new URLSearchParams({ list: list.body.uri })}`,
   );
