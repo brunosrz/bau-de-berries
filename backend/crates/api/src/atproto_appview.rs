@@ -983,7 +983,7 @@ async fn federated_search(
           OR (b.actor_did=a.atproto_did AND b.target_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1))))
       UNION ALL
       SELECT 'at://' || r.did || '/app.bsky.feed.post/' || r.rkey,r.cid,r.value_json,r.did,
-        'handle.invalid',COALESCE(json_extract(profile.value_json,'$.displayName'),''),NULL,
+        COALESCE(repos.verified_handle,'handle.invalid'),COALESCE(json_extract(profile.value_json,'$.displayName'),''),NULL,
         repos.indexed_at,COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(r.value_json,'$.createdAt')),repos.indexed_at),
         'at://' || r.did || '/app.bsky.feed.post/' || r.rkey,r.did,'',COALESCE(json_extract(r.value_json,'$.text'),''),1,
         repos.pds,json_extract(profile.value_json,'$.avatar.ref.$link'),
