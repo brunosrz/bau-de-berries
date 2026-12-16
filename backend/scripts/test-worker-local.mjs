@@ -5836,6 +5836,21 @@ ${workerOutput}`,
   const disabledVerifier = await xrpcRequest('/xrpc/tools.ozone.verification.listVerifications', { token: memberCredentialSession.body.accessJwt });
   const updatedTeam = await teamCall('updateMember', { did: memberCredentialSession.body.did, disabled: false, role: 'tools.ozone.team.defs#roleModerator' });
   const moderatorList = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses', { token: memberCredentialSession.body.accessJwt });
+  const settingCall = (method, payload, token = adminToken) =>
+    xrpcRequest('/xrpc/tools.ozone.setting.' + method, { method: 'POST', token, payload });
+  const setting = { scope: 'instance', key: 'com.baudeberries.test', value: { enabled: true }, managerRole: 'tools.ozone.team.defs#roleModerator' };
+  const settingCreated = await settingCall('upsertOption', setting);
+  const settingUpdated = await settingCall('upsertOption', { scope: 'instance', key: setting.key, value: false }, memberCredentialSession.body.accessJwt);
+  const settingEscalation = await settingCall('upsertOption', { ...setting, managerRole: 'tools.ozone.team.defs#roleAdmin' }, memberCredentialSession.body.accessJwt);
+  const personalSetting = await settingCall('upsertOption', { scope: 'personal', key: setting.key, value: 'private' }, memberCredentialSession.body.accessJwt);
+  const personalAdmin = await xrpcRequest('/xrpc/tools.ozone.setting.listOptions?scope=personal', { token: adminToken });
+  const settingsListed = await xrpcRequest('/xrpc/tools.ozone.setting.listOptions?' + new URLSearchParams({ prefix: 'com.baudeberries.' }), { token: adminToken });
+  const settingRemoved = await settingCall('removeOptions', { scope: 'instance', keys: [setting.key] }, memberCredentialSession.body.accessJwt);
+  if (settingCreated.body.option?.key !== setting.key || settingUpdated.body.option?.value !== false ||
+      settingUpdated.body.option?.managerRole !== setting.managerRole || settingEscalation.response.status !== 403 ||
+      personalSetting.body.option?.value !== 'private' || personalAdmin.body.options?.some((v) => v.key === setting.key) ||
+      !settingsListed.body.options?.some((v) => v.key === setting.key) || settingRemoved.response.status !== 200)
+    throw new Error('Ozone settings failed: ' + JSON.stringify([settingCreated.body, settingUpdated.body, settingEscalation.body, personalSetting.body, personalAdmin.body, settingsListed.body, settingRemoved.body]));
   const deletedTeam = await teamCall('deleteMember', { did: memberCredentialSession.body.did });
   const removedVerifier = await xrpcRequest('/xrpc/tools.ozone.verification.listVerifications', { token: memberCredentialSession.body.accessJwt });
   if (teamDenied.response.status !== 403 || teamAdded.body.role !== verifierRole ||

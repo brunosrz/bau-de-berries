@@ -76,6 +76,7 @@ pub(super) async fn guard(req: &Request, env: &Env, path: &str) -> Result<Option
     let db = env.d1("DB")?;
     let current = role(&db, &actor.account_id).await?;
     let allowed = match current.as_deref() {
+        Some("triage" | "verifier") if path.starts_with("/xrpc/tools.ozone.setting.") => true,
         Some("admin" | "moderator") => true,
         Some("triage") => {
             req.method() == Method::Get && !path.starts_with("/xrpc/tools.ozone.team.")
