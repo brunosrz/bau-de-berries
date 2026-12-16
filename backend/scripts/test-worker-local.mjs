@@ -2180,6 +2180,46 @@ async function main() {
         ]),
     );
   }
+  const renamedSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'new-recovery@example.com',
+        password: 'Nova senha de teste 456',
+      },
+    },
+  );
+  const rename = await xrpcRequest('/xrpc/com.atproto.identity.updateHandle', {
+    method: 'POST',
+    token: renamedSession.body.accessJwt,
+    payload: { handle: 'recovery-tester.social.baudeberries.com' },
+  });
+  const reservedHandle = await xrpcRequest(
+    '/xrpc/com.atproto.identity.updateHandle',
+    {
+      method: 'POST',
+      token: renamedSession.body.accessJwt,
+      payload: { handle: 'admin.social.baudeberries.com' },
+    },
+  );
+  const resolvedHandle = await xrpcRequest(
+    '/xrpc/com.atproto.identity.resolveHandle?handle=recovery-tester.social.baudeberries.com',
+  );
+  if (
+    rename.response.status !== 200 ||
+    reservedHandle.response.status !== 400 ||
+    resolvedHandle.body.did !== renamedSession.body.did
+  ) {
+    throw new Error(
+      'Managed handle update failed: ' +
+        JSON.stringify([
+          rename.response.status,
+          reservedHandle.response.status,
+          resolvedHandle.body,
+        ]),
+    );
+  }
   const videoAuth = await xrpcRequest(
     `/xrpc/com.atproto.server.getServiceAuth?${new URLSearchParams({
       aud: 'did:web:api.baudeberries.com#video',

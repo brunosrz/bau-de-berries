@@ -11,6 +11,9 @@ pub mod atproto_data;
 pub mod atproto_dpop;
 #[cfg(target_arch = "wasm32")]
 pub mod atproto_firehose;
+#[cfg(test)]
+#[path = "atproto_handles.rs"]
+mod atproto_handles;
 pub mod atproto_oauth;
 pub mod atproto_plc;
 #[cfg(any(target_arch = "wasm32", test))]

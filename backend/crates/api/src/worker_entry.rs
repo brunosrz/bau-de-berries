@@ -46,6 +46,8 @@ pub(crate) mod atproto_federation;
 mod atproto_feeds;
 #[path = "atproto_graph_lists.rs"]
 mod atproto_graph_lists;
+#[path = "atproto_handles.rs"]
+mod atproto_handles;
 #[path = "atproto_labels.rs"]
 mod atproto_labels;
 #[path = "atproto_moderation.rs"]
@@ -871,6 +873,17 @@ pub async fn scheduled(
 #[worker::event(fetch)]
 pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<Response> {
     let request_path = request.url()?.path().to_owned();
+    if request_path == "/.well-known/atproto-did"
+        && request
+            .url()?
+            .host_str()
+            .is_some_and(|host| host.ends_with(".social.baudeberries.com"))
+    {
+        return atproto_handles::resolve_host(request, &env).await;
+    }
+    if request_path == "/xrpc/com.atproto.identity.updateHandle" {
+        return atproto_handles::update(request, &env).await;
+    }
     let path = if env
         .var("APP_ENV")
         .is_ok_and(|value| value.to_string() == "preview")
