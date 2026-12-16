@@ -755,12 +755,17 @@ pub(super) async fn resource(request: &Request, env: &Env, path: &str) -> Result
         .scope
         .split_whitespace()
         .any(|s| atproto_oauth::repo_permission(s).is_some());
+    let email_grant = atproto_oauth::permits_account(&row.scope, "email", "manage");
+    let import_grant = atproto_oauth::permits_account(&row.scope, "repo", "manage");
     let blob_grant = row.scope.split_whitespace().any(|s| atproto_oauth::blob_permission(s).is_some());
     let chat = row
         .scope
         .split_whitespace()
         .any(|s| s == "transition:chat.bsky");
     let allowed = (chat && endpoint.starts_with("chat.bsky."))
+        || (email_grant && matches!(endpoint, "com.atproto.server.requestEmailConfirmation"
+            | "com.atproto.server.confirmEmail" | "com.atproto.server.requestEmailUpdate" | "com.atproto.server.updateEmail"))
+        || (import_grant && endpoint == "com.atproto.repo.importRepo")
         || (blob_grant && endpoint == "com.atproto.repo.uploadBlob")
         || endpoint == "com.atproto.server.getSession"
         || (repo_grant
