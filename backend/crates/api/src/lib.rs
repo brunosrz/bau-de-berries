@@ -8,6 +8,7 @@ pub mod account_auth;
 pub mod atproto_auth;
 pub mod atproto_crypto;
 pub mod atproto_data;
+pub mod atproto_repo;
 pub mod authorization;
 pub mod d1_operations;
 pub mod social_domain;
