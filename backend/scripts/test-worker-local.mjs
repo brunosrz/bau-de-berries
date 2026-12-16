@@ -3428,6 +3428,24 @@ async function main() {
       throw new Error(
         `Blob lifecycle failed: ${JSON.stringify({ private: privateBlob.status, post: imagePost.body, public: publicBlob.status, list: blobList.body, mime: wrongMime.status })}`,
       );
+    const moderation = {
+      createdBy: adminProtocolSession.body.did,
+      subject: { $type: 'com.atproto.repo.strongRef', uri: imagePost.body.uri, cid: imagePost.body.cid },
+    };
+    const takedown = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
+      method: 'POST', token: adminToken, payload: { ...moderation,
+        subjectBlobCids: [uploaded.blob.ref.$link],
+        event: { $type: 'tools.ozone.moderation.defs#modEventTakedown' } },
+    });
+    const hiddenBlob = await fetch(`${baseUrl}/xrpc/com.atproto.sync.getBlob?${blobQuery}`);
+    const reversed = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
+      method: 'POST', token: adminToken, payload: { ...moderation,
+        event: { $type: 'tools.ozone.moderation.defs#modEventReverseTakedown' } },
+    });
+    const restoredBlob = await fetch(`${baseUrl}/xrpc/com.atproto.sync.getBlob?${blobQuery}`);
+    if (takedown.response.status !== 200 || !takedown.body.subjectBlobCids?.includes(uploaded.blob.ref.$link) ||
+        hiddenBlob.status !== 404 || reversed.response.status !== 200 || restoredBlob.status !== 200)
+      throw new Error('Ozone blob moderation failed: ' + JSON.stringify([takedown.body, hiddenBlob.status, reversed.body, restoredBlob.status]));
   }
   const createGraphRecord = async (collection, value) =>
     xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
