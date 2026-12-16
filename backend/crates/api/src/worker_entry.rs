@@ -34,6 +34,8 @@ const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
 #[path = "atproto_appview.rs"]
 mod atproto_appview;
+#[path = "atproto_oauth_worker.rs"]
+mod atproto_oauth_worker;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
 #[path = "store.rs"]
@@ -830,6 +832,17 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     } else {
         request_path
     };
+    if path == "/.well-known/oauth-authorization-server"
+        || path == "/.well-known/oauth-protected-resource"
+    {
+        if request.method() != Method::Get {
+            return Response::error("Method not allowed", 405);
+        }
+        return atproto_oauth_worker::metadata(&request, path.ends_with("protected-resource"));
+    }
+    if let Some(response) = atproto_oauth_worker::resource(&request, &env, &path).await? {
+        return Ok(response);
+    }
     if path == LOCAL_OPERATIONS_PATH {
         if !is_local(&env) {
             return Response::error("not found", 404);
@@ -863,6 +876,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some(provider) = OAuthProvider::from_path(&path, "callback") {
         return finish_oauth(request, &env, provider).await;
+    }
+    if path == "/oauth/token" {
+        return atproto_oauth_worker::token(request, &env).await;
+    }
+    if path == "/oauth/authorize" {
+        return atproto_oauth_worker::authorize(request, &env).await;
+    }
+    if path == "/oauth/par" {
+        return atproto_oauth_worker::par(request, &env).await;
     }
     if path == "/auth/email/register" {
         return register_email_account(request, &env).await;
@@ -5772,7 +5794,11 @@ fn bearer_token(request: &Request) -> Result<Option<String>> {
     let Some((scheme, token)) = value.split_once(' ') else {
         return Ok(None);
     };
-    Ok((scheme.eq_ignore_ascii_case("Bearer") && !token.is_empty()).then(|| token.to_owned()))
+    Ok(
+        ((scheme.eq_ignore_ascii_case("Bearer") || scheme.eq_ignore_ascii_case("DPoP"))
+            && !token.is_empty())
+        .then(|| token.to_owned()),
+    )
 }
 
 fn verify_atproto_token(
@@ -5796,6 +5822,15 @@ async fn atproto_session_from_token(
     env: &Env,
     scope: &str,
 ) -> Result<Option<AtprotoSessionRecord>> {
+    if token.starts_with("bdbat_") {
+        if scope != "com.atproto.access" {
+            return Ok(None);
+        }
+        let hash = hash_token(token);
+        return env.d1("DB")?.prepare("SELECT s.id, a.id AS account_id, a.atproto_did, a.handle, CASE WHEN (instr(' ' || s.scope || ' ', ' transition:email ') > 0 OR instr(' ' || s.scope || ' ', ' account:email ') > 0) THEN a.email ELSE NULL END AS email, CASE WHEN (instr(' ' || s.scope || ' ', ' transition:email ') > 0 OR instr(' ' || s.scope || ' ', ' account:email ') > 0) THEN a.email_verified_at ELSE NULL END AS email_verified_at, a.status, NULL AS app_password_id, 0 AS privileged FROM atproto_oauth_sessions s JOIN forum_accounts a ON a.id = s.account_id WHERE s.access_hash = ?1 AND s.revoked = 0 AND s.access_expires_at > ?2 AND a.status = 'active'")
+            .bind_refs([&worker::D1Type::Text(&hash), &worker::D1Type::Integer(unix_timestamp() as i32)])?
+            .first::<AtprotoSessionRecord>(None).await;
+    }
     let Some(claims) = verify_atproto_token(token, env, scope) else {
         return Ok(None);
     };
@@ -8060,7 +8095,7 @@ pub(super) fn api_preflight(origin: Option<&str>, methods: &str) -> Result<Respo
         .set("Access-Control-Allow-Methods", methods)?;
     response.headers_mut().set(
         "Access-Control-Allow-Headers",
-        "Authorization, Content-Type, X-CSRF-Token, Idempotency-Key",
+        "Authorization, Content-Type, DPoP, X-CSRF-Token, Idempotency-Key",
     )?;
     response
         .headers_mut()

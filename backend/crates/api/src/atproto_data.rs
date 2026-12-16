@@ -130,7 +130,7 @@ fn is_authority_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
 }
 
-fn valid_nsid(value: &str) -> bool {
+pub(crate) fn valid_nsid(value: &str) -> bool {
     let segments = value.split('.').collect::<Vec<_>>();
     segments.len() >= 3
         && segments.iter().all(|segment| {
