@@ -2409,6 +2409,28 @@ ${workerOutput}`,
     );
   }
   const rootRef = { uri: protocolPost.body.uri, cid: protocolPost.body.cid };
+  const filteredSearch = await xrpcRequest(
+    `/xrpc/app.bsky.feed.searchPostsV2?${new URLSearchParams({
+      query: 'Publicação via protocolo para integração',
+      authors: repoDid,
+      excludeReplies: 'true',
+    })}`,
+  );
+  const excludedSearch = await xrpcRequest(
+    `/xrpc/app.bsky.feed.searchPostsV2?${new URLSearchParams({
+      query: 'Publicação via protocolo para integração',
+      excludeAuthors: repoDid,
+    })}`,
+  );
+  if (
+    filteredSearch.response.status !== 200 ||
+    !filteredSearch.body.posts?.some((p) => p.uri === protocolPost.body.uri) ||
+    excludedSearch.response.status !== 200 ||
+    excludedSearch.body.posts?.length !== 0
+  )
+    throw new Error(
+      `Filtered search failed: ${JSON.stringify([filteredSearch.body, excludedSearch.body])}`,
+    );
   const versionRecord = {
     $type: 'app.bsky.feed.post',
     text: 'Versão original',
