@@ -40,6 +40,8 @@ mod atproto_account_lifecycle;
 mod atproto_admin_accounts;
 #[path = "atproto_admin_email.rs"]
 mod atproto_admin_email;
+#[path = "atproto_admin_handle.rs"]
+mod atproto_admin_handle;
 #[path = "atproto_appview.rs"]
 mod atproto_appview;
 #[path = "atproto_blobs.rs"]
@@ -1356,6 +1358,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             path.ends_with("updateSubjectStatus"),
         )
         .await;
+    }
+    if path == "/xrpc/com.atproto.admin.updateAccountHandle" {
+        return atproto_admin_handle::handle(request, &env).await;
     }
     if path == "/xrpc/com.atproto.admin.sendEmail" {
         return atproto_admin_email::handle(request, &env).await;

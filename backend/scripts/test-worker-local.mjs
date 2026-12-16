@@ -1566,6 +1566,13 @@ async function main() {
   if (deactivate.response.status !== 200 || revokedAfterDeactivate.response.status !== 401 ||
       activationSession.response.status !== 200 || inactiveRead.response.status !== 401 || activate.response.status !== 200)
     throw new Error('Account lifecycle failed: ' + JSON.stringify([deactivate.body, revokedAfterDeactivate.body, activationSession.response.status, inactiveRead.body, activate.body]));
+  const handleAdminPath = '/xrpc/com.atproto.admin.updateAccountHandle';
+  const handleAdminPayload = { did: deletionSession.body.did, handle: 'deletion-fixture-renamed.social.baudeberries.com' };
+  const deniedHandle = await xrpcRequest(handleAdminPath, { method: 'POST', token: activationSession.body.accessJwt, payload: handleAdminPayload });
+  const changedHandle = await xrpcRequest(handleAdminPath, { method: 'POST', token: adminToken, payload: handleAdminPayload });
+  const adminResolvedHandle = await xrpcRequest('/xrpc/com.atproto.identity.resolveHandle?' + new URLSearchParams({ handle: handleAdminPayload.handle }));
+  if (deniedHandle.response.status !== 403 || changedHandle.response.status !== 200 || adminResolvedHandle.body.did !== deletionSession.body.did)
+    throw new Error('Administrative handle update failed: ' + JSON.stringify([deniedHandle.body, changedHandle.body, adminResolvedHandle.body]));
   const deletionRequest = await xrpcRequest('/xrpc/com.atproto.server.requestAccountDelete', {
     method: 'POST', token: activationSession.body.accessJwt,
   });
