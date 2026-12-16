@@ -15,7 +15,6 @@ struct Account {
     email: Option<String>,
     email_confirmed_at: Option<String>,
     indexed_at: String,
-    status: String,
 }
 
 fn view(account: Account) -> Value {
@@ -29,9 +28,6 @@ fn view(account: Account) -> Value {
     }
     if let Some(date) = account.email_confirmed_at {
         result["emailConfirmedAt"] = json!(date);
-    }
-    if account.status != "active" {
-        result["deactivatedAt"] = json!(account.indexed_at);
     }
     result
 }
@@ -80,7 +76,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             .find(|(k, _)| k == key)
             .map(|(_, v)| v.as_ref())
     };
-    const SELECT: &str = "SELECT id,atproto_did,handle,email,strftime('%Y-%m-%dT%H:%M:%fZ',email_verified_at) AS email_confirmed_at,strftime('%Y-%m-%dT%H:%M:%fZ',created_at) AS indexed_at,status FROM forum_accounts";
+    const SELECT: &str = "SELECT id,atproto_did,handle,email,strftime('%Y-%m-%dT%H:%M:%fZ',email_verified_at) AS email_confirmed_at,strftime('%Y-%m-%dT%H:%M:%fZ',created_at) AS indexed_at FROM forum_accounts";
     let rows = match method {
         "getAccountInfo" => {
             let Some(did) = one("did").filter(|v| v.starts_with("did:") && v.len() <= 2048) else {
