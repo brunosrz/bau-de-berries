@@ -15,6 +15,7 @@ class CloudflareSecretConfigTests(unittest.TestCase):
         self.assertEqual(preview["FCM_SERVICE_ACCOUNT_JSON"], "FCM_PREVIEW_SERVICE_ACCOUNT_JSON")
         self.assertEqual(production["ATPROTO_PLC_ROTATION_SECRET"], "ATPROTO_PLC_ROTATION_SECRET")
         self.assertNotIn("ATPROTO_PLC_ROTATION_SECRET", preview)
+        self.assertEqual(preview["OZONE_THREAT_SIGNAL_SECRET"], "PREVIEW_OZONE_THREAT_SIGNAL_SECRET")
         self.assertEqual(preview["CONTACT_HASH_SECRET"], "PREVIEW_CONTACT_HASH_SECRET")
         self.assertEqual(preview["TWILIO_AUTH_TOKEN"], "PREVIEW_TWILIO_AUTH_TOKEN")
         self.assertTrue(set(production.values()).isdisjoint(preview.values()))
