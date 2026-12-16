@@ -1,5 +1,13 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, createPublicKey, ECDH, verify } from 'node:crypto';
+import {
+  createHash,
+  createPublicKey,
+  ECDH,
+  verify,
+  generateKeyPairSync,
+  sign,
+  randomUUID,
+} from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -791,6 +799,222 @@ async function main() {
     );
   }
 
+  const oauthUrl = `${baseUrl}/oauth/par`;
+  const oauthKeys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const oauthJwk = oauthKeys.publicKey.export({ format: 'jwk' });
+  const oauthProof = (
+    nonce,
+    jti = randomUUID(),
+    path = '/oauth/par',
+    accessToken,
+  ) => {
+    const header = Buffer.from(
+      JSON.stringify({ typ: 'dpop+jwt', alg: 'ES256', jwk: oauthJwk }),
+    ).toString('base64url');
+    const payload = Buffer.from(
+      JSON.stringify({
+        htm: path.startsWith('/xrpc/') ? 'GET' : 'POST',
+        htu: 'http://api.baudeberries.com' + path,
+        ...(accessToken
+          ? {
+              ath: createHash('sha256').update(accessToken).digest('base64url'),
+            }
+          : {}),
+        iat: Math.floor(Date.now() / 1000),
+        jti,
+        nonce,
+      }),
+    ).toString('base64url');
+    const signature = sign('sha256', Buffer.from(`${header}.${payload}`), {
+      key: oauthKeys.privateKey,
+      dsaEncoding: 'ieee-p1363',
+    }).toString('base64url');
+    return `${header}.${payload}.${signature}`;
+  };
+  const oauthVerifier = 'a'.repeat(43);
+  const oauthForm = new URLSearchParams({
+    client_id: 'http://localhost/',
+    redirect_uri: 'http://127.0.0.1:4321/',
+    scope: 'atproto',
+    state: randomUUID(),
+    response_type: 'code',
+    code_challenge_method: 'S256',
+    code_challenge: createHash('sha256')
+      .update(oauthVerifier)
+      .digest('base64url'),
+  });
+  const pushOAuth = (proof) =>
+    fetch(oauthUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        ...(proof ? { DPoP: proof } : {}),
+      },
+      body: oauthForm,
+    });
+  const nonceChallenge = await pushOAuth();
+  const oauthNonce = nonceChallenge.headers.get('DPoP-Nonce');
+  if (nonceChallenge.status !== 400 || !oauthNonce)
+    throw new Error('OAuth nonce challenge missing');
+  const signedProof = oauthProof(oauthNonce);
+  const pushed = await pushOAuth(signedProof);
+  const pushedBody = await pushed.json();
+  const replayed = await pushOAuth(signedProof);
+  const duplicateChallenge = await pushOAuth(oauthProof(oauthNonce));
+  if (
+    pushed.status !== 201 ||
+    !pushedBody.request_uri ||
+    replayed.status !== 400 ||
+    duplicateChallenge.status !== 400
+  ) {
+    throw new Error(
+      `OAuth PAR failed: ${JSON.stringify({ status: pushed.status, body: pushedBody, replay: replayed.status, duplicate: duplicateChallenge.status })}`,
+    );
+  }
+  const authQuery = new URLSearchParams({
+    request_uri: pushedBody.request_uri,
+    client_id: oauthForm.get('client_id'),
+  });
+  const authorization = await fetch(`${baseUrl}/oauth/authorize?${authQuery}`, {
+    headers: { Cookie: aliceCookie },
+  });
+  const consentHtml = await authorization.text();
+  const csrf = /name="csrf" value="([^"]+)"/.exec(consentHtml)?.[1];
+  if (
+    authorization.status !== 200 ||
+    !csrf ||
+    !consentHtml.includes('Autorizar')
+  )
+    throw new Error('OAuth consent page missing');
+  const consentForm = new URLSearchParams({
+    ...Object.fromEntries(authQuery),
+    csrf,
+    action: 'approve',
+  });
+  const consent = await fetch(`${baseUrl}/oauth/authorize`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { Origin: 'http://api.baudeberries.com', Cookie: aliceCookie },
+    body: consentForm,
+  });
+  const callback = new URL(consent.headers.get('location'));
+  const code = callback.searchParams.get('code');
+  if (
+    consent.status !== 303 ||
+    !code ||
+    callback.searchParams.get('state') !== oauthForm.get('state')
+  )
+    throw new Error('OAuth consent failed');
+  const exchange = (form, proof) =>
+    fetch(`${baseUrl}/oauth/token`, {
+      method: 'POST',
+      headers: { DPoP: proof },
+      body: new URLSearchParams(form),
+    });
+  const codeForm = {
+    grant_type: 'authorization_code',
+    client_id: oauthForm.get('client_id'),
+    redirect_uri: oauthForm.get('redirect_uri'),
+    code,
+    code_verifier: oauthVerifier,
+  };
+  const invalidExchange = await exchange(
+    { ...codeForm, code_verifier: 'b'.repeat(43) },
+    oauthProof(oauthNonce, randomUUID(), '/oauth/token'),
+  );
+  const exchanged = await exchange(
+    codeForm,
+    oauthProof(oauthNonce, randomUUID(), '/oauth/token'),
+  );
+  const tokens = await exchanged.json();
+  if (
+    invalidExchange.status !== 400 ||
+    exchanged.status !== 200 ||
+    !tokens.access_token ||
+    !tokens.sub?.startsWith('did:')
+  )
+    throw new Error(
+      `OAuth token exchange failed: ${exchanged.status} ${JSON.stringify(tokens)}`,
+    );
+  const resourcePath = '/xrpc/com.atproto.server.getSession';
+  const resourceProof = oauthProof(
+    oauthNonce,
+    randomUUID(),
+    resourcePath,
+    tokens.access_token,
+  );
+  const resourceRequest = (proof, scheme = 'DPoP') =>
+    fetch(`${baseUrl}${resourcePath}`, {
+      headers: {
+        Authorization: `${scheme} ${tokens.access_token}`,
+        ...(proof ? { DPoP: proof } : {}),
+      },
+    });
+  const resource = await resourceRequest(resourceProof);
+  const resourceBody = await resource.json();
+  const resourceReplay = await resourceRequest(resourceProof);
+  const bearerDowngrade = await resourceRequest(undefined, 'Bearer');
+  if (
+    resource.status !== 200 ||
+    resourceBody.did !== tokens.sub ||
+    resourceReplay.status !== 401 ||
+    bearerDowngrade.status !== 401
+  )
+    throw new Error(
+      `OAuth resource validation failed: ${resource.status} ${JSON.stringify(resourceBody)} replay=${resourceReplay.status}`,
+    );
+  const refreshForm = {
+    grant_type: 'refresh_token',
+    client_id: oauthForm.get('client_id'),
+    refresh_token: tokens.refresh_token,
+  };
+  const refreshed = await exchange(
+    refreshForm,
+    oauthProof(oauthNonce, randomUUID(), '/oauth/token'),
+  );
+  const rotated = await refreshed.json();
+  const refreshReplay = await exchange(
+    refreshForm,
+    oauthProof(oauthNonce, randomUUID(), '/oauth/token'),
+  );
+  const oldAccess = await resourceRequest(
+    oauthProof(oauthNonce, randomUUID(), resourcePath, tokens.access_token),
+  );
+  if (
+    refreshed.status !== 200 ||
+    !rotated.refresh_token ||
+    rotated.refresh_token === tokens.refresh_token ||
+    refreshReplay.status !== 400 ||
+    oldAccess.status !== 401
+  )
+    throw new Error('OAuth refresh rotation failed');
+  const replayExchange = await exchange(
+    codeForm,
+    oauthProof(oauthNonce, randomUUID(), '/oauth/token'),
+  );
+  const revokedAccess = await fetch(`${baseUrl}${resourcePath}`, {
+    headers: {
+      Authorization: `DPoP ${rotated.access_token}`,
+      DPoP: oauthProof(
+        oauthNonce,
+        randomUUID(),
+        resourcePath,
+        rotated.access_token,
+      ),
+    },
+  });
+  if (replayExchange.status !== 400 || revokedAccess.status !== 401)
+    throw new Error(
+      'OAuth authorization code replay did not revoke the session',
+    );
+  const metadata = await fetch(
+    `${baseUrl}/.well-known/oauth-authorization-server`,
+  ).then((r) => r.json());
+  if (
+    !metadata.require_pushed_authorization_requests ||
+    !metadata.scopes_supported.includes('atproto')
+  )
+    throw new Error('OAuth discovery metadata missing');
   const anonymousPreferences = await accountRequest('/social/preferences');
   const emptySocialPreferences = await accountRequest('/social/preferences', {
     cookie: aliceCookie,

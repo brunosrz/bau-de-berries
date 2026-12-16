@@ -469,6 +469,24 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             json!({"action": action, "collection": input["collection"], "rkey": input["rkey"], "value": input["record"], "swapRecord": input.get("swapRecord")}),
         ]
     };
+    let mut input = input;
+    if token.starts_with("bdbat_") {
+        let hash = super::hash_token(&token);
+        let scope = env
+            .d1("DB")?
+            .prepare(
+                "SELECT scope FROM atproto_oauth_sessions WHERE access_hash = ?1 AND revoked = 0",
+            )
+            .bind_refs([&D1Type::Text(&hash)])?
+            .first::<super::atproto_oauth_worker::ResourceGrant>(None)
+            .await?;
+        let Some(scope) = scope else {
+            return error("InvalidToken", 401);
+        };
+        input["_oauthScope"] = json!(scope.scope);
+    } else if let Some(object) = input.as_object_mut() {
+        object.remove("_oauthScope");
+    }
     write_records(
         env,
         &viewer.account_id,
@@ -569,6 +587,16 @@ pub(super) async fn write_records(
             return error("InvalidRequest", 400);
         }
         let old = entries.get(&path).copied();
+        if let Some(scope) = input.get("_oauthScope").and_then(Value::as_str) {
+            let effective = match action {
+                "put" if old.is_some() => "update",
+                "put" => "create",
+                other => other,
+            };
+            if !crate::atproto_oauth::permits_record(scope, collection, effective) {
+                return error("InsufficientScope", 403);
+            }
+        }
         if action == "create" && old.is_some() {
             return error("RecordAlreadyExists", 400);
         }
