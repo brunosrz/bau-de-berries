@@ -4787,6 +4787,14 @@ ${workerOutput}`,
   const atprotoResolvedIdentity = await xrpcRequest(
     `/xrpc/com.atproto.identity.resolveIdentity?identifier=${encodeURIComponent(aliceAtprotoHandle)}`,
   );
+  const refreshedIdentity = await xrpcRequest('/xrpc/com.atproto.identity.refreshIdentity', {
+    method: 'POST', payload: { identifier: aliceAtprotoHandle },
+  });
+  const invalidRefresh = await xrpcRequest('/xrpc/com.atproto.identity.refreshIdentity', {
+    method: 'POST', payload: {},
+  });
+  if (refreshedIdentity.response.status !== 200 || refreshedIdentity.body.did !== atprotoResolvedIdentity.body.did || invalidRefresh.response.status !== 400)
+    throw new Error('Identity refresh failed: ' + JSON.stringify([refreshedIdentity.body, invalidRefresh.body]));
   const unknownAtprotoHandle = await xrpcRequest(
     '/xrpc/com.atproto.identity.resolveHandle?handle=missing.social.baudeberries.com',
   );

@@ -1304,6 +1304,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.identity.getRecommendedDidCredentials" {
         return atproto_handles::recommended_credentials(request, &env).await;
     }
+    if path == "/xrpc/com.atproto.identity.refreshIdentity" {
+        return handle_atproto_refresh_identity(request, &env).await;
+    }
     if path == "/xrpc/com.atproto.identity.resolveHandle" {
         return handle_atproto_resolve_identity(request, &env, "handle").await;
     }
@@ -3495,10 +3498,51 @@ async fn handle_atproto_resolve_identity(
             );
         }
     };
+    resolve_atproto_identity(env, origin.as_deref(), operation, &identifier).await
+}
+
+async fn handle_atproto_refresh_identity(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    let o = origin.as_deref();
+    if !request_origin_allowed(o, env) {
+        return api_error(o, 403, "ORIGIN_NOT_ALLOWED", "origem não permitida");
+    }
+    if request.method() == Method::Options {
+        return api_preflight(o, "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(o, 405, "METHOD_NOT_ALLOWED", "método não permitido");
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(o, 429, "RateLimitExceeded", "limite excedido");
+    }
+    let bytes = request.bytes().await?;
+    if bytes.len() > 2048 {
+        return api_error(o, 400, "InvalidRequest", "requisição inválida");
+    }
+    let Ok(input): std::result::Result<serde_json::Value, _> = serde_json::from_slice(&bytes)
+    else {
+        return api_error(o, 400, "InvalidRequest", "requisição inválida");
+    };
+    let Some(identifier) = input["identifier"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 320 && !s.contains(char::is_whitespace))
+    else {
+        return api_error(o, 400, "InvalidRequest", "identificador inválido");
+    };
+    resolve_atproto_identity(env, o, "identity", identifier).await
+}
+
+async fn resolve_atproto_identity(
+    env: &Env,
+    origin: Option<&str>,
+    operation: &str,
+    identifier: &str,
+) -> Result<Response> {
     if operation == "did" && identifier == "did:web:api.baudeberries.com" {
         let mut response =
             Response::from_json(&serde_json::json!({ "didDoc": atproto_pds_did_document(env)? }))?;
-        api_cors_headers(&mut response, origin.as_deref())?;
+        api_cors_headers(&mut response, origin)?;
         response
             .headers_mut()
             .set("Cache-Control", "public, max-age=300")?;
@@ -3522,18 +3566,13 @@ async fn handle_atproto_resolve_identity(
     {
         let body = match operation {
             "handle" if handle == "handle.invalid" => {
-                return api_error(
-                    origin.as_deref(),
-                    400,
-                    "HandleNotFound",
-                    "handle não encontrado",
-                );
+                return api_error(origin, 400, "HandleNotFound", "handle não encontrado");
             }
             "handle" => serde_json::json!({ "did": did }),
             "did" => serde_json::json!({ "didDoc": doc }),
             _ => serde_json::json!({ "did": did, "handle": handle, "didDoc": doc }),
         };
-        return api_cors_response(Response::from_json(&body)?, origin.as_deref());
+        return api_cors_response(Response::from_json(&body)?, origin);
     }
     let Some(account) = account else {
         let (code, message) = if operation == "did" {
@@ -3541,14 +3580,14 @@ async fn handle_atproto_resolve_identity(
         } else {
             ("HandleNotFound", "handle não encontrado")
         };
-        return api_error(origin.as_deref(), 400, code, message);
+        return api_error(origin, 400, code, message);
     };
     let handle = format!("{}.social.baudeberries.com", account.handle);
     let did_doc = match atproto_account_did_document(env, &account.atproto_did, &handle) {
         Ok(document) => document,
         Err(_) => {
             return api_error(
-                origin.as_deref(),
+                origin,
                 503,
                 "ServerUnavailable",
                 "identidade AT Protocol indisponível",
@@ -3561,7 +3600,7 @@ async fn handle_atproto_resolve_identity(
         _ => serde_json::json!({ "did": account.atproto_did, "handle": handle, "didDoc": did_doc }),
     };
     let mut response = Response::from_json(&body)?;
-    api_cors_headers(&mut response, origin.as_deref())?;
+    api_cors_headers(&mut response, origin)?;
     response
         .headers_mut()
         .set("Cache-Control", "public, max-age=300")?;
