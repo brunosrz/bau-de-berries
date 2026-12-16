@@ -88,6 +88,103 @@ async fn records(
         .results::<Record>()
 }
 
+pub(super) async fn mute(mut request: Request, env: &Env, enabled: bool) -> Result<Response> {
+    if request.method() != Method::Post {
+        return error("MethodNotAllowed", 405);
+    }
+    let Some(token) = bearer_token(&request)? else {
+        return error("AuthenticationRequired", 401);
+    };
+    let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        return error("InvalidToken", 401);
+    };
+    if actor.status != "active" {
+        return error("AccountTakedown", 403);
+    }
+    if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
+        return error("RateLimitExceeded", 429);
+    }
+    let bytes = request.bytes().await?;
+    if bytes.len() > 4096 {
+        return error("InvalidRequest", 400);
+    }
+    let Ok(input) = serde_json::from_slice::<Value>(&bytes) else {
+        return error("InvalidRequest", 400);
+    };
+    let Some(uri) = input["list"].as_str().filter(|v| {
+        crate::atproto_data::parse_at_uri(v).is_ok_and(|u| u.collection == "app.bsky.graph.list")
+    }) else {
+        return error("InvalidRequest", 400);
+    };
+    let db = env.d1("DB")?;
+    if enabled {
+        let Some(list) = records(env, "app.bsky.graph.list", uri, "", "", 1)
+            .await?
+            .into_iter()
+            .next()
+        else {
+            return error("ListNotFound", 400);
+        };
+        let value: Value = serde_json::from_str(&list.value_json).unwrap_or(Value::Null);
+        if value["purpose"] != "app.bsky.graph.defs#modlist" {
+            return error("InvalidRequest", 400);
+        }
+        db.prepare("INSERT OR IGNORE INTO atproto_list_mutes (account_id,list_uri) VALUES (?1,?2)")
+            .bind_refs([&D1Type::Text(&actor.account_id), &D1Type::Text(uri)])?
+            .run()
+            .await?;
+    } else {
+        db.prepare("DELETE FROM atproto_list_mutes WHERE account_id=?1 AND list_uri=?2")
+            .bind_refs([&D1Type::Text(&actor.account_id), &D1Type::Text(uri)])?
+            .run()
+            .await?;
+    }
+    Ok(Response::empty()?.with_status(200))
+}
+
+async fn moderated_lists(
+    env: &Env,
+    actor: &str,
+    blocks: bool,
+    after: &str,
+    limit: i32,
+) -> Result<Value> {
+    let sql = "WITH lists AS (
+        SELECT 'at://' || a.atproto_did || '/app.bsky.graph.list/' || r.rkey AS uri,
+        r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url,
+        COALESCE(json_extract(r.value_json,'$.createdAt'),strftime('%Y-%m-%dT%H:%M:%fZ',a.created_at)) AS indexed_at
+        FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+        WHERE r.collection='app.bsky.graph.list' AND a.status='active'
+    ) SELECT *,0 AS item_count FROM lists WHERE uri>?3 AND
+       ((?2=0 AND uri IN (SELECT list_uri FROM atproto_list_mutes WHERE account_id=?1))
+        OR (?2=1 AND uri IN (SELECT json_extract(value_json,'$.subject') FROM atproto_repo_records
+            WHERE account_id=?1 AND collection='app.bsky.graph.listblock'))) ORDER BY uri LIMIT ?4";
+    let rows = env
+        .d1("DB")?
+        .prepare(sql)
+        .bind_refs([
+            &D1Type::Text(actor),
+            &D1Type::Integer(i32::from(blocks)),
+            &D1Type::Text(after),
+            &D1Type::Integer(limit + 1),
+        ])?
+        .all()
+        .await?
+        .results::<Record>()?;
+    let more = rows.len() > limit as usize;
+    let items: Vec<_> = rows
+        .iter()
+        .take(limit as usize)
+        .map(|r| view(r, true))
+        .collect();
+    let cursor = if more {
+        rows.get(limit as usize - 1).map(|r| r.uri.clone())
+    } else {
+        None
+    };
+    Ok(json!({"lists":items,"cursor":cursor}))
+}
+
 pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
@@ -99,14 +196,15 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     if request.method() != Method::Get {
         return error("MethodNotAllowed", 405);
     }
-    if let Some(token) = bearer_token(&request)? {
-        if atproto_session_from_token(&token, env, "com.atproto.access")
-            .await?
-            .is_none()
-        {
+    let viewer = if let Some(token) = bearer_token(&request)? {
+        let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
             return error("InvalidToken", 401);
-        }
-    }
+        };
+        Some(session.account_id)
+    } else {
+        None
+    };
     let pairs: Vec<(String, String)> = request.url()?.query_pairs().into_owned().collect();
     let params: BTreeMap<_, _> = pairs.iter().cloned().collect();
     let limit = params
@@ -121,6 +219,12 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
         return error("InvalidRequest", 400);
     }
     let result = match method {
+        "getListMutes" | "getListBlocks" => {
+            let Some(viewer) = viewer.as_deref() else {
+                return error("AuthenticationRequired", 401);
+            };
+            moderated_lists(env, viewer, method == "getListBlocks", after, limit).await?
+        }
         "getLists" | "getActorStarterPacks" => {
             let Some(actor) = params
                 .get("actor")

@@ -914,8 +914,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return atproto_appview::handle(request, &env, method).await;
     }
+    if path == "/xrpc/app.bsky.graph.muteActorList"
+        || path == "/xrpc/app.bsky.graph.unmuteActorList"
+    {
+        return atproto_graph_lists::mute(request, &env, path.ends_with(".muteActorList")).await;
+    }
     if let Some(
         method @ ("getList"
+        | "getListMutes"
+        | "getListBlocks"
         | "getLists"
         | "getStarterPack"
         | "getStarterPacks"
@@ -4305,7 +4312,7 @@ async fn handle_atproto_actor_suggestions(request: Request, env: &Env) -> Result
             .unwrap_or(""),
     );
     let limit_param = worker::D1Type::Integer(limit + 1);
-    let sql = "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, a.website_url, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS posts_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS follows_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS followers_count FROM forum_accounts a WHERE a.status = 'active' AND (?1 = '' OR (a.id <> ?1 AND NOT EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?1 AND f.followed_account_id = a.id) AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1)) AND NOT EXISTS (SELECT 1 FROM forum_mutes m WHERE m.actor_account_id = ?1 AND m.target_account_id = a.id))) AND (?2 = 0 OR followers_count < ?3 OR (followers_count = ?3 AND (lower(a.handle) > lower(?4) OR (lower(a.handle) = lower(?4) AND a.id > ?5)))) ORDER BY followers_count DESC, lower(a.handle), a.id LIMIT ?6";
+    let sql = "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, a.website_url, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS posts_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS follows_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS followers_count FROM forum_accounts a WHERE a.status = 'active' AND (?1 = '' OR (a.id <> ?1 AND NOT EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?1 AND f.followed_account_id = a.id) AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1)) AND NOT EXISTS (SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id = ?1 AND m.target_account_id = a.id))) AND (?2 = 0 OR followers_count < ?3 OR (followers_count = ?3 AND (lower(a.handle) > lower(?4) OR (lower(a.handle) = lower(?4) AND a.id > ?5)))) ORDER BY followers_count DESC, lower(a.handle), a.id LIMIT ?6";
     let mut profiles = env
         .d1("DB")?
         .prepare(sql)
@@ -4844,7 +4851,7 @@ async fn handle_atproto_known_followers(request: Request, env: &Env) -> Result<R
             .unwrap_or(""),
     );
     let mut followers = database
-        .prepare("SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, subject_follow.created_at AS relationship_created_at, 0 AS rank FROM forum_follows subject_follow JOIN forum_follows viewer_follow ON viewer_follow.followed_account_id = subject_follow.follower_account_id AND viewer_follow.follower_account_id = ?1 JOIN forum_accounts a ON a.id = subject_follow.follower_account_id WHERE subject_follow.followed_account_id = ?2 AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1) OR (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) AND (?3 = 0 OR subject_follow.created_at < ?4 OR (subject_follow.created_at = ?4 AND a.id < ?5)) ORDER BY subject_follow.created_at DESC, a.id DESC LIMIT ?6")
+        .prepare("SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, subject_follow.created_at AS relationship_created_at, 0 AS rank FROM forum_follows subject_follow JOIN forum_follows viewer_follow ON viewer_follow.followed_account_id = subject_follow.follower_account_id AND viewer_follow.follower_account_id = ?1 JOIN forum_accounts a ON a.id = subject_follow.follower_account_id WHERE subject_follow.followed_account_id = ?2 AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1) OR (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) AND (?3 = 0 OR subject_follow.created_at < ?4 OR (subject_follow.created_at = ?4 AND a.id < ?5)) ORDER BY subject_follow.created_at DESC, a.id DESC LIMIT ?6")
         .bind_refs([
             &viewer_id,
             &subject_id,
@@ -4982,7 +4989,7 @@ async fn load_atproto_graph_page(
         "f.created_at DESC, a.id DESC".to_owned()
     };
     let sql = format!(
-        "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, f.created_at AS relationship_created_at, {rank} AS rank FROM forum_follows f JOIN forum_accounts a ON a.id = {joined_account} WHERE {relationship} AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?6 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?6)) AND {cursor_clause} ORDER BY {order} LIMIT ?7"
+        "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, f.created_at AS relationship_created_at, {rank} AS rank FROM forum_follows f JOIN forum_accounts a ON a.id = {joined_account} WHERE {relationship} AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?6 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?6)) AND {cursor_clause} ORDER BY {order} LIMIT ?7"
     );
     let mut rows = database
         .prepare(&sql)
@@ -6293,7 +6300,7 @@ async fn handle_create_post(mut request: Request, env: &Env) -> Result<Response>
             let target = worker::D1Type::Text(value);
             let actor = worker::D1Type::Text(&user.account.id);
             let visible = database
-                .prepare("SELECT 1 AS visible FROM forum_posts p WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2)) AND NOT EXISTS (SELECT 1 FROM forum_mutes m WHERE m.actor_account_id = ?2 AND m.target_account_id = p.author_account_id)")
+                .prepare("SELECT 1 AS visible FROM forum_posts p WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2)) AND NOT EXISTS (SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id = ?2 AND m.target_account_id = p.author_account_id)")
                 .bind_refs([&target, &actor])?
                 .first::<i64>(Some("visible"))
                 .await?;
@@ -6464,7 +6471,7 @@ async fn handle_get_social_post(request: Request, env: &Env, post_id: &str) -> R
     let id = worker::D1Type::Text(post_id);
     let viewer = worker::D1Type::Text(viewer_id);
     let post = database
-        .prepare("SELECT p.id, p.author_account_id, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?2) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?2) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?2) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = q.author_account_id) OR (b.actor_account_id = q.author_account_id AND b.target_account_id = ?2)) WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2))")
+        .prepare("SELECT p.id, p.author_account_id, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?2) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?2) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?2) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = q.author_account_id) OR (b.actor_account_id = q.author_account_id AND b.target_account_id = ?2)) WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2))")
         .bind_refs([&id, &viewer])?
         .first::<SocialPostRecord>(None)
         .await?;
@@ -6640,7 +6647,7 @@ async fn handle_update_social_post(
             let quote_id = worker::D1Type::Text(value);
             let actor = worker::D1Type::Text(&user.account.id);
             let visible = database
-                .prepare("SELECT 1 AS visible FROM forum_posts p WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2)) AND NOT EXISTS (SELECT 1 FROM forum_mutes m WHERE m.actor_account_id = ?2 AND m.target_account_id = p.author_account_id)")
+                .prepare("SELECT 1 AS visible FROM forum_posts p WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2)) AND NOT EXISTS (SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id = ?2 AND m.target_account_id = p.author_account_id)")
                 .bind_refs([&quote_id, &actor])?
                 .first::<i64>(Some("visible"))
                 .await?;
@@ -7728,7 +7735,7 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
             let post = worker::D1Type::Text(post_id);
             let account = worker::D1Type::Text(&user.account.id);
             let parent_author = database
-                .prepare("SELECT c.author_account_id FROM forum_comments c JOIN forum_accounts a ON a.id = c.author_account_id WHERE c.id = ?1 AND c.post_id = ?2 AND c.status = 'published' AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?3 AND b.target_account_id = c.author_account_id) OR (b.actor_account_id = c.author_account_id AND b.target_account_id = ?3)) AND NOT EXISTS (SELECT 1 FROM forum_mutes m WHERE m.actor_account_id = ?3 AND m.target_account_id = c.author_account_id)")
+                .prepare("SELECT c.author_account_id FROM forum_comments c JOIN forum_accounts a ON a.id = c.author_account_id WHERE c.id = ?1 AND c.post_id = ?2 AND c.status = 'published' AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?3 AND b.target_account_id = c.author_account_id) OR (b.actor_account_id = c.author_account_id AND b.target_account_id = ?3)) AND NOT EXISTS (SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id = ?3 AND m.target_account_id = c.author_account_id)")
                 .bind_refs([&parent_id, &post, &account])?
                 .first::<String>(Some("author_account_id"))
                 .await?;
@@ -8281,7 +8288,7 @@ async fn handle_social_search(request: Request, env: &Env) -> Result<Response> {
     let pattern = worker::D1Type::Text(&escaped);
     let viewer_id = worker::D1Type::Text(viewer_id);
     let limit = worker::D1Type::Integer(query.first.unwrap_or(20).clamp(1, 50));
-    let people = database.prepare("SELECT a.id, a.handle, a.display_name, a.avatar_url, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?2 AND f.followed_account_id = a.id) AS followed_by_viewer FROM forum_accounts a WHERE a.status = 'active' AND (LOWER(a.handle) LIKE LOWER(?1) ESCAPE '\\' OR LOWER(a.display_name) LIKE LOWER(?1) ESCAPE '\\') AND a.id <> ?2 AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) ORDER BY a.display_name COLLATE NOCASE, a.id LIMIT ?3")
+    let people = database.prepare("SELECT a.id, a.handle, a.display_name, a.avatar_url, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?2 AND f.followed_account_id = a.id) AS followed_by_viewer FROM forum_accounts a WHERE a.status = 'active' AND (LOWER(a.handle) LIKE LOWER(?1) ESCAPE '\\' OR LOWER(a.display_name) LIKE LOWER(?1) ESCAPE '\\') AND a.id <> ?2 AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) ORDER BY a.display_name COLLATE NOCASE, a.id LIMIT ?3")
         .bind_refs([&pattern, &viewer_id, &limit])?.all().await?.results::<SocialAccountRow>()?
         .into_iter().map(|row| SocialAccountRecord { id: row.id, handle: row.handle, display_name: row.display_name, avatar_url: row.avatar_url, followed_by_viewer: row.followed_by_viewer > 0 }).collect();
     let mut response = Response::from_json(&SocialSearchResponse { posts, people })?;
@@ -8474,9 +8481,9 @@ async fn handle_social_profile(
         let limit = worker::D1Type::Integer(first_size as i32 + 1);
         let offset_param = worker::D1Type::Integer(offset);
         let list_sql = if section == "followers" {
-            "SELECT a.id, a.handle, a.display_name, a.avatar_url, EXISTS(SELECT 1 FROM forum_follows v WHERE v.follower_account_id = ?2 AND v.followed_account_id = a.id) AS followed_by_viewer FROM forum_follows f JOIN forum_accounts target ON target.id = f.followed_account_id JOIN forum_accounts a ON a.id = f.follower_account_id WHERE target.handle = ?1 AND target.status = 'active' AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) ORDER BY f.created_at DESC, a.id LIMIT ?3 OFFSET ?4"
+            "SELECT a.id, a.handle, a.display_name, a.avatar_url, EXISTS(SELECT 1 FROM forum_follows v WHERE v.follower_account_id = ?2 AND v.followed_account_id = a.id) AS followed_by_viewer FROM forum_follows f JOIN forum_accounts target ON target.id = f.followed_account_id JOIN forum_accounts a ON a.id = f.follower_account_id WHERE target.handle = ?1 AND target.status = 'active' AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) ORDER BY f.created_at DESC, a.id LIMIT ?3 OFFSET ?4"
         } else {
-            "SELECT a.id, a.handle, a.display_name, a.avatar_url, EXISTS(SELECT 1 FROM forum_follows v WHERE v.follower_account_id = ?2 AND v.followed_account_id = a.id) AS followed_by_viewer FROM forum_follows f JOIN forum_accounts follower ON follower.id = f.follower_account_id JOIN forum_accounts a ON a.id = f.followed_account_id WHERE follower.handle = ?1 AND follower.status = 'active' AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) ORDER BY f.created_at DESC, a.id LIMIT ?3 OFFSET ?4"
+            "SELECT a.id, a.handle, a.display_name, a.avatar_url, EXISTS(SELECT 1 FROM forum_follows v WHERE v.follower_account_id = ?2 AND v.followed_account_id = a.id) AS followed_by_viewer FROM forum_follows f JOIN forum_accounts follower ON follower.id = f.follower_account_id JOIN forum_accounts a ON a.id = f.followed_account_id WHERE follower.handle = ?1 AND follower.status = 'active' AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2)) ORDER BY f.created_at DESC, a.id LIMIT ?3 OFFSET ?4"
         };
         let mut records = database
             .prepare(list_sql)
@@ -8508,7 +8515,7 @@ async fn handle_social_profile(
         response.headers_mut().set("Cache-Control", "no-store")?;
         return Ok(response);
     }
-    let row = database.prepare("SELECT a.id, a.handle, a.display_name, a.avatar_url, a.bio, a.location, a.website_url, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS post_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS follower_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS following_count, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?2 AND f.followed_account_id = a.id) AS followed_by_viewer FROM forum_accounts a WHERE a.handle = ?1 AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2))")
+    let row = database.prepare("SELECT a.id, a.handle, a.display_name, a.avatar_url, a.bio, a.location, a.website_url, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS post_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS follower_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS following_count, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?2 AND f.followed_account_id = a.id) AS followed_by_viewer FROM forum_accounts a WHERE a.handle = ?1 AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2))")
         .bind_refs([&handle_param, &viewer_param])?.first::<SocialProfileRow>(None).await?;
     let Some(row) = row else {
         return api_error(
@@ -8984,7 +8991,7 @@ async fn handle_social_post_interaction(
     let database = env.d1("DB")?;
     let post = worker::D1Type::Text(post_id);
     let status = worker::D1Type::Text("published");
-    let author = database.prepare("SELECT author_account_id FROM forum_posts WHERE id = ?1 AND status = ?2 AND NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?3 AND b.target_account_id = forum_posts.author_account_id) OR (b.actor_account_id = forum_posts.author_account_id AND b.target_account_id = ?3))")
+    let author = database.prepare("SELECT author_account_id FROM forum_posts WHERE id = ?1 AND status = ?2 AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?3 AND b.target_account_id = forum_posts.author_account_id) OR (b.actor_account_id = forum_posts.author_account_id AND b.target_account_id = ?3))")
         .bind_refs([&post, &status, &worker::D1Type::Text(&user.account.id)])?.first::<Option<String>>(Some("author_account_id")).await?;
     let Some(author_id) = author else {
         return api_error(
@@ -9534,7 +9541,7 @@ async fn handle_social_notifications(
             .unwrap_or(""),
     );
     let limit = worker::D1Type::Integer(first as i32 + 1);
-    let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, n.post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url FROM forum_notifications n LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
+    let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, n.post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url FROM forum_notifications n LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
         .bind_refs([&account, &all_filter, &cursor_timestamp, &cursor_id, &limit])?.all().await?.results::<SocialNotificationRow>()?;
     let has_next_page = rows.len() > first;
     let end_cursor = rows.get(first.saturating_sub(1)).map(|row| {
@@ -9569,7 +9576,7 @@ async fn handle_social_notifications(
             }
         })
         .collect::<Vec<_>>();
-    let unread_count = database.prepare("SELECT COUNT(*) AS unread_count FROM forum_notifications n WHERE n.recipient_account_id = ?1 AND n.read_at IS NULL AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = n.actor_account_id) OR (b.actor_account_id = n.actor_account_id AND b.target_account_id = ?1)))")
+    let unread_count = database.prepare("SELECT COUNT(*) AS unread_count FROM forum_notifications n WHERE n.recipient_account_id = ?1 AND n.read_at IS NULL AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = n.actor_account_id) OR (b.actor_account_id = n.actor_account_id AND b.target_account_id = ?1)))")
         .bind_refs([&account])?.first::<i64>(Some("unread_count")).await?.unwrap_or(0);
     let mut response = Response::from_json(&SocialNotificationsResponse {
         nodes,
@@ -9654,9 +9661,9 @@ async fn load_social_posts(
     }
     if let Some(viewer_id) = viewer_id {
         let viewer = bind_text(viewer_id);
-        where_clauses.push(format!("NOT EXISTS (SELECT 1 FROM forum_blocks b WHERE (b.actor_account_id = {viewer} AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = {viewer}))"));
+        where_clauses.push(format!("NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = {viewer} AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = {viewer}))"));
         let viewer = bind_text(viewer_id);
-        where_clauses.push(format!("NOT EXISTS (SELECT 1 FROM forum_mutes m WHERE m.actor_account_id = {viewer} AND m.target_account_id = p.author_account_id)"));
+        where_clauses.push(format!("NOT EXISTS (SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id = {viewer} AND m.target_account_id = p.author_account_id)"));
     }
     if let Some(cursor) = cursor.as_ref() {
         let published_at = bind_text(&cursor.published_at);
