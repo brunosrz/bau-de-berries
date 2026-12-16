@@ -1,0 +1,236 @@
+//! Hydrate list and starter-pack views directly from signed repository records.
+use super::{atproto_session_from_token, bearer_token};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use worker::{D1Type, Env, Method, Request, Response, Result};
+
+#[derive(Deserialize)]
+struct Record {
+    uri: String,
+    cid: String,
+    value_json: String,
+    did: String,
+    handle: String,
+    display_name: String,
+    avatar_url: Option<String>,
+    indexed_at: String,
+    item_count: i64,
+}
+
+fn creator(r: &Record) -> Value {
+    let mut v = json!({"did":r.did,"handle":format!("{}.social.baudeberries.com",r.handle),"displayName":r.display_name});
+    if let Some(avatar) = &r.avatar_url {
+        v["avatar"] = json!(avatar);
+    }
+    v
+}
+
+fn view(r: &Record, detailed: bool) -> Value {
+    let value: Value = serde_json::from_str(&r.value_json).unwrap_or(Value::Null);
+    if value["$type"] == "app.bsky.graph.starterpack" {
+        let mut v = json!({"uri":r.uri,"cid":r.cid,"record":value,"creator":creator(r),"indexedAt":r.indexed_at});
+        if detailed {
+            v["listItemCount"] = json!(r.item_count);
+        }
+        return v;
+    }
+    let mut v = json!({"uri":r.uri,"cid":r.cid,"name":value["name"],"purpose":value["purpose"]});
+    if detailed {
+        v["creator"] = creator(r);
+        v["indexedAt"] = json!(r.indexed_at);
+        v["listItemCount"] = json!(r.item_count);
+        for key in ["description", "descriptionFacets"] {
+            if let Some(val) = value.get(key) {
+                v[key] = val.clone();
+            }
+        }
+    }
+    v
+}
+
+fn error(name: &str, status: u16) -> Result<Response> {
+    Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
+}
+
+async fn records(
+    env: &Env,
+    collection: &str,
+    uri: &str,
+    actor: &str,
+    after: &str,
+    limit: i32,
+) -> Result<Vec<Record>> {
+    let sql = "WITH records AS (
+        SELECT 'at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey AS uri,
+          r.cid, r.value_json, a.atproto_did AS did, a.handle, a.display_name, a.avatar_url,
+          COALESCE(json_extract(r.value_json, '$.createdAt'), strftime('%Y-%m-%dT%H:%M:%fZ',a.created_at)) AS indexed_at
+        FROM atproto_repo_records r JOIN forum_accounts a ON a.id = r.account_id
+        WHERE r.collection = ?1 AND a.status = 'active'
+          AND (?2 = '' OR ('at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey) = ?2)
+          AND (?3 = '' OR a.atproto_did = ?3 OR a.handle = ?3 OR a.handle || '.social.baudeberries.com' = ?3)
+    ) SELECT r.*, (SELECT COUNT(DISTINCT json_extract(i.value_json, '$.subject')) FROM atproto_repo_records i
+        WHERE i.collection = 'app.bsky.graph.listitem' AND json_extract(i.value_json, '$.list') =
+          CASE WHEN ?1 = 'app.bsky.graph.starterpack' THEN json_extract(r.value_json,'$.list') ELSE r.uri END
+          AND ('at://' || r.did || '/app.bsky.graph.list/') = substr(json_extract(i.value_json,'$.list'),1,length('at://' || r.did || '/app.bsky.graph.list/'))
+        ) AS item_count FROM records r WHERE (?4 = '' OR r.uri > ?4) ORDER BY r.uri LIMIT ?5";
+    env.d1("DB")?
+        .prepare(sql)
+        .bind_refs([
+            &D1Type::Text(collection),
+            &D1Type::Text(uri),
+            &D1Type::Text(actor),
+            &D1Type::Text(after),
+            &D1Type::Integer(limit),
+        ])?
+        .all()
+        .await?
+        .results::<Record>()
+}
+
+pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return error("MethodNotAllowed", 405);
+    }
+    if let Some(token) = bearer_token(&request)? {
+        if atproto_session_from_token(&token, env, "com.atproto.access")
+            .await?
+            .is_none()
+        {
+            return error("InvalidToken", 401);
+        }
+    }
+    let pairs: Vec<(String, String)> = request.url()?.query_pairs().into_owned().collect();
+    let params: BTreeMap<_, _> = pairs.iter().cloned().collect();
+    let limit = params
+        .get("limit")
+        .map_or(Some(50), |v| v.parse::<i32>().ok())
+        .filter(|v| (1..=100).contains(v));
+    let Some(limit) = limit else {
+        return error("InvalidRequest", 400);
+    };
+    let after = params.get("cursor").map_or("", String::as_str);
+    if after.len() > 2048 {
+        return error("InvalidRequest", 400);
+    }
+    let result = match method {
+        "getLists" | "getActorStarterPacks" => {
+            let Some(actor) = params
+                .get("actor")
+                .filter(|s| !s.is_empty() && s.len() <= 320)
+            else {
+                return error("InvalidRequest", 400);
+            };
+            let pack = method == "getActorStarterPacks";
+            let collection = if pack {
+                "app.bsky.graph.starterpack"
+            } else {
+                "app.bsky.graph.list"
+            };
+            let mut rows = records(env, collection, "", actor, after, limit + 1).await?;
+            let more = rows.len() > limit as usize;
+            rows.truncate(limit as usize);
+            let cursor = more.then(|| rows.last().map(|r| r.uri.clone())).flatten();
+            let purposes: Vec<_> = pairs
+                .iter()
+                .filter(|(k, _)| k == "purposes")
+                .map(|(_, v)| v.as_str())
+                .collect();
+            let items: Vec<_> = rows
+                .iter()
+                .map(|r| view(r, true))
+                .filter(|v| {
+                    purposes.is_empty()
+                        || v["purpose"].as_str().is_some_and(|p| {
+                            purposes
+                                .iter()
+                                .any(|x| p == format!("app.bsky.graph.defs#{x}"))
+                        })
+                })
+                .collect();
+            if pack {
+                json!({"starterPacks":items,"cursor":cursor})
+            } else {
+                json!({"lists":items,"cursor":cursor})
+            }
+        }
+        "getStarterPack" | "getStarterPacks" => {
+            let uris: Vec<_> = if method == "getStarterPack" {
+                params
+                    .get("starterPack")
+                    .into_iter()
+                    .map(String::as_str)
+                    .collect()
+            } else {
+                pairs
+                    .iter()
+                    .filter(|(k, _)| k == "uris")
+                    .map(|(_, v)| v.as_str())
+                    .collect()
+            };
+            if uris.is_empty() || uris.len() > 25 {
+                return error("InvalidRequest", 400);
+            }
+            let mut items = Vec::new();
+            for uri in uris {
+                if let Some(r) = records(env, "app.bsky.graph.starterpack", uri, "", "", 1)
+                    .await?
+                    .first()
+                {
+                    items.push(view(r, method == "getStarterPack"));
+                }
+            }
+            if method == "getStarterPack" {
+                let Some(item) = items.into_iter().next() else {
+                    return error("NotFound", 400);
+                };
+                json!({"starterPack":item})
+            } else {
+                json!({"starterPacks":items})
+            }
+        }
+        "getList" => {
+            let Some(uri) = params.get("list").filter(|v| v.len() <= 2048) else {
+                return error("InvalidRequest", 400);
+            };
+            let Some(list) = records(env, "app.bsky.graph.list", uri, "", "", 1)
+                .await?
+                .into_iter()
+                .next()
+            else {
+                return error("ListNotFound", 400);
+            };
+            #[derive(Deserialize)]
+            struct Item {
+                uri: String,
+                did: String,
+                handle: String,
+                display_name: String,
+                avatar_url: Option<String>,
+            }
+            let rows = env.d1("DB")?.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.graph.listitem/' || r.rkey AS uri, target.atproto_did AS did, target.handle, target.display_name, target.avatar_url FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id JOIN forum_accounts target ON target.atproto_did=json_extract(r.value_json,'$.subject') WHERE r.collection='app.bsky.graph.listitem' AND json_extract(r.value_json,'$.list')=?1 AND substr(?1, 1, length('at://' || a.atproto_did || '/app.bsky.graph.list/')) = 'at://' || a.atproto_did || '/app.bsky.graph.list/' AND a.status='active' AND target.status='active' AND ('at://' || a.atproto_did || '/app.bsky.graph.listitem/' || r.rkey) > ?2 ORDER BY uri LIMIT ?3")
+                .bind_refs([&D1Type::Text(uri), &D1Type::Text(after), &D1Type::Integer(limit+1)])?.all().await?.results::<Item>()?;
+            let more = rows.len() > limit as usize;
+            let cursor = if more {
+                rows.get(limit as usize - 1).map(|r| r.uri.clone())
+            } else {
+                None
+            };
+            let items: Vec<_> = rows.into_iter().take(limit as usize).map(|r| {
+                let mut subject = json!({"did":r.did,"handle":format!("{}.social.baudeberries.com",r.handle),"displayName":r.display_name});
+                if let Some(avatar)=r.avatar_url { subject["avatar"]=json!(avatar); }
+                json!({"uri":r.uri,"subject":subject})
+            }).collect();
+            json!({"list":view(&list,true),"items":items,"cursor":cursor})
+        }
+        _ => return error("MethodNotFound", 404),
+    };
+    super::api_cors_response(Response::from_json(&result)?, origin.as_deref())
+}

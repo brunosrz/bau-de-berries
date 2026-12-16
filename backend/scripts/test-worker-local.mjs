@@ -1922,6 +1922,60 @@ async function main() {
       `Protocol moderation report failed: ${JSON.stringify(report)}`,
     );
 
+  const createGraphRecord = async (collection, value) =>
+    xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection,
+        record: {
+          $type: collection,
+          createdAt: new Date().toISOString(),
+          ...value,
+        },
+      },
+    });
+  const list = await createGraphRecord('app.bsky.graph.list', {
+    name: 'Lista de teste',
+    purpose: 'app.bsky.graph.defs#curatelist',
+  });
+  const listItem = await createGraphRecord('app.bsky.graph.listitem', {
+    list: list.body.uri,
+    subject: repoDid,
+  });
+  const pack = await createGraphRecord('app.bsky.graph.starterpack', {
+    name: 'Kit de teste',
+    list: list.body.uri,
+  });
+  if ([list, listItem, pack].some((r) => r.response.status !== 200))
+    throw new Error(
+      `Could not create graph records: ${JSON.stringify([list.body, listItem.body, pack.body])}`,
+    );
+  const listView = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getList?${new URLSearchParams({ list: list.body.uri })}`,
+  );
+  const listsView = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getLists?${new URLSearchParams({ actor: repoDid })}`,
+  );
+  const packView = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getStarterPack?${new URLSearchParams({ starterPack: pack.body.uri })}`,
+  );
+  const packsView = await xrpcRequest(
+    `/xrpc/app.bsky.graph.getActorStarterPacks?${new URLSearchParams({ actor: repoDid })}`,
+  );
+  if (
+    listView.response.status !== 200 ||
+    listView.body.items?.[0]?.subject?.did !== repoDid ||
+    listView.body.list?.listItemCount !== 1 ||
+    !listsView.body.lists?.some((v) => v.uri === list.body.uri) ||
+    packView.body.starterPack?.uri !== pack.body.uri ||
+    !packsView.body.starterPacks?.some((v) => v.uri === pack.body.uri)
+  )
+    throw new Error(
+      `Graph projection failed: ${JSON.stringify([listView.body, listsView.body, packView.body, packsView.body])}
+${workerOutput}`,
+    );
   const protocolPost = await xrpcRequest(
     '/xrpc/com.atproto.repo.createRecord',
     {
