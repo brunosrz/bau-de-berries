@@ -34,6 +34,8 @@ const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
 #[path = "atproto_appview.rs"]
 mod atproto_appview;
+#[path = "atproto_blobs.rs"]
+mod atproto_blobs;
 #[path = "atproto_graph_lists.rs"]
 mod atproto_graph_lists;
 #[path = "atproto_moderation.rs"]
@@ -924,6 +926,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.moderation.createReport" {
         return atproto_moderation::create(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.repo.uploadBlob" {
+        return atproto_blobs::upload(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.sync.getBlob" || path == "/xrpc/com.atproto.sync.listBlobs" {
+        return atproto_blobs::get(request, &env, path.ends_with("listBlobs")).await;
     }
     if path == "/xrpc/com.atproto.sync.getRepo" {
         return atproto_records_worker::get_repo(request, &env).await;

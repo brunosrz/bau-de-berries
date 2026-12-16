@@ -259,7 +259,7 @@ fn store_node(
     Ok(cid)
 }
 
-fn valid_tid(rev: &str) -> bool {
+pub(crate) fn valid_tid(rev: &str) -> bool {
     const ALPHABET: &[u8] = b"234567abcdefghijklmnopqrstuvwxyz";
     rev.len() == 13
         && rev.as_bytes()[0].is_ascii()
