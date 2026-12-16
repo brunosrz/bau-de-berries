@@ -2765,6 +2765,17 @@ async function main() {
           JSON.stringify([threadMute.body, threadUnmute.body]),
       );
     }
+    const takenHandle = await xrpcRequest('/xrpc/com.atproto.temp.checkHandleAvailability?' + new URLSearchParams({ handle: integrationSession.body.handle }));
+    const freeHandle = await xrpcRequest('/xrpc/com.atproto.temp.checkHandleAvailability?' + new URLSearchParams({ handle: 'unused-check-availability.social.baudeberries.com' }));
+    const invalidEmail = await xrpcRequest('/xrpc/com.atproto.temp.checkHandleAvailability?' + new URLSearchParams({ handle: 'unused-check-availability.social.baudeberries.com', email: 'invalid' }));
+    if (!takenHandle.body.result?.suggestions?.length || freeHandle.body.result?.$type !== 'com.atproto.temp.checkHandleAvailability#resultAvailable' ||
+        invalidEmail.response.status !== 400) throw new Error('Handle availability failed: ' + JSON.stringify([takenHandle.body, freeHandle.body, invalidEmail.body]));
+    const legacyHead = await xrpcRequest('/xrpc/com.atproto.sync.getHead?' + new URLSearchParams({ did: repoDid }));
+    const latestHead = await xrpcRequest('/xrpc/com.atproto.sync.getLatestCommit?' + new URLSearchParams({ did: repoDid }));
+    const legacyCheckout = await fetch(baseUrl + '/xrpc/com.atproto.sync.getCheckout?' + new URLSearchParams({ did: repoDid }));
+    if (legacyHead.response.status !== 200 || legacyHead.body.root !== latestHead.body.cid ||
+        legacyCheckout.status !== 200 || legacyCheckout.headers.get('content-type') !== 'application/vnd.ipld.car')
+      throw new Error('Legacy sync contracts failed: ' + JSON.stringify([legacyHead.body, latestHead.body]));
     const missingBlobs = await xrpcRequest('/xrpc/com.atproto.repo.listMissingBlobs', { token: integrationToken });
     const invalidBlobCursor = await xrpcRequest('/xrpc/com.atproto.repo.listMissingBlobs?cursor=invalid', { token: integrationToken });
     const privateMissingBlobs = await xrpcRequest('/xrpc/com.atproto.repo.listMissingBlobs');

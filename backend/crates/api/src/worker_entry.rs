@@ -1122,14 +1122,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.sync.getRecord" {
         return atproto_records_worker::sync_record(request, &env).await;
     }
-    if path == "/xrpc/com.atproto.sync.getRepo" {
+    if path == "/xrpc/com.atproto.sync.getRepo" || path == "/xrpc/com.atproto.sync.getCheckout" {
         return atproto_records_worker::get_repo(request, &env).await;
     }
     if path == "/xrpc/com.atproto.sync.subscribeRepos" {
         return crate::atproto_firehose::subscribe(request, &env).await;
     }
     if let Some(
-        method @ ("getBlocks"
+        method @ ("getHead"
+        | "getBlocks"
         | "getLatestCommit"
         | "getRepoStatus"
         | "listRepos"
@@ -1237,6 +1238,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.identity.resolveHandle" {
         return handle_atproto_resolve_identity(request, &env, "handle").await;
+    }
+    if path == "/xrpc/com.atproto.temp.checkHandleAvailability" {
+        return atproto_handles::availability(request, &env).await;
     }
     if path == "/xrpc/com.atproto.identity.resolveDid" {
         return handle_atproto_resolve_identity(request, &env, "did").await;
