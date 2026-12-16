@@ -1152,28 +1152,52 @@ async function main() {
     );
   }
 
-  const adminProtocolSession = await xrpcRequest('/xrpc/com.atproto.server.createSession', {
-    method: 'POST',
-    payload: { identifier: 'admin@example.test', password: 'Another Correct Horse Battery!' },
-  });
+  const adminProtocolSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'admin@example.test',
+        password: 'Another Correct Horse Battery!',
+      },
+    },
+  );
   const adminToken = adminProtocolSession.body.accessJwt;
   const adminInfo = await xrpcRequest(
-    '/xrpc/com.atproto.admin.getAccountInfo?' + new URLSearchParams({ did: adminProtocolSession.body.did }),
+    '/xrpc/com.atproto.admin.getAccountInfo?' +
+      new URLSearchParams({ did: adminProtocolSession.body.did }),
     { token: adminToken },
   );
   const adminSearch = await xrpcRequest(
-    '/xrpc/com.atproto.admin.searchAccounts?' + new URLSearchParams({ email: 'admin@example.test', limit: '1' }),
+    '/xrpc/com.atproto.admin.searchAccounts?' +
+      new URLSearchParams({ email: 'admin@example.test', limit: '1' }),
     { token: adminToken },
   );
   const adminInfos = await xrpcRequest(
-    '/xrpc/com.atproto.admin.getAccountInfos?' + new URLSearchParams({ dids: adminProtocolSession.body.did }),
+    '/xrpc/com.atproto.admin.getAccountInfos?' +
+      new URLSearchParams({ dids: adminProtocolSession.body.did }),
     { token: adminToken },
   );
-  const deniedAdmin = await xrpcRequest('/xrpc/com.atproto.admin.searchAccounts');
-  if (adminProtocolSession.response.status !== 200 || adminInfo.response.status !== 200 ||
-      adminInfo.body.email !== 'admin@example.test' || adminSearch.body.accounts?.length !== 1 ||
-      adminInfos.body.infos?.[0]?.did !== adminProtocolSession.body.did || deniedAdmin.response.status !== 401) {
-    throw new Error('Admin account inspection failed: ' + JSON.stringify([adminInfo.body, adminSearch.body, adminInfos.body, deniedAdmin.body]));
+  const deniedAdmin = await xrpcRequest(
+    '/xrpc/com.atproto.admin.searchAccounts',
+  );
+  if (
+    adminProtocolSession.response.status !== 200 ||
+    adminInfo.response.status !== 200 ||
+    adminInfo.body.email !== 'admin@example.test' ||
+    adminSearch.body.accounts?.length !== 1 ||
+    adminInfos.body.infos?.[0]?.did !== adminProtocolSession.body.did ||
+    deniedAdmin.response.status !== 401
+  ) {
+    throw new Error(
+      'Admin account inspection failed: ' +
+        JSON.stringify([
+          adminInfo.body,
+          adminSearch.body,
+          adminInfos.body,
+          deniedAdmin.body,
+        ]),
+    );
   }
 
   const appPasswordWithoutCsrf = await accountRequest(
@@ -1203,10 +1227,14 @@ async function main() {
       },
     },
   );
-  const deniedMemberAdmin = await xrpcRequest('/xrpc/com.atproto.admin.searchAccounts', {
-    token: appPasswordSession.body.accessJwt,
-  });
-  if (deniedMemberAdmin.response.status !== 403) throw new Error('App password accessed site administration');
+  const deniedMemberAdmin = await xrpcRequest(
+    '/xrpc/com.atproto.admin.searchAccounts',
+    {
+      token: appPasswordSession.body.accessJwt,
+    },
+  );
+  if (deniedMemberAdmin.response.status !== 403)
+    throw new Error('App password accessed site administration');
   const appPasswordGetSession = await xrpcRequest(
     '/xrpc/com.atproto.server.getSession',
     { token: appPasswordSession.body.accessJwt },
@@ -2784,6 +2812,40 @@ ${workerOutput}`,
       record: versionRecord,
     },
   });
+  const skeletonSearch = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.searchPostsSkeleton?' +
+      new URLSearchParams({
+        q: 'Versão original',
+        tag: 'tendenciateste',
+        author: repoDid,
+        sort: 'latest',
+      }),
+  );
+  const missingTag = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.searchPostsSkeleton?' +
+      new URLSearchParams({
+        q: 'Versão original',
+        tag: 'tag-inexistente',
+      }),
+  );
+  const invalidSkeleton = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.searchPostsSkeleton?q=',
+  );
+  if (
+    skeletonSearch.response.status !== 200 ||
+    skeletonSearch.body.posts?.[0]?.uri !== versionPost.body.uri ||
+    missingTag.body.posts?.length !== 0 ||
+    invalidSkeleton.response.status !== 400
+  ) {
+    throw new Error(
+      'Post search skeleton failed: ' +
+        JSON.stringify([
+          skeletonSearch.body,
+          missingTag.body,
+          invalidSkeleton.body,
+        ]),
+    );
+  }
   const versionEdit = await xrpcRequest('/xrpc/com.atproto.repo.putRecord', {
     method: 'POST',
     token: integrationToken,
@@ -3681,6 +3743,24 @@ ${workerOutput}`,
   const atprotoActorSearch = await xrpcRequest(
     `/xrpc/app.bsky.actor.searchActors?q=${encodeURIComponent(bobHandle)}&limit=5`,
   );
+  const actorSkeleton = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.searchActorsSkeleton?' +
+      new URLSearchParams({
+        q: bobHandle,
+        typeahead: 'true',
+        limit: '5',
+      }),
+  );
+  if (
+    actorSkeleton.response.status !== 200 ||
+    actorSkeleton.body.actors?.[0]?.did !==
+      atprotoActorSearch.body.actors?.[0]?.did ||
+    Object.keys(actorSkeleton.body.actors?.[0] ?? {}).length !== 1
+  ) {
+    throw new Error(
+      'Actor search skeleton failed: ' + JSON.stringify(actorSkeleton.body),
+    );
+  }
   const atprotoActorTypeahead = await xrpcRequest(
     `/xrpc/app.bsky.actor.searchActorsTypeahead?q=${encodeURIComponent(bobHandle.slice(0, 8))}`,
   );

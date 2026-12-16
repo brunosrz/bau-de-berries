@@ -384,8 +384,23 @@ struct AtprotoActorQuery {
     actor: String,
 }
 
+fn deserialize_optional_bool<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<bool>, D::Error> {
+    let value = Option::<String>::deserialize(d)?;
+    value
+        .map(|v| match v.as_str() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err(serde::de::Error::custom("invalid boolean")),
+        })
+        .transpose()
+}
+
 #[derive(Deserialize)]
 struct AtprotoActorSearchQuery {
+    #[serde(default, deserialize_with = "deserialize_optional_bool")]
+    typeahead: Option<bool>,
     q: Option<String>,
     term: Option<String>,
     limit: Option<i32>,
@@ -1158,7 +1173,10 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return handle_atproto_get_profiles(request, &env).await;
     }
     if path == "/xrpc/app.bsky.actor.searchActors" {
-        return handle_atproto_search_actors(request, &env, false).await;
+        return handle_atproto_search_actors(request, &env, false, false).await;
+    }
+    if path == "/xrpc/app.bsky.unspecced.searchActorsSkeleton" {
+        return handle_atproto_search_actors(request, &env, false, true).await;
     }
     if path == "/xrpc/app.bsky.actor.searchActorsTypeahead" {
         return handle_atproto_search_actors_typeahead(request, &env).await;
@@ -1198,6 +1216,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.identity.resolveIdentity" {
         return handle_atproto_resolve_identity(request, &env, "identity").await;
+    }
+    if path == "/xrpc/app.bsky.unspecced.searchPostsSkeleton" {
+        return atproto_appview::handle(request, &env, "searchPostsSkeleton").await;
     }
     if let Some(method @ ("getAccountInfo" | "getAccountInfos" | "searchAccounts")) =
         path.strip_prefix("/xrpc/com.atproto.admin.")
@@ -4255,6 +4276,7 @@ async fn handle_atproto_search_actors(
     request: Request,
     env: &Env,
     typeahead: bool,
+    skeleton: bool,
 ) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if origin
@@ -4299,6 +4321,7 @@ async fn handle_atproto_search_actors(
             "consulta inválida",
         );
     }
+    let typeahead = typeahead || (skeleton && query.typeahead == Some(true));
     let default_limit = if typeahead { 10 } else { 25 };
     let limit = query.limit.unwrap_or(default_limit);
     if !(1..=100).contains(&limit) {
@@ -4413,8 +4436,12 @@ async fn handle_atproto_search_actors(
     } else {
         None
     };
-    let actors = rows.iter().map(atproto_profile_view).collect::<Vec<_>>();
-    let mut body = serde_json::json!({ "actors": actors });
+    let mut body = if skeleton {
+        serde_json::json!({ "actors": rows.iter().map(|row| serde_json::json!({"did":row.atproto_did})).collect::<Vec<_>>() })
+    } else {
+        let actors = rows.iter().map(atproto_profile_view).collect::<Vec<_>>();
+        serde_json::json!({ "actors": actors })
+    };
     if let Some(cursor) = next_cursor {
         body["cursor"] = serde_json::Value::String(cursor);
     }
@@ -4427,7 +4454,7 @@ async fn handle_atproto_search_actors(
 }
 
 async fn handle_atproto_search_actors_typeahead(request: Request, env: &Env) -> Result<Response> {
-    handle_atproto_search_actors(request, env, true).await
+    handle_atproto_search_actors(request, env, true, false).await
 }
 
 async fn handle_atproto_actor_suggestions(request: Request, env: &Env) -> Result<Response> {
