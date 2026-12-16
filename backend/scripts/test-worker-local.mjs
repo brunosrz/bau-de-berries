@@ -5756,12 +5756,20 @@ ${workerOutput}`,
   const spaceCall = (method, payload, token = adminToken) =>
     xrpcRequest('/xrpc/com.atproto.space.' + method, { method: 'POST', token, payload });
   const spaceCreated = await spaceCall('createSpace', { spaceType: 'com.example.group', skey: 'test',
-    policy: { $type: 'com.atproto.memberspace.policy' } });
+    policy: { $type: 'com.atproto.memberspace.policy', publishPolicy: true, publishMembers: true } });
   const spaceUri = spaceCreated.body.space;
   const spaceRead = await xrpcRequest('/xrpc/com.atproto.space.getSpace?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
   const unauthorizedSpace = await xrpcRequest('/xrpc/com.atproto.space.getSpace?' + new URLSearchParams({ space: spaceUri }), { token: memberCredentialSession.body.accessJwt });
   const memberAdded = await xrpcRequest('/xrpc/com.atproto.memberspace.putMembers', { method: 'POST', token: adminToken,
     payload: { space: spaceUri, members: [{ did: memberCredentialSession.body.did, read: true, write: true }] } });
+  const publishedSpacePolicy = await xrpcRequest('/xrpc/com.atproto.space.getRecord?' + new URLSearchParams({
+    space: spaceUri, repo: adminProtocolSession.body.did, collection: 'com.atproto.space.policy', rkey: 'self',
+  }), { token: adminToken });
+  const publishedSpaceMember = await xrpcRequest('/xrpc/com.atproto.space.getRecord?' + new URLSearchParams({
+    space: spaceUri, repo: adminProtocolSession.body.did, collection: 'com.atproto.memberspace.member', rkey: memberCredentialSession.body.did,
+  }), { token: adminToken });
+  if (publishedSpacePolicy.body.value?.policy?.publishMembers !== true || publishedSpaceMember.body.value?.write !== true)
+    throw new Error('Space publication failed: ' + JSON.stringify([publishedSpacePolicy.body, publishedSpaceMember.body]));
   const members = await xrpcRequest('/xrpc/com.atproto.memberspace.listMembers?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
   const memberSpaces = await xrpcRequest('/xrpc/com.atproto.space.listSpaces', { token: memberCredentialSession.body.accessJwt });
   const spaceRecordInput = { space: spaceUri, repo: memberCredentialSession.body.did,

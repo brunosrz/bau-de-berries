@@ -166,9 +166,21 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
             return fail("InvalidRequest", 400);
         }
         let uri = format!("at:space/{}/{kind}/{key}", actor.atproto_did);
-        let result=db.prepare("INSERT OR IGNORE INTO atproto_spaces(uri,authority_id,space_type,skey,policy_json,policy_type,revision) VALUES(?1,?2,?3,?4,?5,?6,?7)")
-          .bind_refs([&D1Type::Text(&uri),&D1Type::Text(&actor.account_id),&D1Type::Text(kind),&D1Type::Text(key),&D1Type::Text(&p["policy"].to_string()),&D1Type::Text(pt),&D1Type::Text(&rev)])?.run().await?;
-        if result.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let insert=db.prepare("INSERT OR IGNORE INTO atproto_spaces(uri,authority_id,space_type,skey,policy_json,policy_type,revision,write_nonce) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)")
+          .bind_refs([&D1Type::Text(&uri),&D1Type::Text(&actor.account_id),&D1Type::Text(kind),&D1Type::Text(key),&D1Type::Text(&p["policy"].to_string()),&D1Type::Text(pt),&D1Type::Text(&rev),&D1Type::Text(&nonce)])?;
+        let mut stmts = vec![insert];
+        stmts.extend(publication(
+            &db,
+            &uri,
+            &actor.atproto_did,
+            &rev,
+            &nonce,
+            &p["policy"],
+            &[],
+        )?);
+        let result = db.batch(stmts).await?;
+        if result[0].meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
             return fail("SpaceAlreadyExists", 400);
         }
         return reply(json!({"space":uri}), 200);
@@ -232,9 +244,32 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         ) else {
             return fail("InternalError", 500);
         };
-        let updated=db.prepare("UPDATE atproto_spaces SET policy_json=?1,policy_type=?2,revision=?3 WHERE uri=?4 AND authority_id=?5 AND revision=?6")
-          .bind_refs([&D1Type::Text(&p["policy"].to_string()),&D1Type::Text(pt),&D1Type::Text(&rev),&D1Type::Text(uri),&D1Type::Text(&actor.account_id),&D1Type::Text(&row.revision)])?.run().await?;
-        if updated.meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let members = if row.policy_type == "members" && pt == "members" {
+            db.prepare(
+                "SELECT did,can_read,can_write FROM atproto_space_members WHERE space_uri=?1",
+            )
+            .bind_refs([&D1Type::Text(uri)])?
+            .all()
+            .await?
+            .results::<Member>()?
+        } else {
+            vec![]
+        };
+        let updated=db.prepare("UPDATE atproto_spaces SET policy_json=?1,policy_type=?2,revision=?3,write_nonce=?7 WHERE uri=?4 AND authority_id=?5 AND revision=?6")
+          .bind_refs([&D1Type::Text(&p["policy"].to_string()),&D1Type::Text(pt),&D1Type::Text(&rev),&D1Type::Text(uri),&D1Type::Text(&actor.account_id),&D1Type::Text(&row.revision),&D1Type::Text(&nonce)])?;
+        let mut stmts = vec![updated];
+        stmts.extend(publication(
+            &db,
+            uri,
+            &actor.atproto_did,
+            &rev,
+            &nonce,
+            &p["policy"],
+            &members,
+        )?);
+        let results = db.batch(stmts).await?;
+        if results[0].meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
             return fail("ConcurrentWrite", 409);
         }
         return reply(json!({}), 200);
@@ -269,8 +304,20 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     ) else {
         return fail("InternalError", 500);
     };
-    let guard=db.prepare("UPDATE atproto_spaces SET revision=?1 WHERE uri=?2 AND authority_id=?3 AND revision=?4 AND policy_type='members'")
-      .bind_refs([&D1Type::Text(&rev),&D1Type::Text(uri),&D1Type::Text(&actor.account_id),&D1Type::Text(&row.revision)])?;
+    let nonce = uuid::Uuid::new_v4().to_string();
+    let guard=db.prepare("UPDATE atproto_spaces SET revision=?1,write_nonce=?5 WHERE uri=?2 AND authority_id=?3 AND revision=?4 AND policy_type='members'")
+      .bind_refs([&D1Type::Text(&rev),&D1Type::Text(uri),&D1Type::Text(&actor.account_id),&D1Type::Text(&row.revision),&D1Type::Text(&nonce)])?;
+    let policy_value: Value = serde_json::from_str(&row.policy_json)
+        .map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let mut member_map: std::collections::BTreeMap<String, Member> = db
+        .prepare("SELECT did,can_read,can_write FROM atproto_space_members WHERE space_uri=?1")
+        .bind_refs([&D1Type::Text(uri)])?
+        .all()
+        .await?
+        .results::<Member>()?
+        .into_iter()
+        .map(|m| (m.did.clone(), m))
+        .collect();
     let mutation = if method == "putMembers" {
         let Some(members) = p["members"].as_array().filter(|a| a.len() <= 100) else {
             return fail("InvalidRequest", 400);
@@ -284,11 +331,22 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         }) {
             return fail("InvalidRequest", 400);
         }
+        for m in members {
+            let did = m["did"].as_str().unwrap_or("").to_owned();
+            member_map.insert(
+                did.clone(),
+                Member {
+                    did,
+                    can_read: i32::from(m["read"] == true),
+                    can_write: i32::from(m["write"] == true),
+                },
+            );
+        }
         db.prepare("INSERT INTO atproto_space_members(space_uri,did,can_read,can_write)
           SELECT ?1,json_extract(value,'$.did'),json_extract(value,'$.read'),json_extract(value,'$.write') FROM json_each(?2)
-          WHERE changes()>0 AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND revision=?3)
+          WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?3)
           ON CONFLICT(space_uri,did) DO UPDATE SET can_read=excluded.can_read,can_write=excluded.can_write")
-          .bind_refs([&D1Type::Text(uri),&D1Type::Text(&p["members"].to_string()),&D1Type::Text(&rev)])?
+          .bind_refs([&D1Type::Text(uri),&D1Type::Text(&p["members"].to_string()),&D1Type::Text(&nonce)])?
     } else if method == "removeMembers" {
         let Some(dids) = p["dids"].as_array().filter(|a| a.len() <= 100) else {
             return fail("InvalidRequest", 400);
@@ -299,15 +357,96 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         }) {
             return fail("InvalidRequest", 400);
         }
+        for did in dids {
+            if let Some(did) = did.as_str() {
+                member_map.remove(did);
+            }
+        }
         db.prepare("DELETE FROM atproto_space_members WHERE space_uri=?1 AND did IN (SELECT value FROM json_each(?2))
-          AND changes()>0 AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND revision=?3)")
-          .bind_refs([&D1Type::Text(uri),&D1Type::Text(&p["dids"].to_string()),&D1Type::Text(&rev)])?
+          AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?3)")
+          .bind_refs([&D1Type::Text(uri),&D1Type::Text(&p["dids"].to_string()),&D1Type::Text(&nonce)])?
     } else {
         return fail("MethodNotAllowed", 405);
     };
-    let results = db.batch(vec![guard, mutation]).await?;
+    let mut stmts = vec![guard, mutation];
+    let members: Vec<_> = member_map.into_values().collect();
+    stmts.extend(publication(
+        &db,
+        uri,
+        &actor.atproto_did,
+        &rev,
+        &nonce,
+        &policy_value,
+        &members,
+    )?);
+    let results = db.batch(stmts).await?;
     if results[0].meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 {
         return fail("ConcurrentWrite", 409);
     }
     reply(json!({}), 200)
+}
+
+/// Publish the authority's configuration records in the same transaction as
+/// the policy change. A unique nonce prevents a failed CAS from publishing.
+fn publication(
+    db: &worker::D1Database,
+    uri: &str,
+    authority: &str,
+    rev: &str,
+    nonce: &str,
+    policy: &Value,
+    members: &[Member],
+) -> Result<Vec<worker::D1PreparedStatement>> {
+    let mut records = Vec::new();
+    let mut add = |collection: &str, key: &str, value: Value| -> Result<()> {
+        let cid = crate::atproto_data::record_cid(&value, collection)
+            .map_err(|e| worker::Error::RustError(e.to_string()))?
+            .to_string();
+        records.push(json!({"collection":collection,"rkey":key,"cid":cid,"value":value}));
+        Ok(())
+    };
+    if policy["publishPolicy"] == true {
+        add(
+            "com.atproto.space.policy",
+            "self",
+            json!({"$type":"com.atproto.space.policy","policy":policy}),
+        )?;
+    }
+    if policy["$type"] == "com.atproto.memberspace.policy" && policy["publishMembers"] == true {
+        for m in members {
+            let key = m.did.replace("%3A", ":");
+            add(
+                "com.atproto.memberspace.member",
+                &key,
+                json!({"$type":"com.atproto.memberspace.member","read":m.can_read!=0,"write":m.can_write!=0}),
+            )?;
+        }
+    }
+    let data = json!(records).to_string();
+    let log=db.prepare("INSERT INTO atproto_space_record_ops(space_uri,repo_did,revision,collection,rkey,cid,prev)
+      SELECT r.space_uri,r.repo_did,?3,r.collection,r.rkey,
+        (SELECT json_extract(i.value,'$.cid') FROM json_each(?5) i WHERE json_extract(i.value,'$.collection')=r.collection AND json_extract(i.value,'$.rkey')=r.rkey),r.cid
+      FROM atproto_space_records r WHERE r.space_uri=?1 AND r.repo_did=?2
+      AND r.collection IN ('com.atproto.space.policy','com.atproto.memberspace.member')
+      AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?4)
+      AND NOT EXISTS(SELECT 1 FROM json_each(?5) i WHERE json_extract(i.value,'$.collection')=r.collection AND json_extract(i.value,'$.rkey')=r.rkey AND json_extract(i.value,'$.cid')=r.cid)")
+      .bind_refs([&D1Type::Text(uri),&D1Type::Text(authority),&D1Type::Text(rev),&D1Type::Text(nonce),&D1Type::Text(&data)])?;
+    let remove=db.prepare("DELETE FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2
+      AND collection IN ('com.atproto.space.policy','com.atproto.memberspace.member')
+      AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?3)
+      AND NOT EXISTS(SELECT 1 FROM json_each(?4) i WHERE json_extract(i.value,'$.collection')=atproto_space_records.collection AND json_extract(i.value,'$.rkey')=atproto_space_records.rkey)")
+      .bind_refs([&D1Type::Text(uri),&D1Type::Text(authority),&D1Type::Text(nonce),&D1Type::Text(&data)])?;
+    let put=db.prepare("INSERT INTO atproto_space_records(space_uri,repo_did,collection,rkey,cid,value_json,revision)
+      SELECT ?1,?2,json_extract(value,'$.collection'),json_extract(value,'$.rkey'),json_extract(value,'$.cid'),json_extract(value,'$.value'),?3
+      FROM json_each(?5) WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?4)
+      ON CONFLICT(space_uri,repo_did,collection,rkey) DO UPDATE SET cid=excluded.cid,value_json=excluded.value_json,revision=excluded.revision
+      WHERE atproto_space_records.cid<>excluded.cid")
+      .bind_refs([&D1Type::Text(uri),&D1Type::Text(authority),&D1Type::Text(rev),&D1Type::Text(nonce),&D1Type::Text(&data)])?;
+    // Log new records separately, before the upsert.
+    let additions=db.prepare("INSERT INTO atproto_space_record_ops(space_uri,repo_did,revision,collection,rkey,cid,prev)
+      SELECT ?1,?2,?3,json_extract(i.value,'$.collection'),json_extract(i.value,'$.rkey'),json_extract(i.value,'$.cid'),NULL
+      FROM json_each(?5) i WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?4)
+      AND NOT EXISTS(SELECT 1 FROM atproto_space_records r WHERE r.space_uri=?1 AND r.repo_did=?2 AND r.collection=json_extract(i.value,'$.collection') AND r.rkey=json_extract(i.value,'$.rkey'))")
+      .bind_refs([&D1Type::Text(uri),&D1Type::Text(authority),&D1Type::Text(rev),&D1Type::Text(nonce),&D1Type::Text(&data)])?;
+    Ok(vec![log, additions, remove, put])
 }
