@@ -928,6 +928,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some(
         method @ ("getList"
+        | "getListsWithMembership"
+        | "getStarterPacksWithMembership"
         | "getListMutes"
         | "getListBlocks"
         | "getLists"

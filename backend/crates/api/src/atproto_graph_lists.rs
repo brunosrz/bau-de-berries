@@ -219,6 +219,110 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
         return error("InvalidRequest", 400);
     }
     let result = match method {
+        "getListsWithMembership" | "getStarterPacksWithMembership" => {
+            let Some(viewer) = viewer.as_deref() else {
+                return error("AuthenticationRequired", 401);
+            };
+            let Some(actor) = params
+                .get("actor")
+                .filter(|s| !s.is_empty() && s.len() <= 320)
+            else {
+                return error("InvalidRequest", 400);
+            };
+            let db = env.d1("DB")?;
+            #[derive(Deserialize)]
+            struct Person {
+                atproto_did: String,
+                handle: String,
+                display_name: String,
+                avatar_url: Option<String>,
+            }
+            let target=db.prepare("SELECT atproto_did,handle,display_name,avatar_url FROM forum_accounts WHERE status='active' AND (atproto_did=?1 OR handle=?2) LIMIT 1")
+                .bind_refs([&D1Type::Text(actor),&D1Type::Text(actor.strip_suffix(".social.baudeberries.com").unwrap_or(actor))])?
+                .first::<Person>(None).await?;
+            let Some(target) = target else {
+                return error("ActorNotFound", 400);
+            };
+            let owner = db
+                .prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1")
+                .bind_refs([&D1Type::Text(viewer)])?
+                .first::<String>(Some("atproto_did"))
+                .await?
+                .ok_or_else(|| worker::Error::RustError("Missing account DID".into()))?;
+            let pack = method == "getStarterPacksWithMembership";
+            let collection = if pack {
+                "app.bsky.graph.starterpack"
+            } else {
+                "app.bsky.graph.list"
+            };
+            let purposes: Vec<_> = pairs
+                .iter()
+                .filter(|(k, _)| k == "purposes")
+                .map(|(_, v)| v.as_str())
+                .collect();
+            let mut position = after.to_owned();
+            let mut entries = Vec::new();
+            let mut last = None;
+            let mut more = false;
+            loop {
+                let rows = records(env, collection, "", &owner, &position, 101).await?;
+                if rows.is_empty() {
+                    break;
+                }
+                let count = rows.len();
+                for row in rows {
+                    position = row.uri.clone();
+                    let v = view(&row, true);
+                    if !pack
+                        && (v["purpose"] == "app.bsky.graph.defs#referencelist"
+                            || (!purposes.is_empty()
+                                && !purposes
+                                    .iter()
+                                    .any(|p| v["purpose"] == format!("app.bsky.graph.defs#{p}"))))
+                    {
+                        continue;
+                    }
+                    if entries.len() >= limit as usize {
+                        more = true;
+                        break;
+                    }
+                    let list = if pack {
+                        serde_json::from_str::<Value>(&row.value_json)
+                            .ok()
+                            .and_then(|v| v["list"].as_str().map(str::to_owned))
+                            .unwrap_or_default()
+                    } else {
+                        row.uri.clone()
+                    };
+                    let item=db.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.graph.listitem/' || r.rkey AS uri FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id WHERE a.atproto_did=?1 AND r.collection='app.bsky.graph.listitem' AND json_extract(r.value_json,'$.list')=?2 AND json_extract(r.value_json,'$.subject')=?3 ORDER BY r.rkey LIMIT 1")
+                        .bind_refs([&D1Type::Text(&owner),&D1Type::Text(&list),&D1Type::Text(&target.atproto_did)])?
+                        .first::<String>(Some("uri")).await?;
+                    let mut entry = if pack {
+                        json!({"starterPack":v})
+                    } else {
+                        json!({"list":v})
+                    };
+                    if let Some(uri) = item {
+                        let mut subject = json!({"did":target.atproto_did,"handle":format!("{}.social.baudeberries.com",target.handle),"displayName":target.display_name});
+                        if let Some(avatar) = &target.avatar_url {
+                            subject["avatar"] = json!(avatar);
+                        }
+                        entry["listItem"] = json!({"uri":uri,"subject":subject});
+                    }
+                    last = Some(row.uri);
+                    entries.push(entry);
+                }
+                if more || count < 101 {
+                    break;
+                }
+            }
+            let cursor = if more { last } else { None };
+            if pack {
+                json!({"starterPacksWithMembership":entries,"cursor":cursor})
+            } else {
+                json!({"listsWithMembership":entries,"cursor":cursor})
+            }
+        }
         "getListMutes" | "getListBlocks" => {
             let Some(viewer) = viewer.as_deref() else {
                 return error("AuthenticationRequired", 401);
