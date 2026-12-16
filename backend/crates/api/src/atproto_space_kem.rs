@@ -325,3 +325,122 @@ pub fn record_mac(
         format!("{label}=:{}:", STANDARD.encode(mac.finalize().into_bytes())),
     ))
 }
+
+/// AT Protocol space repository set hash (BLAKE3 XOF, 1024 little-endian lanes).
+pub struct LtHash([u16; 1024]);
+
+impl Default for LtHash {
+    fn default() -> Self {
+        Self([0; 1024])
+    }
+}
+
+impl LtHash {
+    pub fn update(&mut self, collection: &str, rkey: &str, cid: &str, remove: bool) {
+        let element = format!("{collection}/{rkey}/{cid}");
+        self.apply(&element, remove);
+    }
+
+    fn apply(&mut self, element: &str, remove: bool) {
+        let mut expanded = [0u8; 2048];
+        blake3::Hasher::new()
+            .update(element.as_bytes())
+            .finalize_xof()
+            .fill(&mut expanded);
+        for (lane, bytes) in self.0.iter_mut().zip(expanded.chunks_exact(2)) {
+            let value = u16::from_le_bytes([bytes[0], bytes[1]]);
+            *lane = if remove {
+                lane.wrapping_sub(value)
+            } else {
+                lane.wrapping_add(value)
+            };
+        }
+    }
+
+    pub fn digest(&self) -> [u8; 32] {
+        use sha2::Digest;
+        let mut hash = Sha256::new();
+        for lane in self.0 {
+            hash.update(lane.to_le_bytes());
+        }
+        hash.finalize().into()
+    }
+}
+
+#[cfg(test)]
+mod lthash_tests {
+    use super::LtHash;
+    #[test]
+    fn matches_reference_and_reverses_updates() {
+        let mut vector = LtHash::default();
+        vector.apply("one", false);
+        vector.apply("two", false);
+        let hex = vector
+            .digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        assert_eq!(
+            hex,
+            "ae05cb6d224379d9710c290c8529945c5b0e0fde9ead30b9699057ce701c63e7"
+        );
+        let mut hash = LtHash::default();
+        // Reference hashes strings directly. For the record format the same
+        // property holds for any collection, key and CID.
+        hash.update("com.example.note", "a", "cid-a", false);
+        hash.update("com.example.note", "b", "cid-b", false);
+        let mut reverse = LtHash::default();
+        reverse.update("com.example.note", "b", "cid-b", false);
+        reverse.update("com.example.note", "a", "cid-a", false);
+        assert_eq!(hash.digest(), reverse.digest());
+        hash.update("com.example.note", "a", "cid-a", true);
+        hash.update("com.example.note", "b", "cid-b", true);
+        assert_eq!(hash.digest(), LtHash::default().digest());
+    }
+}
+
+/// MAC a space commit using the reference SDK's structured field format.
+pub fn commit_mac(
+    accept: &str,
+    key: &SecretKey,
+    repo: &str,
+    space: &str,
+    rev: &str,
+    digest: &[u8; 32],
+) -> Option<(String, String, String)> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    if accept.len() > 1024
+        || [repo, space, rev]
+            .iter()
+            .any(|v| v.contains(['"', '\r', '\n', '\\']))
+    {
+        return None;
+    }
+    let (label, params) = accept.split_once('=')?;
+    if label.is_empty()
+        || label.len() > 64
+        || !label
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    {
+        return None;
+    }
+    let rest = params.strip_prefix("(\"atproto-space-commit\";sf);keyid=\"")?;
+    let (share, suffix) = rest.split_once('"')?;
+    if suffix != ";tag=\"atproto-space-commit\"" {
+        return None;
+    }
+    let secret = decapsulate(key, share)?;
+    let header = format!(
+        "ver=1, repo=\"{repo}\", space=\"{space}\", rev=\"{rev}\", data=:{}:",
+        STANDARD.encode(digest)
+    );
+    let base = format!("\"atproto-space-commit\";sf: {header}\n\"@signature-params\": {params}");
+    let mut mac = Hmac::<Sha256>::new_from_slice(&secret).ok()?;
+    mac.update(base.as_bytes());
+    Some((
+        header,
+        format!("{label}={params}"),
+        format!("{label}=:{}:", STANDARD.encode(mac.finalize().into_bytes())),
+    ))
+}

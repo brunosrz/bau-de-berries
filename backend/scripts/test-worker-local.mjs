@@ -5820,6 +5820,17 @@ ${workerOutput}`,
   if (credentialRead.status !== 200 || credentialBody.cid !== recordCreated.body.cid ||
       !credentialRead.headers.get('Signature') || !credentialRead.headers.get('Atproto-Space-Record') || badProof.status !== 401)
     throw new Error('Credential read failed: ' + JSON.stringify([credentialBody, badProof.status]));
+  {
+    const commitHeaders = { ...proofHeaders,
+      'Accept-Signature': `mac=("atproto-space-commit";sf);keyid="${syncKey}";tag="atproto-space-commit"` };
+    const commitResponse = await fetch(baseUrl + '/xrpc/com.atproto.space.getLatestCommit?' +
+      new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { headers: commitHeaders });
+    const commitBody = await commitResponse.json();
+    if (commitResponse.status !== 200 || commitBody.commit?.repo !== spaceRecordInput.repo ||
+        commitBody.commit?.space !== spaceUri || Buffer.from(commitBody.commit?.data?.$bytes ?? '', 'base64').length !== 32 ||
+        !commitResponse.headers.get('Atproto-Space-Commit') || !commitResponse.headers.get('Signature'))
+      throw new Error('Space commit failed: ' + JSON.stringify(commitBody));
+  }
   }
   const recordUpdated = await spaceCall('putRecord', { ...spaceRecordInput, record: { ...spaceRecordInput.record, text: 'updated' } }, memberCredentialSession.body.accessJwt);
   const recordList = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
