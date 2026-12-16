@@ -1472,7 +1472,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return ozone_verifications::handle(request, &env, method).await;
     }
-    if let Some(method @ ("addRule" | "updateRule" | "removeRule" | "queryRules")) =
+    if let Some(method @ ("addRule" | "updateRule" | "removeRule" | "queryRules" | "syncSource")) =
         path.strip_prefix("/xrpc/tools.ozone.safelink.")
     {
         return ozone_safelink::handle(request, &env, method).await;
