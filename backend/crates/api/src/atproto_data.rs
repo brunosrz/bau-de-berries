@@ -174,6 +174,17 @@ pub(crate) fn json_to_ipld(value: &Value) -> Result<Ipld, AtprotoDataError> {
             .collect::<Result<Vec<_>, _>>()
             .map(Ipld::List),
         Value::Object(values) => {
+            if let Some(bytes) = values.get("$bytes") {
+                use base64::{Engine, engine::general_purpose::STANDARD};
+                if values.len() != 1 {
+                    return Err(AtprotoDataError::Encoding);
+                }
+                let encoded = bytes.as_str().ok_or(AtprotoDataError::Encoding)?;
+                return STANDARD
+                    .decode(encoded)
+                    .map(Ipld::Bytes)
+                    .map_err(|_| AtprotoDataError::Encoding);
+            }
             if let Some(link) = values.get("$link") {
                 if values.len() != 1 {
                     return Err(AtprotoDataError::InvalidLink);

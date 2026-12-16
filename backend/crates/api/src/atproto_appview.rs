@@ -395,7 +395,77 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         return error("MethodNotAllowed", 405);
     }
     let pairs: Vec<(String, String)> = request.url()?.query_pairs().into_owned().collect();
-    let params: BTreeMap<_, _> = pairs.iter().cloned().collect();
+    let mut params: BTreeMap<_, _> = pairs.iter().cloned().collect();
+    let search_v2 = method == "searchPostsV2";
+    if search_v2 {
+        if let Some(query) = params.get("query").cloned() {
+            params.insert("q".into(), query);
+        }
+        if pairs.len() > 150
+            || pairs.iter().any(|(_, value)| value.len() > 2048)
+            || [
+                "hasMedia",
+                "hasVideo",
+                "following",
+                "repliesOnly",
+                "excludeReplies",
+                "allTime",
+            ]
+            .iter()
+            .any(|key| {
+                params
+                    .get(*key)
+                    .is_some_and(|v| v != "true" && v != "false")
+            })
+            || (params.get("repliesOnly").is_some_and(|v| v == "true")
+                && params.get("excludeReplies").is_some_and(|v| v == "true"))
+            || params
+                .get("sort")
+                .is_some_and(|v| v != "top" && v != "recent")
+        {
+            return error("InvalidRequest", 400);
+        }
+        if params.get("following").is_some_and(|v| v == "true") && bearer_token(&request)?.is_none()
+        {
+            return error("AuthenticationRequired", 401);
+        }
+        let filters = pairs.iter().any(|(k, v)| {
+            !v.is_empty()
+                && matches!(
+                    k.as_str(),
+                    "query"
+                        | "urls"
+                        | "authors"
+                        | "domains"
+                        | "hashtags"
+                        | "mentions"
+                        | "languages"
+                        | "excludeUrls"
+                        | "excludeAuthors"
+                        | "excludeDomains"
+                        | "excludeHashtags"
+                        | "excludeMentions"
+                        | "excludeLanguages"
+                        | "embeddedAtUris"
+                        | "excludeEmbeddedAtUris"
+                        | "threadRootUri"
+                        | "replyParentUri"
+                        | "since"
+                        | "until"
+                )
+        }) || [
+            "hasMedia",
+            "hasVideo",
+            "following",
+            "repliesOnly",
+            "excludeReplies",
+        ]
+        .iter()
+        .any(|key| params.get(*key).is_some_and(|v| v == "true"));
+        if !filters || params.get("q").is_some_and(|q| q.len() > 1000) {
+            return error("BadQueryString", 400);
+        }
+    }
     let viewer = if let Some(token) = bearer_token(&request)? {
         let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await?
         else {
@@ -577,8 +647,28 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         serde_json::to_string(&uris).map_err(|e| worker::Error::RustError(e.to_string()))?;
     let db = env.d1("DB")?;
     let sql = "SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri, r.cid, r.value_json, a.atproto_did AS did, a.handle, a.display_name, a.avatar_url AS avatar, strftime('%Y-%m-%dT%H:%M:%fZ', p.published_at) AS indexed_at, p.id, (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id = p.id) AS likes, (SELECT COUNT(*) FROM forum_comments x WHERE x.post_id = p.id AND x.status = 'published') AS replies, (SELECT COUNT(*) FROM forum_reposts x WHERE x.post_id = p.id) AS reposts, (SELECT COUNT(*) FROM forum_posts x WHERE x.quote_post_id = p.id AND x.status = 'published') AS quotes FROM atproto_native_posts l JOIN forum_posts p ON p.id = l.post_id JOIN forum_accounts a ON a.id = l.account_id JOIN atproto_repo_records r ON r.account_id = l.account_id AND r.rkey = l.rkey AND r.collection = 'app.bsky.feed.post' WHERE p.status = 'published' AND a.status = 'active' AND (?1 = '' OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 <> 'getPosts' OR ('at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey) IN (SELECT value FROM json_each(?3))) AND (?2 <> 'getAuthorFeed' OR a.atproto_did = ?4 OR a.handle = ?4 OR a.handle || '.social.baudeberries.com' = ?4) AND (?2 <> 'getTimeline' OR a.id = ?1 OR EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?1 AND f.followed_account_id = a.id)) AND (?2 <> 'getListFeed' OR EXISTS (SELECT 1 FROM atproto_repo_records i WHERE i.collection='app.bsky.graph.listitem' AND json_extract(i.value_json,'$.list')=?4 AND json_extract(i.value_json,'$.subject')=a.atproto_did AND substr(?4,1,length('at://' || (SELECT atproto_did FROM forum_accounts WHERE id=i.account_id) || '/app.bsky.graph.list/'))='at://' || (SELECT atproto_did FROM forum_accounts WHERE id=i.account_id) || '/app.bsky.graph.list/')) AND (?2 <> 'getQuotes' OR p.quote_post_id IN (SELECT l2.post_id FROM atproto_native_posts l2 JOIN forum_accounts a2 ON a2.id=l2.account_id JOIN atproto_repo_records r2 ON r2.account_id=l2.account_id AND r2.rkey=l2.rkey AND r2.collection='app.bsky.feed.post' WHERE 'at://' || a2.atproto_did || '/app.bsky.feed.post/' || l2.rkey=?4 AND (?9='' OR r2.cid=?9))) AND (?2 <> 'searchPosts' OR instr(lower(p.title || ' ' || p.body_markdown), lower(?5)) > 0) AND ((?10='top' AND (?6='' OR (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id)<CAST(?6 AS INTEGER) OR ((SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id)=CAST(?6 AS INTEGER) AND p.id<?7))) OR (?10<>'top' AND (?6 = '' OR p.published_at < ?6 OR (p.published_at = ?6 AND p.id < ?7)))) ORDER BY CASE WHEN ?10='top' THEN (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id) ELSE 0 END DESC, CASE WHEN ?10<>'top' THEN p.published_at ELSE '' END DESC, p.id DESC LIMIT ?8";
+    let mut filter_map = serde_json::Map::new();
+    if search_v2 {
+        for (key, value) in &pairs {
+            filter_map
+                .entry(key.clone())
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .expect("filter array")
+                .push(json!(value));
+        }
+    }
+    let filter_json =
+        serde_json::to_string(&filter_map).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let (selection, ordering) = sql
+        .split_once(" ORDER BY CASE WHEN")
+        .ok_or_else(|| worker::Error::RustError("Missing search ordering".into()))?;
+    let sql = format!(
+        "{selection} {} ORDER BY CASE WHEN{ordering}",
+        include_str!("atproto_search_filters.sql")
+    );
     let rows = db
-        .prepare(sql)
+        .prepare(&sql)
         .bind_refs([
             &D1Type::Text(viewer.as_deref().unwrap_or("")),
             &D1Type::Text(method),
@@ -595,11 +685,13 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             &D1Type::Text(cursor_id),
             &D1Type::Integer(limit as i32 + 1),
             &D1Type::Text(params.get("cid").map_or("", String::as_str)),
-            &D1Type::Text(if method == "getQuotes" {
+            &D1Type::Text(if method == "getQuotes" || search_v2 {
                 params.get("sort").map_or("", String::as_str)
             } else {
                 ""
             }),
+            &D1Type::Text(&filter_json),
+            &D1Type::Text(params.get("q").map_or("", String::as_str)),
         ])?
         .all()
         .await?
@@ -609,7 +701,9 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     let next = if has_more {
         rows.last().map(|p| {
             // SQLite's native timestamp is used for the keyset comparison.
-            let time = if method == "getQuotes" && params.get("sort").is_some_and(|v| v == "top") {
+            let time = if (method == "getQuotes" || search_v2)
+                && params.get("sort").is_some_and(|v| v == "top")
+            {
                 p.likes.to_string()
             } else {
                 p.indexed_at
@@ -626,7 +720,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     let posts = rows.iter().map(view).collect::<Result<Vec<_>>>()?;
     let output = match method {
         "getPosts" => json!({"posts":posts}),
-        "searchPosts" => json!({"posts":posts,"cursor":next}),
+        "searchPosts" | "searchPostsV2" => json!({"posts":posts,"cursor":next}),
         "getQuotes" => {
             json!({"uri":params.get("uri"),"cid":params.get("cid"),"posts":posts,"cursor":next})
         }
