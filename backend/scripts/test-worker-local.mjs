@@ -5758,6 +5758,14 @@ ${workerOutput}`,
   const spaceCreated = await spaceCall('createSpace', { spaceType: 'com.example.group', skey: 'test',
     policy: { $type: 'com.atproto.memberspace.policy', publishPolicy: true, publishMembers: true } });
   const spaceUri = spaceCreated.body.space;
+  const delegation = await xrpcRequest('/xrpc/com.atproto.space.getDelegationToken?' + new URLSearchParams({ space: spaceUri }), { token: memberCredentialSession.body.accessJwt });
+  const delegationParts = delegation.body.token?.split('.');
+  const delegationHeader = delegationParts && JSON.parse(Buffer.from(delegationParts[0], 'base64url'));
+  const delegationClaims = delegationParts && JSON.parse(Buffer.from(delegationParts[1], 'base64url'));
+  if (delegationHeader?.typ !== 'atproto-space-delegation+jwt' || delegationClaims?.sub !== spaceUri ||
+      delegationClaims?.iss !== memberCredentialSession.body.did || delegationClaims?.aud !== adminProtocolSession.body.did + '#atproto_pds' ||
+      delegationClaims?.exp - delegationClaims?.iat !== 60)
+    throw new Error('Space delegation failed: ' + JSON.stringify(delegationClaims));
   const spaceRead = await xrpcRequest('/xrpc/com.atproto.space.getSpace?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
   const unauthorizedSpace = await xrpcRequest('/xrpc/com.atproto.space.getSpace?' + new URLSearchParams({ space: spaceUri }), { token: memberCredentialSession.body.accessJwt });
   const memberAdded = await xrpcRequest('/xrpc/com.atproto.memberspace.putMembers', { method: 'POST', token: adminToken,
