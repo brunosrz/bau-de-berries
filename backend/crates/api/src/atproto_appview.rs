@@ -65,7 +65,7 @@ fn view(post: &Post) -> Result<Value> {
 pub(super) async fn posts_by_uris(env: &Env, uris: &[String], viewer: &str) -> Result<Vec<Value>> {
     let encoded =
         serde_json::to_string(uris).map_err(|e| worker::Error::RustError(e.to_string()))?;
-    let rows=env.d1("DB")?.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url AS avatar,strftime('%Y-%m-%dT%H:%M:%fZ',p.published_at) AS indexed_at,p.id,NULL AS parent_id,(SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id=p.id) AS likes,(SELECT COUNT(*) FROM forum_comments x WHERE x.post_id=p.id AND x.status='published') AS replies,(SELECT COUNT(*) FROM forum_reposts x WHERE x.post_id=p.id) AS reposts,(SELECT COUNT(*) FROM forum_posts x WHERE x.quote_post_id=p.id AND x.status='published') AS quotes FROM atproto_native_posts l JOIN forum_posts p ON p.id=l.post_id JOIN forum_accounts a ON a.id=l.account_id JOIN atproto_repo_records r ON r.account_id=l.account_id AND r.rkey=l.rkey AND r.collection='app.bsky.feed.post' JOIN json_each(?1) wanted ON wanted.value='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey WHERE p.status='published' AND a.status='active' AND (?2='' OR NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=a.id) OR (b.target_account_id=?2 AND b.actor_account_id=a.id))) ORDER BY CAST(wanted.key AS INTEGER)")
+    let rows=env.d1("DB")?.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url AS avatar,strftime('%Y-%m-%dT%H:%M:%fZ',p.published_at) AS indexed_at,p.id,NULL AS parent_id,(SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri=wanted.value AND x.collection='app.bsky.feed.like') AS likes,(SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri=wanted.value AND x.kind='reply') AS replies,(SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri=wanted.value AND x.collection='app.bsky.feed.repost') AS reposts,(SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri=wanted.value AND x.kind='quote') AS quotes FROM atproto_native_posts l JOIN forum_posts p ON p.id=l.post_id JOIN forum_accounts a ON a.id=l.account_id JOIN atproto_repo_records r ON r.account_id=l.account_id AND r.rkey=l.rkey AND r.collection='app.bsky.feed.post' JOIN json_each(?1) wanted ON wanted.value='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey WHERE p.status='published' AND a.status='active' AND (?2='' OR NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=a.id) OR (b.target_account_id=?2 AND b.actor_account_id=a.id))) ORDER BY CAST(wanted.key AS INTEGER)")
       .bind_refs([&D1Type::Text(&encoded),&D1Type::Text(viewer)])?.all().await?.results::<Post>()?;
     rows.iter().map(view).collect()
 }
@@ -119,10 +119,10 @@ pub(super) async fn thread(
       FROM entries e JOIN forum_accounts a ON a.id = e.account_id WHERE a.status = 'active'
     ) SELECT e.uri, r.cid, r.value_json, a.atproto_did AS did, a.handle, a.display_name, a.avatar_url AS avatar,
       strftime('%Y-%m-%dT%H:%M:%fZ', e.created_at) AS indexed_at, e.id, e.parent_id,
-      (SELECT COUNT(*) FROM forum_reactions x WHERE x.post_id = e.id) AS likes,
-      (SELECT COUNT(*) FROM entries x WHERE x.parent_id = e.id) AS replies,
-      (SELECT COUNT(*) FROM forum_reposts x WHERE x.post_id = e.id) AS reposts,
-      (SELECT COUNT(*) FROM forum_posts x WHERE x.quote_post_id = e.id AND x.status = 'published') AS quotes
+      (SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri=e.uri AND x.collection='app.bsky.feed.like') AS likes,
+      (SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri=e.uri AND x.kind='reply') AS replies,
+      (SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri=e.uri AND x.collection='app.bsky.feed.repost') AS reposts,
+      (SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri=e.uri AND x.kind='quote') AS quotes
       FROM resolved e JOIN forum_accounts a ON a.id = e.account_id
       JOIN atproto_repo_records r ON r.account_id = e.account_id AND r.rkey = e.rkey AND r.collection = 'app.bsky.feed.post'
       WHERE e.root_id = (SELECT root_id FROM resolved WHERE uri = ?1)

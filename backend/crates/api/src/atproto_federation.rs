@@ -103,9 +103,10 @@ pub(super) async fn post_view(env: &Env, uri: &str) -> Result<Option<Value>> {
     }
     let db = env.d1("DB")?;
     let row = db.prepare("SELECT r.did,r.cid,r.value_json,p.pds,p.indexed_at,profile.value_json AS profile_json,
-      (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.like' AND json_extract(x.value_json,'$.subject.uri')=?1) AS likes,
-      (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.post' AND json_extract(x.value_json,'$.reply.parent.uri')=?1) AS replies,
-      (SELECT COUNT(*) FROM atproto_federated_records x WHERE x.collection='app.bsky.feed.repost' AND json_extract(x.value_json,'$.subject.uri')=?1) AS reposts
+      (SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.collection='app.bsky.feed.like' AND x.subject_uri=?1) AS likes,
+      (SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.kind='reply' AND x.subject_uri=?1) AS replies,
+      (SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.collection='app.bsky.feed.repost' AND x.subject_uri=?1) AS reposts,
+      (SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.kind='quote' AND x.subject_uri=?1) AS quotes
       FROM atproto_federated_records r JOIN atproto_federated_repos p ON p.did=r.did
       LEFT JOIN atproto_federated_records profile ON profile.did=r.did AND profile.collection='app.bsky.actor.profile' AND profile.rkey='self'
       WHERE 'at://' || r.did || '/' || r.collection || '/' || r.rkey=?1")
@@ -131,7 +132,7 @@ pub(super) async fn post_view(env: &Env, uri: &str) -> Result<Option<Value>> {
     }
     Ok(Some(
         json!({"uri":uri,"cid":row["cid"],"author":author,"record":record,
-       "indexedAt":row["indexed_at"],"likeCount":row["likes"],"replyCount":row["replies"],"repostCount":row["reposts"]}),
+       "indexedAt":row["indexed_at"],"likeCount":row["likes"],"replyCount":row["replies"],"repostCount":row["reposts"],"quoteCount":row["quotes"]}),
     ))
 }
 
