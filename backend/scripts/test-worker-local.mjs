@@ -421,8 +421,12 @@ async function main() {
   }
 
   const bindings = await getJson('/__local/bindings');
-  if (!bindings.d1_migration || !bindings.r2_round_trip) {
-    throw new Error('D1 migration or R2 round trip failed');
+  if (
+    !bindings.d1_migration ||
+    !bindings.r2_round_trip ||
+    !bindings.relay_binding
+  ) {
+    throw new Error('D1, R2 or relay binding verification failed');
   }
   const operations = await getJson('/__local/operations');
   if (!operations.passed)

@@ -23,7 +23,7 @@ mod atproto_lexicons;
 pub mod atproto_oauth;
 pub mod atproto_plc;
 #[cfg(any(target_arch = "wasm32", test))]
-mod atproto_relay;
+pub mod atproto_relay;
 pub mod atproto_repo;
 pub mod atproto_service_auth;
 pub mod authorization;
@@ -411,6 +411,7 @@ impl MutationRoot {
 pub struct LocalBindingProbe {
     d1_migration: bool,
     r2_round_trip: bool,
+    relay_binding: bool,
 }
 
 pub fn build_schema() -> ApiSchema {
@@ -473,9 +474,25 @@ async fn verify_local_bindings(env: &worker::Env) -> Result<LocalBindingProbe, &
         return Err("verificação R2 falhou");
     }
 
+    let relay = env
+        .durable_object("ATPROTO_RELAY")
+        .map_err(|_| "binding do relay indisponível")?
+        .get_by_name("local-probe")
+        .map_err(|_| "objeto do relay indisponível")?;
+    let probe = relay
+        .fetch_with_request(
+            worker::Request::new("https://relay.internal/probe", worker::Method::Get)
+                .map_err(|_| "requisição do relay falhou")?,
+        )
+        .await
+        .map_err(|_| "verificação do relay falhou")?;
+    if probe.status_code() != 200 {
+        return Err("verificação do relay falhou");
+    }
     Ok(LocalBindingProbe {
         d1_migration,
         r2_round_trip: true,
+        relay_binding: true,
     })
 }
 

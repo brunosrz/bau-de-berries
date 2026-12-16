@@ -590,14 +590,14 @@ pub(super) async fn discover(env: &Env) -> Result<()> {
     Ok(())
 }
 
-/// Lease one discovery at a time to bound Worker network and CPU use.
-pub(super) async fn import_discovered(env: &Env) -> Result<()> {
+/// Lease one discovery at a time; concurrent consumers cannot claim the same DID.
+pub(crate) async fn import_discovered(env: &Env) -> Result<bool> {
     let db = env.d1("DB")?;
     let row = db.prepare("UPDATE atproto_discovery_queue SET lease_until=unixepoch()+300 WHERE did=(SELECT did FROM atproto_discovery_queue WHERE next_attempt_at<=unixepoch() AND lease_until<=unixepoch() ORDER BY next_attempt_at,did LIMIT 1) RETURNING did,attempts")
         .first::<Value>(None).await?;
-    let Some(row) = row else { return Ok(()) };
+    let Some(row) = row else { return Ok(false) };
     let Some(did) = row["did"].as_str() else {
-        return Ok(());
+        return Ok(false);
     };
     let response = sync_did(did, env, None).await;
     let status = response.as_ref().map(|r| r.status_code()).unwrap_or(502);
@@ -612,7 +612,7 @@ pub(super) async fn import_discovered(env: &Env) -> Result<()> {
         db.prepare("UPDATE atproto_discovery_queue SET attempts=attempts+1,lease_until=0,next_attempt_at=unixepoch()+?2 WHERE did=?1")
             .bind_refs([&D1Type::Text(did), &D1Type::Integer(delay)])?.run().await?;
     }
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
