@@ -1029,6 +1029,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return atproto_graph_lists::suggested_packs(request, &env, method.ends_with("Skeleton"))
             .await;
     }
+    if path == "/xrpc/app.bsky.unspecced.getPostThreadV2" {
+        return atproto_appview::thread_v2(request, &env).await;
+    }
     if path == "/xrpc/app.bsky.unspecced.getPopularFeedGenerators" {
         return atproto_feeds::handle(request, &env, "getPopularFeedGenerators").await;
     }

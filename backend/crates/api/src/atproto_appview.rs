@@ -1081,3 +1081,135 @@ struct SearchPost {
     sort_id: String,
     reason: Option<String>,
 }
+
+/// Flatten a thread around its anchor for the V2 client contract.
+pub(super) async fn thread_v2(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return error("MethodNotAllowed", 405);
+    }
+    let params: BTreeMap<_, _> = request.url()?.query_pairs().into_owned().collect();
+    let Some(anchor) = params.get("anchor").filter(|s| {
+        crate::atproto_data::parse_at_uri(s).is_ok_and(|u| u.collection == "app.bsky.feed.post")
+    }) else {
+        return error("InvalidRequest", 400);
+    };
+    let Some(below) = params
+        .get("below")
+        .map_or(Some(6), |s| s.parse::<usize>().ok())
+        .filter(|n| *n <= 20)
+    else {
+        return error("InvalidRequest", 400);
+    };
+    let Some(branch) = params
+        .get("branchingFactor")
+        .map_or(Some(10), |s| s.parse::<usize>().ok())
+        .filter(|n| *n <= 100)
+    else {
+        return error("InvalidRequest", 400);
+    };
+    let above = match params.get("above").map(String::as_str).unwrap_or("true") {
+        "true" => 80,
+        "false" => 0,
+        _ => return error("InvalidRequest", 400),
+    };
+    let sort = params.get("sort").map(String::as_str).unwrap_or("oldest");
+    if !matches!(sort, "oldest" | "newest" | "top") {
+        return error("InvalidRequest", 400);
+    }
+    let viewer = if let Some(token) = bearer_token(&request)? {
+        let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
+            return error("InvalidToken", 401);
+        };
+        if actor.status != "active" {
+            return error("AccountTakedown", 403);
+        }
+        actor.account_id
+    } else {
+        String::new()
+    };
+    let Some(node) = thread(env, anchor, &viewer, below, above).await? else {
+        return error("NotFound", 400);
+    };
+    fn item(post: &Value, depth: i32, more: usize, op: bool) -> Value {
+        json!({"uri":post["uri"],"depth":depth,"value":{
+            "$type":"app.bsky.unspecced.defs#threadItemPost","post":post,"moreParents":false,
+            "moreReplies":more,"opThread":op,"hiddenByThreadgate":false,"mutedByViewer":false
+        }})
+    }
+    fn descend(
+        node: &Value,
+        depth: i32,
+        branch: usize,
+        sort: &str,
+        out: &mut Vec<Value>,
+        other: &mut bool,
+        root_did: &str,
+        parent_op: bool,
+    ) {
+        let mut replies: Vec<_> = node["replies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|n| n["post"].is_object())
+            .collect();
+        replies.sort_by(|a, b| {
+            let order = match sort {
+                "newest" => b["post"]["indexedAt"]
+                    .as_str()
+                    .cmp(&a["post"]["indexedAt"].as_str()),
+                "top" => b["post"]["likeCount"]
+                    .as_i64()
+                    .cmp(&a["post"]["likeCount"].as_i64()),
+                _ => a["post"]["indexedAt"]
+                    .as_str()
+                    .cmp(&b["post"]["indexedAt"].as_str()),
+            };
+            order.then_with(|| a["post"]["uri"].as_str().cmp(&b["post"]["uri"].as_str()))
+        });
+        let limit = if depth == 0 { usize::MAX } else { branch };
+        let count = node["post"]["replyCount"].as_u64().unwrap_or(0) as usize;
+        let omitted = count.saturating_sub(replies.len().min(limit));
+        if omitted > 0 {
+            *other = true;
+        }
+        let op = parent_op && node["post"]["author"]["did"].as_str() == Some(root_did);
+        out.push(item(&node["post"], depth, omitted, op));
+        for reply in replies.into_iter().take(limit) {
+            descend(reply, depth + 1, branch, sort, out, other, root_did, op);
+        }
+    }
+    let mut parents = Vec::new();
+    let mut parent = &node["parent"];
+    while parent["post"].is_object() && parents.len() < 80 {
+        parents.push(&parent["post"]);
+        parent = &parent["parent"];
+    }
+    let root_uri = node["post"]["record"]["reply"]["root"]["uri"]
+        .as_str()
+        .unwrap_or(anchor);
+    let root_did = root_uri.split('/').nth(2).unwrap_or("");
+    let mut items = Vec::new();
+    let mut op = true;
+    for (index, post) in parents.iter().rev().enumerate() {
+        op = op && post["author"]["did"].as_str() == Some(root_did);
+        items.push(item(post, index as i32 - parents.len() as i32, 0, op));
+    }
+    let mut other = false;
+    descend(&node, 0, branch, sort, &mut items, &mut other, root_did, op);
+    let mut response = super::api_cors_response(
+        Response::from_json(&json!({"thread":items,"hasOtherReplies":other}))?,
+        origin.as_deref(),
+    )?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}

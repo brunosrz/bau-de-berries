@@ -2841,6 +2841,18 @@ async function main() {
       throw new Error(
         'Missing blob inventory failed: ' + JSON.stringify(missingBlobs.body),
       );
+    const threadV2 = await xrpcRequest(
+      '/xrpc/app.bsky.unspecced.getPostThreadV2?' +
+        new URLSearchParams({ anchor: imagePost.body.uri }),
+      { token: integrationToken },
+    );
+    if (
+      threadV2.response.status !== 200 ||
+      threadV2.body.thread?.[0]?.uri !== imagePost.body.uri ||
+      threadV2.body.thread[0].depth !== 0 ||
+      typeof threadV2.body.hasOtherReplies !== 'boolean'
+    )
+      throw new Error('Thread V2 failed: ' + JSON.stringify(threadV2.body));
     const bookmarkPath = '/xrpc/app.bsky.bookmark.';
     const bookmarked = await xrpcRequest(bookmarkPath + 'createBookmark', {
       method: 'POST',
