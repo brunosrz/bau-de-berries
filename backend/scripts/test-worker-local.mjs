@@ -2826,6 +2826,36 @@ ${workerOutput}`,
           generatedFeed.body,
         ]),
     );
+  const labelerRecord = await xrpcRequest('/xrpc/com.atproto.repo.putRecord', {
+    method: 'POST',
+    token: integrationToken,
+    payload: {
+      repo: repoDid,
+      collection: 'app.bsky.labeler.service',
+      rkey: 'self',
+      record: {
+        $type: 'app.bsky.labeler.service',
+        policies: { labelValues: ['spam'] },
+        createdAt: new Date().toISOString(),
+      },
+    },
+  });
+  const labelerServices = await xrpcRequest(
+    '/xrpc/app.bsky.labeler.getServices?' +
+      new URLSearchParams({ dids: repoDid, detailed: 'true' }),
+    { token: integrationToken },
+  );
+  if (
+    labelerRecord.response.status !== 200 ||
+    labelerServices.response.status !== 200 ||
+    labelerServices.body.views?.[0]?.creator?.did !== repoDid ||
+    !labelerServices.body.views?.[0]?.policies?.labelValues?.includes('spam')
+  ) {
+    throw new Error(
+      'Labeler service discovery failed: ' +
+        JSON.stringify(labelerServices.body),
+    );
+  }
   const feedbackPost = skeleton.body.feed[0].post;
   const feedback = async (event) =>
     xrpcRequest('/xrpc/app.bsky.feed.sendInteractions', {

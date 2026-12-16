@@ -50,6 +50,8 @@ mod atproto_graph_lists;
 mod atproto_handles;
 #[path = "atproto_interactions.rs"]
 mod atproto_interactions;
+#[path = "atproto_labelers.rs"]
+mod atproto_labelers;
 #[path = "atproto_labels.rs"]
 mod atproto_labels;
 #[path = "atproto_moderation.rs"]
@@ -990,6 +992,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.convo.") {
         return atproto_chat::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/app.bsky.labeler.getServices" {
+        return atproto_labelers::services(request, &env).await;
     }
     if path == "/xrpc/app.bsky.feed.sendInteractions" {
         return atproto_interactions::handle(request, &env).await;
