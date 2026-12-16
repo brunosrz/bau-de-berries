@@ -13,6 +13,7 @@ def atproto_secret_sources(worker_name=None):
             "ATPROTO_STREAM_ACCOUNT_ID": "ATPROTO_STREAM_ACCOUNT_ID",
             "ATPROTO_STREAM_API_TOKEN": "ATPROTO_STREAM_API_TOKEN",
             "FCM_SERVICE_ACCOUNT_JSON": "FCM_SERVICE_ACCOUNT_JSON",
+            "ATPROTO_DISCOVERY_RELAY_URL": "ATPROTO_DISCOVERY_RELAY_URL",
         }
     if not PREVIEW_WORKER.fullmatch(worker_name):
         raise ValueError("Unexpected Cloudflare preview Worker name")
@@ -22,6 +23,7 @@ def atproto_secret_sources(worker_name=None):
         "ATPROTO_STREAM_ACCOUNT_ID": "ATPROTO_PREVIEW_STREAM_ACCOUNT_ID",
         "ATPROTO_STREAM_API_TOKEN": "ATPROTO_PREVIEW_STREAM_API_TOKEN",
         "FCM_SERVICE_ACCOUNT_JSON": "FCM_PREVIEW_SERVICE_ACCOUNT_JSON",
+        "ATPROTO_DISCOVERY_RELAY_URL": "ATPROTO_PREVIEW_DISCOVERY_RELAY_URL",
     }
 
 
