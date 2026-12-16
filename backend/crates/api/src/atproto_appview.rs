@@ -401,6 +401,8 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         for uri in &uris {
             if let Some(node) = thread(env, uri, viewer.as_deref().unwrap_or(""), 0, 0).await? {
                 posts.push(node["post"].clone());
+            } else if let Some(post) = super::atproto_federation::post_view(env, uri).await? {
+                posts.push(post);
             }
         }
         return labeled_response(

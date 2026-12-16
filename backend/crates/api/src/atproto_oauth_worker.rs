@@ -755,7 +755,12 @@ pub(super) async fn resource(request: &Request, env: &Env, path: &str) -> Result
         .scope
         .split_whitespace()
         .any(|s| atproto_oauth::repo_permission(s).is_some());
-    let allowed = endpoint == "com.atproto.server.getSession"
+    let chat = row
+        .scope
+        .split_whitespace()
+        .any(|s| s == "transition:chat.bsky");
+    let allowed = (chat && endpoint.starts_with("chat.bsky."))
+        || endpoint == "com.atproto.server.getSession"
         || (repo_grant
             && matches!(
                 endpoint,
@@ -815,7 +820,7 @@ pub(super) fn metadata(request: &Request, resource: bool) -> Result<Response> {
             "token_endpoint_auth_methods_supported":["none","private_key_jwt"],
             "token_endpoint_auth_signing_alg_values_supported":["ES256"],
             "dpop_signing_alg_values_supported":["ES256"],
-            "scopes_supported":["atproto","transition:generic","transition:email"],
+            "scopes_supported":["atproto","transition:generic","transition:email","transition:chat.bsky"],
             "authorization_response_iss_parameter_supported":true
         })
     };
