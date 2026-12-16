@@ -33,7 +33,6 @@ struct DraftRow {
 
 #[derive(Deserialize)]
 struct BookmarkRow {
-    post_id: String,
     created_at: String,
     uri: String,
     cid: String,
@@ -102,7 +101,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         let Some((time, id)) = decoded else {
             return error("InvalidRequest", 400);
         };
-        let rows = db.prepare("SELECT b.post_id,b.created_at,'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,r.cid FROM forum_bookmarks b JOIN atproto_native_posts l ON l.post_id=b.post_id JOIN forum_posts p ON p.id=b.post_id JOIN forum_accounts a ON a.id=l.account_id JOIN atproto_repo_records r ON r.account_id=l.account_id AND r.collection='app.bsky.feed.post' AND r.rkey=l.rkey WHERE b.account_id=?1 AND (?2='' OR b.created_at<?2 OR (b.created_at=?2 AND b.post_id<?3)) ORDER BY b.created_at DESC,b.post_id DESC LIMIT ?4")
+        let rows = db.prepare("SELECT uri,cid,created_at FROM (SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,r.cid,b.created_at FROM forum_bookmarks b JOIN atproto_native_posts l ON l.post_id=b.post_id JOIN forum_posts p ON p.id=b.post_id JOIN forum_accounts a ON a.id=l.account_id JOIN atproto_repo_records r ON r.account_id=l.account_id AND r.collection='app.bsky.feed.post' AND r.rkey=l.rkey WHERE b.account_id=?1 UNION ALL SELECT uri,cid,created_at FROM atproto_federated_bookmarks WHERE account_id=?1) WHERE (?2='' OR created_at<?2 OR (created_at=?2 AND uri<?3)) ORDER BY created_at DESC,uri DESC LIMIT ?4")
             .bind_refs([&D1Type::Text(account),&D1Type::Text(&time),&D1Type::Text(&id),&D1Type::Integer(limit+1)])?
             .all().await?.results::<BookmarkRow>()?;
         let next = if rows.len() > limit as usize {
@@ -110,7 +109,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
             let r = &rows[limit as usize - 1];
             Some(
                 URL_SAFE_NO_PAD.encode(
-                    serde_json::to_vec(&(&r.created_at, &r.post_id))
+                    serde_json::to_vec(&(&r.created_at, &r.uri))
                         .map_err(|e| worker::Error::RustError(e.to_string()))?,
                 ),
             )
@@ -119,8 +118,18 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         };
         let mut bookmarks = Vec::new();
         for r in rows.into_iter().take(limit as usize) {
-            let item = super::atproto_appview::thread(env,&r.uri,account,0,0).await?
-                .map_or_else(||json!({"$type":"app.bsky.feed.defs#notFoundPost","uri":r.uri,"notFound":true}),|n| n["post"].clone());
+            let local =
+                super::atproto_appview::posts_by_uris(env, std::slice::from_ref(&r.uri), account)
+                    .await?
+                    .into_iter()
+                    .next();
+            let post = match local {
+                Some(post) => Some(post),
+                None => super::atproto_federation::post_view(env, &r.uri).await?,
+            };
+            let item = post.unwrap_or_else(
+                || json!({"$type":"app.bsky.feed.defs#notFoundPost","uri":r.uri,"notFound":true}),
+            );
             bookmarks.push(
                 json!({"subject":{"uri":r.uri,"cid":r.cid},"item":item,"createdAt":r.created_at}),
             );
@@ -172,7 +181,24 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
                         .await?;
                 }
             } else if method == "createBookmark" {
-                return error("NotFound", 400);
+                let Some(post) = super::atproto_federation::post_view(env, uri).await? else {
+                    return error("NotFound", 400);
+                };
+                let Some(cid) = input["cid"]
+                    .as_str()
+                    .filter(|cid| post["cid"].as_str() == Some(cid))
+                else {
+                    return error("InvalidRequest", 400);
+                };
+                db.prepare("INSERT OR IGNORE INTO atproto_federated_bookmarks(account_id,uri,cid) VALUES (?1,?2,?3)")
+                    .bind_refs([&D1Type::Text(account), &D1Type::Text(uri), &D1Type::Text(cid)])?.run().await?;
+            } else {
+                db.prepare(
+                    "DELETE FROM atproto_federated_bookmarks WHERE account_id=?1 AND uri=?2",
+                )
+                .bind_refs([&D1Type::Text(account), &D1Type::Text(uri)])?
+                .run()
+                .await?;
             }
         }
         "createDraft" | "updateDraft" => {

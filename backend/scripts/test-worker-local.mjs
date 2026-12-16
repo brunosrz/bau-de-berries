@@ -2774,6 +2774,31 @@ async function main() {
     const bookmarks = await xrpcRequest(bookmarkPath + 'getBookmarks', {
       token: integrationToken,
     });
+    const remoteBookmark = await xrpcRequest(bookmarkPath + 'createBookmark', {
+      method: 'POST',
+      token: integrationToken,
+      payload: { uri: remoteUri, cid: 'bafypost' },
+    });
+    const firstBookmarkPage = await xrpcRequest(bookmarkPath + 'getBookmarks?limit=1', {
+      token: integrationToken,
+    });
+    const secondBookmarkPage = await xrpcRequest(
+      bookmarkPath + 'getBookmarks?' + new URLSearchParams({ limit: '1', cursor: firstBookmarkPage.body.cursor ?? '' }),
+      { token: integrationToken },
+    );
+    const remoteUnbookmark = await xrpcRequest(bookmarkPath + 'deleteBookmark', {
+      method: 'POST',
+      token: integrationToken,
+      payload: { uri: remoteUri },
+    });
+    const pagedBookmarks = [...(firstBookmarkPage.body.bookmarks ?? []), ...(secondBookmarkPage.body.bookmarks ?? [])];
+    if (
+      remoteBookmark.response.status !== 200 ||
+      remoteUnbookmark.response.status !== 200 ||
+      !firstBookmarkPage.body.cursor ||
+      !pagedBookmarks.some((b) => b.subject.uri === remoteUri && b.item.record?.text === 'Remote post') ||
+      !pagedBookmarks.some((b) => b.subject.uri === imagePost.body.uri)
+    ) throw new Error('Federated bookmark pagination failed: ' + JSON.stringify(pagedBookmarks));
     const privateBookmarks = await xrpcRequest(bookmarkPath + 'getBookmarks');
     const deletedBookmark = await xrpcRequest(bookmarkPath + 'deleteBookmark', {
       method: 'POST',
