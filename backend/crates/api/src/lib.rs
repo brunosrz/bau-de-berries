@@ -14,6 +14,9 @@ pub mod atproto_firehose;
 #[cfg(test)]
 #[path = "atproto_handles.rs"]
 mod atproto_handles;
+#[cfg(test)]
+#[path = "atproto_interactions.rs"]
+mod atproto_interactions;
 pub mod atproto_oauth;
 pub mod atproto_plc;
 #[cfg(any(target_arch = "wasm32", test))]

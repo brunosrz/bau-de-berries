@@ -2751,6 +2751,41 @@ ${workerOutput}`,
           generatedFeed.body,
         ]),
     );
+  const feedbackPost = skeleton.body.feed[0].post;
+  const feedback = async (event) =>
+    xrpcRequest('/xrpc/app.bsky.feed.sendInteractions', {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        feed: generator.body.uri,
+        interactions: [
+          { item: feedbackPost, event: 'app.bsky.feed.defs#' + event },
+        ],
+      },
+    });
+  const personalFeed = async () =>
+    xrpcRequest(
+      '/xrpc/app.bsky.feed.getFeedSkeleton?' +
+        new URLSearchParams({ feed: generator.body.uri, limit: '100' }),
+      { token: integrationToken },
+    );
+  const less = await feedback('requestLess');
+  const afterLess = await personalFeed();
+  const more = await feedback('requestMore');
+  const afterMore = await personalFeed();
+  const invalidFeedback = await feedback('unknown');
+  if (
+    less.response.status !== 200 ||
+    more.response.status !== 200 ||
+    afterLess.body.feed?.some((item) => item.post === feedbackPost) ||
+    afterMore.body.feed?.[0]?.post !== feedbackPost ||
+    invalidFeedback.response.status !== 400
+  ) {
+    throw new Error(
+      'Feed feedback failed: ' +
+        JSON.stringify([less.body, afterLess.body, more.body, afterMore.body]),
+    );
+  }
   const versions = await xrpcRequest(
     `/xrpc/app.bsky.feed.getPostVersions?${new URLSearchParams({ uri: versionPost.body.uri })}`,
   );
