@@ -203,10 +203,138 @@ pub fn verify_chain(did: &str, operations: &[Operation]) -> Result<(), PlcError>
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditEntry {
+    pub did: String,
+    pub cid: String,
+    pub operation: Operation,
+    pub created_at: String,
+    pub nullified: bool,
+}
+
+fn signer_index(op: &Operation, keys: &[String]) -> Result<usize, PlcError> {
+    keys.iter()
+        .position(|key| verify_operation(op, key).is_ok())
+        .ok_or(PlcError::Signature)
+}
+
+/// Reconstructs the active history from the directory's chronological audit log.
+/// A fork may only replace a lower-authority operation within the recovery window.
+pub fn verify_audit(did: &str, entries: &[AuditEntry]) -> Result<Vec<Operation>, PlcError> {
+    use chrono::{DateTime, Utc};
+    let mut active: Vec<usize> = Vec::new();
+    let mut previous_time: Option<DateTime<Utc>> = None;
+    for (index, entry) in entries.iter().enumerate() {
+        let time = DateTime::parse_from_rfc3339(&entry.created_at)
+            .map_err(|_| PlcError::Invalid)?
+            .with_timezone(&Utc);
+        if entry.did != did
+            || operation_cid(&entry.operation)? != entry.cid
+            || previous_time.is_some_and(|previous| time < previous)
+        {
+            return Err(PlcError::Invalid);
+        }
+        previous_time = Some(time);
+        if index == 0 {
+            verify_chain(did, std::slice::from_ref(&entry.operation))?;
+        } else {
+            let parent = entry.operation.prev.as_ref().ok_or(PlcError::Invalid)?;
+            let position = active
+                .iter()
+                .position(|i| entries[*i].cid == *parent)
+                .ok_or(PlcError::Invalid)?;
+            let keys = &entries[active[position]].operation.rotation_keys;
+            let signer = signer_index(&entry.operation, keys)?;
+            if position + 1 < active.len() {
+                let displaced = &entries[active[position + 1]];
+                let displaced_time = DateTime::parse_from_rfc3339(&displaced.created_at)
+                    .map_err(|_| PlcError::Invalid)?
+                    .with_timezone(&Utc);
+                if signer >= signer_index(&displaced.operation, keys)?
+                    || time - displaced_time > chrono::Duration::hours(72)
+                {
+                    return Err(PlcError::Invalid);
+                }
+                active.truncate(position + 1);
+            }
+        }
+        active.push(index);
+    }
+    if active.is_empty()
+        || entries
+            .iter()
+            .enumerate()
+            .any(|(index, entry)| entry.nullified == active.contains(&index))
+    {
+        return Err(PlcError::Invalid);
+    }
+    let chain: Vec<_> = active
+        .iter()
+        .map(|i| entries[*i].operation.clone())
+        .collect();
+    verify_chain(did, &chain)?;
+    Ok(chain)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn audit_accepts_authorized_recovery_and_rejects_invalid_history() {
+        let high = SigningKey::from_slice(&[1; 32]).unwrap();
+        let low = SigningKey::from_slice(&[2; 32]).unwrap();
+        let key = |k: &SigningKey| format!("did:key:{}", repository_public_key_multibase(k));
+        let genesis = sign_operation(
+            Operation {
+                kind: "plc_operation".into(),
+                rotation_keys: vec![key(&high), key(&low)],
+                verification_methods: BTreeMap::from([("atproto".into(), key(&low))]),
+                also_known_as: vec![],
+                services: BTreeMap::from([(
+                    "atproto_pds".into(),
+                    Service {
+                        kind: "AtprotoPersonalDataServer".into(),
+                        endpoint: "https://api.example.com".into(),
+                    },
+                )]),
+                prev: None,
+                sig: None,
+            },
+            &high,
+        )
+        .unwrap();
+        let did = genesis_did(&genesis).unwrap();
+        let mut next = genesis.clone();
+        next.prev = Some(operation_cid(&genesis).unwrap());
+        next.sig = None;
+        let displaced = sign_operation(next.clone(), &low).unwrap();
+        next.also_known_as.push("at://recovered.example.com".into());
+        let recovery = sign_operation(next, &high).unwrap();
+        let entry = |operation: Operation, created_at: &str, nullified| AuditEntry {
+            did: did.clone(),
+            cid: operation_cid(&operation).unwrap(),
+            operation,
+            created_at: created_at.into(),
+            nullified,
+        };
+        let mut audit = vec![
+            entry(genesis, "2026-01-01T00:00:00Z", false),
+            entry(displaced, "2026-01-02T00:00:00Z", true),
+            entry(recovery, "2026-01-03T00:00:00Z", false),
+        ];
+        assert_eq!(verify_audit(&did, &audit).unwrap().len(), 2);
+        audit[2].created_at = "2026-01-06T00:00:00Z".into();
+        assert!(verify_audit(&did, &audit).is_err());
+        audit[2].created_at = "2026-01-03T00:00:00Z".into();
+        audit[1].nullified = false;
+        assert!(verify_audit(&did, &audit).is_err());
+        audit[1].nullified = true;
+        audit[2].cid = audit[1].cid.clone();
+        assert!(verify_audit(&did, &audit).is_err());
+    }
 
     #[test]
     fn genesis_is_signed_and_bound_to_its_content() {

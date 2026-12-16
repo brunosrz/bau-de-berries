@@ -238,13 +238,12 @@ async fn current_chain(did: &str) -> Option<Vec<Operation>> {
         return None;
     }
     let bytes = super::atproto_federation::fetch_bytes(
-        &format!("https://plc.directory/{did}/log"),
+        &format!("https://plc.directory/{did}/log/audit"),
         1_048_576,
     )
     .await?;
-    let chain: Vec<Operation> = serde_json::from_slice(&bytes).ok()?;
-    plc::verify_chain(did, &chain).ok()?;
-    Some(chain)
+    let audit: Vec<plc::AuditEntry> = serde_json::from_slice(&bytes).ok()?;
+    plc::verify_audit(did, &audit).ok()
 }
 
 fn permitted_update(
