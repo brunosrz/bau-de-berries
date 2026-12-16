@@ -104,6 +104,38 @@ pub async fn sync_query(request: Request, env: &Env, method: &str) -> Result<Res
     }
     let params = query(&request)?;
     let db = env.d1("DB")?;
+    if method == "listReposByCollection" {
+        #[derive(Deserialize)]
+        struct Row {
+            id: String,
+            atproto_did: String,
+        }
+        let Some(collection) = params.get("collection").filter(|c| valid_path(c, "test")) else {
+            return error("InvalidRequest", 400);
+        };
+        let Some(limit) = params
+            .get("limit")
+            .map_or(Some(500), |v| v.parse::<i32>().ok())
+            .filter(|n| (1..=2000).contains(n))
+        else {
+            return error("InvalidRequest", 400);
+        };
+        let cursor = params.get("cursor").map_or("", String::as_str);
+        let rows=db.prepare("SELECT a.id,a.atproto_did FROM forum_accounts a WHERE a.status='active' AND a.id>?1 AND EXISTS(SELECT 1 FROM atproto_repo_records r WHERE r.account_id=a.id AND r.collection=?2) ORDER BY a.id LIMIT ?3")
+            .bind_refs([&D1Type::Text(cursor),&D1Type::Text(collection),&D1Type::Integer(limit+1)])?.all().await?.results::<Row>()?;
+        let more = rows.len() > limit as usize;
+        let rows: Vec<_> = rows.into_iter().take(limit as usize).collect();
+        let next = if more {
+            rows.last().map(|r| r.id.clone())
+        } else {
+            None
+        };
+        let repos: Vec<_> = rows
+            .into_iter()
+            .map(|r| json!({"did":r.atproto_did}))
+            .collect();
+        return response(&json!({"repos":repos,"cursor":next}), origin.as_deref());
+    }
     if method == "listRepos" {
         #[derive(Deserialize)]
         struct RepoRow {
@@ -289,7 +321,18 @@ pub async fn get_repo(request: Request, env: &Env) -> Result<Response> {
     let Some(account) = account(env, did).await? else {
         return error("RepoNotFound", 400);
     };
-    let mut head = ensure_head(env, &account).await?;
+    let (commit_cid, _, blocks) = snapshot(env, &account).await?;
+    let car = crate::atproto_repo::export_car(commit_cid, &blocks)
+        .map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let mut response = Response::from_bytes(car)?;
+    response
+        .headers_mut()
+        .set("Content-Type", "application/vnd.ipld.car")?;
+    super::api_cors_response(response, origin.as_deref())
+}
+
+async fn snapshot(env: &Env, account: &Account) -> Result<(Cid, Cid, crate::atproto_repo::Blocks)> {
+    let mut head = ensure_head(env, account).await?;
     let db = env.d1("DB")?;
     let id = D1Type::Text(&account.id);
     // Read the head and records in one D1 batch to avoid exporting mixed revisions.
@@ -302,7 +345,9 @@ pub async fn get_repo(request: Request, env: &Env) -> Result<Response> {
     }
     let rows = results[1].results::<Record>()?;
     if rows.len() > 100000 {
-        return error("RepoTooLarge", 400);
+        return Err(worker::Error::RustError(
+            "Repository exceeds snapshot limit".into(),
+        ));
     }
     let mut entries = BTreeMap::new();
     let mut blocks = crate::atproto_repo::Blocks::new();
@@ -314,7 +359,9 @@ pub async fn get_repo(request: Request, env: &Env) -> Result<Response> {
             .parse()
             .map_err(|_| worker::Error::RustError("Invalid stored CID".into()))?;
         if record_cid(&value, &row.collection).ok() != Some(cid) {
-            return error("InternalServerError", 500);
+            return Err(worker::Error::RustError(
+                "Stored record CID mismatch".into(),
+            ));
         }
         let bytes = encode_record(&value, &row.collection)
             .map_err(|e| worker::Error::RustError(e.to_string()))?;
@@ -331,13 +378,101 @@ pub async fn get_repo(request: Request, env: &Env) -> Result<Response> {
         .decode(head.commit_bytes)
         .map_err(|_| worker::Error::RustError("Invalid head bytes".into()))?;
     blocks.insert(commit_cid, bytes);
-    let car = crate::atproto_repo::export_car(commit_cid, &blocks)
+    Ok((commit_cid, mst.root, blocks))
+}
+
+pub async fn sync_record(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return error("MethodNotAllowed", 405);
+    }
+    let params = query(&request)?;
+    let (Some(did), Some(collection), Some(rkey)) = (
+        params.get("did"),
+        params.get("collection"),
+        params.get("rkey"),
+    ) else {
+        return error("InvalidRequest", 400);
+    };
+    if !did.starts_with("did:") || !valid_path(collection, rkey) {
+        return error("InvalidRequest", 400);
+    }
+    let Some(account) = account(env, did).await? else {
+        return error("RepoNotFound", 400);
+    };
+    let (commit, root, blocks) = snapshot(env, &account).await?;
+    let (mut proof, record) =
+        crate::atproto_repo::mst_proof(root, &blocks, &format!("{collection}/{rkey}"))
+            .map_err(|e| worker::Error::RustError(e.to_string()))?;
+    proof.insert(
+        commit,
+        blocks
+            .get(&commit)
+            .ok_or_else(|| worker::Error::RustError("Missing commit".into()))?
+            .clone(),
+    );
+    if let Some(cid) = record {
+        proof.insert(
+            cid,
+            blocks
+                .get(&cid)
+                .ok_or_else(|| worker::Error::RustError("Missing record".into()))?
+                .clone(),
+        );
+    }
+    let car = crate::atproto_repo::export_car(commit, &proof)
         .map_err(|e| worker::Error::RustError(e.to_string()))?;
-    let mut response = Response::from_bytes(car)?;
-    response
+    let mut result = Response::from_bytes(car)?;
+    result
         .headers_mut()
         .set("Content-Type", "application/vnd.ipld.car")?;
-    super::api_cors_response(response, origin.as_deref())
+    super::api_cors_response(result, origin.as_deref())
+}
+
+pub async fn describe_repo(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return error("MethodNotAllowed", 405);
+    }
+    let params = query(&request)?;
+    let Some(repo) = params.get("repo") else {
+        return error("InvalidRequest", 400);
+    };
+    let Some(account) = account(env, repo).await? else {
+        return error("RepoNotFound", 400);
+    };
+    #[derive(Deserialize)]
+    struct Collection {
+        collection: String,
+    }
+    let rows=env.d1("DB")?.prepare("SELECT DISTINCT collection FROM atproto_repo_records WHERE account_id=?1 ORDER BY collection")
+        .bind_refs([&D1Type::Text(&account.id)])?.all().await?.results::<Collection>()?;
+    let short = env
+        .d1("DB")?
+        .prepare("SELECT handle FROM forum_accounts WHERE id=?1")
+        .bind_refs([&D1Type::Text(&account.id)])?
+        .first::<String>(Some("handle"))
+        .await?
+        .ok_or_else(|| worker::Error::RustError("Missing account handle".into()))?;
+    let handle = format!("{short}.social.baudeberries.com");
+    let doc = super::atproto_account_did_document(env, &account.atproto_did, &handle)?;
+    response(
+        &json!({"did":account.atproto_did,"handle":handle,"didDoc":doc,
+      "collections":rows.into_iter().map(|r|r.collection).collect::<Vec<_>>(),"handleIsCorrect":true}),
+        origin.as_deref(),
+    )
 }
 
 pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
