@@ -352,7 +352,7 @@ async fn labeled_response(
     accepted: Option<&str>,
     origin: Option<&str>,
 ) -> Result<Response> {
-    super::atproto_labels::hydrate(env, &mut output, accepted).await?;
+    super::moderation_labels::hydrate(env, &mut output, accepted).await?;
     let mut response = super::api_cors_response(Response::from_json(&output)?, origin)?;
     if accepted.is_none_or(|header| {
         header

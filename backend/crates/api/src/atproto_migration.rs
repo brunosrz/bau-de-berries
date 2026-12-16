@@ -48,19 +48,19 @@ pub(super) async fn enqueue(env: &Env, email: &str, password: &str, label: &str,
     if !original.starts_with("did:web:api.baudeberries.com:users:") {
         return fail("IdentityNotEligible", 409);
     }
-    let Some(rotation) = super::atproto_plc_worker::account_rotation_key(env, id)? else {
+    let Some(rotation) = super::plc_provisioning::account_rotation_key(env, id)? else {
         return fail("ProvisioningUnavailable", 503);
     };
     let repo = super::atproto_repository_signing_key(env, did)?;
     let Ok(op) = serde_json::from_value::<crate::atproto_plc::Operation>(operation.clone()) else {
         return fail("InvalidOperation", 400);
     };
-    let Some((last, cid)) = super::atproto_plc_worker::current_chain(did).await else {
+    let Some((last, cid)) = super::plc_provisioning::current_chain(did).await else {
         return fail("DirectoryUnavailable", 502);
     };
     let kem = super::atproto_space_kem_key(env, did)?;
     let kem_public = crate::atproto_space_kem::public_did(&kem.public_key());
-    if !super::atproto_plc_worker::valid_migration(
+    if !super::plc_provisioning::valid_migration(
         &op, &last, &cid, did, label, &repo, &rotation, &kem_public,
     ) {
         return fail("InvalidOperation", 400);

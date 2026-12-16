@@ -64,7 +64,7 @@ pub(super) async fn handle(mut request: Request, env: &Env) -> Result<Response> 
     };
     let Some(label) = input["handle"]
         .as_str()
-        .and_then(super::atproto_handles::managed_label)
+        .and_then(super::social_handles::managed_label)
     else {
         return reply(o, json!({"error":"InvalidHandle"}), 400);
     };
@@ -76,12 +76,12 @@ pub(super) async fn handle(mut request: Request, env: &Env) -> Result<Response> 
     let Some(id) = found else {
         return reply(o, json!({"error":"AccountNotFound"}), 400);
     };
-    match super::atproto_handles::change(env, &id, label, Some(&actor.account_id)).await? {
-        super::atproto_handles::Change::Done => (),
-        super::atproto_handles::Change::Unavailable => {
+    match super::social_handles::change(env, &id, label, Some(&actor.account_id)).await? {
+        super::social_handles::Change::Done => (),
+        super::social_handles::Change::Unavailable => {
             return reply(o, json!({"error":"HandleNotAvailable"}), 409);
         }
-        super::atproto_handles::Change::Pending => {
+        super::social_handles::Change::Pending => {
             return reply(o, json!({"error":"DirectoryUpdatePending"}), 503);
         }
     }

@@ -119,7 +119,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         let mut bookmarks = Vec::new();
         for r in rows.into_iter().take(limit as usize) {
             let local =
-                super::atproto_appview::posts_by_uris(env, std::slice::from_ref(&r.uri), account)
+                super::social_views::posts_by_uris(env, std::slice::from_ref(&r.uri), account)
                     .await?
                     .into_iter()
                     .next();
@@ -162,7 +162,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
                     if input["cid"] != row["cid"] {
                         return error("InvalidRequest", 400);
                     }
-                    if super::atproto_appview::thread(env, uri, account, 0, 0)
+                    if super::social_views::thread(env, uri, account, 0, 0)
                         .await?
                         .is_none()
                     {

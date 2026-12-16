@@ -197,7 +197,7 @@ pub(super) async fn recommended_credentials(
     if session.privileged == 1
         && session.app_password_id.is_none()
         && let Some(rotation) =
-            super::atproto_plc_worker::account_rotation_key(env, &session.account_id)?
+            super::plc_provisioning::account_rotation_key(env, &session.account_id)?
     {
         result["rotationKeys"] = json!([format!(
             "did:key:{}",
@@ -314,16 +314,16 @@ pub(super) async fn change(
     }
     let operation = if account.atproto_did.starts_with("did:plc:") {
         let Some((mut op, head)) =
-            super::atproto_plc_worker::current_chain(&account.atproto_did).await
+            super::plc_provisioning::current_chain(&account.atproto_did).await
         else {
             return Ok(Change::Pending);
         };
-        let Some(rotation) = super::atproto_plc_worker::account_rotation_key(env, account_id)?
+        let Some(rotation) = super::plc_provisioning::account_rotation_key(env, account_id)?
         else {
             return Ok(Change::Pending);
         };
         let repo = super::atproto_repository_signing_key(env, &account.atproto_did)?;
-        if !super::atproto_plc_worker::permitted_update(
+        if !super::plc_provisioning::permitted_update(
             &op,
             &account.atproto_did,
             &account.handle,
@@ -390,7 +390,7 @@ async fn process_one(env: &worker::Env, account: Option<&str>) -> worker::Result
         .bind_refs([&account.map(D1Type::Text).unwrap_or(D1Type::Null)])?.first::<Job>(None).await?;
     let Some(job) = job else { return Ok(()) };
     if let Some(operation) = &job.operation_json
-        && !super::atproto_plc_worker::publish(&job.did, operation).await
+        && !super::plc_provisioning::publish(&job.did, operation).await
     {
         db.prepare("UPDATE atproto_handle_updates SET attempts=attempts+1,lease_until=0,next_attempt_at=unixepoch()+MIN(86400,60*(1 << MIN(attempts,10))) WHERE account_id=?1")
             .bind_refs([&D1Type::Text(&job.account_id)])?.run().await?;

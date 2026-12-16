@@ -12,19 +12,19 @@ pub mod atproto_dpop;
 #[cfg(target_arch = "wasm32")]
 pub mod atproto_firehose;
 #[cfg(test)]
-#[path = "atproto_handles.rs"]
-mod atproto_handles;
+#[path = "social_handles.rs"]
+mod social_handles;
 #[cfg(test)]
-#[path = "atproto_interactions.rs"]
-mod atproto_interactions;
+#[path = "feed_interactions.rs"]
+mod feed_interactions;
 #[cfg(test)]
 #[path = "atproto_lexicons.rs"]
 mod atproto_lexicons;
 pub mod atproto_oauth;
 pub mod atproto_plc;
 #[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "atproto_plc_worker.rs"]
-mod atproto_plc_worker;
+#[path = "plc_provisioning.rs"]
+mod plc_provisioning;
 #[cfg(any(target_arch = "wasm32", test))]
 pub mod atproto_relay;
 pub mod atproto_repo;

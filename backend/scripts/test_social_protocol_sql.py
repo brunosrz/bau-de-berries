@@ -67,7 +67,7 @@ class ProtocolSqlTests(unittest.TestCase):
                 "INSERT INTO atproto_federated_records(did,collection,rkey,cid,value_json) VALUES (?, 'app.bsky.feed.post', 'key', 'cid', ?)",
                 (did, json.dumps(record))
             )
-        sql = (ROOT / "crates/api/src/atproto_topic_search.sql").read_text()
+        sql = (ROOT / "crates/api/src/social_topic_search.sql").read_text()
         rows = self.db.execute(sql, ("", "Ru", 10)).fetchall()
         self.assertEqual(rows, [("rust", 2, 2), ("rustlang", 1, 1)])
         self.db.execute(
