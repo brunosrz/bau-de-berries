@@ -36,6 +36,8 @@ const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 mod atproto_account_deletion;
 #[path = "atproto_account_lifecycle.rs"]
 mod atproto_account_lifecycle;
+#[path = "atproto_revoke_account.rs"]
+mod atproto_revoke_account;
 #[path = "atproto_admin_accounts.rs"]
 mod atproto_admin_accounts;
 #[path = "atproto_admin_delete.rs"]
@@ -634,7 +636,7 @@ struct EmailCredentialRecord {
     id: String,
     display_name: String,
     avatar_url: Option<String>,
-    password_hash: String,
+    password_hash: Option<String>,
     email_verified_at: Option<String>,
     status: String,
 }
@@ -1556,6 +1558,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.space.importSpaceMeta" {
         return atproto_space_archive::handle(request, &env, true).await;
     }
+    if path == "/xrpc/com.atproto.space.notifyCredentialsRevoked" {
+        return atproto_space_sync::revoke_credentials(request, &env).await;
+    }
     if path == "/xrpc/com.atproto.space.notifyRepoUpdate" {
         return atproto_space_sync::notify_repo(request, &env).await;
     }
@@ -1580,6 +1585,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/com.atproto.memberspace.")
     {
         return atproto_spaces::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/com.atproto.temp.revokeAccountCredentials" {
+        return atproto_revoke_account::handle(request, &env).await;
     }
     if path == "/xrpc/com.atproto.temp.requestPhoneVerification" {
         return atproto_contacts::request_phone_verification(request, &env).await;
@@ -3033,7 +3041,7 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
     };
     if account.status != "active"
         || account.email_verified_at.is_none()
-        || !verify_password(&input.password, &account.password_hash)
+        || !account.password_hash.as_deref().is_some_and(|hash| verify_password(&input.password, hash))
     {
         return api_error(
             origin.as_deref(),

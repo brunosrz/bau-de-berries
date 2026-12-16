@@ -352,6 +352,10 @@ pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Respon
     if claims.iss != authority || claims.sub != *uri || claims.aud.is_some() {
         return fail("InvalidCredential", 401);
     }
+    let revoked = db.prepare("SELECT 1 AS found FROM atproto_revoked_space_credentials WHERE space_uri=?1 AND audience=?2 AND jti=?3 AND expires_at>?4")
+        .bind_refs([&D1Type::Text(uri), &D1Type::Text(repo), &D1Type::Text(&claims.jti),
+            &D1Type::Integer(super::unix_timestamp() as i32)])?.first::<i32>(Some("found")).await?.is_some();
+    if revoked { return fail("InvalidCredential", 401); }
     let Some(cnf) = claims.cnf else {
         return fail("InvalidCredential", 401);
     };
@@ -918,4 +922,45 @@ pub(super) async fn list_repo_ops_owner(req: Request, env: &Env) -> Result<Respo
     let Some(uri) = p.get("space") else { return fail("InvalidSpaceUri", 400); };
     if super::atproto_spaces::parse_ref(uri).is_none() || p.get("repo") != Some(&actor.atproto_did) { return fail("NotAuthorized", 403); }
     list_repo_ops(&req, env, uri, &actor.atproto_did, false).await
+}
+
+/// Accept a signed revocation from the space authority for a locally hosted repo.
+pub(super) async fn revoke_credentials(mut req: Request, env: &Env) -> Result<Response> {
+    let fail = |name: &str, status| Ok(Response::from_json(&json!({"error":name}))?.with_status(status));
+    if req.method() != Method::Post { return fail("MethodNotAllowed", 405); }
+    let Some(auth) = req.headers().get("Authorization")? else { return fail("AuthenticationRequired", 401); };
+    let Some(token) = auth.strip_prefix("Bearer ") else { return fail("InvalidToken", 401); };
+    let Some(issuer) = crate::atproto_service_auth::untrusted_issuer(token) else { return fail("InvalidToken", 401); };
+    let bytes = req.bytes().await?;
+    if bytes.len() > 16384 { return fail("InvalidRequest", 413); }
+    let Ok(body) = serde_json::from_slice::<Value>(&bytes) else { return fail("InvalidRequest", 400); };
+    let Some(uri) = body["space"].as_str() else { return fail("InvalidSpaceUri", 400); };
+    let Some((authority, _, _)) = super::atproto_spaces::parse_ref(uri) else { return fail("InvalidSpaceUri", 400); };
+    if issuer != authority { return fail("Forbidden", 403); }
+    let Some(ids) = body["credentials"].as_array().filter(|v| !v.is_empty() && v.len() <= 100
+        && v.iter().all(|id| id.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 128))) else {
+        return fail("InvalidRequest", 400);
+    };
+    let payload = token.split('.').nth(1).and_then(|p| URL_SAFE_NO_PAD.decode(p).ok())
+        .and_then(|p| serde_json::from_slice::<Value>(&p).ok());
+    let Some(aud) = payload.as_ref().and_then(|p| p["aud"].as_str())
+        .filter(|s| s.starts_with("did:") && s.len() <= 2048) else { return fail("InvalidToken", 401); };
+    let db = env.d1("DB")?;
+    let hosted = db.prepare("SELECT id FROM forum_accounts WHERE atproto_did=?1")
+        .bind_refs([&D1Type::Text(aud)])?.first::<Value>(None).await?.is_some();
+    if !hosted { return fail("Forbidden", 403); }
+    let Some((_, _, doc)) = super::atproto_federation::resolve_identity(&issuer).await else { return fail("InvalidToken", 401); };
+    let Some((_, key, p256)) = super::atproto_federation::identity(&doc, &issuer) else { return fail("InvalidToken", 401); };
+    let now = super::unix_timestamp();
+    if crate::atproto_service_auth::verify_with_key(token, aud, "com.atproto.space.notifyCredentialsRevoked", now, &key, p256).is_none() {
+        return fail("InvalidToken", 401);
+    }
+    let encoded = serde_json::to_string(ids).unwrap_or_default();
+    db.batch(vec![
+        db.prepare("INSERT INTO atproto_revoked_space_credentials(space_uri,audience,jti,expires_at) SELECT ?1,?2,value,?4 FROM json_each(?3) WHERE true ON CONFLICT(space_uri,audience,jti) DO UPDATE SET expires_at=MAX(expires_at,excluded.expires_at)")
+            .bind_refs([&D1Type::Text(uri), &D1Type::Text(aud), &D1Type::Text(&encoded), &D1Type::Integer(now.saturating_add(3600) as i32)])?,
+        db.prepare("DELETE FROM atproto_revoked_space_credentials WHERE expires_at<=?1")
+            .bind_refs([&D1Type::Integer(now as i32)])?
+    ]).await?;
+    Ok(Response::empty()?)
 }
