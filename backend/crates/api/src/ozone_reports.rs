@@ -75,7 +75,11 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     }
     let write = matches!(
         method,
-        "assignModerator" | "unassignModerator" | "closeReports" | "reassignQueue"
+        "assignModerator"
+            | "unassignModerator"
+            | "closeReports"
+            | "reassignQueue"
+            | "createActivity"
     );
     if request.method() == Method::Options {
         return super::api_preflight(o, "GET, POST, OPTIONS");
@@ -114,6 +118,20 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     {
         return reply(o, json!({"error":"Forbidden"}), 403);
     }
+    if matches!(
+        method,
+        "createActivity" | "listActivities" | "queryActivities"
+    ) {
+        return super::ozone_report_activity::handle(
+            request,
+            &db,
+            method,
+            &actor.atproto_did,
+            &principal.account_id,
+            o,
+        )
+        .await;
+    }
     if method == "reassignQueue" {
         return reassign_queue(request, &db, &principal, &actor.atproto_did, o).await;
     }
@@ -128,19 +146,31 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     }
     let p: std::collections::BTreeMap<_, _> = request.url()?.query_pairs().into_owned().collect();
 
-    if method == "getReport" {
-        let Some(id) = p
-            .get("id")
-            .and_then(|v| v.parse::<i32>().ok())
-            .filter(|v| *v > 0)
-        else {
-            return reply(o, json!({"error":"InvalidRequest"}), 400);
+    if method == "getReport" || method == "getLatestReport" {
+        let id = if method == "getLatestReport" {
+            None
+        } else {
+            let Some(id) = p
+                .get("id")
+                .and_then(|v| v.parse::<i32>().ok())
+                .filter(|v| *v > 0)
+            else {
+                return reply(o, json!({"error":"InvalidRequest"}), 400);
+            };
+            Some(id)
         };
-        let row = db
-            .prepare(&format!("{REPORT_SELECT} AND r.report_number=?1"))
-            .bind_refs([&D1Type::Integer(id)])?
+        let row = if let Some(id) = id {
+            db.prepare(&format!("{REPORT_SELECT} AND r.report_number=?1"))
+                .bind_refs([&D1Type::Integer(id)])?
+                .first::<Report>(None)
+                .await?
+        } else {
+            db.prepare(&format!(
+                "{REPORT_SELECT} ORDER BY r.report_number DESC LIMIT 1"
+            ))
             .first::<Report>(None)
-            .await?;
+            .await?
+        };
         let Some(row) = row else {
             return reply(o, json!({"error":"NotFound"}), 400);
         };
@@ -152,7 +182,11 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
                 if let Some(q) = id.and_then(|id| queues.get(&id)) {
                     v["queue"] = q.clone();
                 }
-                reply(o, v, 200)
+                if method == "getLatestReport" {
+                    reply(o, json!({"report":v}), 200)
+                } else {
+                    reply(o, v, 200)
+                }
             }
             None => reply(o, json!({"error":"NotFound"}), 400),
         };
