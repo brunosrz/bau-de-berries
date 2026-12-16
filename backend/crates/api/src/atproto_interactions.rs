@@ -92,7 +92,7 @@ pub(super) async fn handle(mut request: Request, env: &Env) -> Result<Response> 
     }
     let db = env.d1("DB")?;
     if !feed.is_empty() {
-        let exists = db.prepare("SELECT 1 AS found FROM atproto_repo_records r JOIN forum_accounts a ON a.id=r.account_id WHERE a.status='active' AND r.collection='app.bsky.feed.generator' AND ('at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey)=?1 AND json_extract(r.value_json,'$.did')='did:web:api.baudeberries.com'")
+        let exists = db.prepare("SELECT 1 AS found FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id WHERE a.status='active' AND r.collection='app.bsky.feed.generator' AND ('at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey)=?1 AND json_extract(r.value_json,'$.did')='did:web:api.baudeberries.com'")
             .bind_refs([&D1Type::Text(feed)])?.first::<Value>(None).await?;
         if exists.is_none() {
             return fail("UnknownFeed", 400);

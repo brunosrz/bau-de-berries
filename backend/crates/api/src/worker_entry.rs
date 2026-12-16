@@ -82,6 +82,8 @@ mod atproto_push;
 mod atproto_records_worker;
 #[path = "atproto_signup.rs"]
 mod atproto_signup;
+#[path = "atproto_subject_status.rs"]
+mod atproto_subject_status;
 #[path = "atproto_suggestions.rs"]
 mod atproto_suggestions;
 #[path = "atproto_trends.rs"]
@@ -1322,6 +1324,16 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     ) = path.strip_prefix("/xrpc/com.atproto.admin.")
     {
         return atproto_invites::handle(request, &env, method).await;
+    }
+    if path == "/xrpc/com.atproto.admin.getSubjectStatus"
+        || path == "/xrpc/com.atproto.admin.updateSubjectStatus"
+    {
+        return atproto_subject_status::handle(
+            request,
+            &env,
+            path.ends_with("updateSubjectStatus"),
+        )
+        .await;
     }
     if path == "/xrpc/com.atproto.admin.updateAccountEmail" {
         return atproto_admin_accounts::update_email(request, &env).await;
