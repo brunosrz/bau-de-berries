@@ -22,6 +22,9 @@ mod atproto_interactions;
 mod atproto_lexicons;
 pub mod atproto_oauth;
 pub mod atproto_plc;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "atproto_plc_worker.rs"]
+mod atproto_plc_worker;
 #[cfg(any(target_arch = "wasm32", test))]
 pub mod atproto_relay;
 pub mod atproto_repo;

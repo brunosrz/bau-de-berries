@@ -420,6 +420,15 @@ async function main() {
     throw new Error('A local .env value was exposed as a Worker binding');
   }
 
+  const provisioning = await fetch(
+    `${baseUrl}/internal/atproto/plc/provision`,
+    {
+      method: 'POST',
+    },
+  );
+  if (provisioning.status !== 503)
+    throw new Error('PLC provisioning must be disabled locally');
+
   const bindings = await getJson('/__local/bindings');
   if (
     !bindings.d1_migration ||

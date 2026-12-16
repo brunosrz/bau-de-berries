@@ -66,6 +66,8 @@ mod atproto_notifications;
 mod atproto_oauth_worker;
 #[path = "atproto_password_reset.rs"]
 mod atproto_password_reset;
+#[path = "atproto_plc_worker.rs"]
+mod atproto_plc_worker;
 #[path = "atproto_private.rs"]
 mod atproto_private;
 #[path = "atproto_push.rs"]
@@ -869,6 +871,9 @@ pub async fn scheduled(
     env: Env,
     _context: worker::ScheduleContext,
 ) {
+    if let Err(error) = atproto_plc_worker::process(&env).await {
+        worker::console_error!("PLC provisioning failed: {}", error);
+    }
     if let Err(error) = crate::atproto_relay::ensure_running(&env).await {
         worker::console_error!("Relay coordinator startup failed: {}", error);
     }
@@ -1201,6 +1206,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/app.bsky.graph.getKnownFollowers" {
         return handle_atproto_known_followers(request, &env).await;
+    }
+    if path == "/internal/atproto/plc/provision" {
+        return atproto_plc_worker::enqueue(request, &env).await;
     }
     if path == "/xrpc/com.atproto.identity.getRecommendedDidCredentials" {
         return atproto_handles::recommended_credentials(request, &env).await;
