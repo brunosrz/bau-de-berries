@@ -804,3 +804,15 @@ pub(super) async fn maintain(env: &Env) -> Result<()> {
     }
     Ok(())
 }
+
+pub(super) async fn views_by_ids(db: &worker::D1Database, ids: &str) -> Result<Vec<Value>> {
+    let rows = db
+        .prepare(&format!(
+            "{SELECT} WHERE state='applied' AND id IN (SELECT value FROM json_each(?1))"
+        ))
+        .bind_refs([&D1Type::Text(ids)])?
+        .all()
+        .await?
+        .results::<Event>()?;
+    Ok(rows.into_iter().filter_map(view).collect())
+}

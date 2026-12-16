@@ -118,6 +118,9 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     {
         return reply(o, json!({"error":"Forbidden"}), 403);
     }
+    if method == "queryModeratorActivity" {
+        return super::ozone_moderator_activity::handle(request, &db, o).await;
+    }
     if matches!(
         method,
         "createActivity" | "listActivities" | "queryActivities"
