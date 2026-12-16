@@ -13,6 +13,8 @@ class CloudflareSecretConfigTests(unittest.TestCase):
             preview["ATPROTO_REPO_SIGNING_SECRET"], "ATPROTO_PREVIEW_REPO_SIGNING_SECRET"
         )
         self.assertEqual(preview["FCM_SERVICE_ACCOUNT_JSON"], "FCM_PREVIEW_SERVICE_ACCOUNT_JSON")
+        self.assertEqual(production["ATPROTO_PLC_ROTATION_SECRET"], "ATPROTO_PLC_ROTATION_SECRET")
+        self.assertNotIn("ATPROTO_PLC_ROTATION_SECRET", preview)
         self.assertTrue(set(production.values()).isdisjoint(preview.values()))
         self.assertEqual(preview["ATPROTO_STREAM_API_TOKEN"], "ATPROTO_PREVIEW_STREAM_API_TOKEN")
 

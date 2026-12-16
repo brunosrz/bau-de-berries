@@ -152,3 +152,15 @@ Para disponibilizar essa resolução publicamente, configure DNS wildcard com
 proxy e certificado TLS que cubra `*.social.baudeberries.com` na Cloudflare.
 A rota do Worker está declarada em `wrangler.toml`. Verifique a cobertura
 do certificado antes de habilitar o serviço.
+
+### Identidades PLC
+
+O provisionamento explícito está disponível apenas em produção. Configure
+`ATPROTO_PLC_ROTATION_SECRET` via `scons env` com uma chave distinta de
+`ATPROTO_REPO_SIGNING_SECRET`. Guarde um backup seguro das duas chaves.
+A rota `POST /internal/atproto/plc/provision` exige uma sessão AT privilegiada
+do próprio usuário. Só contas sem histórico de repositório podem trocar o DID
+web pelo DID PLC. O cron publica as operações assinadas em ordem e revoga
+sessões AT e OAuth após a troca. A fila retenta falhas sem armazenar chaves
+privadas no D1. A publicação externa é permanente. Valide o processo em ambiente
+de integração antes de usar com contas reais.
