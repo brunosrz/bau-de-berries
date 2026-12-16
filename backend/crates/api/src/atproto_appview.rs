@@ -300,6 +300,88 @@ async fn labeled_response(
     Ok(response)
 }
 
+async fn post_versions(
+    env: &Env,
+    uri: &str,
+    viewer: &str,
+    accepted: Option<&str>,
+    origin: Option<&str>,
+) -> Result<Response> {
+    let Ok(parsed) = crate::atproto_data::parse_at_uri(uri) else {
+        return error("InvalidRequest", 400);
+    };
+    if parsed.collection != "app.bsky.feed.post" {
+        return error("InvalidRequest", 400);
+    }
+    // Resolve through the same visibility checks as the current post.
+    let Some(node) = thread(env, uri, viewer, 0, 0).await? else {
+        return error("NotFound", 400);
+    };
+    #[derive(Deserialize)]
+    struct Version {
+        cid: String,
+        bytes_base64: String,
+        indexed_at: String,
+        likes: i64,
+        replies: i64,
+        reposts: i64,
+        quotes: i64,
+    }
+    let rows = env.d1("DB")?.prepare(
+        "SELECT json_extract(o.value,'$.cid') AS cid, b.bytes_base64, strftime('%Y-%m-%dT%H:%M:%fZ',e.created_at) AS indexed_at,
+         (SELECT COUNT(*) FROM atproto_repo_records r WHERE r.collection='app.bsky.feed.like' AND json_extract(r.value_json,'$.subject.uri')=?3 AND json_extract(r.value_json,'$.subject.cid')=json_extract(o.value,'$.cid')) AS likes,
+         (SELECT COUNT(*) FROM atproto_repo_records r WHERE r.collection='app.bsky.feed.repost' AND json_extract(r.value_json,'$.subject.uri')=?3 AND json_extract(r.value_json,'$.subject.cid')=json_extract(o.value,'$.cid')) AS reposts,
+         (SELECT COUNT(*) FROM atproto_repo_records r WHERE r.collection='app.bsky.feed.post' AND json_extract(r.value_json,'$.reply.parent.uri')=?3 AND json_extract(r.value_json,'$.reply.parent.cid')=json_extract(o.value,'$.cid')) AS replies,
+         (SELECT COUNT(*) FROM atproto_repo_records r WHERE r.collection='app.bsky.feed.post' AND
+           (json_extract(r.value_json,'$.embed.record.uri')=?3 AND json_extract(r.value_json,'$.embed.record.cid')=json_extract(o.value,'$.cid')
+            OR json_extract(r.value_json,'$.embed.record.record.uri')=?3 AND json_extract(r.value_json,'$.embed.record.record.cid')=json_extract(o.value,'$.cid'))) AS quotes
+         FROM atproto_repo_events e JOIN forum_accounts a ON a.id=e.account_id, json_each(e.operations_json) o
+         JOIN atproto_repo_blocks b ON b.cid=json_extract(o.value,'$.cid')
+         WHERE a.atproto_did=?1 AND json_extract(o.value,'$.path')=?2
+         AND json_extract(o.value,'$.action') IN ('create','update')
+         AND e.seq > COALESCE((SELECT MAX(d.seq) FROM atproto_repo_events d, json_each(d.operations_json) x
+           WHERE d.account_id=e.account_id AND json_extract(x.value,'$.path')=?2 AND json_extract(x.value,'$.action')='delete'),0)
+         ORDER BY e.seq DESC LIMIT 1000"
+    ).bind_refs([
+        &D1Type::Text(&parsed.authority),
+        &D1Type::Text(&format!("{}/{}", parsed.collection, parsed.rkey)),
+        &D1Type::Text(uri),
+    ])?.all().await?.results::<Version>()?;
+    let mut versions = Vec::new();
+    let count = rows.len();
+    for (index, row) in rows.into_iter().enumerate() {
+        let record = base64::engine::general_purpose::STANDARD
+            .decode(&row.bytes_base64)
+            .ok()
+            .and_then(|bytes| serde_ipld_dagcbor::from_slice(&bytes).ok())
+            .and_then(|ipld| crate::atproto_data::ipld_to_json(ipld).ok());
+        let Some(record) = record else {
+            return error("InvalidRepositoryBlock", 500);
+        };
+        let mut post = node["post"].clone();
+        post["cid"] = json!(row.cid);
+        post["record"] = record;
+        if index + 1 < count {
+            post["editedAt"] = json!(row.indexed_at);
+        }
+        post["likeCount"] = json!(row.likes);
+        post["replyCount"] = json!(row.replies);
+        post["repostCount"] = json!(row.reposts);
+        post["quoteCount"] = json!(row.quotes);
+        versions.push(post);
+    }
+    if versions.is_empty() {
+        return error("NotFound", 400);
+    }
+    labeled_response(
+        env,
+        json!({"uri":uri,"versions":versions}),
+        accepted,
+        origin,
+    )
+    .await
+}
+
 pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     let accepted = request.headers().get("atproto-accept-labelers")?;
@@ -325,6 +407,19 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     };
     if method == "getTimeline" && viewer.is_none() {
         return error("AuthenticationRequired", 401);
+    }
+    if method == "getPostVersions" {
+        let Some(uri) = params.get("uri") else {
+            return error("InvalidRequest", 400);
+        };
+        return post_versions(
+            env,
+            uri,
+            viewer.as_deref().unwrap_or(""),
+            accepted.as_deref(),
+            origin.as_deref(),
+        )
+        .await;
     }
     if method == "getActorLikes" {
         return actor_likes(env, &params, viewer.as_deref(), origin.as_deref()).await;
