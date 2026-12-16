@@ -5755,6 +5755,12 @@ ${workerOutput}`,
       !ozoneSubjects.body.subjects?.some((s) => s.record?.uri === ozoneRecordFixture.body.uri) ||
       !ozoneTagged.body.subjectStatuses?.some((s) => s.tags?.includes('integration')) || ozoneStatusDenied.response.status !== 403)
     throw new Error('Ozone subject views failed: ' + JSON.stringify([ozoneRepo.body, ozoneRepos.body, ozoneSearch.body, ozoneStatuses.body, ozoneSubjects.body, ozoneTagged.body, ozoneStatusDenied.body]));
+  const ozoneRecords = await xrpcRequest('/xrpc/tools.ozone.moderation.getRecords?' + new URLSearchParams([
+    ['uris', ozoneRecordFixture.body.uri], ['uris', 'at://' + repoDid + '/app.bsky.feed.post/missing'],
+  ]), { token: adminToken });
+  if (ozoneRecords.body.records?.[0]?.cid !== ozoneRecordFixture.body.cid ||
+      ozoneRecords.body.records?.[1]?.$type !== 'tools.ozone.moderation.defs#recordViewNotFound')
+    throw new Error('Ozone records failed: ' + JSON.stringify(ozoneRecords.body));
   await xrpcRequest('/xrpc/com.atproto.repo.deleteRecord', {
     method: 'POST', token: integrationToken, payload: { repo: repoDid, collection: 'app.bsky.feed.post',
       rkey: ozoneRecordFixture.body.uri.split('/').at(-1) },

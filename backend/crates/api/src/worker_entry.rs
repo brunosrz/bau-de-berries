@@ -1426,7 +1426,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return ozone_sets::handle(request, &env, method).await;
     }
     if let Some(
-        method @ ("getRepo" | "getRepos" | "searchRepos" | "getSubjects" | "queryStatuses"),
+        method @ ("getRepo" | "getRepos" | "getRecords" | "searchRepos" | "getSubjects"
+        | "queryStatuses"),
     ) = path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_subjects::handle(request, &env, method).await;

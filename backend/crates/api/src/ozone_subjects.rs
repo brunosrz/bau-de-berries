@@ -244,6 +244,31 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             .map(|(_, v)| v.as_str())
             .collect::<Vec<_>>()
     };
+    if method == "getRecords" {
+        let uris = many("uris");
+        if uris.is_empty()
+            || uris.len() > 100
+            || uris
+                .iter()
+                .any(|uri| crate::atproto_data::parse_at_uri(uri).is_err())
+        {
+            return reply(o, json!({"error":"InvalidRequest"}), 400);
+        }
+        let mut records = Vec::with_capacity(uris.len());
+        for uri in uris {
+            let record = subject_view(&db, uri, can_read_accounts)
+                .await?
+                .and_then(|v| v.get("record").cloned());
+            let mut record = record.unwrap_or_else(|| json!({"uri":uri}));
+            record["$type"] = json!(if record.get("cid").is_some() {
+                "tools.ozone.moderation.defs#recordViewDetail"
+            } else {
+                "tools.ozone.moderation.defs#recordViewNotFound"
+            });
+            records.push(record);
+        }
+        return reply(o, json!({"records":records}), 200);
+    }
     if method == "getSubjects" {
         let subjects = many("subjects");
         if subjects.is_empty() || subjects.len() > 100 {
