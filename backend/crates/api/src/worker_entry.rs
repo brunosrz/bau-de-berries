@@ -106,6 +106,10 @@ mod ozone_communication;
 mod ozone_events;
 #[path = "ozone_inbox.rs"]
 mod ozone_inbox;
+#[path = "ozone_inbox_push.rs"]
+mod ozone_inbox_push;
+#[path = "ozone_inbox_views.rs"]
+mod ozone_inbox_views;
 #[path = "ozone_queues.rs"]
 mod ozone_queues;
 #[path = "ozone_reports.rs"]
@@ -1411,11 +1415,22 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return ozone_account_views::handle(request, &env, method).await;
     }
     if let Some(
+        method @ ("claimPushNotifications" | "ackPushNotifications" | "getPushPreference"),
+    ) = path.strip_prefix("/xrpc/tools.ozone.inbox.")
+    {
+        return ozone_inbox_push::handle(request, &env, method).await;
+    }
+    if let Some(
         method @ ("getUnreadCount"
         | "listNotifications"
         | "updateSeen"
         | "getNotificationPreferences"
-        | "putNotificationPreferences"),
+        | "putNotificationPreferences"
+        | "getReport"
+        | "listReports"
+        | "getAccountStatus"
+        | "getActionedSubject"
+        | "listActionedSubjects"),
     ) = path.strip_prefix("/xrpc/tools.ozone.inbox.")
     {
         return ozone_inbox::handle(request, &env, method).await;

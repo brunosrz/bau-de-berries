@@ -158,6 +158,12 @@ async fn post(
 }
 /// Leases a small batch so overlapping cron invocations cannot deliver concurrently.
 pub(super) async fn deliver(env: &Env) -> Result<()> {
+    if super::ozone_inbox_push::external(env) {
+        env.d1("DB")?
+            .prepare("DELETE FROM atproto_push_outbox WHERE notification_id GLOB 'ozone:[0-9]*'")
+            .run()
+            .await?;
+    }
     let Ok(secret) = env.secret("FCM_SERVICE_ACCOUNT_JSON") else {
         return Ok(());
     };
@@ -213,7 +219,9 @@ pub(super) async fn deliver(env: &Env) -> Result<()> {
       WHERE o.lease_id=?1 AND a.status!='closed' AND CASE n.category
       WHEN 'reports' THEN coalesce(p.reports,1) WHEN 'labels' THEN coalesce(p.labels,1) ELSE coalesce(p.account,1) END=1")
       .bind_refs([&D1Type::Text(&lease)])?.all().await?.results::<Value>()?;
-    rows.extend(moderation_rows);
+    if !super::ozone_inbox_push::external(env) {
+        rows.extend(moderation_rows);
+    }
     for row in rows {
         let reg = row["registration_id"].as_str().unwrap_or("");
         let notification = row["notification_id"].as_str().unwrap_or("");
@@ -231,6 +239,10 @@ pub(super) async fn deliver(env: &Env) -> Result<()> {
                 .as_array()
                 .is_some_and(|a| a.iter().any(|d| d["errorCode"] == "UNREGISTERED"))
         });
+        if delivered && notification.starts_with("ozone:") {
+            db.prepare("UPDATE ozone_inbox_notifications SET push_state='handedOff' WHERE id=cast(substr(?1,7) AS INTEGER) AND push_state='pending'")
+              .bind_refs([&D1Type::Text(notification)])?.run().await?;
+        }
         if invalid {
             db.prepare("DELETE FROM atproto_push_registrations WHERE id=?1")
                 .bind_refs([&D1Type::Text(reg)])?

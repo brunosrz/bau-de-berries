@@ -88,6 +88,18 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         };
         account = id;
     }
+    if matches!(
+        method,
+        "getReport"
+            | "listReports"
+            | "getAccountStatus"
+            | "getActionedSubject"
+            | "listActionedSubjects"
+    ) {
+        let (body, status) =
+            super::ozone_inbox_views::handle(&db, env, &account, method, &params).await?;
+        return reply(body, status);
+    }
     let preferences = |v: Option<Value>| {
         let v = v.unwrap_or(Value::Null);
         json!({"reports":v["reports"].as_i64().unwrap_or(1)!=0,
