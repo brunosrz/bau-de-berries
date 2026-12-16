@@ -19,7 +19,7 @@ struct Event {
     tool_json: Option<String>,
     blob_json: String,
 }
-const SELECT: &str = "SELECT id,subject_json,event_json,created_by,'[]' AS blob_json,strftime('%Y-%m-%dT%H:%M:%fZ',created_at) AS created_at,tool_json FROM ozone_moderation_events";
+const SELECT: &str = "SELECT id,subject_json,event_json,created_by,subject_blob_cids AS blob_json,strftime('%Y-%m-%dT%H:%M:%fZ',created_at) AS created_at,tool_json FROM ozone_moderation_events";
 fn view(e: Event) -> Option<Value> {
     let mut v = json!({"id":e.id,"event":serde_json::from_str::<Value>(&e.event_json).ok()?,
       "subject":serde_json::from_str::<Value>(&e.subject_json).ok()?,"subjectBlobCids":serde_json::from_str::<Value>(&e.blob_json).ok()?,
@@ -435,9 +435,24 @@ pub(super) async fn emit(
         return Ok(Err(("SubjectNotFound", 400)));
     }
     let blobs = strings(input.get("subjectBlobCids"), 100);
-    // Blob-level actions are not implemented yet. Reject instead of silently dropping them.
-    if blobs.is_none_or(|v| !v.is_empty()) {
+    let Some(blobs) = blobs else {
         return Ok(Err(("InvalidRequest", 400)));
+    };
+    if !blobs.is_empty() && kind != "record" {
+        return Ok(Err(("InvalidSubject", 400)));
+    }
+    if !blobs.is_empty() {
+        let parsed = crate::atproto_data::parse_at_uri(&key).unwrap();
+        for cid in &blobs {
+            if cid.parse::<cid::Cid>().map_or(true, |c| c.codec() != 0x55)
+            {
+                return Ok(Err(("InvalidRequest", 400)));
+            }
+            let found = db.prepare("SELECT 1 AS found FROM atproto_record_blobs b JOIN forum_accounts a ON a.id=b.account_id WHERE a.atproto_did=?1 AND b.collection=?2 AND b.rkey=?3 AND b.cid=?4")
+                .bind_refs([&D1Type::Text(&parsed.authority), &D1Type::Text(&parsed.collection), &D1Type::Text(&parsed.rkey), &D1Type::Text(cid)])?
+                .first::<i32>(Some("found")).await?.is_some();
+            if !found { return Ok(Err(("BlobNotFound", 400))); }
+        }
     }
     let event = &input["event"];
     let Some(typ) = validate(event) else {
@@ -518,8 +533,8 @@ pub(super) async fn emit(
         .unwrap_or_default();
     let sj = subject.to_string();
     let ej = event.to_string();
-    let inserted=db.prepare("INSERT INTO ozone_moderation_events(subject_key,subject_json,event_type,event_json,created_by,actor_account_id,external_id,tool_json,report_action_json) VALUES (?1,?2,?3,?4,?5,?6,nullif(?7,''),nullif(?8,''),nullif(?9,'')) ON CONFLICT DO NOTHING RETURNING id")
-      .bind_refs([&D1Type::Text(&key),&D1Type::Text(&sj),&D1Type::Text(typ),&D1Type::Text(&ej),&D1Type::Text(actor_did),&D1Type::Text(actor_id),&D1Type::Text(external.unwrap_or("")),&D1Type::Text(tool.as_deref().unwrap_or("")),&D1Type::Text(&report_action)])?.first::<i32>(Some("id")).await?;
+    let inserted=db.prepare("INSERT INTO ozone_moderation_events(subject_key,subject_json,event_type,event_json,created_by,actor_account_id,external_id,tool_json,report_action_json,subject_blob_cids) VALUES (?1,?2,?3,?4,?5,?6,nullif(?7,''),nullif(?8,''),nullif(?9,''),?10) ON CONFLICT DO NOTHING RETURNING id")
+      .bind_refs([&D1Type::Text(&key),&D1Type::Text(&sj),&D1Type::Text(typ),&D1Type::Text(&ej),&D1Type::Text(actor_did),&D1Type::Text(actor_id),&D1Type::Text(external.unwrap_or("")),&D1Type::Text(tool.as_deref().unwrap_or("")),&D1Type::Text(&report_action),&D1Type::Text(&serde_json::to_string(&blobs).unwrap())])?.first::<i32>(Some("id")).await?;
     let Some(id) = inserted else {
         return Ok(Err(("DuplicateExternalId", 400)));
     };
@@ -567,6 +582,14 @@ async fn apply(
     }
     let hours = event["durationInHours"].as_i64().unwrap_or(0) as i32;
     let mut statements = Vec::new();
+    if typ == "modEventTakedown" && subject.get("uri").is_some() {
+        let did = crate::atproto_data::parse_at_uri(key).unwrap().authority;
+        statements.push(db.prepare("INSERT OR IGNORE INTO ozone_record_blob_takedowns(event_id,record_uri,blob_key,subject_json) SELECT e.id,e.subject_key,?2 || '#' || j.value,json_object('$type','com.atproto.admin.defs#repoBlobRef','did',?2,'cid',j.value) FROM ozone_moderation_events e,json_each(e.subject_blob_cids) j WHERE e.id=?1")
+            .bind_refs([&D1Type::Integer(id), &D1Type::Text(&did)])?);
+    } else if typ == "modEventReverseTakedown" && subject.get("uri").is_some() {
+        statements.push(db.prepare("UPDATE ozone_record_blob_takedowns SET active=0 WHERE record_uri=?1 AND active=1")
+            .bind_refs([&D1Type::Text(key)])?);
+    }
     match typ {
         "revokeAccountCredentialsEvent" => {
             for sql in [
@@ -770,6 +793,8 @@ pub(super) async fn maintain(env: &Env) -> Result<()> {
                 {
                     continue;
                 }
+                db.prepare("UPDATE ozone_record_blob_takedowns SET active=0 WHERE event_id=?1 AND active=1")
+                    .bind_refs([&D1Type::Integer(j.event_id)])?.run().await?;
             }
         } else if j.action == "negateLabel" {
             let Ok(v) = serde_json::from_str::<Value>(&j.value) else {
