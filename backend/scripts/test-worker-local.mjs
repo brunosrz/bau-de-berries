@@ -3090,6 +3090,46 @@ ${workerOutput}`,
   if (aliceFollowsBob.response.status !== 200) {
     throw new Error('Alice could not follow Bob without an approval step');
   }
+  const subscription = await xrpcRequest(
+    '/xrpc/app.bsky.notification.putActivitySubscription',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        subject: bobDid,
+        activitySubscription: { post: true, reply: true },
+      },
+    },
+  );
+  const subscriptions = await xrpcRequest(
+    '/xrpc/app.bsky.notification.listActivitySubscriptions',
+    {
+      token: integrationToken,
+    },
+  );
+  const subscribedPost = await jsonRequest(
+    '/social/posts',
+    {
+      title: 'Publicação de atividade',
+      bodyMarkdown: 'Teste de inscrição de atividade.',
+    },
+    { cookie: bobCookie, csrfToken: bobSession.csrfToken },
+  );
+  const activityNotifications = await xrpcRequest(
+    '/xrpc/app.bsky.notification.listNotifications?reasons=subscribed-post',
+    { token: integrationToken },
+  );
+  if (
+    subscription.response.status !== 200 ||
+    !subscriptions.body.subscriptions?.some((s) => s.did === bobDid) ||
+    subscribedPost.response.status !== 200 ||
+    !activityNotifications.body.notifications?.some(
+      (n) => n.author.did === bobDid && n.reason === 'subscribed-post',
+    )
+  )
+    throw new Error(
+      `Activity subscription failed: ${JSON.stringify([subscription.body, subscriptions.body, activityNotifications.body])}`,
+    );
   const signedFollows = await xrpcRequest(
     `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: repoDid, collection: 'app.bsky.graph.follow' })}`,
   );

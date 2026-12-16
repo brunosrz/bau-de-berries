@@ -1102,6 +1102,16 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/app.bsky.notification.listNotifications" {
         return atproto_notifications::list(request, &env).await;
     }
+    if path == "/xrpc/app.bsky.notification.putActivitySubscription"
+        || path == "/xrpc/app.bsky.notification.listActivitySubscriptions"
+    {
+        return atproto_notifications::activity(
+            request,
+            &env,
+            path.ends_with("putActivitySubscription"),
+        )
+        .await;
+    }
     if path == "/xrpc/app.bsky.notification.getUnreadCount" {
         return handle_atproto_get_unread_count(request, &env).await;
     }
