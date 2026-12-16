@@ -213,6 +213,72 @@ async fn engagement_views(
     super::api_cors_response(Response::from_json(&output)?, origin)
 }
 
+#[derive(Deserialize)]
+struct LikedPost {
+    uri: String,
+    rkey: String,
+}
+
+async fn actor_likes(
+    env: &Env,
+    params: &BTreeMap<String, String>,
+    viewer: Option<&str>,
+    origin: Option<&str>,
+) -> Result<Response> {
+    let Some(viewer) = viewer else {
+        return error("AuthenticationRequired", 401);
+    };
+    let Some(actor) = params.get("actor") else {
+        return error("InvalidRequest", 400);
+    };
+    let limit = params
+        .get("limit")
+        .map_or(Some(50), |n| n.parse::<u32>().ok())
+        .filter(|n| (1..=100).contains(n));
+    let Some(limit) = limit else {
+        return error("InvalidRequest", 400);
+    };
+    let cursor = match params.get("cursor") {
+        Some(value) => match URL_SAFE_NO_PAD
+            .decode(value)
+            .ok()
+            .and_then(|v| String::from_utf8(v).ok())
+        {
+            Some(cursor) => cursor,
+            None => return error("InvalidRequest", 400),
+        },
+        None => String::new(),
+    };
+    let db = env.d1("DB")?;
+    let owner = db.prepare("SELECT id FROM forum_accounts WHERE status = 'active' AND (atproto_did = ?1 OR handle = ?1 OR handle || '.social.baudeberries.com' = ?1)")
+        .bind_refs([&D1Type::Text(actor)])?.first::<String>(Some("id")).await?;
+    let Some(owner) = owner else {
+        return error("ActorNotFound", 400);
+    };
+    if owner != viewer {
+        return error("Forbidden", 403);
+    }
+    let rows = db.prepare("SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || p.rkey AS uri, e.rkey FROM atproto_native_engagement e JOIN atproto_native_posts p ON p.post_id = e.post_id JOIN forum_accounts a ON a.id = p.account_id JOIN forum_posts fp ON fp.id = p.post_id WHERE e.account_id = ?1 AND e.kind = 'like' AND fp.status = 'published' AND (?2 = '' OR e.rkey < ?2) ORDER BY e.rkey DESC LIMIT ?3")
+        .bind_refs([&D1Type::Text(viewer), &D1Type::Text(&cursor), &D1Type::Integer(limit as i32 + 1)])?.all().await?.results::<LikedPost>()?;
+    let more = rows.len() > limit as usize;
+    let rows: Vec<_> = rows.into_iter().take(limit as usize).collect();
+    let next = if more {
+        rows.last().map(|r| URL_SAFE_NO_PAD.encode(&r.rkey))
+    } else {
+        None
+    };
+    let mut feed = Vec::new();
+    for row in rows {
+        if let Some(node) = thread(env, &row.uri, viewer, 0, 0).await? {
+            feed.push(json!({"post":node["post"]}));
+        }
+    }
+    super::api_cors_response(
+        Response::from_json(&json!({"feed":feed,"cursor":next}))?,
+        origin,
+    )
+}
+
 pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !request_origin_allowed(origin.as_deref(), env) {
@@ -237,6 +303,9 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     };
     if method == "getTimeline" && viewer.is_none() {
         return error("AuthenticationRequired", 401);
+    }
+    if method == "getActorLikes" {
+        return actor_likes(env, &params, viewer.as_deref(), origin.as_deref()).await;
     }
     if matches!(method, "getLikes" | "getRepostedBy") {
         let limit = params

@@ -2039,6 +2039,22 @@ async function main() {
   ) {
     throw new Error('Engagement views did not expose the signed interactions');
   }
+  const actorLikesPath = `/xrpc/app.bsky.feed.getActorLikes?${new URLSearchParams({ actor: bobDid })}`;
+  const privateLikes = await xrpcRequest(actorLikesPath);
+  const otherLikes = await xrpcRequest(actorLikesPath, {
+    token: integrationToken,
+  });
+  const ownLikes = await xrpcRequest(actorLikesPath, {
+    token: bobProtocolToken,
+  });
+  if (
+    privateLikes.response.status !== 401 ||
+    otherLikes.response.status !== 403 ||
+    ownLikes.response.status !== 200 ||
+    ownLikes.body.feed?.[0]?.post?.uri !== aliceRecord.uri
+  ) {
+    throw new Error('Actor likes were not restricted to their owner');
+  }
   const bobPosts = await xrpcRequest(
     `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: bobDid, collection: 'app.bsky.feed.post' })}`,
   );
