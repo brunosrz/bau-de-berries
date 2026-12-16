@@ -1,0 +1,133 @@
+//! Managed social handles. The account ID and DID remain stable across changes.
+pub(super) fn managed_label(handle: &str) -> Option<&str> {
+    let label = handle.strip_suffix(".social.baudeberries.com")?;
+    if !(3..=63).contains(&label.len())
+        || !label
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        || label.starts_with('-')
+        || label.ends_with('-')
+        || [
+            "admin",
+            "api",
+            "www",
+            "support",
+            "root",
+            "moderator",
+            "mail",
+        ]
+        .contains(&label)
+    {
+        return None;
+    }
+    Some(label)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn update(
+    mut request: worker::Request,
+    env: &worker::Env,
+) -> worker::Result<worker::Response> {
+    use serde_json::{Value, json};
+    use worker::{D1Type, Method, Response};
+    let origin = request.headers().get("Origin")?;
+    let reply = |value: Value, status| {
+        super::api_cors_response(
+            Response::from_json(&value)?.with_status(status),
+            origin.as_deref(),
+        )
+    };
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return reply(json!({"error":"OriginNotAllowed"}), 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return reply(json!({"error":"MethodNotAllowed"}), 405);
+    }
+    if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
+        return reply(json!({"error":"RateLimitExceeded"}), 429);
+    }
+    let Some(token) = super::bearer_token(&request)? else {
+        return reply(json!({"error":"AuthenticationRequired"}), 401);
+    };
+    let Some(session) =
+        super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+    else {
+        return reply(json!({"error":"AuthenticationRequired"}), 401);
+    };
+    if session.status != "active" || session.privileged != 1 {
+        return reply(json!({"error":"Forbidden"}), 403);
+    }
+    let bytes = request.bytes().await?;
+    if bytes.len() > 1024 {
+        return reply(json!({"error":"PayloadTooLarge"}), 413);
+    }
+    let input: Value = match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => return reply(json!({"error":"InvalidRequest"}), 400),
+    };
+    let Some(label) = input["handle"].as_str().and_then(managed_label) else {
+        return reply(json!({"error":"InvalidHandle"}), 400);
+    };
+    let db = env.d1("DB")?;
+    let result = db.prepare("UPDATE forum_accounts SET handle=?1 WHERE id=?2 AND status='active' AND NOT EXISTS(SELECT 1 FROM forum_accounts other WHERE other.handle=?1 AND other.id<>?2)")
+        .bind_refs([&D1Type::Text(label), &D1Type::Text(&session.account_id)])?.run().await?;
+    if result.meta()?.and_then(|m| m.changes) != Some(1) {
+        return reply(json!({"error":"HandleNotAvailable"}), 409);
+    }
+    reply(json!({}), 200)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn resolve_host(
+    request: worker::Request,
+    env: &worker::Env,
+) -> worker::Result<worker::Response> {
+    use worker::{D1Type, Method, Response};
+    if request.method() != Method::Get {
+        return Response::error("Method not allowed", 405);
+    }
+    let host = request.url()?.host_str().unwrap_or("").to_owned();
+    let Some(label) = managed_label(&host) else {
+        return Response::error("Not found", 404);
+    };
+    let row = env
+        .d1("DB")?
+        .prepare("SELECT atproto_did FROM forum_accounts WHERE handle=?1 AND status='active'")
+        .bind_refs([&D1Type::Text(label)])?
+        .first::<serde_json::Value>(None)
+        .await?;
+    let Some(did) = row.as_ref().and_then(|r| r["atproto_did"].as_str()) else {
+        return Response::error("Not found", 404);
+    };
+    let mut response = Response::ok(did)?;
+    response
+        .headers_mut()
+        .set("Content-Type", "text/plain; charset=utf-8")?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::managed_label;
+    #[test]
+    fn validates_managed_namespace() {
+        assert_eq!(
+            managed_label("alice-2.social.baudeberries.com"),
+            Some("alice-2")
+        );
+        for invalid in [
+            "admin.social.baudeberries.com",
+            "a.social.baudeberries.com",
+            "-alice.social.baudeberries.com",
+            "alice.other.social.baudeberries.com",
+            "Alice.social.baudeberries.com",
+            "alice.example.com",
+        ] {
+            assert_eq!(managed_label(invalid), None);
+        }
+    }
+}

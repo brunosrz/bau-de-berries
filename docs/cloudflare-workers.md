@@ -149,3 +149,14 @@ remover um repositório indexado. A janela limitada pode acumular atraso em
 relays movimentados. Para consumo contínuo em escala, opere um consumidor
 dedicado com armazenamento e monitoramento próprios. Valide a conexão com o
 relay escolhido antes de habilitar a integração em produção.
+
+### Handles sociais
+
+O endpoint autenticado `com.atproto.identity.updateHandle` aceita nomes no
+espaço `<nome>.social.baudeberries.com`. A troca mantém o DID e a conta
+compartilhada. A resolução HTTP ocorre em
+`https://<nome>.social.baudeberries.com/.well-known/atproto-did`.
+Para disponibilizar essa resolução publicamente, configure DNS wildcard com
+proxy e certificado TLS que cubra `*.social.baudeberries.com` na Cloudflare.
+A rota do Worker está declarada em `wrangler.toml`. Verifique a cobertura
+do certificado antes de habilitar o serviço.
