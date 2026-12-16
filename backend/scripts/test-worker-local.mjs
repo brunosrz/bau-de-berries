@@ -3825,6 +3825,21 @@ ${workerOutput}`,
     unregisterPush.response.status !== 200
   )
     throw new Error('Push registration authorization failed');
+  const accountStatus = await xrpcRequest(
+    '/xrpc/com.atproto.server.checkAccountStatus',
+    { token: chatToken },
+  );
+  const privateStatus = await xrpcRequest(
+    '/xrpc/com.atproto.server.checkAccountStatus',
+  );
+  if (
+    accountStatus.response.status !== 200 ||
+    !accountStatus.body.activated ||
+    !accountStatus.body.repoCommit ||
+    accountStatus.body.repoBlocks < 1 ||
+    privateStatus.response.status !== 401
+  )
+    throw new Error('Account inventory failed');
   const authenticatedAtprotoFollowers = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}`,
     { token: bobAtprotoSession.body.accessJwt },

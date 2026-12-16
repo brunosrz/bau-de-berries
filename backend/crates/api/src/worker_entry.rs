@@ -1145,6 +1145,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.identity.resolveIdentity" {
         return handle_atproto_resolve_identity(request, &env, "identity").await;
     }
+    if path == "/xrpc/com.atproto.server.checkAccountStatus" {
+        return atproto_records_worker::account_status(request, &env).await;
+    }
     if path == "/xrpc/com.atproto.server.requestPasswordReset"
         || path == "/xrpc/com.atproto.server.resetPassword"
     {
