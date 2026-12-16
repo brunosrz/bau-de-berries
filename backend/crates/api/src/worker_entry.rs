@@ -1544,6 +1544,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.space.importRepo" {
         return atproto_space_archive::import_repo(request, &env).await;
     }
+    if path == "/xrpc/com.atproto.space.listRepoOps" {
+        return atproto_space_sync::list_repo_ops_owner(request, &env).await;
+    }
     if path == "/xrpc/com.atproto.space.getRepo" {
         return atproto_space_archive::get_repo(request, &env).await;
     }

@@ -5892,6 +5892,16 @@ ${workerOutput}`,
     { $type: 'com.atproto.space.applyWrites#update', collection: 'com.example.note', rkey: 'missing', value: spaceRecordInput.record },
   ] }, memberCredentialSession.body.accessJwt);
   const spaceTestBeforeClear = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
+  const opsQuery = new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo, limit: '1' });
+  const opsPage = await xrpcRequest('/xrpc/com.atproto.space.listRepoOps?' + opsQuery,
+    { token: memberCredentialSession.body.accessJwt });
+  if (!opsPage.body.ops?.length || !opsPage.body.cursor || !opsPage.body.commit)
+    throw new Error('Space operations page failed: ' + JSON.stringify(opsPage.body));
+  opsQuery.set('cursor', opsPage.body.cursor);
+  const opsNext = await xrpcRequest('/xrpc/com.atproto.space.listRepoOps?' + opsQuery,
+    { token: memberCredentialSession.body.accessJwt });
+  if (!opsNext.body.ops?.length || JSON.stringify(opsNext.body.ops[0]) === JSON.stringify(opsPage.body.ops[0]))
+    throw new Error('Space operations pagination failed: ' + JSON.stringify(opsNext.body));
   const repoExport = await fetch(baseUrl + '/xrpc/com.atproto.space.getRepo?' +
     new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }),
     { headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt } });
