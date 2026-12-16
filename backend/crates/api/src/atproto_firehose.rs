@@ -161,7 +161,7 @@ impl AtprotoFirehose {
             seq: i64,
             label_json: String,
         }
-        let labels=self.env.d1("DB")?.prepare("SELECT e.seq,e.label_json FROM atproto_label_events e WHERE e.seq>?1 AND NOT EXISTS (SELECT 1 FROM atproto_label_events n WHERE n.uri=e.uri AND n.val=e.val AND n.seq>e.seq) ORDER BY e.seq LIMIT 100")
+        let labels=self.env.d1("DB")?.prepare("SELECT e.seq,e.label_json FROM atproto_label_events e WHERE e.seq>?1 ORDER BY e.seq LIMIT 100")
             .bind_refs([&D1Type::Text(&minimum.to_string())])?.all().await?.results::<Label>()?;
         for label in labels {
             let value: Value = serde_json::from_str(&label.label_json)

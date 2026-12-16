@@ -115,6 +115,14 @@ fn view(m: Member) -> Value {
     }
     v
 }
+pub(super) async fn member_by_did(db: &D1Database, did: &str) -> Result<Option<Value>> {
+    Ok(db
+        .prepare(&format!("{SELECT} WHERE did=?1"))
+        .bind_refs([&D1Type::Text(did)])?
+        .first::<Member>(None)
+        .await?
+        .map(view))
+}
 pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<Response> {
     let origin = req.headers().get("Origin")?;
     let o = origin.as_deref();

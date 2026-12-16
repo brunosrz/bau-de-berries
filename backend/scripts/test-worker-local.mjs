@@ -3550,6 +3550,11 @@ async function main() {
         `Starter pack search failed: ${JSON.stringify(search.body)}`,
       );
   }
+  const searchPackSkeleton = await xrpcRequest('/xrpc/app.bsky.unspecced.searchStarterPacksSkeleton?' +
+    new URLSearchParams({ q: 'Kit de teste' }));
+  if (searchPackSkeleton.response.status !== 200 ||
+      !searchPackSkeleton.body.starterPacks?.some((p) => p.uri === pack.body.uri && Object.keys(p).length === 1))
+    throw new Error('Starter pack skeleton search failed');
   if (
     listView.response.status !== 200 ||
     listView.body.items?.[0]?.subject?.did !== repoDid ||
@@ -5283,6 +5288,22 @@ ${workerOutput}`,
     privateChatStatus.response.status !== 401
   )
     throw new Error('Chat status authorization failed');
+  const chatPrefsPath = '/xrpc/chat.bsky.notification.';
+  const chatPrefs = await xrpcRequest(chatPrefsPath + 'getPreferences', { token: chatToken });
+  const chatPrefsWrite = await xrpcRequest(chatPrefsPath + 'putPreferences', {
+    method: 'POST', token: chatToken, payload: { chatRequest: { include: 'follows', push: true } },
+  });
+  const chatPrefsAfter = await xrpcRequest(chatPrefsPath + 'getPreferences', { token: chatToken });
+  const chatPrefsInvalid = await xrpcRequest(chatPrefsPath + 'putPreferences', {
+    method: 'POST', token: chatToken, payload: { chat: { include: 'invalid', push: true } },
+  });
+  const chatPrefsAnonymous = await xrpcRequest(chatPrefsPath + 'getPreferences');
+  if (chatPrefs.response.status !== 200 || chatPrefsWrite.response.status !== 200 ||
+      chatPrefsAfter.body.preferences.chatRequest.include !== 'follows' ||
+      chatPrefsAfter.body.preferences.chatRequest.push !== true ||
+      chatPrefsAfter.body.preferences.chat.include !== chatPrefs.body.preferences.chat.include ||
+      chatPrefsInvalid.response.status !== 400 || chatPrefsAnonymous.response.status !== 401)
+    throw new Error('Chat notification preferences failed');
   const group = '/xrpc/chat.bsky.group.';
   const groupCall = (method, payload, token = chatToken) =>
     xrpcRequest(group + method, { method: 'POST', token, payload });
@@ -5467,6 +5488,29 @@ ${workerOutput}`,
       csrfToken: bobSession.csrfToken,
     },
   );
+  const scopedMute = await xrpcRequest('/xrpc/app.bsky.graph.muteActor', {
+    method: 'POST', token: bobAtprotoSession.body.accessJwt,
+    payload: { actor: aliceHandle, onlyReposts: true },
+  });
+  const scopedList = await xrpcRequest('/xrpc/app.bsky.graph.getMutes', {
+    token: bobAtprotoSession.body.accessJwt,
+  });
+  const scopedProfile = await xrpcRequest('/xrpc/app.bsky.actor.getProfile?' + new URLSearchParams({ actor: aliceHandle }), {
+    token: bobAtprotoSession.body.accessJwt,
+  });
+  const publicProfile = await xrpcRequest('/xrpc/app.bsky.actor.getProfile?' + new URLSearchParams({ actor: aliceHandle }));
+  const invalidMute = await xrpcRequest('/xrpc/app.bsky.graph.muteActor', {
+    method: 'POST', token: bobAtprotoSession.body.accessJwt,
+    payload: { actor: bobAtprotoSession.body.did },
+  });
+  const unmuteScoped = await xrpcRequest('/xrpc/app.bsky.graph.unmuteActor', {
+    method: 'POST', token: bobAtprotoSession.body.accessJwt,
+    payload: { actor: aliceHandle },
+  });
+  if (scopedProfile.body.viewer?.muted !== false || scopedProfile.body.viewer?.mutedOnlyReposts !== true ||
+      publicProfile.body.viewer !== undefined || scopedMute.response.status !== 200 || invalidMute.response.status !== 400 ||
+      unmuteScoped.response.status !== 200 || !scopedList.body.mutes?.some((a) => a.handle === aliceHandle + ".social.baudeberries.com"))
+    throw new Error('Scoped actor mute failed: ' + JSON.stringify([scopedMute.body, scopedList.body, invalidMute.body, unmuteScoped.body]));
   const authenticatedAtprotoBlocks = await xrpcRequest(
     '/xrpc/app.bsky.graph.getBlocks?limit=10',
     { token: bobAtprotoSession.body.accessJwt },
@@ -5706,6 +5750,19 @@ ${workerOutput}`,
   });
   const queuedReports = await xrpcRequest('/xrpc/tools.ozone.report.queryReports?' + new URLSearchParams({ status: 'queued', queueId: String(queueId) }), { token: adminToken });
   const listedQueues = await xrpcRequest('/xrpc/tools.ozone.queue.listQueues', { token: adminToken });
+  const queueAssignment = await xrpcRequest('/xrpc/tools.ozone.queue.assignModerator', {
+    method: 'POST', token: adminToken, payload: { queueId, did: adminProtocolSession.body.did },
+  });
+  const queueAssignments = await xrpcRequest('/xrpc/tools.ozone.queue.getAssignments?' + new URLSearchParams({
+    queueIds: String(queueId), dids: adminProtocolSession.body.did, limit: '1',
+  }), { token: adminToken });
+  const deniedQueueAssignments = await xrpcRequest('/xrpc/tools.ozone.queue.getAssignments', {
+    token: memberCredentialSession.body.accessJwt,
+  });
+  if (queueAssignment.response.status !== 200 ||
+      !queueAssignments.body.assignments?.some((a) => a.queue.id === queueId && a.did === adminProtocolSession.body.did) ||
+      deniedQueueAssignments.response.status !== 403)
+    throw new Error('Ozone queue assignments failed: ' + JSON.stringify([queueAssignment.body, queueAssignments.body, deniedQueueAssignments.body]));
   const unroute = await xrpcRequest('/xrpc/tools.ozone.report.reassignQueue', {
     method: 'POST', token: adminToken, payload: { reportId: routedReport.body.id, queueId: -1, comment: 'Revisão' },
   });
@@ -6100,6 +6157,14 @@ ${workerOutput}`,
       !ozoneSubjects.body.subjects?.some((s) => s.record?.uri === ozoneRecordFixture.body.uri) ||
       !ozoneTagged.body.subjectStatuses?.some((s) => s.tags?.includes('integration')) || ozoneStatusDenied.response.status !== 403)
     throw new Error('Ozone subject views failed: ' + JSON.stringify([ozoneRepo.body, ozoneRepos.body, ozoneSearch.body, ozoneStatuses.body, ozoneSubjects.body, ozoneTagged.body, ozoneStatusDenied.body]));
+  const singleRecord = await xrpcRequest('/xrpc/tools.ozone.moderation.getRecord?' + new URLSearchParams({
+    uri: ozoneRecordFixture.body.uri, cid: ozoneRecordFixture.body.cid,
+  }), { token: adminToken });
+  const wrongRecord = await xrpcRequest('/xrpc/tools.ozone.moderation.getRecord?' + new URLSearchParams({
+    uri: ozoneRecordFixture.body.uri, cid: 'invalid',
+  }), { token: adminToken });
+  if (singleRecord.body.cid !== ozoneRecordFixture.body.cid || wrongRecord.body.error !== 'RecordNotFound')
+    throw new Error('Ozone single record failed: ' + JSON.stringify([singleRecord.body, wrongRecord.body]));
   const ozoneRecords = await xrpcRequest('/xrpc/tools.ozone.moderation.getRecords?' + new URLSearchParams([
     ['uris', ozoneRecordFixture.body.uri], ['uris', 'at://' + repoDid + '/app.bsky.feed.post/missing'],
   ]), { token: adminToken });
@@ -6139,6 +6204,12 @@ ${workerOutput}`,
   const deniedRule = await safelinkCall('removeRule', ruleInput, memberCredentialSession.body.accessJwt);
   const updatedRule = await safelinkCall('updateRule', { ...ruleInput, action: 'block' });
   const rules = await safelinkCall('queryRules', { urls: ['example.com'] });
+  const eventPage = await safelinkCall('queryEvents', { urls: ['example.com'], patternType: 'domain', sortDirection: 'asc', limit: 1 });
+  const nextEventPage = await safelinkCall('queryEvents', { urls: ['example.com'], patternType: 'domain', sortDirection: 'asc', limit: 1, cursor: eventPage.body.cursor });
+  const deniedEvents = await safelinkCall('queryEvents', {}, memberCredentialSession.body.accessJwt);
+  if (eventPage.body.events?.[0]?.eventType !== 'addRule' || !eventPage.body.cursor ||
+      nextEventPage.body.events?.[0]?.eventType !== 'updateRule' || deniedEvents.response.status !== 403)
+    throw new Error('SafeLink event history failed: ' + JSON.stringify([eventPage.body, nextEventPage.body, deniedEvents.body]));
   const blockedPost = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
     method: 'POST', token: integrationToken, payload: { repo: repoDid, collection: 'app.bsky.feed.post',
       record: { $type: 'app.bsky.feed.post', text: 'https://example.com/unsafe', createdAt: new Date().toISOString() } },
