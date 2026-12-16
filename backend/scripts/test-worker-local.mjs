@@ -333,6 +333,17 @@ async function main() {
         JSON.stringify([remoteFollowers.body, remoteFollows.body]),
     );
   }
+  const remoteCounts = await xrpcRequest(
+    '/xrpc/app.bsky.feed.getPosts?' + new URLSearchParams({ uris: remoteUri }),
+  );
+  if (
+    remoteCounts.body.posts?.[0]?.likeCount !== 1 ||
+    remoteCounts.body.posts?.[0]?.repostCount !== 1
+  ) {
+    throw new Error(
+      'Federated post counts failed: ' + JSON.stringify(remoteCounts.body),
+    );
+  }
   const remoteLikes = await xrpcRequest(
     '/xrpc/app.bsky.feed.getLikes?' + new URLSearchParams({ uri: remoteUri }),
   );
