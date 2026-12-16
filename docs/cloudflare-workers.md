@@ -171,3 +171,13 @@ permitem adicionar chaves de recuperação mediante código enviado ao e-mail
 verificado. O serviço mantém sua chave de rotação, o handle e a chave de
 assinatura enquanto hospeda a conta. A publicação valida a cadeia e a autorização
 da operação. A migração para outro PDS exige um fluxo separado.
+
+### Cadastro pelo PDS
+
+`com.atproto.server.createAccount` cria uma conta compartilhada do Baú. O
+cliente deve enviar `ageConfirmed`, `termsAccepted` e `termsVersion` com o
+aceite explícito dos termos vigentes. A primeira resposta solicita confirmação
+de e-mail. Após confirmar pelo link, o cliente repete a solicitação com as
+mesmas credenciais e recebe a sessão AT. O handle deve pertencer a
+`social.baudeberries.com`. Importação de um DID existente exige um fluxo de
+migração separado.

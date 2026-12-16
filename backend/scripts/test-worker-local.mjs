@@ -446,6 +446,58 @@ async function main() {
       throw new Error('PLC operations must be disabled locally');
   }
 
+  const pdsSignup = {
+    handle: 'pds-test.social.baudeberries.com',
+    email: 'pds-signup@example.test',
+    password: 'A-strong-pds-test-password-2026',
+    displayName: 'PDS Test',
+    ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-08',
+  };
+  const signupStart = await xrpcRequest(
+    '/xrpc/com.atproto.server.createAccount',
+    {
+      method: 'POST',
+      payload: pdsSignup,
+    },
+  );
+  if (
+    signupStart.body.error !== 'EmailVerificationRequired' ||
+    !signupStart.body.localVerifyUrl
+  ) {
+    throw new Error(
+      'PDS signup did not request email verification: ' +
+        JSON.stringify(signupStart.body),
+    );
+  }
+  const pendingLogin = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: { identifier: pdsSignup.email, password: pdsSignup.password },
+    },
+  );
+  if (pendingLogin.response.status !== 403)
+    throw new Error('Unverified PDS account could log in');
+  await fetch(signupStart.body.localVerifyUrl, { redirect: 'manual' });
+  const signupComplete = await xrpcRequest(
+    '/xrpc/com.atproto.server.createAccount',
+    {
+      method: 'POST',
+      payload: pdsSignup,
+    },
+  );
+  if (
+    signupComplete.response.status !== 200 ||
+    !signupComplete.body.accessJwt ||
+    signupComplete.body.handle !== pdsSignup.handle
+  ) {
+    throw new Error(
+      'PDS signup completion failed: ' + JSON.stringify(signupComplete.body),
+    );
+  }
+
   const bindings = await getJson('/__local/bindings');
   if (
     !bindings.d1_migration ||
