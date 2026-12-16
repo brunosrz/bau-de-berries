@@ -1581,6 +1581,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return atproto_spaces::handle(request, &env, method).await;
     }
+    if path == "/xrpc/com.atproto.temp.requestPhoneVerification" {
+        return atproto_contacts::request_phone_verification(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.temp.fetchLabels" {
+        return atproto_labels::fetch_labels(request, &env).await;
+    }
     if let Some(method @ ("addReservedHandle" | "checkSignupQueue")) =
         path.strip_prefix("/xrpc/com.atproto.temp.")
     {

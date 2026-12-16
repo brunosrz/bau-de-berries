@@ -314,3 +314,24 @@ fn profile(row: &Value) -> Value {
     }
     p
 }
+
+/// Request a signup verification SMS without retaining the phone number.
+pub(super) async fn request_phone_verification(mut request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) { return error("OriginNotAllowed", 403); }
+    if request.method() == Method::Options { return super::api_preflight(origin.as_deref(), "POST, OPTIONS"); }
+    if request.method() != Method::Post { return error("MethodNotAllowed", 405); }
+    if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await { return error("RateLimitExceeded", 429); }
+    let bytes = request.bytes().await?;
+    if bytes.len() > 2048 { return error("InvalidRequest", 413); }
+    let Ok(input) = serde_json::from_slice::<Value>(&bytes) else { return error("InvalidRequest", 400); };
+    let Some(phone) = input["phoneNumber"].as_str().filter(|s| phone_valid(s)) else { return error("InvalidPhone", 400); };
+    let Some(hash) = phone_hash(env, phone) else { return error("ServiceUnavailable", 503); };
+    let result = env.d1("DB")?.prepare("INSERT INTO atproto_phone_verification_cooldowns(phone_hash,expires_at) VALUES (?1,unixepoch()+60) ON CONFLICT(phone_hash) DO UPDATE SET expires_at=excluded.expires_at WHERE expires_at<=unixepoch()")
+        .bind_refs([&D1Type::Text(&hash)])?.run().await?;
+    if result.meta()?.and_then(|m| m.changes) != Some(1) { return error("RateLimitExceeded", 429); }
+    match verify_sms(env, phone, None).await {
+        Some(true) => super::api_cors_response(Response::from_json(&json!({}))?, origin.as_deref()),
+        _ => error("ServiceUnavailable", 503),
+    }
+}
