@@ -1527,6 +1527,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return ozone_events::handle(request, &env, method).await;
     }
+    if path == "/xrpc/com.atproto.space.getLatestCommit" {
+        return atproto_space_sync::latest_commit(request, &env).await;
+    }
     if path == "/xrpc/com.atproto.space.authorizeSpaceSync" {
         return atproto_space_sync::authorize(request, &env).await;
     }

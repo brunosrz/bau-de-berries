@@ -295,6 +295,9 @@ pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Respon
     if !available {
         return fail("RepoNotFound", 400);
     }
+    if method == "getLatestCommit" {
+        return commit_response(&req, env, uri, repo, true).await;
+    }
     let collection = p.get("collection").map(String::as_str).unwrap_or("");
     let rkey = p.get("rkey").map(String::as_str).unwrap_or("");
     if (!collection.is_empty() && !crate::atproto_data::valid_nsid(collection))
@@ -361,4 +364,128 @@ pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Respon
         ));
     }
     reply(out, 200)
+}
+
+pub(super) async fn latest_commit(req: Request, env: &Env) -> Result<Response> {
+    if req
+        .headers()
+        .get("Authorization")?
+        .is_some_and(|s| s.starts_with("Atproto-Space-Credential "))
+    {
+        return read(req, env, "getLatestCommit").await;
+    }
+    let origin = req.headers().get("Origin")?;
+    let o = origin.as_deref();
+    let fail = |e: &str, status| {
+        super::api_cors_response(
+            Response::from_json(&json!({"error":e}))?.with_status(status),
+            o,
+        )
+    };
+    if !super::request_origin_allowed(o, env) {
+        return fail("OriginNotAllowed", 403);
+    }
+    if req.method() == Method::Options {
+        return super::api_preflight(o, "GET, OPTIONS");
+    }
+    if req.method() != Method::Get {
+        return fail("MethodNotAllowed", 405);
+    }
+    let Some(token) = super::bearer_token(&req)? else {
+        return fail("AuthenticationRequired", 401);
+    };
+    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+    else {
+        return fail("InvalidToken", 401);
+    };
+    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() {
+        return fail("NotAuthorized", 403);
+    }
+    let p: std::collections::BTreeMap<_, _> = req.url()?.query_pairs().into_owned().collect();
+    let Some(uri) = p.get("space") else {
+        return fail("InvalidSpaceUri", 400);
+    };
+    if super::atproto_spaces::parse_ref(uri).is_none() || p.get("repo") != Some(&actor.atproto_did)
+    {
+        return fail("NotAuthorized", 403);
+    }
+    let exists = env
+        .d1("DB")?
+        .prepare("SELECT uri FROM atproto_spaces WHERE uri=?1")
+        .bind_refs([&D1Type::Text(uri)])?
+        .first::<Value>(None)
+        .await?
+        .is_some();
+    if !exists {
+        return fail("SpaceNotFound", 400);
+    }
+    commit_response(&req, env, uri, &actor.atproto_did, false).await
+}
+
+async fn commit_response(
+    req: &Request,
+    env: &Env,
+    uri: &str,
+    repo: &str,
+    require_mac: bool,
+) -> Result<Response> {
+    use base64::engine::general_purpose::STANDARD;
+    let origin = req.headers().get("Origin")?;
+    let o = origin.as_deref();
+    let reply = |v: Value, status| {
+        let mut r = super::api_cors_response(Response::from_json(&v)?.with_status(status), o)?;
+        r.headers_mut().set("Cache-Control", "private, no-store")?;
+        r.headers_mut()
+            .set("Vary", "Authorization, Accept-Signature, Origin")?;
+        Ok(r)
+    };
+    let fail = |e: &str, status| reply(json!({"error":e}), status);
+    let db = env.d1("DB")?;
+    let rev = db.prepare("SELECT MAX(revision) AS rev FROM atproto_space_record_ops WHERE space_uri=?1 AND repo_did=?2")
+        .bind_refs([&D1Type::Text(uri), &D1Type::Text(repo)])?.first::<Value>(None).await?;
+    let Some(rev) = rev.as_ref().and_then(|v| v["rev"].as_str()) else {
+        return fail("RepoNotFound", 400);
+    };
+    let records = db.prepare("SELECT collection,rkey,cid,value_json FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 LIMIT 100001")
+        .bind_refs([&D1Type::Text(uri),&D1Type::Text(repo)])?.all().await?.results::<SpaceRecord>()?;
+    if records.len() > 100000 {
+        return fail("RepoTooLarge", 400);
+    }
+    let mut hash = crate::atproto_space_kem::LtHash::default();
+    for record in &records {
+        hash.update(&record.collection, &record.rkey, &record.cid, false);
+    }
+    let digest = hash.digest();
+    // Reject a snapshot that changed while the records were being read.
+    let current = db.prepare("SELECT MAX(revision) AS rev FROM atproto_space_record_ops WHERE space_uri=?1 AND repo_did=?2")
+        .bind_refs([&D1Type::Text(uri), &D1Type::Text(repo)])?.first::<Value>(None).await?;
+    if !current.is_some_and(|v| v["rev"] == rev) {
+        return fail("ConcurrentWrite", 409);
+    }
+    let mut response = reply(
+        json!({"commit":{"ver":1,"repo":repo,"space":uri,"rev":rev,"data":{"$bytes":STANDARD.encode(digest)}}}),
+        200,
+    )?;
+    let accept = req.headers().get("Accept-Signature")?;
+    if require_mac && accept.is_none() {
+        return fail("InvalidSpaceMac", 400);
+    }
+    if let Some(accept) = accept {
+        let kem = super::atproto_space_kem_key(env, repo)?;
+        let Some((header, input, signature)) =
+            crate::atproto_space_kem::commit_mac(&accept, &kem, repo, uri, rev, &digest)
+        else {
+            return fail("InvalidSpaceMac", 400);
+        };
+        response
+            .headers_mut()
+            .set("Atproto-Space-Commit", &header)?;
+        response.headers_mut().set("Signature-Input", &input)?;
+        response.headers_mut().set("Signature", &signature)?;
+        response.headers_mut().set(
+            "Access-Control-Expose-Headers",
+            "Atproto-Space-Commit, Signature-Input, Signature",
+        )?;
+    }
+    Ok(response)
 }
