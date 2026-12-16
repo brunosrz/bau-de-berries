@@ -385,6 +385,9 @@ pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Respon
     if method == "listWriters" {
         return list_writers(&db, uri, &p, o).await;
     }
+    if method == "listRepoOps" {
+        return list_repo_ops(&req, env, uri, repo, true).await;
+    }
     if matches!(method, "getBlob" | "listBlobs") {
         return super::atproto_space_archive::blob_query(&req, env, uri, repo, method == "listBlobs").await;
     }
@@ -392,7 +395,7 @@ pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Respon
         return super::atproto_space_archive::repo_response(&req, env, uri, repo, true).await;
     }
     if method == "getLatestCommit" {
-        return commit_response(&req, env, uri, repo, true).await;
+        return commit_response(&req, env, uri, repo, true, None).await;
     }
     let collection = p.get("collection").map(String::as_str).unwrap_or("");
     let rkey = p.get("rkey").map(String::as_str).unwrap_or("");
@@ -515,7 +518,7 @@ pub(super) async fn latest_commit(req: Request, env: &Env) -> Result<Response> {
     if !exists {
         return fail("SpaceNotFound", 400);
     }
-    commit_response(&req, env, uri, &actor.atproto_did, false).await
+    commit_response(&req, env, uri, &actor.atproto_did, false, None).await
 }
 
 async fn commit_response(
@@ -524,6 +527,7 @@ async fn commit_response(
     uri: &str,
     repo: &str,
     require_mac: bool,
+    page: Option<Value>,
 ) -> Result<Response> {
     use base64::engine::general_purpose::STANDARD;
     let origin = req.headers().get("Origin")?;
@@ -558,10 +562,12 @@ async fn commit_response(
     if !current.is_some_and(|v| v["rev"] == rev) {
         return fail("ConcurrentWrite", 409);
     }
-    let mut response = reply(
-        json!({"commit":{"ver":1,"repo":repo,"space":uri,"rev":rev,"data":{"$bytes":STANDARD.encode(digest)}}}),
-        200,
-    )?;
+    let mut body = json!({"commit":{"ver":1,"repo":repo,"space":uri,"rev":rev,"data":{"$bytes":STANDARD.encode(digest)}}});
+    if let Some(page) = page {
+        body["ops"] = page["ops"].clone();
+        if let Some(cursor) = page.get("cursor") { body["cursor"] = cursor.clone(); }
+    }
+    let mut response = reply(body, 200)?;
     let accept = req.headers().get("Accept-Signature")?;
     if require_mac && accept.is_none() {
         return fail("InvalidSpaceMac", 400);
@@ -860,4 +866,56 @@ pub(super) async fn notify_repo(mut req: Request, env: &Env) -> Result<Response>
         .bind_refs([&D1Type::Text(uri),&D1Type::Text(&issuer),&D1Type::Text(repo_rev),&D1Type::Text(&rev),&D1Type::Text(data),&D1Type::Text(&nonce)])?;
     db.batch(vec![guard, writer]).await?;
     Ok(Response::from_json(&json!({}))?)
+}
+
+pub(super) async fn list_repo_ops(req: &Request, env: &Env, uri: &str, repo: &str, require_mac: bool) -> Result<Response> {
+    let fail = |e: &str, s| Ok(Response::from_json(&json!({"error":e}))?.with_status(s));
+    let p: std::collections::BTreeMap<_,_> = req.url()?.query_pairs().into_owned().collect();
+    let Some(limit) = p.get("limit").map_or(Some(100), |v| v.parse::<i32>().ok()).filter(|v| (1..=1000).contains(v)) else { return fail("InvalidRequest", 400); };
+    let since = p.get("since").map_or("", String::as_str);
+    if !since.is_empty() && !crate::atproto_repo::valid_tid(since) { return fail("InvalidRequest", 400); }
+    let (cursor_rev, cursor_idx) = match p.get("cursor") {
+        Some(c) => {
+            let Some((rev, idx)) = c.split_once('/') else { return fail("InvalidCursor", 400); };
+            let Some(idx) = idx.parse::<i32>().ok().filter(|n| *n >= 0) else { return fail("InvalidCursor", 400); };
+            if !crate::atproto_repo::valid_tid(rev) { return fail("InvalidCursor", 400); }
+            (rev, idx)
+        }
+        None => ("", 0),
+    };
+    let db = env.d1("DB")?;
+    #[derive(Deserialize)]
+    struct Op { revision: String, collection: String, rkey: String, cid: Option<String>, prev: Option<String>, value_json: Option<String>, idx: i32 }
+    let rows = db.prepare("WITH ranked AS (SELECT revision,collection,rkey,cid,prev,ROW_NUMBER() OVER (PARTITION BY revision ORDER BY collection,rkey) AS idx FROM atproto_space_record_ops WHERE space_uri=?1 AND repo_did=?2 AND revision>?3) SELECT o.*,r.value_json FROM ranked o LEFT JOIN atproto_space_records r ON r.space_uri=?1 AND r.repo_did=?2 AND r.collection=o.collection AND r.rkey=o.rkey AND r.cid=o.cid WHERE o.revision>?4 OR (o.revision=?4 AND o.idx>?5) ORDER BY o.revision,o.idx LIMIT ?6")
+        .bind_refs([&D1Type::Text(uri),&D1Type::Text(repo),&D1Type::Text(since),&D1Type::Text(cursor_rev),&D1Type::Integer(cursor_idx),&D1Type::Integer(limit+1)])?.all().await?.results::<Op>()?;
+    let more = rows.len() > limit as usize;
+    let mut ops = Vec::new();
+    for row in rows.iter().take(limit as usize) {
+        let mut op = json!({"rev":row.revision,"collection":row.collection,"rkey":row.rkey,"cid":row.cid,"prev":row.prev});
+        if p.get("excludeValues").is_none_or(|v| v != "true") {
+            if let Some(value) = row.value_json.as_deref().and_then(|v| serde_json::from_str::<Value>(v).ok()) { op["value"] = value; }
+        }
+        ops.push(op);
+    }
+    let mut page = json!({"ops":ops});
+    if more {
+        let last = &rows[limit as usize - 1];
+        page["cursor"] = json!(format!("{}/{}", last.revision, last.idx));
+    }
+    commit_response(req, env, uri, repo, require_mac, Some(page)).await
+}
+
+pub(super) async fn list_repo_ops_owner(req: Request, env: &Env) -> Result<Response> {
+    if req.headers().get("Authorization")?.is_some_and(|s| s.starts_with("Atproto-Space-Credential ")) {
+        return read(req, env, "listRepoOps").await;
+    }
+    let fail = |e: &str, s| Ok(Response::from_json(&json!({"error":e}))?.with_status(s));
+    if req.method() != Method::Get { return fail("MethodNotAllowed", 405); }
+    let Some(token) = super::bearer_token(&req)? else { return fail("AuthenticationRequired", 401); };
+    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await? else { return fail("InvalidToken", 401); };
+    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() { return fail("NotAuthorized", 403); }
+    let p: std::collections::BTreeMap<_,_> = req.url()?.query_pairs().into_owned().collect();
+    let Some(uri) = p.get("space") else { return fail("InvalidSpaceUri", 400); };
+    if super::atproto_spaces::parse_ref(uri).is_none() || p.get("repo") != Some(&actor.atproto_did) { return fail("NotAuthorized", 403); }
+    list_repo_ops(&req, env, uri, &actor.atproto_did, false).await
 }
