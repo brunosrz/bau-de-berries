@@ -1323,6 +1323,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return atproto_invites::handle(request, &env, method).await;
     }
+    if path == "/xrpc/com.atproto.admin.updateAccountEmail" {
+        return atproto_admin_accounts::update_email(request, &env).await;
+    }
+    if path == "/auth/email/confirm-admin-change" {
+        return atproto_admin_accounts::confirm_email(request, &env).await;
+    }
     if path == "/xrpc/com.atproto.admin.updateAccountPassword" {
         return atproto_admin_accounts::update_password(request, &env).await;
     }
