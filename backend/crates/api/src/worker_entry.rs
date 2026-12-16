@@ -118,6 +118,8 @@ mod ozone_server;
 mod ozone_sets;
 #[path = "ozone_subjects.rs"]
 mod ozone_subjects;
+#[path = "ozone_verifications.rs"]
+mod ozone_verifications;
 #[path = "store.rs"]
 mod store;
 
@@ -1401,6 +1403,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_account_views::handle(request, &env, method).await;
+    }
+    if let Some(method @ ("grantVerifications" | "revokeVerifications" | "listVerifications")) =
+        path.strip_prefix("/xrpc/tools.ozone.verification.")
+    {
+        return ozone_verifications::handle(request, &env, method).await;
     }
     if let Some(method @ ("addRule" | "updateRule" | "removeRule" | "queryRules")) =
         path.strip_prefix("/xrpc/tools.ozone.safelink.")
@@ -4502,7 +4509,8 @@ async fn handle_atproto_get_profile(request: Request, env: &Env) -> Result<Respo
         }
     };
     let Some(profile) = load_atproto_profile(env, &query.actor).await? else {
-        if let Some(profile) = atproto_federation::profile_view(env, &query.actor).await? {
+        if let Some(mut profile) = atproto_federation::profile_view(env, &query.actor).await? {
+            ozone_verifications::attach(env, &mut profile).await?;
             return api_cors_response(Response::from_json(&profile)?, origin.as_deref());
         }
         return api_error(
@@ -4512,7 +4520,9 @@ async fn handle_atproto_get_profile(request: Request, env: &Env) -> Result<Respo
             "ator não encontrado",
         );
     };
-    let mut response = Response::from_json(&atproto_profile_view(&profile))?;
+    let mut view = atproto_profile_view(&profile);
+    ozone_verifications::attach(env, &mut view).await?;
+    let mut response = Response::from_json(&view)?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response
         .headers_mut()
@@ -4570,6 +4580,9 @@ async fn handle_atproto_get_profiles(request: Request, env: &Env) -> Result<Resp
         } else if let Some(profile) = atproto_federation::profile_view(env, &actor).await? {
             profiles.push(profile);
         }
+    }
+    for profile in &mut profiles {
+        ozone_verifications::attach(env, profile).await?;
     }
     let mut response = Response::from_json(&serde_json::json!({ "profiles": profiles }))?;
     api_cors_headers(&mut response, origin.as_deref())?;

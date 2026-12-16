@@ -5804,6 +5804,25 @@ ${workerOutput}`,
       rules.body.rules?.[0]?.action !== 'block' || blockedPost.body.error !== 'UnsafeLink' ||
       removedRule.body.eventType !== 'removeRule')
     throw new Error('Ozone safelink failed: ' + JSON.stringify([rule.body, duplicateRule.body, deniedRule.body, updatedRule.body, rules.body, removedRule.body]));
+  const verifiedProfile = await xrpcRequest('/xrpc/app.bsky.actor.getProfile?' + new URLSearchParams({ actor: repoDid }));
+  const verificationInput = { verifications: [{ subject: repoDid, handle: verifiedProfile.body.handle, displayName: verifiedProfile.body.displayName }] };
+  const verificationCall = (method, payload, token = adminToken) =>
+    xrpcRequest('/xrpc/tools.ozone.verification.' + method, { method: 'POST', token, payload });
+  const deniedVerification = await verificationCall('grantVerifications', verificationInput, memberCredentialSession.body.accessJwt);
+  const grantedVerification = await verificationCall('grantVerifications', verificationInput);
+  const verificationUri = grantedVerification.body.verifications?.[0]?.uri;
+  const duplicateVerification = await verificationCall('grantVerifications', verificationInput);
+  const badgeProfile = await xrpcRequest('/xrpc/app.bsky.actor.getProfile?' + new URLSearchParams({ actor: repoDid }));
+  const revokedVerification = await verificationCall('revokeVerifications', { uris: [verificationUri], revokeReason: 'Integration test' });
+  const revokedProfile = await xrpcRequest('/xrpc/app.bsky.actor.getProfile?' + new URLSearchParams({ actor: repoDid }));
+  const verificationList = await xrpcRequest('/xrpc/tools.ozone.verification.listVerifications?' + new URLSearchParams({ subjects: repoDid, isRevoked: 'true' }), { token: adminToken });
+  if (deniedVerification.response.status !== 403 || !verificationUri ||
+      duplicateVerification.body.failedVerifications?.length !== 1 ||
+      badgeProfile.body.verification?.verifiedStatus !== 'valid' ||
+      revokedVerification.body.revokedVerifications?.[0] !== verificationUri ||
+      revokedProfile.body.verification?.verifiedStatus !== 'none' ||
+      verificationList.body.verifications?.[0]?.uri !== verificationUri)
+    throw new Error('Ozone verification failed: ' + JSON.stringify([deniedVerification.body, grantedVerification.body, duplicateVerification.body, badgeProfile.body, revokedVerification.body, revokedProfile.body, verificationList.body]));
   const ozoneCapabilities = await xrpcRequest('/xrpc/tools.ozone.server.getCapabilities', { token: adminToken });
   const ozoneConfig = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: adminToken });
   const ozoneConfigDenied = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: memberCredentialSession.body.accessJwt });
