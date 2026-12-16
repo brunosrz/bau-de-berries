@@ -1961,6 +1961,25 @@ async function main() {
   const nativeRecords = await xrpcRequest(
     `/xrpc/com.atproto.repo.listRecords?${new URLSearchParams({ repo: repoDid, collection: 'app.bsky.feed.post' })}`,
   );
+  const labelPostUri = nativeRecords.body.records?.[0]?.uri;
+  const postLabel = await accountRequest('/site/admin/moderation/labels', {
+    method: 'POST',
+    cookie: labelAdminCookie,
+    csrfToken: primaryAdminLogin.body.csrfToken,
+    payload: { uri: labelPostUri, val: 'review-label' },
+  });
+  const labeledPosts = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getPosts?${new URLSearchParams({ uris: labelPostUri })}`,
+  );
+  if (
+    postLabel.response.status !== 200 ||
+    !labeledPosts.body.posts?.[0]?.labels?.some((l) => l.val === 'review-label')
+  ) {
+    throw new Error(
+      'Post label hydration failed: ' +
+        JSON.stringify([postLabel.body, labeledPosts.body]),
+    );
+  }
   if (
     !nativeRecords.body.records?.some((record) =>
       record.value.text.includes('Jogo da Alice atualizado'),

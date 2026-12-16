@@ -280,8 +280,29 @@ async fn actor_likes(
     )
 }
 
+async fn labeled_response(
+    env: &Env,
+    mut output: Value,
+    accepted: Option<&str>,
+    origin: Option<&str>,
+) -> Result<Response> {
+    super::atproto_labels::hydrate(env, &mut output, accepted).await?;
+    let mut response = super::api_cors_response(Response::from_json(&output)?, origin)?;
+    if accepted.is_none_or(|header| {
+        header
+            .split(',')
+            .any(|part| part.trim().split(';').next() == Some("did:web:api.baudeberries.com"))
+    }) {
+        response
+            .headers_mut()
+            .set("atproto-content-labelers", "did:web:api.baudeberries.com")?;
+    }
+    Ok(response)
+}
+
 pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
+    let accepted = request.headers().get("atproto-accept-labelers")?;
     if !request_origin_allowed(origin.as_deref(), env) {
         return error("OriginNotAllowed", 403);
     }
@@ -352,10 +373,13 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         else {
             return error("NotFound", 400);
         };
-        return super::api_cors_response(
-            Response::from_json(&json!({"thread":node}))?,
+        return labeled_response(
+            env,
+            json!({"thread":node}),
+            accepted.as_deref(),
             origin.as_deref(),
-        );
+        )
+        .await;
     }
     let limit = params
         .get("limit")
@@ -379,10 +403,13 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
                 posts.push(node["post"].clone());
             }
         }
-        return super::api_cors_response(
-            Response::from_json(&json!({"posts":posts}))?,
+        return labeled_response(
+            env,
+            json!({"posts":posts}),
+            accepted.as_deref(),
             origin.as_deref(),
-        );
+        )
+        .await;
     }
     if method == "getListFeed" {
         let Some(list) = params.get("list").filter(|s| {
@@ -496,5 +523,5 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             json!({"feed":posts.into_iter().map(|post| json!({"post":post})).collect::<Vec<_>>(),"cursor":next})
         }
     };
-    super::api_cors_response(Response::from_json(&output)?, origin.as_deref())
+    labeled_response(env, output, accepted.as_deref(), origin.as_deref()).await
 }

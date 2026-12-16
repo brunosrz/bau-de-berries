@@ -194,3 +194,94 @@ pub(super) async fn query(request: Request, env: &Env) -> Result<Response> {
         origin.as_deref(),
     )
 }
+
+/// Attach active labels to AppView post and profile views in a single database query.
+pub(super) async fn hydrate(env: &Env, output: &mut Value, accepted: Option<&str>) -> Result<()> {
+    if accepted.is_some_and(|header| {
+        !header
+            .split(',')
+            .any(|part| part.trim().split(';').next() == Some(SOURCE))
+    }) {
+        return Ok(());
+    }
+    fn subjects(value: &Value, ids: &mut std::collections::BTreeSet<String>) {
+        match value {
+            Value::Object(map) => {
+                if map.contains_key("record") && map.contains_key("author") {
+                    if let Some(uri) = map.get("uri").and_then(Value::as_str) {
+                        ids.insert(uri.into());
+                    }
+                }
+                if map.contains_key("handle") {
+                    if let Some(did) = map.get("did").and_then(Value::as_str) {
+                        ids.insert(did.into());
+                    }
+                }
+                for (key, child) in map {
+                    if key != "record" {
+                        subjects(child, ids);
+                    }
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    subjects(item, ids);
+                }
+            }
+            _ => (),
+        }
+    }
+    fn attach(value: &mut Value, labels: &BTreeMap<String, Vec<Value>>) {
+        match value {
+            Value::Object(map) => {
+                let subject = if map.contains_key("record") && map.contains_key("author") {
+                    map.get("uri").and_then(Value::as_str)
+                } else if map.contains_key("handle") {
+                    map.get("did").and_then(Value::as_str)
+                } else {
+                    None
+                };
+                let found = subject.and_then(|id| labels.get(id)).cloned();
+                for (key, child) in map.iter_mut() {
+                    if key != "record" && key != "labels" {
+                        attach(child, labels);
+                    }
+                }
+                if let Some(found) = found {
+                    map.insert("labels".into(), json!(found));
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    attach(item, labels);
+                }
+            }
+            _ => (),
+        }
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    subjects(output, &mut ids);
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let ids = serde_json::to_string(&ids).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let rows=env.d1("DB")?.prepare("SELECT e.uri,e.label_json FROM atproto_label_events e WHERE e.uri IN (SELECT value FROM json_each(?1)) AND NOT EXISTS (SELECT 1 FROM atproto_label_events n WHERE n.uri=e.uri AND n.val=e.val AND n.seq>e.seq) AND COALESCE(json_extract(e.label_json,'$.neg'),0)=0 ORDER BY e.seq")
+        .bind_refs([&D1Type::Text(&ids)])?.all().await?;
+    #[derive(Deserialize)]
+    struct Label {
+        uri: String,
+        label_json: String,
+    }
+    let mut labels: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for row in rows.results::<Label>()? {
+        let mut value: Value = serde_json::from_str(&row.label_json)
+            .map_err(|e| worker::Error::RustError(e.to_string()))?;
+        if let Some(map) = value.as_object_mut() {
+            map.remove("sig");
+            map.remove("ver");
+        }
+        labels.entry(row.uri).or_default().push(value);
+    }
+    attach(output, &labels);
+    Ok(())
+}
