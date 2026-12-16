@@ -2239,6 +2239,81 @@ async function main() {
         ]),
     );
   }
+  const restoreDid = renamedSession.body.did;
+  const restoreToken = renamedSession.body.accessJwt;
+  const restorePost = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
+    method: 'POST',
+    token: restoreToken,
+    payload: {
+      repo: restoreDid,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'Backup para restauração',
+        createdAt: new Date().toISOString(),
+      },
+    },
+  });
+  const backupResponse = await fetch(
+    baseUrl +
+      '/xrpc/com.atproto.sync.getRepo?' +
+      new URLSearchParams({ did: restoreDid }),
+  );
+  const backup = await backupResponse.arrayBuffer();
+  const importBackup = (car) =>
+    fetch(baseUrl + '/xrpc/com.atproto.repo.importRepo', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + restoreToken,
+        'Content-Type': 'application/vnd.ipld.car',
+      },
+      body: car,
+    });
+  const nonemptyImport = await importBackup(backup);
+  const restoreDelete = await xrpcRequest(
+    '/xrpc/com.atproto.repo.deleteRecord',
+    {
+      method: 'POST',
+      token: restoreToken,
+      payload: {
+        repo: restoreDid,
+        collection: 'app.bsky.feed.post',
+        rkey: restorePost.body.uri?.split('/').at(-1),
+      },
+    },
+  );
+  const restored = await importBackup(backup);
+  const corrupt = await importBackup(new Uint8Array([1, 2, 3]));
+  const restoredRecord = await xrpcRequest(
+    '/xrpc/com.atproto.repo.getRecord?' +
+      new URLSearchParams({
+        repo: restoreDid,
+        collection: 'app.bsky.feed.post',
+        rkey: restorePost.body.uri?.split('/').at(-1),
+      }),
+  );
+  if (
+    restorePost.response.status !== 200 ||
+    backupResponse.status !== 200 ||
+    nonemptyImport.status !== 409 ||
+    restoreDelete.response.status !== 200 ||
+    restored.status !== 200 ||
+    corrupt.status !== 400 ||
+    restoredRecord.body.cid !== restorePost.body.cid
+  ) {
+    throw new Error(
+      'Repository restore failed: ' +
+        JSON.stringify([
+          restorePost.body,
+          backupResponse.status,
+          nonemptyImport.status,
+          restoreDelete.body,
+          restored.status,
+          corrupt.status,
+          restoredRecord.body,
+        ]),
+    );
+  }
   const videoAuth = await xrpcRequest(
     `/xrpc/com.atproto.server.getServiceAuth?${new URLSearchParams({
       aud: 'did:web:api.baudeberries.com#video',
