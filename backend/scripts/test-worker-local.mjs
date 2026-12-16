@@ -295,6 +295,29 @@ async function main() {
     );
   }
   const remoteDid = 'did:plc:abcdefghijklmnopqrstuvwx';
+  const upstreamHosts = await xrpcRequest(
+    '/xrpc/com.atproto.sync.listHosts?limit=1',
+  );
+  const upstreamHost = await xrpcRequest(
+    '/xrpc/com.atproto.sync.getHostStatus?hostname=pds.example.com',
+  );
+  const unknownHost = await xrpcRequest(
+    '/xrpc/com.atproto.sync.getHostStatus?hostname=unknown.example.com',
+  );
+  if (
+    upstreamHosts.response.status !== 200 ||
+    upstreamHosts.body.hosts?.[0]?.hostname !== 'pds.example.com' ||
+    upstreamHost.body.accountCount !== 2 ||
+    unknownHost.body.error !== 'HostNotFound'
+  )
+    throw new Error(
+      'Upstream host inventory failed: ' +
+        JSON.stringify([
+          upstreamHosts.body,
+          upstreamHost.body,
+          unknownHost.body,
+        ]),
+    );
   const remoteUri = `at://${remoteDid}/app.bsky.feed.post/abc`;
   const remoteProfile = await xrpcRequest(
     `/xrpc/app.bsky.actor.getProfile?${new URLSearchParams({ actor: remoteDid })}`,

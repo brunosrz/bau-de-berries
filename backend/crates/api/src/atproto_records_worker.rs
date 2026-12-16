@@ -144,6 +144,52 @@ pub async fn sync_query(request: Request, env: &Env, method: &str) -> Result<Res
     }
     let params = query(&request)?;
     let db = env.d1("DB")?;
+    if matches!(method, "listHosts" | "getHostStatus") {
+        #[derive(Deserialize)]
+        struct Host {
+            hostname: String,
+            account_count: i64,
+        }
+        if method == "getHostStatus" {
+            let Some(host) = params.get("hostname").filter(|host| {
+                crate::atproto_oauth::public_https_url(&format!("https://{host}"))
+                    .is_some_and(|url| url.host_str() == Some(host.as_str()) && url.path() == "/")
+            }) else {
+                return error("InvalidRequest", 400);
+            };
+            let row = db.prepare("SELECT substr(pds,9) AS hostname,COUNT(*) AS account_count FROM atproto_federated_repos WHERE pds=?1 GROUP BY pds")
+              .bind_refs([&D1Type::Text(&format!("https://{host}"))])?.first::<Host>(None).await?;
+            let Some(row) = row else {
+                return error("HostNotFound", 400);
+            };
+            return response(
+                &json!({"hostname":row.hostname,"accountCount":row.account_count}),
+                origin.as_deref(),
+            );
+        }
+        let Some(limit) = params
+            .get("limit")
+            .map_or(Some(200), |v| v.parse::<i32>().ok())
+            .filter(|n| (1..=1000).contains(n))
+        else {
+            return error("InvalidRequest", 400);
+        };
+        let cursor = params.get("cursor").map_or("", String::as_str);
+        let rows = db.prepare("SELECT substr(pds,9) AS hostname,COUNT(*) AS account_count FROM atproto_federated_repos WHERE pds LIKE 'https://%' AND substr(pds,9)>?1 GROUP BY pds ORDER BY hostname LIMIT ?2")
+          .bind_refs([&D1Type::Text(cursor), &D1Type::Integer(limit+1)])?.all().await?.results::<Host>()?;
+        let more = rows.len() > limit as usize;
+        let next = if more {
+            Some(rows[limit as usize - 1].hostname.clone())
+        } else {
+            None
+        };
+        let hosts: Vec<_> = rows
+            .into_iter()
+            .take(limit as usize)
+            .map(|row| json!({"hostname":row.hostname,"accountCount":row.account_count}))
+            .collect();
+        return response(&json!({"hosts":hosts,"cursor":next}), origin.as_deref());
+    }
     if method == "listReposByCollection" {
         #[derive(Deserialize)]
         struct Row {
