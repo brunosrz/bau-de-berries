@@ -2409,6 +2409,44 @@ ${workerOutput}`,
     );
   }
   const rootRef = { uri: protocolPost.body.uri, cid: protocolPost.body.cid };
+  const versionRecord = {
+    $type: 'app.bsky.feed.post',
+    text: 'Versão original',
+    createdAt: new Date().toISOString(),
+  };
+  const versionPost = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
+    method: 'POST',
+    token: integrationToken,
+    payload: {
+      repo: repoDid,
+      collection: versionRecord.$type,
+      record: versionRecord,
+    },
+  });
+  const versionEdit = await xrpcRequest('/xrpc/com.atproto.repo.putRecord', {
+    method: 'POST',
+    token: integrationToken,
+    payload: {
+      repo: repoDid,
+      collection: versionRecord.$type,
+      rkey: versionPost.body.uri.split('/').at(-1),
+      record: { ...versionRecord, text: 'Versão editada' },
+    },
+  });
+  const versions = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getPostVersions?${new URLSearchParams({ uri: versionPost.body.uri })}`,
+  );
+  if (
+    versionEdit.response.status !== 200 ||
+    versions.response.status !== 200 ||
+    versions.body.versions?.[0]?.cid !== versionEdit.body.cid ||
+    versions.body.versions?.[1]?.cid !== versionPost.body.cid ||
+    versions.body.versions?.[1]?.record?.text !== 'Versão original' ||
+    !versions.body.versions?.[0]?.editedAt
+  )
+    throw new Error(
+      `Post version history failed: ${JSON.stringify(versions.body)}`,
+    );
   const protocolReply = await xrpcRequest(
     '/xrpc/com.atproto.repo.createRecord',
     {

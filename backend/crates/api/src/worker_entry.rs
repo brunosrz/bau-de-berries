@@ -933,7 +933,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if let Some(
         method @ ("getPosts" | "getPostThread" | "getAuthorFeed" | "getTimeline" | "searchPosts"
-        | "getLikes" | "getRepostedBy" | "getActorLikes" | "getListFeed" | "getQuotes"),
+        | "getLikes" | "getRepostedBy" | "getActorLikes" | "getListFeed" | "getQuotes"
+        | "getPostVersions"),
     ) = path.strip_prefix("/xrpc/app.bsky.feed.")
     {
         return atproto_appview::handle(request, &env, method).await;

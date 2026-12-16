@@ -194,10 +194,57 @@ pub(crate) fn json_to_ipld(value: &Value) -> Result<Ipld, AtprotoDataError> {
     }
 }
 
+/// Convert a decoded DAG-CBOR value back to the AT Protocol JSON wire format.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn ipld_to_json(value: Ipld) -> Result<Value, AtprotoDataError> {
+    use serde_json::json;
+    Ok(match value {
+        Ipld::Null => Value::Null,
+        Ipld::Bool(v) => json!(v),
+        Ipld::Integer(v) => {
+            if let Ok(n) = i64::try_from(v) {
+                json!(n)
+            } else {
+                json!(u64::try_from(v).map_err(|_| AtprotoDataError::Encoding)?)
+            }
+        }
+        Ipld::Float(v) => serde_json::Number::from_f64(v)
+            .map(Value::Number)
+            .ok_or(AtprotoDataError::Encoding)?,
+        Ipld::String(v) => json!(v),
+        Ipld::Bytes(v) => {
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            json!({"$bytes": STANDARD.encode(v)})
+        }
+        Ipld::Link(cid) => json!({"$link": cid.to_string()}),
+        Ipld::List(v) => Value::Array(v.into_iter().map(ipld_to_json).collect::<Result<_, _>>()?),
+        Ipld::Map(v) => Value::Object(
+            v.into_iter()
+                .map(|(k, v)| Ok((k, ipld_to_json(v)?)))
+                .collect::<Result<_, AtprotoDataError>>()?,
+        ),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AtprotoDataError, encode_record, parse_at_uri, record_cid};
     use ipld_core::ipld::Ipld;
+
+    #[test]
+    fn dag_cbor_json_round_trip_preserves_links_and_bytes() {
+        let value = serde_json::json!({
+            "link": {"$link": "bafkreigh2akiscaildc6j7hwbux4y5i5k4d5z5rxr6n5n7x7uh5f6g6x4e"},
+            "bytes": {"$bytes": "AQID"},
+            "nested": [true, 42, null]
+        });
+        let decoded = super::json_to_ipld(&value).unwrap();
+        let result = super::ipld_to_json(decoded).unwrap();
+        assert_eq!(
+            super::json_to_ipld(&result).unwrap(),
+            super::json_to_ipld(&value).unwrap()
+        );
+    }
     use serde_ipld_dagcbor::from_slice;
 
     #[test]
