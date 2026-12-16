@@ -8,6 +8,10 @@ PREVIEW_WORKER = re.compile(r"bau-de-berries-api-pr-([1-9][0-9]*)")
 def atproto_secret_sources(worker_name=None):
     if worker_name is None:
         return {
+        "CONTACT_HASH_SECRET": "CONTACT_HASH_SECRET",
+        "TWILIO_ACCOUNT_SID": "TWILIO_ACCOUNT_SID",
+        "TWILIO_AUTH_TOKEN": "TWILIO_AUTH_TOKEN",
+        "TWILIO_VERIFY_SERVICE_SID": "TWILIO_VERIFY_SERVICE_SID",
             "ATPROTO_JWT_SECRET": "ATPROTO_JWT_SECRET",
             "ATPROTO_REPO_SIGNING_SECRET": "ATPROTO_REPO_SIGNING_SECRET",
             "ATPROTO_PLC_ROTATION_SECRET": "ATPROTO_PLC_ROTATION_SECRET",
@@ -19,6 +23,10 @@ def atproto_secret_sources(worker_name=None):
     if not PREVIEW_WORKER.fullmatch(worker_name):
         raise ValueError("Unexpected Cloudflare preview Worker name")
     return {
+        "CONTACT_HASH_SECRET": "PREVIEW_CONTACT_HASH_SECRET",
+        "TWILIO_ACCOUNT_SID": "PREVIEW_TWILIO_ACCOUNT_SID",
+        "TWILIO_AUTH_TOKEN": "PREVIEW_TWILIO_AUTH_TOKEN",
+        "TWILIO_VERIFY_SERVICE_SID": "PREVIEW_TWILIO_VERIFY_SERVICE_SID",
         "ATPROTO_JWT_SECRET": "ATPROTO_PREVIEW_JWT_SECRET",
         "ATPROTO_REPO_SIGNING_SECRET": "ATPROTO_PREVIEW_REPO_SIGNING_SECRET",
         "ATPROTO_STREAM_ACCOUNT_ID": "ATPROTO_PREVIEW_STREAM_ACCOUNT_ID",
