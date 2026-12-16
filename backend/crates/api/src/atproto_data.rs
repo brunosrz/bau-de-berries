@@ -150,7 +150,7 @@ fn valid_rkey(value: &str) -> bool {
         })
 }
 
-fn json_to_ipld(value: &Value) -> Result<Ipld, AtprotoDataError> {
+pub(crate) fn json_to_ipld(value: &Value) -> Result<Ipld, AtprotoDataError> {
     match value {
         Value::Null => Ok(Ipld::Null),
         Value::Bool(value) => Ok(Ipld::Bool(*value)),
