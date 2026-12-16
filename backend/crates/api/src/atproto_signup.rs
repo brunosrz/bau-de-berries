@@ -87,7 +87,7 @@ pub(super) async fn create(
         };
         let response = super::atproto_migration::enqueue(env, &email, password, label, did, op).await?;
         if response.status_code() != 200 {
-            return response;
+            return Ok(response);
         }
         let headers = worker::Headers::new();
         headers.set("Content-Type", "application/json")?;

@@ -60,10 +60,9 @@ pub(super) async fn enqueue(env: &Env, email: &str, password: &str, label: &str,
     };
     let kem = super::atproto_space_kem_key(env, did)?;
     let kem_public = crate::atproto_space_kem::public_did(&kem.public_key());
-    if op.verification_methods.get("atproto_kem").is_some_and(|key| key != &kem_public)
-        || !super::atproto_plc_worker::permitted_update(&op, did, label, &repo, &rotation)
-        || op.prev.as_deref() != Some(cid.as_str())
-        || !last.rotation_keys.iter().any(|key| crate::atproto_plc::verify_operation(&op, key).is_ok()) {
+    if !super::atproto_plc_worker::valid_migration(
+        &op, &last, &cid, did, label, &repo, &rotation, &kem_public,
+    ) {
         return fail("InvalidOperation", 400);
     }
     let encoded = serde_json::to_string(&op).map_err(|e| worker::Error::RustError(e.to_string()))?;

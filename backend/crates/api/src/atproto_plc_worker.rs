@@ -283,6 +283,17 @@ pub(super) fn permitted_update(
         && did.starts_with("did:plc:")
 }
 
+/// Validate an imported operation against the current PLC head and our hosted keys.
+pub(super) fn valid_migration(
+    op: &Operation, last: &Operation, head: &str, did: &str, handle: &str,
+    repo: &SigningKey, rotation: &SigningKey, kem_public: &str,
+) -> bool {
+    permitted_update(op, did, handle, repo, rotation)
+        && op.verification_methods.get("atproto_kem").is_none_or(|key| key == kem_public)
+        && op.prev.as_deref() == Some(head)
+        && last.rotation_keys.iter().any(|key| plc::verify_operation(op, key).is_ok())
+}
+
 #[cfg(target_arch = "wasm32")]
 pub(super) async fn identity_operation(
     mut request: worker::Request,
@@ -478,6 +489,40 @@ pub(super) async fn identity_operation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migration_validates_head_owner_and_hosted_keys() {
+        let owner = SigningKey::from_slice(&[1; 32]).unwrap();
+        let rotation = SigningKey::from_slice(&[2; 32]).unwrap();
+        let repo = SigningKey::from_slice(&[3; 32]).unwrap();
+        let public = |key: &SigningKey| format!("did:key:{}", repository_public_key_multibase(key));
+        let genesis = plc::sign_operation(Operation {
+            kind: "plc_operation".into(), rotation_keys: vec![public(&owner)],
+            verification_methods: BTreeMap::from([("atproto".into(), public(&owner))]),
+            also_known_as: vec!["at://alice.example".into()],
+            services: BTreeMap::from([("atproto_pds".into(), Service {
+                kind: "AtprotoPersonalDataServer".into(), endpoint: "https://old.example".into()
+            })]), prev: None, sig: None,
+        }, &owner).unwrap();
+        let did = plc::genesis_did(&genesis).unwrap();
+        let head = plc::operation_cid(&genesis).unwrap();
+        let mut update = genesis.clone();
+        update.prev = Some(head.clone());
+        update.sig = None;
+        update.rotation_keys = vec![public(&rotation)];
+        update.verification_methods.insert("atproto".into(), public(&repo));
+        let kem = public(&rotation);
+        update.verification_methods.insert("atproto_kem".into(), kem.clone());
+        update.also_known_as = vec!["at://alice.social.baudeberries.com".into()];
+        update.services.get_mut("atproto_pds").unwrap().endpoint = "https://api.baudeberries.com".into();
+        let signed = plc::sign_operation(update.clone(), &owner).unwrap();
+        let valid = |op: &Operation, cid: &str, kem: &str| valid_migration(op, &genesis, cid, &did, "alice", &repo, &rotation, kem);
+        assert!(valid(&signed, &head, &kem));
+        assert!(!valid(&signed, "wrong-head", &kem));
+        assert!(!valid(&signed, &head, "wrong-kem"));
+        let forged = plc::sign_operation(update, &repo).unwrap();
+        assert!(!valid(&forged, &head, &kem));
+    }
 
     #[test]
     fn updates_preserve_hosted_identity_and_server_keys() {
