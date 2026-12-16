@@ -2765,6 +2765,12 @@ async function main() {
           JSON.stringify([threadMute.body, threadUnmute.body]),
       );
     }
+    const missingBlobs = await xrpcRequest('/xrpc/com.atproto.repo.listMissingBlobs', { token: integrationToken });
+    const invalidBlobCursor = await xrpcRequest('/xrpc/com.atproto.repo.listMissingBlobs?cursor=invalid', { token: integrationToken });
+    const privateMissingBlobs = await xrpcRequest('/xrpc/com.atproto.repo.listMissingBlobs');
+    if (missingBlobs.response.status !== 200 || missingBlobs.body.blobs?.length !== 0 ||
+        invalidBlobCursor.response.status !== 400 || privateMissingBlobs.response.status !== 401)
+      throw new Error('Missing blob inventory failed: ' + JSON.stringify(missingBlobs.body));
     const bookmarkPath = '/xrpc/app.bsky.bookmark.';
     const bookmarked = await xrpcRequest(bookmarkPath + 'createBookmark', {
       method: 'POST',

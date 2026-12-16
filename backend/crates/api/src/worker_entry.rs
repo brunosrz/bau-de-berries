@@ -58,6 +58,8 @@ mod atproto_labelers;
 mod atproto_labels;
 #[path = "atproto_lexicons.rs"]
 mod atproto_lexicons;
+#[path = "atproto_missing_blobs.rs"]
+mod atproto_missing_blobs;
 #[path = "atproto_moderation.rs"]
 mod atproto_moderation;
 #[path = "atproto_notifications.rs"]
@@ -1104,6 +1106,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.sync.getBlob" || path == "/xrpc/com.atproto.sync.listBlobs" {
         return atproto_blobs::get(request, &env, path.ends_with("listBlobs")).await;
+    }
+    if path == "/xrpc/com.atproto.repo.listMissingBlobs" {
+        return atproto_missing_blobs::handle(request, &env).await;
     }
     if path == "/xrpc/com.atproto.repo.importRepo" {
         return atproto_records_worker::import_repo(request, &env).await;
