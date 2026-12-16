@@ -105,13 +105,30 @@ pub(super) async fn authorize(mut req: Request, env: &Env) -> Result<Response> {
             .first::<Value>(None)
             .await?
             .is_some();
-        if !exists {
-            return fail("InvalidDelegationToken", 400);
-        }
-        let key = super::atproto_repository_signing_key(env, &issuer)?;
+        let (public_key, p256) = if exists {
+            let key = super::atproto_repository_signing_key(env, &issuer)?;
+            (
+                key.verifying_key()
+                    .to_encoded_point(true)
+                    .as_bytes()
+                    .to_vec(),
+                false,
+            )
+        } else {
+            // Resolve the issuer's DID document independently of the JWT.
+            let Some((_, _, doc)) = super::atproto_federation::resolve_identity(&issuer).await
+            else {
+                return fail("InvalidDelegationToken", 400);
+            };
+            let Some((_, key, p256)) = super::atproto_federation::identity(&doc, &issuer) else {
+                return fail("InvalidDelegationToken", 400);
+            };
+            (key, p256)
+        };
         let Some(claims) = crate::atproto_space_kem::verify_token(
             token,
-            key.verifying_key().to_encoded_point(true).as_bytes(),
+            &public_key,
+            p256,
             "atproto-space-delegation+jwt",
             now,
         ) else {
@@ -257,6 +274,7 @@ pub(super) async fn read(req: Request, env: &Env, method: &str) -> Result<Respon
     let Some(claims) = crate::atproto_space_kem::verify_token(
         token,
         key.verifying_key().to_encoded_point(true).as_bytes(),
+        false,
         "atproto-space-credential+jwt",
         super::unix_timestamp(),
     ) else {
