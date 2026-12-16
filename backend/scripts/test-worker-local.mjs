@@ -1209,6 +1209,71 @@ async function main() {
         JSON.stringify([described.body, collectionRepos.body]),
     );
   }
+  const labelAdminCookie = primaryAdminLogin.response.headers
+    .get('set-cookie')
+    ?.split(';', 1)[0];
+  const labelInput = { uri: repoDid, val: 'test-label' };
+  const deniedLabel = await accountRequest('/site/admin/moderation/labels', {
+    method: 'POST',
+    cookie: aliceCookie,
+    csrfToken: aliceSession.csrfToken,
+    payload: labelInput,
+  });
+  const issuedLabel = await accountRequest('/site/admin/moderation/labels', {
+    method: 'POST',
+    cookie: labelAdminCookie,
+    csrfToken: primaryAdminLogin.body.csrfToken,
+    payload: labelInput,
+  });
+  const labelQuery = `/xrpc/com.atproto.label.queryLabels?${new URLSearchParams({ uriPatterns: repoDid })}`;
+  const labels = await xrpcRequest(labelQuery);
+  const negatedLabel = await accountRequest('/site/admin/moderation/labels', {
+    method: 'POST',
+    cookie: labelAdminCookie,
+    csrfToken: primaryAdminLogin.body.csrfToken,
+    payload: { ...labelInput, neg: true },
+  });
+  const negatedLabels = await xrpcRequest(labelQuery);
+  if (
+    deniedLabel.response.status !== 403 ||
+    issuedLabel.response.status !== 200 ||
+    Buffer.from(issuedLabel.body.sig?.$bytes ?? '', 'base64').length !== 64 ||
+    !labels.body.labels?.some((l) => l.val === 'test-label') ||
+    negatedLabel.response.status !== 200 ||
+    !negatedLabels.body.labels?.some((l) => l.val === 'test-label' && l.neg)
+  ) {
+    throw new Error(
+      'Signed label lifecycle failed: ' +
+        JSON.stringify([
+          deniedLabel.body,
+          issuedLabel.body,
+          labels.body,
+          negatedLabel.body,
+        ]),
+    );
+  }
+  const labelFrame = await new Promise((resolve, reject) => {
+    const socket = new WebSocket(
+      `${baseUrl.replace(/^http/, 'ws')}/xrpc/com.atproto.label.subscribeLabels?cursor=0`,
+    );
+    socket.binaryType = 'arraybuffer';
+    const timeout = setTimeout(() => {
+      socket.close();
+      reject(new Error('Label stream timed out'));
+    }, 15000);
+    socket.onmessage = (event) => {
+      clearTimeout(timeout);
+      socket.close();
+      resolve(new Uint8Array(event.data));
+    };
+    socket.onerror = () => {
+      clearTimeout(timeout);
+      reject(new Error('Label stream connection failed'));
+    };
+  });
+  if (!new TextDecoder().decode(labelFrame).includes('#labels')) {
+    throw new Error('Label stream did not deliver a labels frame');
+  }
   const proofResponse = await fetch(
     `${baseUrl}/xrpc/com.atproto.sync.getRecord?${new URLSearchParams({
       did: repoDid,
