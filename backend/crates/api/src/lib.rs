@@ -30,6 +30,8 @@ pub mod atproto_relay;
 pub mod atproto_repo;
 pub mod atproto_service_auth;
 pub mod atproto_space_kem;
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) mod atproto_star;
 pub mod authorization;
 pub mod d1_operations;
 pub mod social_domain;

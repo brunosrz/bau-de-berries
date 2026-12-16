@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use worker::{D1Type, Env, Method, Request, Response, Result};
 
-fn policy(value: &Value) -> Option<&'static str> {
+pub(super) fn policy(value: &Value) -> Option<&'static str> {
     let obj = value.as_object()?;
     let kind = match value["$type"].as_str()? {
         "com.atproto.personalspace.policy" => "personal",

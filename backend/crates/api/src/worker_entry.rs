@@ -96,6 +96,8 @@ mod atproto_reserved_handles;
 mod atproto_signup;
 #[path = "atproto_space_records.rs"]
 mod atproto_space_records;
+#[path = "atproto_space_archive.rs"]
+mod atproto_space_archive;
 #[path = "atproto_space_sync.rs"]
 mod atproto_space_sync;
 #[path = "atproto_spaces.rs"]
@@ -1535,6 +1537,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.space.getLatestCommit" {
         return atproto_space_sync::latest_commit(request, &env).await;
+    }
+    if path == "/xrpc/com.atproto.space.exportSpaceMeta" {
+        return atproto_space_archive::handle(request, &env, false).await;
+    }
+    if path == "/xrpc/com.atproto.space.importSpaceMeta" {
+        return atproto_space_archive::handle(request, &env, true).await;
     }
     if path == "/xrpc/com.atproto.space.notifyRepoUpdate" {
         return atproto_space_sync::notify_repo(request, &env).await;
