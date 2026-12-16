@@ -415,3 +415,93 @@ pub(super) async fn author_feed(
     }
     Ok(Some(json!({"feed":feed,"cursor":next})))
 }
+
+/// Discover public actor repositories from an explicitly configured relay.
+/// Discovery never grants trust to records. sync_did independently verifies each CAR.
+pub(super) async fn discover(env: &Env) -> Result<()> {
+    let Ok(config) = env.var("ATPROTO_DISCOVERY_RELAY_URL") else {
+        return Ok(());
+    };
+    let Some(base) = crate::atproto_oauth::public_https_url(&config.to_string()) else {
+        return Err(worker::Error::RustError(
+            "Invalid discovery relay URL".into(),
+        ));
+    };
+    if base.path() != "/" || base.query().is_some() {
+        return Err(worker::Error::RustError(
+            "Discovery relay must be an HTTPS origin".into(),
+        ));
+    }
+    let relay = base.origin().ascii_serialization();
+    let db = env.d1("DB")?;
+    let state = db
+        .prepare("SELECT cursor FROM atproto_discovery_state WHERE relay=?1")
+        .bind_refs([&D1Type::Text(&relay)])?
+        .first::<Value>(None)
+        .await?;
+    let mut url = base;
+    url.set_path("/xrpc/com.atproto.sync.listReposByCollection");
+    url.query_pairs_mut()
+        .append_pair("collection", "app.bsky.actor.profile")
+        .append_pair("limit", "25");
+    if let Some(cursor) = state
+        .as_ref()
+        .and_then(|s| s["cursor"].as_str())
+        .filter(|s| !s.is_empty())
+    {
+        url.query_pairs_mut().append_pair("cursor", cursor);
+    }
+    let bytes = fetch_bytes(url.as_str(), 65536)
+        .await
+        .ok_or_else(|| worker::Error::RustError("Discovery relay unavailable".into()))?;
+    let page: Value =
+        serde_json::from_slice(&bytes).map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let repos = page["repos"]
+        .as_array()
+        .filter(|r| r.len() <= 25)
+        .ok_or_else(|| worker::Error::RustError("Invalid discovery page".into()))?;
+    let cursor = page
+        .get("cursor")
+        .and_then(Value::as_str)
+        .filter(|s| s.len() <= 2048);
+    let cursor = cursor.unwrap_or("");
+    let mut statements = Vec::new();
+    for repo in repos {
+        if let Some(did) = repo["did"]
+            .as_str()
+            .filter(|did| document_url(did).is_some())
+        {
+            statements.push(db.prepare("INSERT OR IGNORE INTO atproto_discovery_queue(did) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM atproto_federated_repos WHERE did=?1) AND NOT EXISTS (SELECT 1 FROM forum_accounts WHERE atproto_did=?1)")
+                .bind_refs([&D1Type::Text(did)])?);
+        }
+    }
+    statements.push(db.prepare("INSERT INTO atproto_discovery_state(relay,cursor) VALUES (?1,?2) ON CONFLICT(relay) DO UPDATE SET cursor=excluded.cursor")
+        .bind_refs([&D1Type::Text(&relay), &D1Type::Text(cursor)])?);
+    db.batch(statements).await?;
+    Ok(())
+}
+
+/// Lease one discovery at a time to bound Worker network and CPU use.
+pub(super) async fn import_discovered(env: &Env) -> Result<()> {
+    let db = env.d1("DB")?;
+    let row = db.prepare("UPDATE atproto_discovery_queue SET lease_until=unixepoch()+300 WHERE did=(SELECT did FROM atproto_discovery_queue WHERE next_attempt_at<=unixepoch() AND lease_until<=unixepoch() ORDER BY next_attempt_at,did LIMIT 1) RETURNING did,attempts")
+        .first::<Value>(None).await?;
+    let Some(row) = row else { return Ok(()) };
+    let Some(did) = row["did"].as_str() else {
+        return Ok(());
+    };
+    let response = sync_did(did, env, None).await;
+    let status = response.as_ref().map(|r| r.status_code()).unwrap_or(502);
+    if status < 400 || status == 409 {
+        db.prepare("DELETE FROM atproto_discovery_queue WHERE did=?1")
+            .bind_refs([&D1Type::Text(did)])?
+            .run()
+            .await?;
+    } else {
+        let attempts = row["attempts"].as_u64().unwrap_or(0).min(8) as u32;
+        let delay = (60_i32 * (1_i32 << attempts)).min(86400);
+        db.prepare("UPDATE atproto_discovery_queue SET attempts=attempts+1,lease_until=0,next_attempt_at=unixepoch()+?2 WHERE did=?1")
+            .bind_refs([&D1Type::Text(did), &D1Type::Integer(delay)])?.run().await?;
+    }
+    Ok(())
+}

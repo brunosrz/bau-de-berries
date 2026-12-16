@@ -846,6 +846,12 @@ pub async fn scheduled(
     env: Env,
     _context: worker::ScheduleContext,
 ) {
+    if let Err(error) = atproto_federation::discover(&env).await {
+        worker::console_error!("Repository discovery failed: {}", error);
+    }
+    if let Err(error) = atproto_federation::import_discovered(&env).await {
+        worker::console_error!("Repository import failed: {}", error);
+    }
     if let Err(error) = atproto_federation::refresh_next(&env).await {
         worker::console_error!("Remote repository refresh failed: {}", error);
     }

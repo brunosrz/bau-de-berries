@@ -123,3 +123,20 @@ correspondente. Informe o JSON completo em uma linha em
 Execute `scons env` para sincronizar os segredos. Os clientes precisam registrar
 tokens FCM do projeto correspondente. O envio real requer validação com um
 dispositivo e credenciais válidos.
+
+### Descoberta de repositórios públicos
+
+Configure `ATPROTO_DISCOVERY_RELAY_URL` e
+`ATPROTO_PREVIEW_DISCOVERY_RELAY_URL` com a origem HTTPS de um relay confiável
+que ofereça `com.atproto.sync.listReposByCollection`. Execute `scons env`.
+A tarefa agendada consulta páginas de 25 DIDs com a coleção de perfil, guarda
+o cursor e enfileira novos repositórios. Cada importação verifica o documento
+DID e a assinatura e integridade do CAR antes de indexar. Falhas recebem novas
+tentativas com espera crescente. A fila processa um repositório por execução
+para limitar o consumo do Worker.
+
+A descoberta está desativada sem a configuração. A remoção de um valor local
+não apaga o secret remoto. Para desativar a descoberta já configurada, remova
+o secret do Worker correspondente. A atualização de repositórios indexados
+continua pela rotação agendada. Esta estratégia usa snapshots periódicos e
+não consome o firehose de um relay externo.
