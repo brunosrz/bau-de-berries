@@ -111,3 +111,140 @@ fn valid_tid(s: &str) -> bool {
     s.len()==13 && s.bytes().all(|b| b"234567abcdefghijklmnopqrstuvwxyz".contains(&b))
 }
 
+
+/// Export a local writer's repository as a STAR archive, optionally authenticated
+/// with the same commit MAC used by getLatestCommit.
+pub(super) async fn repo_response(req: &Request, env: &Env, uri: &str, repo: &str, require_mac: bool) -> Result<Response> {
+    let fail = |e: &str, s| Ok(Response::from_json(&json!({"error":e}))?.with_status(s));
+    let db = env.d1("DB")?;
+    let rev = db.prepare("SELECT MAX(revision) AS rev FROM atproto_space_record_ops WHERE space_uri=?1 AND repo_did=?2")
+        .bind_refs([&D1Type::Text(uri), &D1Type::Text(repo)])?.first::<Value>(None).await?;
+    let Some(rev) = rev.as_ref().and_then(|v| v["rev"].as_str()) else { return fail("RepoNotFound", 400); };
+    #[derive(Deserialize)]
+    struct Record { collection: String, rkey: String, cid: String, value_json: String }
+    let rows = db.prepare("SELECT collection,rkey,cid,value_json FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 ORDER BY collection,rkey LIMIT 100001")
+        .bind_refs([&D1Type::Text(uri), &D1Type::Text(repo)])?.all().await?.results::<Record>()?;
+    if rows.len() > 100000 { return fail("RepoTooLarge", 400); }
+    let mut hash = crate::atproto_space_kem::LtHash::default();
+    let mut pairs = Vec::new();
+    for row in rows {
+        hash.update(&row.collection, &row.rkey, &row.cid, false);
+        let Ok(value) = serde_json::from_str::<Value>(&row.value_json) else { return fail("InvalidRecord", 500); };
+        pairs.push((format!("{}/{}",row.collection,row.rkey),value));
+    }
+    let digest = hash.digest();
+    let current = db.prepare("SELECT MAX(revision) AS rev FROM atproto_space_record_ops WHERE space_uri=?1 AND repo_did=?2")
+        .bind_refs([&D1Type::Text(uri), &D1Type::Text(repo)])?.first::<Value>(None).await?;
+    if !current.is_some_and(|v| v["rev"] == rev) { return fail("ConcurrentWrite", 409); }
+    let meta = json!({"$type":"atproto-space-repo","ver":1,"space":uri,"repo":repo,"rev":rev,"data":{"$bytes":STANDARD.encode(digest)}});
+    let Some(bytes) = write(&meta, &pairs) else { return fail("InternalError", 500); };
+    let mut response = Response::from_bytes(bytes)?;
+    response.headers_mut().set("Content-Type","application/vnd.dasl.star")?;
+    response.headers_mut().set("Cache-Control","private, no-store")?;
+    let accept = req.headers().get("Accept-Signature")?;
+    if require_mac && accept.is_none() { return fail("InvalidSpaceMac", 400); }
+    if let Some(accept) = accept {
+        let kem = super::atproto_space_kem_key(env, repo)?;
+        let Some((header,input,signature)) = crate::atproto_space_kem::commit_mac(&accept,&kem,repo,uri,rev,&digest) else {
+            return fail("InvalidSpaceMac", 400);
+        };
+        response.headers_mut().set("Atproto-Space-Commit",&header)?;
+        response.headers_mut().set("Signature-Input",&input)?;
+        response.headers_mut().set("Signature",&signature)?;
+        response.headers_mut().set("Access-Control-Expose-Headers","Atproto-Space-Commit, Signature-Input, Signature")?;
+    }
+    Ok(response)
+}
+
+pub(super) async fn get_repo(req: Request, env: &Env) -> Result<Response> {
+    if req.headers().get("Authorization")?.is_some_and(|s| s.starts_with("Atproto-Space-Credential ")) {
+        return super::atproto_space_sync::read(req, env, "getRepo").await;
+    }
+    let fail = |e: &str, s| Ok(Response::from_json(&json!({"error":e}))?.with_status(s));
+    if req.method() != Method::Get { return fail("MethodNotAllowed", 405); }
+    let Some(token) = super::bearer_token(&req)? else { return fail("AuthenticationRequired", 401); };
+    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await? else { return fail("InvalidToken", 401); };
+    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() { return fail("NotAuthorized", 403); }
+    let p: std::collections::BTreeMap<_,_> = req.url()?.query_pairs().into_owned().collect();
+    let Some(uri) = p.get("space") else { return fail("InvalidSpaceUri", 400); };
+    if super::atproto_spaces::parse_ref(uri).is_none() || p.get("repo") != Some(&actor.atproto_did) { return fail("NotAuthorized", 403); }
+    repo_response(&req, env, uri, &actor.atproto_did, false).await
+}
+
+/// Verify and replace the authenticated account's space repository.
+pub(super) async fn import_repo(mut req: Request, env: &Env) -> Result<Response> {
+    let fail = |e: &str, s| Ok(Response::from_json(&json!({"error":e}))?.with_status(s));
+    if req.method() != Method::Post { return fail("MethodNotAllowed", 405); }
+    if !super::is_local(env) && !super::rate_limit_allowed(&req, env).await { return fail("RateLimitExceeded", 429); }
+    let Some(token) = super::bearer_token(&req)? else { return fail("AuthenticationRequired", 401); };
+    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await? else { return fail("InvalidToken", 401); };
+    if actor.status != "active" || actor.privileged != 1 || actor.app_password_id.is_some() { return fail("NotAuthorized", 403); }
+    let bytes = req.bytes().await?;
+    if bytes.len() > 16 * 1024 * 1024 { return fail("InvalidRepoFile", 413); }
+    let Some((meta, pairs)) = read(&bytes) else { return fail("InvalidRepoFile", 400); };
+    if meta["$type"] != "atproto-space-repo" || meta["ver"] != 1 { return fail("InvalidRepoFile", 400); }
+    if meta["repo"] != actor.atproto_did { return fail("RepoMismatch", 400); }
+    let Some(uri) = meta["space"].as_str() else { return fail("InvalidRepoFile", 400); };
+    let Some((authority, _, _)) = super::atproto_spaces::parse_ref(uri) else { return fail("InvalidRepoFile", 400); };
+    if !meta["rev"].as_str().is_some_and(valid_tid) { return fail("InvalidRepoFile", 400); }
+    let db = env.d1("DB")?;
+    let Some(space) = db.prepare("SELECT policy_json,policy_type,revision FROM atproto_spaces WHERE uri=?1")
+        .bind_refs([&D1Type::Text(uri)])?.first::<Value>(None).await? else { return fail("SpaceNotFound", 400); };
+    let policy: Value = serde_json::from_str(space["policy_json"].as_str().unwrap_or("null"))
+        .map_err(|e| worker::Error::RustError(e.to_string()))?;
+    let allowed = if authority == actor.atproto_did { true } else if space["policy_type"] == "members" {
+        let member = db.prepare("SELECT can_write FROM atproto_space_members WHERE space_uri=?1 AND did=?2")
+            .bind_refs([&D1Type::Text(uri), &D1Type::Text(&actor.atproto_did)])?.first::<Value>(None).await?;
+        member.map_or(policy["publicWrite"] == true, |m| m["can_write"] == 1)
+    } else if space["policy_type"] == "managed" {
+        let Some((_, write)) = super::atproto_space_sync::managed_access(env, authority, &policy, uri, Some(&actor.atproto_did), None).await else {
+            return fail("UpstreamFailure", 502);
+        };
+        write
+    } else { false };
+    if !allowed { return fail("NotAuthorized", 403); }
+    let mut hash = crate::atproto_space_kem::LtHash::default();
+    let mut records = Vec::new();
+    let mut prev = String::new();
+    for (key, value) in pairs {
+        let Some((collection, rkey)) = key.split_once('/') else { return fail("InvalidRepoFile", 400); };
+        if key <= prev || !crate::atproto_data::valid_nsid(collection) || !crate::atproto_data::valid_rkey(rkey) || matches!(rkey, "." | "..") {
+            return fail("InvalidRepoFile", 400);
+        }
+        let Ok(cid) = crate::atproto_data::record_cid(&value, collection) else { return fail("InvalidRepoFile", 400); };
+        let cid = cid.to_string();
+        hash.update(collection, rkey, &cid, false);
+        if !super::atproto_space_records::protected(collection) {
+            records.push((collection.to_owned(), rkey.to_owned(), cid, value.to_string()));
+        }
+        prev = key;
+    }
+    if meta["data"]["$bytes"] != STANDARD.encode(hash.digest()) { return fail("InvalidRepoFile", 400); }
+    #[derive(Deserialize)]
+    struct Old { collection: String, rkey: String, cid: String }
+    let old = db.prepare("SELECT collection,rkey,cid FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 LIMIT 1001")
+        .bind_refs([&D1Type::Text(uri), &D1Type::Text(&actor.atproto_did)])?.all().await?.results::<Old>()?;
+    if old.len() > 1000 || records.len() > 1000 { return fail("RepoTooLarge", 400); }
+    let Some(rev) = super::atproto_records_worker::tid(worker::Date::now().as_millis()*1000, space["revision"].as_str().unwrap_or(""), 0) else { return fail("InternalError", 500); };
+    let nonce = uuid::Uuid::new_v4().to_string();
+    let mut statements = vec![db.prepare("UPDATE atproto_spaces SET revision=?1,write_nonce=?2 WHERE uri=?3 AND revision=?4")
+        .bind_refs([&D1Type::Text(&rev),&D1Type::Text(&nonce),&D1Type::Text(uri),&D1Type::Text(space["revision"].as_str().unwrap_or(""))])?];
+    for row in old {
+        if super::atproto_space_records::protected(&row.collection) { continue; }
+        statements.push(db.prepare("DELETE FROM atproto_space_records WHERE space_uri=?1 AND repo_did=?2 AND collection=?3 AND rkey=?4 AND EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?5)")
+            .bind_refs([&D1Type::Text(uri),&D1Type::Text(&actor.atproto_did),&D1Type::Text(&row.collection),&D1Type::Text(&row.rkey),&D1Type::Text(&nonce)])?);
+        statements.push(db.prepare("INSERT INTO atproto_space_record_ops(space_uri,repo_did,revision,collection,rkey,prev) SELECT ?1,?2,?3,?4,?5,?6 WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?7)")
+            .bind_refs([&D1Type::Text(uri),&D1Type::Text(&actor.atproto_did),&D1Type::Text(&rev),&D1Type::Text(&row.collection),&D1Type::Text(&row.rkey),&D1Type::Text(&row.cid),&D1Type::Text(&nonce)])?);
+    }
+    // A replacement has one operation per path. Remove the intermediate delete
+    // operation when the same path is present in the imported archive.
+    for (collection,rkey,cid,value) in records {
+        statements.push(db.prepare("INSERT INTO atproto_space_records(space_uri,repo_did,collection,rkey,cid,value_json,revision) SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?8)")
+            .bind_refs([&D1Type::Text(uri),&D1Type::Text(&actor.atproto_did),&D1Type::Text(&collection),&D1Type::Text(&rkey),&D1Type::Text(&cid),&D1Type::Text(&value),&D1Type::Text(&rev),&D1Type::Text(&nonce)])?);
+        statements.push(db.prepare("INSERT INTO atproto_space_record_ops(space_uri,repo_did,revision,collection,rkey,cid) SELECT ?1,?2,?3,?4,?5,?6 WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?7) ON CONFLICT(space_uri,repo_did,revision,collection,rkey) DO UPDATE SET cid=excluded.cid")
+            .bind_refs([&D1Type::Text(uri),&D1Type::Text(&actor.atproto_did),&D1Type::Text(&rev),&D1Type::Text(&collection),&D1Type::Text(&rkey),&D1Type::Text(&cid),&D1Type::Text(&nonce)])?);
+    }
+    let result = db.batch(statements).await?;
+    if result[0].meta()?.and_then(|m| m.changes).unwrap_or(0) == 0 { return fail("ConcurrentWrite", 409); }
+    Response::from_json(&json!({}))
+}

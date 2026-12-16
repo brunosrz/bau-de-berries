@@ -263,7 +263,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
     )
 }
 
-fn protected(collection: &str) -> bool {
+pub(super) fn protected(collection: &str) -> bool {
     matches!(
         collection,
         "com.atproto.space.policy" | "com.atproto.memberspace.member"

@@ -5808,6 +5808,20 @@ ${workerOutput}`,
   }), { token: adminToken });
   if (publishedSpacePolicy.body.value?.policy?.publishMembers !== true || publishedSpaceMember.body.value?.write !== true)
     throw new Error('Space publication failed: ' + JSON.stringify([publishedSpacePolicy.body, publishedSpaceMember.body]));
+  const metaExport = await fetch(baseUrl + '/xrpc/com.atproto.space.exportSpaceMeta?' +
+    new URLSearchParams({ space: spaceUri }), { headers: { Authorization: 'Bearer ' + adminToken } });
+  const metaBytes = Buffer.from(await metaExport.arrayBuffer());
+  const metaDenied = await fetch(baseUrl + '/xrpc/com.atproto.space.importSpaceMeta', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+      'Content-Type': 'application/vnd.dasl.star' }, body: metaBytes,
+  });
+  const metaDuplicate = await fetch(baseUrl + '/xrpc/com.atproto.space.importSpaceMeta', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + adminToken,
+      'Content-Type': 'application/vnd.dasl.star' }, body: metaBytes,
+  });
+  if (metaExport.status !== 200 || !metaBytes.subarray(0, 4).equals(Buffer.from([0x2a,0x6c,1,0])) ||
+      metaDenied.status !== 403 || (await metaDuplicate.json()).error !== 'SpaceAlreadyExists')
+    throw new Error('Space metadata export/import authorization failed');
   const members = await xrpcRequest('/xrpc/com.atproto.memberspace.listMembers?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
   const spaceRecordInput = { space: spaceUri, repo: memberCredentialSession.body.did,
     collection: 'com.example.note', rkey: 'first', record: { $type: 'com.example.note', text: 'private' } };
@@ -5878,6 +5892,22 @@ ${workerOutput}`,
     { $type: 'com.atproto.space.applyWrites#update', collection: 'com.example.note', rkey: 'missing', value: spaceRecordInput.record },
   ] }, memberCredentialSession.body.accessJwt);
   const spaceTestBeforeClear = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
+  const repoExport = await fetch(baseUrl + '/xrpc/com.atproto.space.getRepo?' +
+    new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }),
+    { headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt } });
+  const repoBytes = Buffer.from(await repoExport.arrayBuffer());
+  const repoImport = await fetch(baseUrl + '/xrpc/com.atproto.space.importRepo', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+      'Content-Type': 'application/vnd.dasl.star' }, body: repoBytes,
+  });
+  const corruptRepo = Buffer.from(repoBytes); corruptRepo[0] ^= 1;
+  const invalidRepo = await fetch(baseUrl + '/xrpc/com.atproto.space.importRepo', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+      'Content-Type': 'application/vnd.dasl.star' }, body: corruptRepo,
+  });
+  if (repoExport.status !== 200 || !repoBytes.subarray(0, 4).equals(Buffer.from([0x2a,0x6c,1,0])) ||
+      repoImport.status !== 200 || invalidRepo.status !== 400)
+    throw new Error('Space repo archive failed: ' + JSON.stringify([repoExport.status, repoImport.status, invalidRepo.status]));
   const spaceTestCleared = await spaceCall('clearRecords', { space: spaceUri, repo: spaceRecordInput.repo }, memberCredentialSession.body.accessJwt);
   const spaceTestAfterClear = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
   if (spaceTestBatchWrites.body.results?.length !== 2 || spaceTestFailedBatch.body.error !== 'RecordNotFound' ||
