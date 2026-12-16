@@ -64,6 +64,8 @@ mod atproto_private;
 mod atproto_push;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
+#[path = "atproto_suggestions.rs"]
+mod atproto_suggestions;
 #[path = "atproto_trends.rs"]
 mod atproto_trends;
 #[path = "atproto_video_worker.rs"]
@@ -1135,6 +1137,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/app.bsky.actor.searchActorsTypeahead" {
         return handle_atproto_search_actors_typeahead(request, &env).await;
+    }
+    if path == "/xrpc/app.bsky.graph.getSuggestedFollowsByActor" {
+        return atproto_suggestions::follows(request, &env).await;
     }
     if path == "/xrpc/app.bsky.actor.getSuggestions" {
         return handle_atproto_actor_suggestions(request, &env).await;

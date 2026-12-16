@@ -2180,6 +2180,25 @@ async function main() {
         ]),
     );
   }
+  const scopedSuggestions = await xrpcRequest(
+    '/xrpc/app.bsky.graph.getSuggestedFollowsByActor?' +
+      new URLSearchParams({ actor: repoDid }),
+    { token: integrationToken },
+  );
+  const invalidSuggestions = await xrpcRequest(
+    '/xrpc/app.bsky.graph.getSuggestedFollowsByActor?actor=missing',
+  );
+  if (
+    scopedSuggestions.response.status !== 200 ||
+    !Array.isArray(scopedSuggestions.body.suggestions) ||
+    scopedSuggestions.body.suggestions.some((a) => a.did === repoDid) ||
+    invalidSuggestions.response.status !== 404
+  ) {
+    throw new Error(
+      'Scoped follow suggestions failed: ' +
+        JSON.stringify(scopedSuggestions.body),
+    );
+  }
   const renamedSession = await xrpcRequest(
     '/xrpc/com.atproto.server.createSession',
     {
