@@ -39,7 +39,7 @@ mod atproto_blobs;
 #[path = "atproto_chat.rs"]
 mod atproto_chat;
 #[path = "atproto_federation.rs"]
-mod atproto_federation;
+pub(crate) mod atproto_federation;
 #[path = "atproto_feeds.rs"]
 mod atproto_feeds;
 #[path = "atproto_graph_lists.rs"]
@@ -846,6 +846,9 @@ pub async fn scheduled(
     env: Env,
     _context: worker::ScheduleContext,
 ) {
+    if let Err(error) = crate::atproto_relay::replay(&env).await {
+        worker::console_error!("Relay replay failed: {}", error);
+    }
     if let Err(error) = atproto_federation::discover(&env).await {
         worker::console_error!("Repository discovery failed: {}", error);
     }

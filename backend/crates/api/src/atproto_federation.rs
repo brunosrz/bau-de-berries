@@ -10,7 +10,7 @@ fn error(name: &str, status: u16) -> Result<Response> {
 }
 
 /// Restrict resolver requests to supported DID methods and public HTTPS hosts.
-fn document_url(did: &str) -> Option<String> {
+pub(crate) fn document_url(did: &str) -> Option<String> {
     if let Some(id) = did.strip_prefix("did:plc:") {
         return (id.len() == 24
             && id
@@ -223,6 +223,26 @@ pub(super) async fn sync_did(did: &str, env: &Env, origin: Option<&str>) -> Resu
     };
     let url = format!("{pds}/xrpc/com.atproto.sync.getRepo?did={did}");
     let Some(car) = fetch_bytes(&url, 8 * 1024 * 1024).await else {
+        // An untrusted relay event cannot remove data. Confirm hosting status
+        // with the PDS resolved from the current DID document first.
+        let status_url = format!("{pds}/xrpc/com.atproto.sync.getRepoStatus?did={did}");
+        let status = fetch_bytes(&status_url, 65536)
+            .await
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        if status
+            .as_ref()
+            .is_some_and(|s| s["did"] == did && s["active"] == false)
+        {
+            let db = env.d1("DB")?;
+            db.batch(vec![
+                db.prepare("DELETE FROM atproto_federated_records WHERE did=?1")
+                    .bind_refs([&D1Type::Text(did)])?,
+                db.prepare("DELETE FROM atproto_federated_repos WHERE did=?1")
+                    .bind_refs([&D1Type::Text(did)])?,
+            ])
+            .await?;
+            return error("RepositoryInactive", 410);
+        }
         return error("RepositoryFetchFailed", 502);
     };
     let Ok(repo) = crate::atproto_repo::verify_repository_car_curve(&car, did, &key, p256) else {
@@ -492,7 +512,7 @@ pub(super) async fn import_discovered(env: &Env) -> Result<()> {
     };
     let response = sync_did(did, env, None).await;
     let status = response.as_ref().map(|r| r.status_code()).unwrap_or(502);
-    if status < 400 || status == 409 {
+    if status < 400 || status == 409 || status == 410 {
         db.prepare("DELETE FROM atproto_discovery_queue WHERE did=?1")
             .bind_refs([&D1Type::Text(did)])?
             .run()

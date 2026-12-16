@@ -9,3 +9,7 @@ CREATE TABLE atproto_discovery_queue (
     lease_until INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX atproto_discovery_ready ON atproto_discovery_queue(next_attempt_at,lease_until);
+CREATE TABLE atproto_relay_cursors (
+    relay TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL
+);
