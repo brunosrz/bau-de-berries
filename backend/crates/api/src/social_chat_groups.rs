@@ -82,6 +82,9 @@ pub(crate) async fn handle_group(
         if actor.status != "active" || (actor.privileged == 0 && !token.starts_with("bdbat_")) {
             return error("Forbidden", 403);
         }
+        if !super::access_allowed(env, &actor.account_id).await? {
+            return error("ChatDisabled", 403);
+        }
         Some(actor)
     } else if method == "getJoinLinkPreviews" {
         None

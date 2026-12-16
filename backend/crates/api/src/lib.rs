@@ -36,6 +36,8 @@ pub(crate) mod atproto_star;
 pub(crate) mod ozone_fingerprint;
 pub mod authorization;
 pub mod d1_operations;
+#[cfg(any(target_arch = "wasm32", test))]
+mod notification_grouping;
 pub mod social_domain;
 pub mod social_media;
 pub mod social_pagination;

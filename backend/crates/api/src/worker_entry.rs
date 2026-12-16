@@ -1463,7 +1463,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return age_assurance::handle(request, &env, method).await;
     }
-    if let Some(method @ ("getActorMetadata" | "getConvo" | "getConvos" | "getConvoMembers")) =
+    if let Some(method @ ("getActorMetadata" | "getConvo" | "getConvos" | "getConvoMembers" | "getMessageContext" | "updateActorAccess")) =
         path.strip_prefix("/xrpc/chat.bsky.moderation.")
     {
         return chat_moderation::handle(request, &env, method).await;

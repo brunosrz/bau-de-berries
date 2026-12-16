@@ -21,6 +21,25 @@ class ProtocolSqlTests(unittest.TestCase):
             "VALUES (?,'local',?,?,CURRENT_TIMESTAMP,?)", (name, name, name, name)
         )
 
+    def test_chat_access_audit_is_idempotent_and_survives_operator_deletion(self):
+        for name in ("alice", "moderator"):
+            self.account(name)
+        update = """INSERT INTO atproto_chat_actor_access(account_id,allowed,updated_by,reference)
+            VALUES ('alice',?,'moderator',?) ON CONFLICT(account_id) DO UPDATE SET
+            allowed=excluded.allowed,updated_by=excluded.updated_by,reference=excluded.reference"""
+        self.db.execute(update, (0, "case-1"))
+        self.db.execute(update, (0, "case-1"))
+        self.db.execute(update, (1, "case-1"))
+        self.assertEqual(self.db.execute(
+            "SELECT allowed FROM atproto_chat_actor_access_audit ORDER BY id").fetchall(), [(0,), (1,)])
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(update, (2, "case-2"))
+        self.db.execute("DELETE FROM forum_accounts WHERE id='moderator'")
+        self.assertEqual(self.db.execute(
+            "SELECT updated_by FROM atproto_chat_actor_access_audit ORDER BY id").fetchall(), [(None,), (None,)])
+        self.db.execute("DELETE FROM forum_accounts WHERE id='alice'")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM atproto_chat_actor_access_audit").fetchone()[0], 0)
+
     def test_pending_handle_cannot_be_claimed_by_another_account(self):
         self.account("alice")
         self.account("bob")

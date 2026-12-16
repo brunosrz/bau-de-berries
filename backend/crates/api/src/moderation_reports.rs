@@ -7,6 +7,21 @@ fn error(name: &str, status: u16) -> Result<Response> {
     Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
 }
 
+fn valid_chat_subject(subject: &Value) -> bool {
+    subject["$type"] == "chat.bsky.convo.defs#messageRef"
+        && subject["did"]
+            .as_str()
+            .is_some_and(|d| crate::atproto_data::document_url(d).is_some())
+        && ["convoId", "messageId"].iter().all(|k| {
+            subject[*k].as_str().is_some_and(|s| {
+                !s.is_empty()
+                    && s.len() <= 256
+                    && s.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+            })
+        })
+}
+
 pub(super) fn valid_subject(subject: &Value) -> bool {
     if let Some(did) = subject["did"].as_str() {
         return did.starts_with("did:")
@@ -60,7 +75,7 @@ pub(super) async fn create(mut request: Request, env: &Env) -> Result<Response> 
         return error("InvalidRequest", 400);
     };
     let subject = &input["subject"];
-    if !valid_subject(subject) {
+    if !valid_subject(subject) && !valid_chat_subject(subject) {
         return error("InvalidRequest", 400);
     }
     let reason = match input.get("reason") {
@@ -80,6 +95,29 @@ pub(super) async fn create(mut request: Request, env: &Env) -> Result<Response> 
             .is_none_or(|n| n.is_empty() || n.len() > 256)
     }) {
         return error("InvalidRequest", 400);
+    }
+    if subject["$type"] == "chat.bsky.convo.defs#messageRef" {
+        // Only a participant can report a message, and the claimed author must match.
+        let found = env
+            .d1("DB")?
+            .prepare(
+                "SELECT m.id FROM atproto_chat_messages m
+            JOIN forum_accounts a ON a.id=m.sender_id
+            JOIN atproto_chat_members member ON member.convo_id=m.convo_id
+            WHERE m.id=?1 AND m.convo_id=?2 AND a.atproto_did=?3
+              AND member.account_id=?4 AND member.status<>'left'",
+            )
+            .bind_refs(&[
+                D1Type::Text(subject["messageId"].as_str().unwrap_or_default()),
+                D1Type::Text(subject["convoId"].as_str().unwrap_or_default()),
+                D1Type::Text(subject["did"].as_str().unwrap_or_default()),
+                D1Type::Text(&actor.account_id),
+            ])?
+            .first::<String>(Some("id"))
+            .await?;
+        if found.is_none() {
+            return error("InvalidSubject", 400);
+        }
     }
     let id = uuid::Uuid::new_v4().to_string();
     let subject_json = subject.to_string();
