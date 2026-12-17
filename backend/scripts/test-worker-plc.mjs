@@ -60,6 +60,8 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
         relayConnections++;
         assert.equal(request.headers.get('upgrade'), 'websocket');
         assert.equal(url.pathname, '/xrpc/com.atproto.sync.subscribeRepos');
+        if (relayConnections > 1)
+          assert.equal(url.searchParams.get('cursor'), '42');
         const pair = new WebSocketPair();
         pair[1].accept();
         const cborText = (value) => {
@@ -77,11 +79,15 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
           Buffer.from('626f7001', 'hex'),
           Buffer.from('a263646964', 'hex'),
           cborText('did:web:example.com'),
-          Buffer.from('63736571182a', 'hex'),
+          Buffer.from(
+            relayConnections === 1 ? '63736571182a' : '637365711829',
+            'hex',
+          ),
         ]);
         setTimeout(() => {
           pair[1].send(Uint8Array.from([0xff]).buffer);
-          pair[1].send(Uint8Array.from(frame).buffer);
+          for (let i = 0; i < 26; i++)
+            pair[1].send(Uint8Array.from(frame).buffer);
           setTimeout(() => pair[1].close(1000, 'fixture completed'), 100);
         }, 200);
         return new Response(null, { status: 101, webSocket: pair[0] });
@@ -899,6 +905,23 @@ export default { async fetch(request,env,ctx) {
       cursors.results.find((r) => r.relay === 'https://relay.example.com')?.seq,
       42,
       JSON.stringify(cursors.results),
+    );
+    assert.equal(
+      await (
+        await replay.fetch('https://relay.internal/__alarm-replay')
+      ).text(),
+      'Relay window completed',
+    );
+    assert.equal(relayConnections, 2);
+    assert.equal(
+      (
+        await db
+          .prepare(
+            "SELECT seq FROM atproto_relay_cursors WHERE relay='https://relay.example.com'",
+          )
+          .first()
+      ).seq,
+      42,
     );
     if (coverage) {
       const profile = await relayFetch('/__coverage');
