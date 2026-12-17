@@ -675,7 +675,7 @@ pub(super) async fn token(mut request: Request, env: &Env) -> Result<Response> {
                 return failure("invalid_grant", &current);
             };
             let code_hash = hash_token(code);
-            let row = db.prepare("SELECT r.client_id, r.redirect_uri, r.scope, r.challenge, r.dpop_jkt, r.client_key_json, a.atproto_did AS did, r.consumed FROM atproto_oauth_requests r JOIN forum_accounts a ON a.id = r.account_id WHERE r.code_hash = ?1 AND (r.code_expires_at > ?2 OR r.consumed = 1) AND a.status = 'active'")
+            let row = db.prepare("SELECT r.client_id, r.redirect_uri, r.scope, r.challenge, r.dpop_jkt, r.client_key_json, a.atproto_did AS did, r.consumed FROM atproto_oauth_requests r JOIN forum_accounts a ON a.id = r.account_id WHERE r.code_hash = ?1 AND (r.code_expires_at > ?2 OR r.consumed = 1) AND a.status = 'active' AND a.atproto_did IS NOT NULL")
                 .bind_refs([&D1Type::Text(&code_hash), &D1Type::Integer(now as i32)])?.first::<CodeGrant>(None).await?;
             let Some(row) = row.filter(|r| {
                 r.client_id == client_id
@@ -723,7 +723,7 @@ pub(super) async fn token(mut request: Request, env: &Env) -> Result<Response> {
                 return failure("invalid_grant", &current);
             };
             let hash = hash_token(token);
-            let row = db.prepare("SELECT s.id, s.account_id, a.atproto_did AS did, s.scope, s.client_key_json FROM atproto_oauth_sessions s JOIN forum_accounts a ON a.id = s.account_id WHERE s.refresh_hash = ?1 AND s.client_id = ?2 AND s.dpop_jkt = ?3 AND s.revoked = 0 AND s.refresh_expires_at > ?4 AND a.status = 'active'")
+            let row = db.prepare("SELECT s.id, s.account_id, a.atproto_did AS did, s.scope, s.client_key_json FROM atproto_oauth_sessions s JOIN forum_accounts a ON a.id = s.account_id WHERE s.refresh_hash = ?1 AND s.client_id = ?2 AND s.dpop_jkt = ?3 AND s.revoked = 0 AND s.refresh_expires_at > ?4 AND a.status = 'active' AND a.atproto_did IS NOT NULL")
                 .bind_refs([&D1Type::Text(&hash), &D1Type::Text(client_id), &D1Type::Text(&proof.thumbprint), &D1Type::Integer(now as i32)])?.first::<RefreshGrant>(None).await?;
             let Some(row) = row.filter(|r| r.client_key_json.as_deref().unwrap_or("") == binding)
             else {
