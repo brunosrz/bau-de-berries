@@ -91,6 +91,7 @@ Wrangler usa `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` para autenticar op
 Traces persistidos podem contar para o uso de observabilidade da conta; a Cloudflare começou a contabilizar esse armazenamento em 1º de dezembro de 2026. A amostragem de 10% limita o volume coletado.
 
 Outros bindings Cloudflare devem ser adicionados quando uma funcionalidade do produto realmente os usar, com configuração separada por ambiente e testes de integração correspondentes.
+
 # Processamento de vídeo AT Protocol
 
 Os endpoints `app.bsky.video` usam Cloudflare Stream para codificação e

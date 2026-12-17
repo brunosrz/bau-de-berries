@@ -33,9 +33,13 @@ const originalFetch = globalThis.fetch;
 let requestCount = 0;
 async function captureWorkerProfile() {
   const response = await originalFetch(`${baseUrl}/__local/coverage`);
-  if (!response.ok) throw new Error(`Worker coverage returned ${response.status}`);
+  if (!response.ok)
+    throw new Error(`Worker coverage returned ${response.status}`);
   const profile = Buffer.from(await response.arrayBuffer());
-  if (profile.length < 152 || profile.readBigUInt64LE(0) !== 0xff6c70726f665281n) {
+  if (
+    profile.length < 152 ||
+    profile.readBigUInt64LE(0) !== 0xff6c70726f665281n
+  ) {
     throw new Error('Invalid Worker coverage profile');
   }
   const path = join(coverageDirectory, `${profiles.length}.profraw`);
@@ -46,9 +50,12 @@ if (coverageEnabled) {
   globalThis.fetch = async (...args) => {
     const response = await originalFetch(...args);
     const address = typeof args[0] === 'string' ? args[0] : args[0]?.url;
-    if (address?.startsWith(baseUrl) &&
-        (++requestCount % 20 === 0 || address.endsWith('/__local/operations') ||
-         address.endsWith('/__local/bindings'))) {
+    if (
+      address?.startsWith(baseUrl) &&
+      (++requestCount % 20 === 0 ||
+        address.endsWith('/__local/operations') ||
+        address.endsWith('/__local/bindings'))
+    ) {
       await captureWorkerProfile();
     }
     return response;
@@ -997,12 +1004,26 @@ async function main() {
   for (const [method, payload, status] of [
     ['requestPasswordReset', { email: 'invalid' }, 400],
     ['requestPasswordReset', { email: 'x'.repeat(2100) }, 413],
-    ['resetPassword', { token: 'short', password: 'Senha de teste longa' }, 400],
+    [
+      'resetPassword',
+      { token: 'short', password: 'Senha de teste longa' },
+      400,
+    ],
     ['resetPassword', { token: 'x'.repeat(64), password: 'short' }, 400],
-    ['resetPassword', { token: 'x'.repeat(64), password: 'Senha de teste longa' }, 400],
+    [
+      'resetPassword',
+      { token: 'x'.repeat(64), password: 'Senha de teste longa' },
+      400,
+    ],
   ]) {
-    const result = await xrpcRequest('/xrpc/com.atproto.server.' + method, { method: 'POST', payload });
-    if (result.response.status !== status) throw new Error('Password reset guard failed: ' + JSON.stringify([method, result.body]));
+    const result = await xrpcRequest('/xrpc/com.atproto.server.' + method, {
+      method: 'POST',
+      payload,
+    });
+    if (result.response.status !== status)
+      throw new Error(
+        'Password reset guard failed: ' + JSON.stringify([method, result.body]),
+      );
   }
   const recovery = await xrpcRequest(
     '/xrpc/com.atproto.server.requestPasswordReset',
@@ -1434,77 +1455,189 @@ async function main() {
     },
   );
   const adminToken = adminProtocolSession.body.accessJwt;
-  const externalUri = 'at://did:plc:abcdefghijklmnopqrstuvwx/site.standard.document/doc';
+  const externalUri =
+    'at://did:plc:abcdefghijklmnopqrstuvwx/site.standard.document/doc';
   const externalPath = '/xrpc/app.bsky.unspecced.getAtmosphereRecordView';
-  const external = await xrpcRequest(externalPath + '?' + new URLSearchParams({ uri: externalUri }), { token: adminToken });
-  const externalPinned = await xrpcRequest(externalPath + '?' + new URLSearchParams({ uri: externalUri, cid: 'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454' }), { token: adminToken });
-  const externalAnonymous = await xrpcRequest(externalPath + '?' + new URLSearchParams({ uri: externalUri }));
-  const invalidPin = await xrpcRequest(externalPath + '?' + new URLSearchParams({ uri: externalUri, cid: 'invalid' }), { token: adminToken });
-  if (invalidPin.response.status !== 400) throw new Error('Invalid CID was accepted');
-  const externalBatch = await xrpcRequest('/xrpc/app.bsky.unspecced.getAtmosphereRecordViews', {
-    method: 'POST', token: adminToken, payload: { records: [{ uri: externalUri }, { uri: externalUri, cid: 'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454' }, { uri: externalUri }] },
-  });
-  if (external.body.view?.uri !== 'https://example.com/blog/article' ||
-      external.body.associatedRefs?.length !== 2 || external.body.associatedRecords?.length !== 2 ||
-      Object.keys(externalPinned.body).length !== 0 || externalAnonymous.response.status !== 401 ||
-      externalBatch.body.views?.length !== 3 || Object.keys(externalBatch.body.views[1]).length !== 0 ||
-      externalBatch.body.views[2].view?.title !== 'Article')
-    throw new Error('External record hydration or pinned version isolation failed');
-  const stream = await xrpcRequest(externalPath + '?' + new URLSearchParams({
-    uri: 'at://did:plc:abcdefghijklmnopqrstuvwx/place.stream.livestream/live',
-  }), { token: adminToken });
-  if (stream.body.view?.$type !== 'app.bsky.embed.external#viewLivestream' ||
-      stream.body.view.uri !== 'https://example.com/live' || stream.body.view.active !== false)
+  const external = await xrpcRequest(
+    externalPath + '?' + new URLSearchParams({ uri: externalUri }),
+    { token: adminToken },
+  );
+  const externalPinned = await xrpcRequest(
+    externalPath +
+      '?' +
+      new URLSearchParams({
+        uri: externalUri,
+        cid: 'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454',
+      }),
+    { token: adminToken },
+  );
+  const externalAnonymous = await xrpcRequest(
+    externalPath + '?' + new URLSearchParams({ uri: externalUri }),
+  );
+  const invalidPin = await xrpcRequest(
+    externalPath +
+      '?' +
+      new URLSearchParams({ uri: externalUri, cid: 'invalid' }),
+    { token: adminToken },
+  );
+  if (invalidPin.response.status !== 400)
+    throw new Error('Invalid CID was accepted');
+  const externalBatch = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getAtmosphereRecordViews',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        records: [
+          { uri: externalUri },
+          {
+            uri: externalUri,
+            cid: 'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454',
+          },
+          { uri: externalUri },
+        ],
+      },
+    },
+  );
+  if (
+    external.body.view?.uri !== 'https://example.com/blog/article' ||
+    external.body.associatedRefs?.length !== 2 ||
+    external.body.associatedRecords?.length !== 2 ||
+    Object.keys(externalPinned.body).length !== 0 ||
+    externalAnonymous.response.status !== 401 ||
+    externalBatch.body.views?.length !== 3 ||
+    Object.keys(externalBatch.body.views[1]).length !== 0 ||
+    externalBatch.body.views[2].view?.title !== 'Article'
+  )
+    throw new Error(
+      'External record hydration or pinned version isolation failed',
+    );
+  const stream = await xrpcRequest(
+    externalPath +
+      '?' +
+      new URLSearchParams({
+        uri: 'at://did:plc:abcdefghijklmnopqrstuvwx/place.stream.livestream/live',
+      }),
+    { token: adminToken },
+  );
+  if (
+    stream.body.view?.$type !== 'app.bsky.embed.external#viewLivestream' ||
+    stream.body.view.uri !== 'https://example.com/live' ||
+    stream.body.view.active !== false
+  )
     throw new Error('Livestream view hydration failed');
   const embedPath = '/xrpc/app.bsky.embed.getEmbedExternalView?';
-  const embed = await xrpcRequest(embedPath + new URLSearchParams({
-    url: 'https://example.com/blog/article?source=test', canonicalUri: externalUri,
-  }));
-  const embedMismatch = await xrpcRequest(embedPath + new URLSearchParams({
-    url: 'https://example.com/blog/articles', canonicalUri: externalUri,
-  }));
-  const embedLegacy = await xrpcRequest(embedPath + new URLSearchParams([
-    ['url', 'https://example.com/blog/article'], ['uris', 'at://did:plc:abcdefghijklmnopqrstuvwx/site.standard.publication/pub'],
-    ['uris', externalUri],
-  ]));
-  if (embed.body.data?.title !== 'Article' || embed.body.view?.external?.associatedRefs?.length !== 2 ||
-      embedMismatch.body.validationErrors?.[0]?.code !== 'UrlMismatch' || embedMismatch.body.data ||
-      embedLegacy.body.data?.title !== 'Article')
+  const embed = await xrpcRequest(
+    embedPath +
+      new URLSearchParams({
+        url: 'https://example.com/blog/article?source=test',
+        canonicalUri: externalUri,
+      }),
+  );
+  const embedMismatch = await xrpcRequest(
+    embedPath +
+      new URLSearchParams({
+        url: 'https://example.com/blog/articles',
+        canonicalUri: externalUri,
+      }),
+  );
+  const embedLegacy = await xrpcRequest(
+    embedPath +
+      new URLSearchParams([
+        ['url', 'https://example.com/blog/article'],
+        [
+          'uris',
+          'at://did:plc:abcdefghijklmnopqrstuvwx/site.standard.publication/pub',
+        ],
+        ['uris', externalUri],
+      ]),
+  );
+  if (
+    embed.body.data?.title !== 'Article' ||
+    embed.body.view?.external?.associatedRefs?.length !== 2 ||
+    embedMismatch.body.validationErrors?.[0]?.code !== 'UrlMismatch' ||
+    embedMismatch.body.data ||
+    embedLegacy.body.data?.title !== 'Article'
+  )
     throw new Error('External embed validation or legacy selection failed');
   const taggedPath = '/xrpc/com.baudeberries.admin.putTaggedSuggestions';
   const taggedRead = '/xrpc/app.bsky.unspecced.getTaggedSuggestions';
-  const taggedDenied = await xrpcRequest(taggedPath, { method: 'POST', payload: { suggestions: [] } });
-  const taggedItem = { tag: 'games', subjectType: 'actor', subject: adminProtocolSession.body.did };
+  const taggedDenied = await xrpcRequest(taggedPath, {
+    method: 'POST',
+    payload: { suggestions: [] },
+  });
+  const taggedItem = {
+    tag: 'games',
+    subjectType: 'actor',
+    subject: adminProtocolSession.body.did,
+  };
   const taggedWrite = await xrpcRequest(taggedPath, {
-    method: 'POST', token: adminToken, payload: { suggestions: [taggedItem] },
+    method: 'POST',
+    token: adminToken,
+    payload: { suggestions: [taggedItem] },
   });
   const taggedInvalid = await xrpcRequest(taggedPath, {
-    method: 'POST', token: adminToken,
+    method: 'POST',
+    token: adminToken,
     payload: { suggestions: [{ ...taggedItem, subject: 'did:plc:missing' }] },
   });
   const taggedAfter = await xrpcRequest(taggedRead);
   const taggedReset = await xrpcRequest(taggedPath, {
-    method: 'POST', token: adminToken, payload: { suggestions: [] },
+    method: 'POST',
+    token: adminToken,
+    payload: { suggestions: [] },
   });
-  if (taggedDenied.response.status !== 401 || taggedWrite.response.status !== 200 ||
-      taggedInvalid.response.status !== 400 || taggedReset.response.status !== 200 ||
-      taggedAfter.body.suggestions?.[0]?.subject !== taggedItem.subject)
-    throw new Error('Tagged suggestions authorization or atomic validation failed');
+  if (
+    taggedDenied.response.status !== 401 ||
+    taggedWrite.response.status !== 200 ||
+    taggedInvalid.response.status !== 400 ||
+    taggedReset.response.status !== 200 ||
+    taggedAfter.body.suggestions?.[0]?.subject !== taggedItem.subject
+  )
+    throw new Error(
+      'Tagged suggestions authorization or atomic validation failed',
+    );
   const ageConfig = await xrpcRequest('/xrpc/app.bsky.ageassurance.getConfig');
-  const ageState = await xrpcRequest('/xrpc/app.bsky.ageassurance.getState?countryCode=BR', { token: adminToken });
-  const ageStateAnonymous = await xrpcRequest('/xrpc/app.bsky.ageassurance.getState?countryCode=BR');
-  const ageStateInvalid = await xrpcRequest('/xrpc/app.bsky.ageassurance.getState?countryCode=bad', { token: adminToken });
+  const ageState = await xrpcRequest(
+    '/xrpc/app.bsky.ageassurance.getState?countryCode=BR',
+    { token: adminToken },
+  );
+  const ageStateAnonymous = await xrpcRequest(
+    '/xrpc/app.bsky.ageassurance.getState?countryCode=BR',
+  );
+  const ageStateInvalid = await xrpcRequest(
+    '/xrpc/app.bsky.ageassurance.getState?countryCode=bad',
+    { token: adminToken },
+  );
   const ageBegin = await xrpcRequest('/xrpc/app.bsky.ageassurance.begin', {
-    method: 'POST', token: adminToken, payload: { email: 'admin@example.test', language: 'pt-BR', countryCode: 'BR' },
+    method: 'POST',
+    token: adminToken,
+    payload: {
+      email: 'admin@example.test',
+      language: 'pt-BR',
+      countryCode: 'BR',
+    },
   });
-  const ageLegacy = await xrpcRequest('/xrpc/app.bsky.unspecced.getAgeAssuranceState', { token: adminToken });
+  const ageLegacy = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getAgeAssuranceState',
+    { token: adminToken },
+  );
   const runtimeConfig = await xrpcRequest('/xrpc/app.bsky.unspecced.getConfig');
-  if (ageConfig.response.status !== 200 || !Array.isArray(ageConfig.body.regions) ||
-      ageState.body.state?.status !== 'unknown' || ageState.body.state?.access !== 'unknown' ||
-      !ageState.body.metadata?.accountCreatedAt || ageStateAnonymous.response.status !== 401 ||
-      ageStateInvalid.response.status !== 400 || ageBegin.response.status !== 501 ||
-      ageLegacy.body.status !== 'unknown' || runtimeConfig.body.checkEmailConfirmed !== true)
-    throw new Error('Age assurance must not treat signup declarations as verified');
+  if (
+    ageConfig.response.status !== 200 ||
+    !Array.isArray(ageConfig.body.regions) ||
+    ageState.body.state?.status !== 'unknown' ||
+    ageState.body.state?.access !== 'unknown' ||
+    !ageState.body.metadata?.accountCreatedAt ||
+    ageStateAnonymous.response.status !== 401 ||
+    ageStateInvalid.response.status !== 400 ||
+    ageBegin.response.status !== 501 ||
+    ageLegacy.body.status !== 'unknown' ||
+    runtimeConfig.body.checkEmailConfirmed !== true
+  )
+    throw new Error(
+      'Age assurance must not treat signup declarations as verified',
+    );
   const inviteDenied = await xrpcRequest(
     '/xrpc/com.atproto.server.createInviteCode',
     {
@@ -1582,21 +1715,41 @@ async function main() {
           usedInvite?.available,
         ]),
     );
-  const ownInvite = await xrpcRequest('/xrpc/com.atproto.server.createInviteCode', {
-    method: 'POST', token: adminToken,
-    payload: { useCount: 2, forAccount: adminProtocolSession.body.did },
-  });
-  const ownCodes = await xrpcRequest('/xrpc/com.atproto.server.getAccountInviteCodes', {
-    token: adminToken,
-  });
-  const ownCodesDenied = await xrpcRequest('/xrpc/com.atproto.server.getAccountInviteCodes');
-  const ownCodesInvalid = await xrpcRequest('/xrpc/com.atproto.server.getAccountInviteCodes?includeUsed=invalid', {
-    token: adminToken,
-  });
-  if (ownInvite.response.status !== 200 || ownCodes.response.status !== 200 ||
-      ownCodesDenied.response.status !== 401 || ownCodesInvalid.response.status !== 400 ||
-      !ownCodes.body.codes?.some((code) => code.code === ownInvite.body.code && code.available === 2) ||
-      ownCodes.body.codes.some((code) => code.forAccount !== adminProtocolSession.body.did))
+  const ownInvite = await xrpcRequest(
+    '/xrpc/com.atproto.server.createInviteCode',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { useCount: 2, forAccount: adminProtocolSession.body.did },
+    },
+  );
+  const ownCodes = await xrpcRequest(
+    '/xrpc/com.atproto.server.getAccountInviteCodes',
+    {
+      token: adminToken,
+    },
+  );
+  const ownCodesDenied = await xrpcRequest(
+    '/xrpc/com.atproto.server.getAccountInviteCodes',
+  );
+  const ownCodesInvalid = await xrpcRequest(
+    '/xrpc/com.atproto.server.getAccountInviteCodes?includeUsed=invalid',
+    {
+      token: adminToken,
+    },
+  );
+  if (
+    ownInvite.response.status !== 200 ||
+    ownCodes.response.status !== 200 ||
+    ownCodesDenied.response.status !== 401 ||
+    ownCodesInvalid.response.status !== 400 ||
+    !ownCodes.body.codes?.some(
+      (code) => code.code === ownInvite.body.code && code.available === 2,
+    ) ||
+    ownCodes.body.codes.some(
+      (code) => code.forAccount !== adminProtocolSession.body.did,
+    )
+  )
     throw new Error('Account invite isolation or validation failed');
   const passwordFixture = await jsonRequest('/auth/email/register', {
     email: 'credential-fixture@example.com',
@@ -1632,31 +1785,91 @@ async function main() {
     },
   );
   const adminMailPath = '/xrpc/com.atproto.admin.sendEmail';
-  const adminDelete = (token, did) => xrpcRequest('/xrpc/com.atproto.admin.deleteAccount',
-    { method: 'POST', token, payload: { did } });
-  const deleteDenied = await adminDelete(memberCredentialSession.body.accessJwt, signupComplete.body.did);
+  const adminDelete = (token, did) =>
+    xrpcRequest('/xrpc/com.atproto.admin.deleteAccount', {
+      method: 'POST',
+      token,
+      payload: { did },
+    });
+  const deleteDenied = await adminDelete(
+    memberCredentialSession.body.accessJwt,
+    signupComplete.body.did,
+  );
   const deletedPds = await adminDelete(adminToken, signupComplete.body.did);
   const deletedAgain = await adminDelete(adminToken, signupComplete.body.did);
-  if (deleteDenied.response.status !== 403 || deletedPds.response.status !== 200 ||
-      deletedAgain.body.error !== 'AccountNotFound')
-    throw new Error('Ozone admin deletion failed: ' + JSON.stringify([deleteDenied.body, deletedPds.body, deletedAgain.body]));
-  const adminMailPayload = { recipientDid: fixtureSession.body.did, senderDid: adminProtocolSession.body.did, subject: 'Teste', content: 'Mensagem de teste' };
-  const deniedMail = await xrpcRequest(adminMailPath, { method: 'POST', token: memberCredentialSession.body.accessJwt, payload: adminMailPayload });
-  const sentMail = await xrpcRequest(adminMailPath, { method: 'POST', token: adminToken, payload: adminMailPayload });
-  const spoofedMail = await xrpcRequest(adminMailPath, { method: 'POST', token: adminToken, payload: { ...adminMailPayload, senderDid: fixtureSession.body.did } });
-  if (deniedMail.response.status !== 403 || sentMail.body.sent !== true || spoofedMail.response.status !== 400)
-    throw new Error('Administrative email failed: ' + JSON.stringify([deniedMail.body, sentMail.body, spoofedMail.body]));
-  const newReservedHandle = await xrpcRequest('/xrpc/com.atproto.temp.addReservedHandle', {
-    method: 'POST', token: adminToken, payload: { handle: 'reserved-test.social.baudeberries.com' },
+  if (
+    deleteDenied.response.status !== 403 ||
+    deletedPds.response.status !== 200 ||
+    deletedAgain.body.error !== 'AccountNotFound'
+  )
+    throw new Error(
+      'Ozone admin deletion failed: ' +
+        JSON.stringify([deleteDenied.body, deletedPds.body, deletedAgain.body]),
+    );
+  const adminMailPayload = {
+    recipientDid: fixtureSession.body.did,
+    senderDid: adminProtocolSession.body.did,
+    subject: 'Teste',
+    content: 'Mensagem de teste',
+  };
+  const deniedMail = await xrpcRequest(adminMailPath, {
+    method: 'POST',
+    token: memberCredentialSession.body.accessJwt,
+    payload: adminMailPayload,
   });
-  const deniedReserve = await xrpcRequest('/xrpc/com.atproto.temp.addReservedHandle', {
-    method: 'POST', token: memberCredentialSession.body.accessJwt, payload: { handle: 'other-test.social.baudeberries.com' },
+  const sentMail = await xrpcRequest(adminMailPath, {
+    method: 'POST',
+    token: adminToken,
+    payload: adminMailPayload,
   });
-  const reservedAvailability = await xrpcRequest('/xrpc/com.atproto.temp.checkHandleAvailability?' +
-    new URLSearchParams({ handle: 'reserved-test.social.baudeberries.com' }), { token: adminToken });
-  if (newReservedHandle.response.status !== 200 || deniedReserve.response.status !== 403 ||
-      !reservedAvailability.body.result?.$type?.endsWith('resultUnavailable'))
-    throw new Error('Reserved handle failed: ' + JSON.stringify([newReservedHandle.body, deniedReserve.body, reservedAvailability.body]));
+  const spoofedMail = await xrpcRequest(adminMailPath, {
+    method: 'POST',
+    token: adminToken,
+    payload: { ...adminMailPayload, senderDid: fixtureSession.body.did },
+  });
+  if (
+    deniedMail.response.status !== 403 ||
+    sentMail.body.sent !== true ||
+    spoofedMail.response.status !== 400
+  )
+    throw new Error(
+      'Administrative email failed: ' +
+        JSON.stringify([deniedMail.body, sentMail.body, spoofedMail.body]),
+    );
+  const newReservedHandle = await xrpcRequest(
+    '/xrpc/com.atproto.temp.addReservedHandle',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { handle: 'reserved-test.social.baudeberries.com' },
+    },
+  );
+  const deniedReserve = await xrpcRequest(
+    '/xrpc/com.atproto.temp.addReservedHandle',
+    {
+      method: 'POST',
+      token: memberCredentialSession.body.accessJwt,
+      payload: { handle: 'other-test.social.baudeberries.com' },
+    },
+  );
+  const reservedAvailability = await xrpcRequest(
+    '/xrpc/com.atproto.temp.checkHandleAvailability?' +
+      new URLSearchParams({ handle: 'reserved-test.social.baudeberries.com' }),
+    { token: adminToken },
+  );
+  if (
+    newReservedHandle.response.status !== 200 ||
+    deniedReserve.response.status !== 403 ||
+    !reservedAvailability.body.result?.$type?.endsWith('resultUnavailable')
+  )
+    throw new Error(
+      'Reserved handle failed: ' +
+        JSON.stringify([
+          newReservedHandle.body,
+          deniedReserve.body,
+          reservedAvailability.body,
+        ]),
+    );
   const passwordAdmin = '/xrpc/com.atproto.admin.updateAccountPassword';
   const replacementPassword = 'Replacement integration password 42!';
   const targetDid = fixtureSession.body.did;
@@ -1704,83 +1917,230 @@ async function main() {
         ]),
     );
   {
-  // Credential revocation is destructive, so exercise it after the password reset checks have finished.
-  const credentialRegistration = await jsonRequest('/auth/email/register', {
-    email: 'revocation-fixture@example.com', password: 'Revocation fixture password 123!',
-    displayName: 'Revocation fixture', ageConfirmed: true, termsAccepted: true,
-    termsVersion: '2026-12-08', confirmationSubject: 'Confirme', confirmationBody: 'Abra {verificationUrl}',
-  });
-  if (!credentialRegistration.body.localVerifyUrl) throw new Error('Revocation fixture registration failed');
-  await fetch(credentialRegistration.body.localVerifyUrl, { redirect: 'manual' });
-  const credentialSession = await xrpcRequest('/xrpc/com.atproto.server.createSession', {
-    method: 'POST', payload: { identifier: 'revocation-fixture@example.com', password: 'Revocation fixture password 123!' },
-  });
-  if (credentialSession.response.status !== 200) throw new Error('Revocation fixture login failed');
-  const revokePath = '/xrpc/com.atproto.temp.revokeAccountCredentials';
-  const revoke = (token, payload) => xrpcRequest(revokePath, { method: 'POST', token, payload });
-  const revokeMethod = await xrpcRequest(revokePath);
-  const revokeAnonymous = await revoke(undefined, { account: credentialSession.body.did });
-  const revokeDenied = await revoke(memberCredentialSession.body.accessJwt, { account: credentialSession.body.did });
-  const revokeInvalid = await revoke(adminToken, {});
-  const revokeUnknown = await revoke(adminToken, { account: 'did:plc:unknown' });
-  const revokeOversized = await revoke(adminToken, { account: 'x'.repeat(5000) });
-  const revoked = await revoke(adminToken, { account: credentialSession.body.did });
-  const revokedSession = await xrpcRequest('/xrpc/com.atproto.server.getSession', { token: credentialSession.body.accessJwt });
-  if (revokeMethod.response.status !== 405 || revokeAnonymous.response.status !== 401 ||
-      revokeDenied.response.status !== 403 || revokeInvalid.response.status !== 400 ||
-      revokeUnknown.response.status !== 400 || revokeOversized.response.status !== 413 ||
-      revoked.response.status !== 200 || revokedSession.response.status !== 401) {
-    throw new Error('Credential revocation contract failed: ' + JSON.stringify([
-      revokeMethod.response.status, revokeAnonymous.body, revokeDenied.body, revokeInvalid.body,
-      revokeUnknown.body, revokeOversized.body, revoked.response.status, revokedSession.body,
-    ]));
-  }
+    // Credential revocation is destructive, so exercise it after the password reset checks have finished.
+    const credentialRegistration = await jsonRequest('/auth/email/register', {
+      email: 'revocation-fixture@example.com',
+      password: 'Revocation fixture password 123!',
+      displayName: 'Revocation fixture',
+      ageConfirmed: true,
+      termsAccepted: true,
+      termsVersion: '2026-12-08',
+      confirmationSubject: 'Confirme',
+      confirmationBody: 'Abra {verificationUrl}',
+    });
+    if (!credentialRegistration.body.localVerifyUrl)
+      throw new Error('Revocation fixture registration failed');
+    await fetch(credentialRegistration.body.localVerifyUrl, {
+      redirect: 'manual',
+    });
+    const credentialSession = await xrpcRequest(
+      '/xrpc/com.atproto.server.createSession',
+      {
+        method: 'POST',
+        payload: {
+          identifier: 'revocation-fixture@example.com',
+          password: 'Revocation fixture password 123!',
+        },
+      },
+    );
+    if (credentialSession.response.status !== 200)
+      throw new Error('Revocation fixture login failed');
+    const revokePath = '/xrpc/com.atproto.temp.revokeAccountCredentials';
+    const revoke = (token, payload) =>
+      xrpcRequest(revokePath, { method: 'POST', token, payload });
+    const revokeMethod = await xrpcRequest(revokePath);
+    const revokeAnonymous = await revoke(undefined, {
+      account: credentialSession.body.did,
+    });
+    const revokeDenied = await revoke(memberCredentialSession.body.accessJwt, {
+      account: credentialSession.body.did,
+    });
+    const revokeInvalid = await revoke(adminToken, {});
+    const revokeUnknown = await revoke(adminToken, {
+      account: 'did:plc:unknown',
+    });
+    const revokeOversized = await revoke(adminToken, {
+      account: 'x'.repeat(5000),
+    });
+    const revoked = await revoke(adminToken, {
+      account: credentialSession.body.did,
+    });
+    const revokedSession = await xrpcRequest(
+      '/xrpc/com.atproto.server.getSession',
+      { token: credentialSession.body.accessJwt },
+    );
+    if (
+      revokeMethod.response.status !== 405 ||
+      revokeAnonymous.response.status !== 401 ||
+      revokeDenied.response.status !== 403 ||
+      revokeInvalid.response.status !== 400 ||
+      revokeUnknown.response.status !== 400 ||
+      revokeOversized.response.status !== 413 ||
+      revoked.response.status !== 200 ||
+      revokedSession.response.status !== 401
+    ) {
+      throw new Error(
+        'Credential revocation contract failed: ' +
+          JSON.stringify([
+            revokeMethod.response.status,
+            revokeAnonymous.body,
+            revokeDenied.body,
+            revokeInvalid.body,
+            revokeUnknown.body,
+            revokeOversized.body,
+            revoked.response.status,
+            revokedSession.body,
+          ]),
+      );
+    }
   }
   const deletionFixture = await jsonRequest('/auth/email/register', {
-    email: 'deletion-fixture@example.com', password: 'Deletion fixture password 123!',
-    displayName: 'Deletion fixture', ageConfirmed: true, termsAccepted: true,
-    termsVersion: '2026-12-08', confirmationSubject: 'Confirme seu e-mail',
+    email: 'deletion-fixture@example.com',
+    password: 'Deletion fixture password 123!',
+    displayName: 'Deletion fixture',
+    ageConfirmed: true,
+    termsAccepted: true,
+    termsVersion: '2026-12-08',
+    confirmationSubject: 'Confirme seu e-mail',
     confirmationBody: 'Abra {verificationUrl}',
   });
-  if (!deletionFixture.body.localVerifyUrl) throw new Error('Deletion fixture registration failed');
+  if (!deletionFixture.body.localVerifyUrl)
+    throw new Error('Deletion fixture registration failed');
   await fetch(deletionFixture.body.localVerifyUrl, { redirect: 'manual' });
-  const deletionSession = await xrpcRequest('/xrpc/com.atproto.server.createSession', {
-    method: 'POST', payload: { identifier: 'deletion-fixture@example.com', password: 'Deletion fixture password 123!' },
-  });
-  const deactivate = await xrpcRequest('/xrpc/com.atproto.server.deactivateAccount', {
-    method: 'POST', token: deletionSession.body.accessJwt, payload: {},
-  });
-  const revokedAfterDeactivate = await xrpcRequest('/xrpc/com.atproto.server.getSession', {
-    token: deletionSession.body.accessJwt,
-  });
-  const activationSession = await xrpcRequest('/xrpc/com.atproto.server.createSession', {
-    method: 'POST', payload: { identifier: 'deletion-fixture@example.com', password: 'Deletion fixture password 123!' },
-  });
-  const inactiveRead = await xrpcRequest('/xrpc/com.atproto.server.getSession', { token: activationSession.body.accessJwt });
-  const activate = await xrpcRequest('/xrpc/com.atproto.server.activateAccount', {
-    method: 'POST', token: activationSession.body.accessJwt,
-  });
-  if (deactivate.response.status !== 200 || revokedAfterDeactivate.response.status !== 401 ||
-      activationSession.response.status !== 200 || inactiveRead.response.status !== 401 || activate.response.status !== 200)
-    throw new Error('Account lifecycle failed: ' + JSON.stringify([deactivate.body, revokedAfterDeactivate.body, activationSession.response.status, inactiveRead.body, activate.body]));
+  const deletionSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'deletion-fixture@example.com',
+        password: 'Deletion fixture password 123!',
+      },
+    },
+  );
+  const deactivate = await xrpcRequest(
+    '/xrpc/com.atproto.server.deactivateAccount',
+    {
+      method: 'POST',
+      token: deletionSession.body.accessJwt,
+      payload: {},
+    },
+  );
+  const revokedAfterDeactivate = await xrpcRequest(
+    '/xrpc/com.atproto.server.getSession',
+    {
+      token: deletionSession.body.accessJwt,
+    },
+  );
+  const activationSession = await xrpcRequest(
+    '/xrpc/com.atproto.server.createSession',
+    {
+      method: 'POST',
+      payload: {
+        identifier: 'deletion-fixture@example.com',
+        password: 'Deletion fixture password 123!',
+      },
+    },
+  );
+  const inactiveRead = await xrpcRequest(
+    '/xrpc/com.atproto.server.getSession',
+    { token: activationSession.body.accessJwt },
+  );
+  const activate = await xrpcRequest(
+    '/xrpc/com.atproto.server.activateAccount',
+    {
+      method: 'POST',
+      token: activationSession.body.accessJwt,
+    },
+  );
+  if (
+    deactivate.response.status !== 200 ||
+    revokedAfterDeactivate.response.status !== 401 ||
+    activationSession.response.status !== 200 ||
+    inactiveRead.response.status !== 401 ||
+    activate.response.status !== 200
+  )
+    throw new Error(
+      'Account lifecycle failed: ' +
+        JSON.stringify([
+          deactivate.body,
+          revokedAfterDeactivate.body,
+          activationSession.response.status,
+          inactiveRead.body,
+          activate.body,
+        ]),
+    );
   const handleAdminPath = '/xrpc/com.atproto.admin.updateAccountHandle';
-  const handleAdminPayload = { did: deletionSession.body.did, handle: 'deletion-fixture-renamed.social.baudeberries.com' };
-  const deniedHandle = await xrpcRequest(handleAdminPath, { method: 'POST', token: activationSession.body.accessJwt, payload: handleAdminPayload });
-  const changedHandle = await xrpcRequest(handleAdminPath, { method: 'POST', token: adminToken, payload: handleAdminPayload });
-  const adminResolvedHandle = await xrpcRequest('/xrpc/com.atproto.identity.resolveHandle?' + new URLSearchParams({ handle: handleAdminPayload.handle }));
-  if (deniedHandle.response.status !== 403 || changedHandle.response.status !== 200 || adminResolvedHandle.body.did !== deletionSession.body.did)
-    throw new Error('Administrative handle update failed: ' + JSON.stringify([deniedHandle.body, changedHandle.body, adminResolvedHandle.body]));
-  const deletionRequest = await xrpcRequest('/xrpc/com.atproto.server.requestAccountDelete', {
-    method: 'POST', token: activationSession.body.accessJwt,
+  const handleAdminPayload = {
+    did: deletionSession.body.did,
+    handle: 'deletion-fixture-renamed.social.baudeberries.com',
+  };
+  const deniedHandle = await xrpcRequest(handleAdminPath, {
+    method: 'POST',
+    token: activationSession.body.accessJwt,
+    payload: handleAdminPayload,
   });
+  const changedHandle = await xrpcRequest(handleAdminPath, {
+    method: 'POST',
+    token: adminToken,
+    payload: handleAdminPayload,
+  });
+  const adminResolvedHandle = await xrpcRequest(
+    '/xrpc/com.atproto.identity.resolveHandle?' +
+      new URLSearchParams({ handle: handleAdminPayload.handle }),
+  );
+  if (
+    deniedHandle.response.status !== 403 ||
+    changedHandle.response.status !== 200 ||
+    adminResolvedHandle.body.did !== deletionSession.body.did
+  )
+    throw new Error(
+      'Administrative handle update failed: ' +
+        JSON.stringify([
+          deniedHandle.body,
+          changedHandle.body,
+          adminResolvedHandle.body,
+        ]),
+    );
+  const deletionRequest = await xrpcRequest(
+    '/xrpc/com.atproto.server.requestAccountDelete',
+    {
+      method: 'POST',
+      token: activationSession.body.accessJwt,
+    },
+  );
   const deletePath = '/xrpc/com.atproto.server.deleteAccount';
-  const deletePayload = { did: deletionSession.body.did, token: deletionRequest.body.localDeleteToken, password: 'Deletion fixture password 123!' };
-  const wrongDelete = await xrpcRequest(deletePath, { method: 'POST', payload: { ...deletePayload, password: 'wrong' } });
-  const deleted = await xrpcRequest(deletePath, { method: 'POST', payload: deletePayload });
-  const reusedDelete = await xrpcRequest(deletePath, { method: 'POST', payload: deletePayload });
-  if (deletionRequest.response.status !== 200 || wrongDelete.response.status !== 400 ||
-      deleted.response.status !== 200 || reusedDelete.response.status !== 400)
-    throw new Error('Account deletion failed: ' + JSON.stringify([deletionRequest.body, wrongDelete.body, deleted.body, reusedDelete.body]));
+  const deletePayload = {
+    did: deletionSession.body.did,
+    token: deletionRequest.body.localDeleteToken,
+    password: 'Deletion fixture password 123!',
+  };
+  const wrongDelete = await xrpcRequest(deletePath, {
+    method: 'POST',
+    payload: { ...deletePayload, password: 'wrong' },
+  });
+  const deleted = await xrpcRequest(deletePath, {
+    method: 'POST',
+    payload: deletePayload,
+  });
+  const reusedDelete = await xrpcRequest(deletePath, {
+    method: 'POST',
+    payload: deletePayload,
+  });
+  if (
+    deletionRequest.response.status !== 200 ||
+    wrongDelete.response.status !== 400 ||
+    deleted.response.status !== 200 ||
+    reusedDelete.response.status !== 400
+  )
+    throw new Error(
+      'Account deletion failed: ' +
+        JSON.stringify([
+          deletionRequest.body,
+          wrongDelete.body,
+          deleted.body,
+          reusedDelete.body,
+        ]),
+    );
   const emailChange = await xrpcRequest(
     '/xrpc/com.atproto.admin.updateAccountEmail',
     {
@@ -1815,16 +2175,36 @@ async function main() {
   );
   const historyPath = '/xrpc/tools.ozone.hosting.getAccountHistory?';
   const historyParams = new URLSearchParams({ did: targetDid, limit: '1' });
-  const identityHistory = await xrpcRequest(historyPath + historyParams, { token: adminToken });
-  const deniedHistory = await xrpcRequest(historyPath + historyParams, { token: memberCredentialSession.body.accessJwt });
-  if (!identityHistory.body.events?.length || !identityHistory.body.cursor || deniedHistory.response.status !== 403 ||
-      identityHistory.body.events[0].createdBy !== adminProtocolSession.body.did)
-    throw new Error('Identity history failed: ' + JSON.stringify([identityHistory.body, deniedHistory.body]));
+  const identityHistory = await xrpcRequest(historyPath + historyParams, {
+    token: adminToken,
+  });
+  const deniedHistory = await xrpcRequest(historyPath + historyParams, {
+    token: memberCredentialSession.body.accessJwt,
+  });
+  if (
+    !identityHistory.body.events?.length ||
+    !identityHistory.body.cursor ||
+    deniedHistory.response.status !== 403 ||
+    identityHistory.body.events[0].createdBy !== adminProtocolSession.body.did
+  )
+    throw new Error(
+      'Identity history failed: ' +
+        JSON.stringify([identityHistory.body, deniedHistory.body]),
+    );
   historyParams.set('cursor', identityHistory.body.cursor);
-  const nextHistory = await xrpcRequest(historyPath + historyParams, { token: adminToken });
-  if (!nextHistory.body.events?.length || nextHistory.body.events[0].createdAt === identityHistory.body.events[0].createdAt &&
-      nextHistory.body.events[0].details.$type === identityHistory.body.events[0].details.$type)
-    throw new Error('Identity history pagination failed: ' + JSON.stringify(nextHistory.body));
+  const nextHistory = await xrpcRequest(historyPath + historyParams, {
+    token: adminToken,
+  });
+  if (
+    !nextHistory.body.events?.length ||
+    (nextHistory.body.events[0].createdAt ===
+      identityHistory.body.events[0].createdAt &&
+      nextHistory.body.events[0].details.$type ===
+        identityHistory.body.events[0].details.$type)
+  )
+    throw new Error(
+      'Identity history pagination failed: ' + JSON.stringify(nextHistory.body),
+    );
   const oldEmailSession = await xrpcRequest(
     '/xrpc/com.atproto.server.getSession',
     { token: beforeEmailConfirm.body.accessJwt },
@@ -2088,12 +2468,21 @@ async function main() {
         ]),
     );
   }
-  const labelFeed = await xrpcRequest('/xrpc/com.atproto.temp.fetchLabels?since=0&limit=250');
-  if (labelFeed.response.status !== 200 ||
-      !labelFeed.body.labels?.some((l) => l.val === 'test-label' && l.neg))
+  const labelFeed = await xrpcRequest(
+    '/xrpc/com.atproto.temp.fetchLabels?since=0&limit=250',
+  );
+  if (
+    labelFeed.response.status !== 200 ||
+    !labelFeed.body.labels?.some((l) => l.val === 'test-label' && l.neg)
+  )
     throw new Error('Historical label feed failed');
-  const labelCursor = await xrpcRequest('/xrpc/com.atproto.temp.fetchLabels?since=999999999&limit=1');
-  if (labelCursor.response.status !== 200 || labelCursor.body.labels?.length !== 0)
+  const labelCursor = await xrpcRequest(
+    '/xrpc/com.atproto.temp.fetchLabels?since=999999999&limit=1',
+  );
+  if (
+    labelCursor.response.status !== 200 ||
+    labelCursor.body.labels?.length !== 0
+  )
     throw new Error('Historical label cursor failed');
   const labelFrame = await new Promise((resolve, reject) => {
     const socket = new WebSocket(
@@ -2850,31 +3239,76 @@ async function main() {
     },
   );
   const integrationToken = integrationSession.body.accessJwt;
-  for (const [method, field] of [['reserveSigningKey', 'signingKey'], ['reserveKemKey', 'kemKey']]) {
+  for (const [method, field] of [
+    ['reserveSigningKey', 'signingKey'],
+    ['reserveKemKey', 'kemKey'],
+  ]) {
     const path = '/xrpc/com.atproto.server.' + method;
-    const valid = await xrpcRequest(path, { method: 'POST', payload: { did: 'did:plc:abcdefghijklmnopqrstuvwx' } });
-    const repeated = await xrpcRequest(path, { method: 'POST', payload: { did: 'did:plc:abcdefghijklmnopqrstuvwx' } });
-    const other = await xrpcRequest(path, { method: 'POST', payload: { did: 'did:plc:bcdefghijklmnopqrstuvwxy' } });
-    const invalid = await xrpcRequest(path, { method: 'POST', payload: { did: 'did:web:example.com' } });
+    const valid = await xrpcRequest(path, {
+      method: 'POST',
+      payload: { did: 'did:plc:abcdefghijklmnopqrstuvwx' },
+    });
+    const repeated = await xrpcRequest(path, {
+      method: 'POST',
+      payload: { did: 'did:plc:abcdefghijklmnopqrstuvwx' },
+    });
+    const other = await xrpcRequest(path, {
+      method: 'POST',
+      payload: { did: 'did:plc:bcdefghijklmnopqrstuvwxy' },
+    });
+    const invalid = await xrpcRequest(path, {
+      method: 'POST',
+      payload: { did: 'did:web:example.com' },
+    });
     const wrongMethod = await xrpcRequest(path);
-    if (valid.response.status !== 200 || !valid.body[field] || valid.body[field] !== repeated.body[field] ||
-        valid.body[field] === other.body[field] || invalid.response.status !== 400 || wrongMethod.response.status !== 405) {
-      throw new Error('DID key reservation failed: ' + JSON.stringify([method, valid.body, invalid.body, wrongMethod.body]));
+    if (
+      valid.response.status !== 200 ||
+      !valid.body[field] ||
+      valid.body[field] !== repeated.body[field] ||
+      valid.body[field] === other.body[field] ||
+      invalid.response.status !== 400 ||
+      wrongMethod.response.status !== 405
+    ) {
+      throw new Error(
+        'DID key reservation failed: ' +
+          JSON.stringify([method, valid.body, invalid.body, wrongMethod.body]),
+      );
     }
   }
   const topicSearch = '/xrpc/app.bsky.feed.searchTopics';
   for (const [query, status] of [
-    ['', 200], ['?q=games&limit=1', 200], ['?limit=0', 400],
-    ['?limit=101', 400], ['?limit=abc', 400], ['?q=' + 'a'.repeat(101), 400],
+    ['', 200],
+    ['?q=games&limit=1', 200],
+    ['?limit=0', 400],
+    ['?limit=101', 400],
+    ['?limit=abc', 400],
+    ['?q=' + 'a'.repeat(101), 400],
   ]) {
     const result = await xrpcRequest(topicSearch + query);
-    if (result.response.status !== status || (status === 200 && !Array.isArray(result.body.topics))) {
-      throw new Error('Topic search contract failed: ' + JSON.stringify({ query, status: result.response.status, body: result.body }));
+    if (
+      result.response.status !== status ||
+      (status === 200 && !Array.isArray(result.body.topics))
+    ) {
+      throw new Error(
+        'Topic search contract failed: ' +
+          JSON.stringify({
+            query,
+            status: result.response.status,
+            body: result.body,
+          }),
+      );
     }
   }
-  const authenticatedTopics = await xrpcRequest(topicSearch + '?q=games', { token: integrationToken });
-  const invalidTopics = await xrpcRequest(topicSearch, { token: 'invalid-token' });
-  if (authenticatedTopics.response.status !== 200 || invalidTopics.response.status !== 401) {
+  const authenticatedTopics = await xrpcRequest(topicSearch + '?q=games', {
+    token: integrationToken,
+  });
+  const invalidTopics = await xrpcRequest(topicSearch, {
+    token: 'invalid-token',
+  });
+  if (
+    authenticatedTopics.response.status !== 200 ||
+    invalidTopics.response.status !== 401
+  ) {
     throw new Error('Topic search authorization failed');
   }
   const recommended = await xrpcRequest(
@@ -3186,31 +3620,66 @@ async function main() {
   const unknownVideo = await xrpcRequest(
     `/xrpc/app.bsky.video.getJobStatus?${new URLSearchParams({ jobId: randomUUID() })}`,
   );
-  const invalidVideoId = await xrpcRequest('/xrpc/app.bsky.video.getJobStatus?jobId=invalid');
-  const videoMethod = await xrpcRequest('/xrpc/app.bsky.video.getJobStatus', { method: 'POST' });
-  const uploadAuth = await xrpcRequest('/xrpc/com.atproto.server.getServiceAuth?' + new URLSearchParams({
-    aud: 'did:web:api.baudeberries.com#video', lxm: 'app.bsky.video.uploadVideo',
-  }), { token: integrationToken });
-  const invalidUpload = await xrpcRequest('/xrpc/app.bsky.video.uploadVideo', {
-    method: 'POST', token: uploadAuth.body.token,
+  const invalidVideoId = await xrpcRequest(
+    '/xrpc/app.bsky.video.getJobStatus?jobId=invalid',
+  );
+  const videoMethod = await xrpcRequest('/xrpc/app.bsky.video.getJobStatus', {
+    method: 'POST',
   });
-  if (invalidVideoId.response.status !== 400 || videoMethod.response.status !== 405 ||
-      uploadAuth.response.status !== 200 || invalidUpload.response.status !== 400) {
-    throw new Error('Video validation failed: ' + JSON.stringify([
-      invalidVideoId.body, videoMethod.body, uploadAuth.body.error, invalidUpload.body,
-    ]));
+  const uploadAuth = await xrpcRequest(
+    '/xrpc/com.atproto.server.getServiceAuth?' +
+      new URLSearchParams({
+        aud: 'did:web:api.baudeberries.com#video',
+        lxm: 'app.bsky.video.uploadVideo',
+      }),
+    { token: integrationToken },
+  );
+  const invalidUpload = await xrpcRequest('/xrpc/app.bsky.video.uploadVideo', {
+    method: 'POST',
+    token: uploadAuth.body.token,
+  });
+  if (
+    invalidVideoId.response.status !== 400 ||
+    videoMethod.response.status !== 405 ||
+    uploadAuth.response.status !== 200 ||
+    invalidUpload.response.status !== 400
+  ) {
+    throw new Error(
+      'Video validation failed: ' +
+        JSON.stringify([
+          invalidVideoId.body,
+          videoMethod.body,
+          uploadAuth.body.error,
+          invalidUpload.body,
+        ]),
+    );
   }
   const videoTokens = {};
-  for (const method of ['startUpload', 'uploadPart', 'finishUpload', 'abortUpload', 'getUploadStatus']) {
-    const auth = await xrpcRequest('/xrpc/com.atproto.server.getServiceAuth?' + new URLSearchParams({
-      aud: 'did:web:api.baudeberries.com#video', lxm: 'app.bsky.video.' + method,
-    }), { token: integrationToken });
-    if (auth.response.status !== 200) throw new Error('Video service authorization failed: ' + method);
+  for (const method of [
+    'startUpload',
+    'uploadPart',
+    'finishUpload',
+    'abortUpload',
+    'getUploadStatus',
+  ]) {
+    const auth = await xrpcRequest(
+      '/xrpc/com.atproto.server.getServiceAuth?' +
+        new URLSearchParams({
+          aud: 'did:web:api.baudeberries.com#video',
+          lxm: 'app.bsky.video.' + method,
+        }),
+      { token: integrationToken },
+    );
+    if (auth.response.status !== 200)
+      throw new Error('Video service authorization failed: ' + method);
     videoTokens[method] = auth.body.token;
   }
-  const videoCall = (method, payload) => xrpcRequest('/xrpc/app.bsky.video.' + method, {
-    method: 'POST', token: videoTokens[method], payload,
-  });
+  const videoCall = (method, payload) =>
+    xrpcRequest('/xrpc/app.bsky.video.' + method, {
+      method: 'POST',
+      token: videoTokens[method],
+      payload,
+    });
   for (const [payload, status] of [
     [{ sizeBytes: 0, mimeType: 'video/mp4' }, 400],
     [{ sizeBytes: 30 * 1024 * 1024, mimeType: 'video/mp4' }, 400],
@@ -3218,47 +3687,109 @@ async function main() {
     [{ sizeBytes: 16, mimeType: 'video/mp4', durationMs: 180001 }, 400],
   ]) {
     const rejected = await videoCall('startUpload', payload);
-    if (rejected.response.status !== status) throw new Error('Invalid video accepted: ' + JSON.stringify(payload));
+    if (rejected.response.status !== status)
+      throw new Error('Invalid video accepted: ' + JSON.stringify(payload));
   }
-  const startedVideo = await videoCall('startUpload', { sizeBytes: 16, mimeType: 'video/mp4' });
+  const startedVideo = await videoCall('startUpload', {
+    sizeBytes: 16,
+    mimeType: 'video/mp4',
+  });
   const videoId = startedVideo.body.jobId;
-  if (startedVideo.response.status !== 200 || !videoId) throw new Error('Video upload reservation failed');
-  const videoStatus = await xrpcRequest('/xrpc/app.bsky.video.getUploadStatus?' + new URLSearchParams({ jobId: videoId }), {
-    token: videoTokens.getUploadStatus,
-  });
+  if (startedVideo.response.status !== 200 || !videoId)
+    throw new Error('Video upload reservation failed');
+  const videoStatus = await xrpcRequest(
+    '/xrpc/app.bsky.video.getUploadStatus?' +
+      new URLSearchParams({ jobId: videoId }),
+    {
+      token: videoTokens.getUploadStatus,
+    },
+  );
   const missingParts = await videoCall('finishUpload', { jobId: videoId });
-  const partUrl = '/xrpc/app.bsky.video.uploadPart?' + new URLSearchParams({ jobId: videoId, partNumber: '1' });
+  const partUrl =
+    '/xrpc/app.bsky.video.uploadPart?' +
+    new URLSearchParams({ jobId: videoId, partNumber: '1' });
   const invalidPart = await fetch(baseUrl + partUrl, {
-    method: 'POST', headers: { Authorization: 'Bearer ' + videoTokens.uploadPart, 'Content-Type': 'text/plain' }, body: 'invalid',
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + videoTokens.uploadPart,
+      'Content-Type': 'text/plain',
+    },
+    body: 'invalid',
   });
-  const invalidNumber = await fetch(baseUrl + partUrl.replace('partNumber=1', 'partNumber=2'), {
-    method: 'POST', headers: { Authorization: 'Bearer ' + videoTokens.uploadPart, 'Content-Type': 'application/octet-stream' }, body: Buffer.alloc(16),
-  });
+  const invalidNumber = await fetch(
+    baseUrl + partUrl.replace('partNumber=1', 'partNumber=2'),
+    {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + videoTokens.uploadPart,
+        'Content-Type': 'application/octet-stream',
+      },
+      body: Buffer.alloc(16),
+    },
+  );
   const invalidSize = await fetch(baseUrl + partUrl, {
-    method: 'POST', headers: { Authorization: 'Bearer ' + videoTokens.uploadPart, 'Content-Type': 'application/octet-stream' }, body: Buffer.alloc(15),
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + videoTokens.uploadPart,
+      'Content-Type': 'application/octet-stream',
+    },
+    body: Buffer.alloc(15),
   });
   const part = await fetch(baseUrl + partUrl, {
-    method: 'POST', headers: { Authorization: 'Bearer ' + videoTokens.uploadPart, 'Content-Type': 'application/octet-stream' },
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + videoTokens.uploadPart,
+      'Content-Type': 'application/octet-stream',
+    },
     body: Buffer.alloc(16),
   });
   const invalidVideo = await videoCall('finishUpload', { jobId: videoId });
-  const failedVideo = await xrpcRequest('/xrpc/app.bsky.video.getUploadStatus?' + new URLSearchParams({ jobId: videoId }), {
-    token: videoTokens.getUploadStatus,
-  });
+  const failedVideo = await xrpcRequest(
+    '/xrpc/app.bsky.video.getUploadStatus?' +
+      new URLSearchParams({ jobId: videoId }),
+    {
+      token: videoTokens.getUploadStatus,
+    },
+  );
   const abort = await videoCall('abortUpload', { jobId: videoId });
-  const secondVideo = await videoCall('startUpload', { sizeBytes: 16, mimeType: 'video/mp4' });
-  const aborted = await videoCall('abortUpload', { jobId: secondVideo.body.jobId });
-  const abortedAgain = await videoCall('abortUpload', { jobId: secondVideo.body.jobId });
-  const finishAborted = await videoCall('finishUpload', { jobId: secondVideo.body.jobId });
-  if (videoStatus.body.state !== 'created' || missingParts.response.status !== 409 ||
-      invalidPart.status !== 400 || invalidNumber.status !== 400 || invalidSize.status !== 400 ||
-      part.status !== 200 || invalidVideo.response.status !== 400 ||
-      failedVideo.body.state !== 'failed' || abort.body.state !== 'failed' ||
-      aborted.body.state !== 'aborted' || abortedAgain.body.state !== 'aborted' || finishAborted.response.status !== 409) {
-    throw new Error('Multipart video contract failed: ' + JSON.stringify({
-      status: videoStatus.body, missing: missingParts.body, part: part.status,
-      invalid: invalidVideo.body, failed: failedVideo.body, abort: abort.body,
-    }));
+  const secondVideo = await videoCall('startUpload', {
+    sizeBytes: 16,
+    mimeType: 'video/mp4',
+  });
+  const aborted = await videoCall('abortUpload', {
+    jobId: secondVideo.body.jobId,
+  });
+  const abortedAgain = await videoCall('abortUpload', {
+    jobId: secondVideo.body.jobId,
+  });
+  const finishAborted = await videoCall('finishUpload', {
+    jobId: secondVideo.body.jobId,
+  });
+  if (
+    videoStatus.body.state !== 'created' ||
+    missingParts.response.status !== 409 ||
+    invalidPart.status !== 400 ||
+    invalidNumber.status !== 400 ||
+    invalidSize.status !== 400 ||
+    part.status !== 200 ||
+    invalidVideo.response.status !== 400 ||
+    failedVideo.body.state !== 'failed' ||
+    abort.body.state !== 'failed' ||
+    aborted.body.state !== 'aborted' ||
+    abortedAgain.body.state !== 'aborted' ||
+    finishAborted.response.status !== 409
+  ) {
+    throw new Error(
+      'Multipart video contract failed: ' +
+        JSON.stringify({
+          status: videoStatus.body,
+          missing: missingParts.body,
+          part: part.status,
+          invalid: invalidVideo.body,
+          failed: failedVideo.body,
+          abort: abort.body,
+        }),
+    );
   }
   if (
     videoAuth.response.status !== 200 ||
@@ -3712,22 +4243,59 @@ async function main() {
       );
     const moderation = {
       createdBy: adminProtocolSession.body.did,
-      subject: { $type: 'com.atproto.repo.strongRef', uri: imagePost.body.uri, cid: imagePost.body.cid },
+      subject: {
+        $type: 'com.atproto.repo.strongRef',
+        uri: imagePost.body.uri,
+        cid: imagePost.body.cid,
+      },
     };
-    const takedown = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
-      method: 'POST', token: adminToken, payload: { ...moderation,
-        subjectBlobCids: [uploaded.blob.ref.$link],
-        event: { $type: 'tools.ozone.moderation.defs#modEventTakedown' } },
-    });
-    const hiddenBlob = await fetch(`${baseUrl}/xrpc/com.atproto.sync.getBlob?${blobQuery}`);
-    const reversed = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
-      method: 'POST', token: adminToken, payload: { ...moderation,
-        event: { $type: 'tools.ozone.moderation.defs#modEventReverseTakedown' } },
-    });
-    const restoredBlob = await fetch(`${baseUrl}/xrpc/com.atproto.sync.getBlob?${blobQuery}`);
-    if (takedown.response.status !== 200 || !takedown.body.subjectBlobCids?.includes(uploaded.blob.ref.$link) ||
-        hiddenBlob.status !== 404 || reversed.response.status !== 200 || restoredBlob.status !== 200)
-      throw new Error('Ozone blob moderation failed: ' + JSON.stringify([takedown.body, hiddenBlob.status, reversed.body, restoredBlob.status]));
+    const takedown = await xrpcRequest(
+      '/xrpc/tools.ozone.moderation.emitEvent',
+      {
+        method: 'POST',
+        token: adminToken,
+        payload: {
+          ...moderation,
+          subjectBlobCids: [uploaded.blob.ref.$link],
+          event: { $type: 'tools.ozone.moderation.defs#modEventTakedown' },
+        },
+      },
+    );
+    const hiddenBlob = await fetch(
+      `${baseUrl}/xrpc/com.atproto.sync.getBlob?${blobQuery}`,
+    );
+    const reversed = await xrpcRequest(
+      '/xrpc/tools.ozone.moderation.emitEvent',
+      {
+        method: 'POST',
+        token: adminToken,
+        payload: {
+          ...moderation,
+          event: {
+            $type: 'tools.ozone.moderation.defs#modEventReverseTakedown',
+          },
+        },
+      },
+    );
+    const restoredBlob = await fetch(
+      `${baseUrl}/xrpc/com.atproto.sync.getBlob?${blobQuery}`,
+    );
+    if (
+      takedown.response.status !== 200 ||
+      !takedown.body.subjectBlobCids?.includes(uploaded.blob.ref.$link) ||
+      hiddenBlob.status !== 404 ||
+      reversed.response.status !== 200 ||
+      restoredBlob.status !== 200
+    )
+      throw new Error(
+        'Ozone blob moderation failed: ' +
+          JSON.stringify([
+            takedown.body,
+            hiddenBlob.status,
+            reversed.body,
+            restoredBlob.status,
+          ]),
+      );
   }
   const createGraphRecord = async (collection, value) =>
     xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
@@ -3832,10 +4400,16 @@ async function main() {
         `Starter pack search failed: ${JSON.stringify(search.body)}`,
       );
   }
-  const searchPackSkeleton = await xrpcRequest('/xrpc/app.bsky.unspecced.searchStarterPacksSkeleton?' +
-    new URLSearchParams({ q: 'Kit de teste' }));
-  if (searchPackSkeleton.response.status !== 200 ||
-      !searchPackSkeleton.body.starterPacks?.some((p) => p.uri === pack.body.uri && Object.keys(p).length === 1))
+  const searchPackSkeleton = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.searchStarterPacksSkeleton?' +
+      new URLSearchParams({ q: 'Kit de teste' }),
+  );
+  if (
+    searchPackSkeleton.response.status !== 200 ||
+    !searchPackSkeleton.body.starterPacks?.some(
+      (p) => p.uri === pack.body.uri && Object.keys(p).length === 1,
+    )
+  )
     throw new Error('Starter pack skeleton search failed');
   if (
     listView.response.status !== 200 ||
@@ -3880,24 +4454,67 @@ ${workerOutput}`,
       `Protocol post failed: ${protocolPost.response.status} ${JSON.stringify(protocolPost.body)} search ${JSON.stringify(protocolSearch)}\n${workerOutput.slice(-5000)}`,
     );
   }
-  const subject = { $type: 'com.atproto.repo.strongRef', uri: protocolPost.body.uri, cid: protocolPost.body.cid };
+  const subject = {
+    $type: 'com.atproto.repo.strongRef',
+    uri: protocolPost.body.uri,
+    cid: protocolPost.body.cid,
+  };
   const statusPath = '/xrpc/com.atproto.admin.updateSubjectStatus';
   const deniedStatus = await xrpcRequest(statusPath, {
-    method: 'POST', token: integrationToken, payload: { subject, takedown: { applied: true } },
+    method: 'POST',
+    token: integrationToken,
+    payload: { subject, takedown: { applied: true } },
   });
   const hiddenStatus = await xrpcRequest(statusPath, {
-    method: 'POST', token: adminToken, payload: { subject, takedown: { applied: true, ref: 'integration-test' } },
+    method: 'POST',
+    token: adminToken,
+    payload: { subject, takedown: { applied: true, ref: 'integration-test' } },
   });
-  const statusQuery = await xrpcRequest('/xrpc/com.atproto.admin.getSubjectStatus?' + new URLSearchParams({ uri: subject.uri }), { token: adminToken });
-  const hiddenRecord = await xrpcRequest('/xrpc/com.atproto.repo.getRecord?' + new URLSearchParams({ repo: repoDid, collection: 'app.bsky.feed.post', rkey: subject.uri.split('/').at(-1) }));
+  const statusQuery = await xrpcRequest(
+    '/xrpc/com.atproto.admin.getSubjectStatus?' +
+      new URLSearchParams({ uri: subject.uri }),
+    { token: adminToken },
+  );
+  const hiddenRecord = await xrpcRequest(
+    '/xrpc/com.atproto.repo.getRecord?' +
+      new URLSearchParams({
+        repo: repoDid,
+        collection: 'app.bsky.feed.post',
+        rkey: subject.uri.split('/').at(-1),
+      }),
+  );
   const visibleStatus = await xrpcRequest(statusPath, {
-    method: 'POST', token: adminToken, payload: { subject, takedown: { applied: false } },
+    method: 'POST',
+    token: adminToken,
+    payload: { subject, takedown: { applied: false } },
   });
-  const visibleRecord = await xrpcRequest('/xrpc/com.atproto.repo.getRecord?' + new URLSearchParams({ repo: repoDid, collection: 'app.bsky.feed.post', rkey: subject.uri.split('/').at(-1) }));
-  if (deniedStatus.response.status !== 403 || hiddenStatus.response.status !== 200 ||
-      statusQuery.body.takedown?.ref !== 'integration-test' || hiddenRecord.response.status !== 400 ||
-      visibleStatus.response.status !== 200 || visibleRecord.response.status !== 200)
-    throw new Error('Subject moderation failed: ' + JSON.stringify([deniedStatus.body, hiddenStatus.body, statusQuery.body, hiddenRecord.body, visibleStatus.body, visibleRecord.body]));
+  const visibleRecord = await xrpcRequest(
+    '/xrpc/com.atproto.repo.getRecord?' +
+      new URLSearchParams({
+        repo: repoDid,
+        collection: 'app.bsky.feed.post',
+        rkey: subject.uri.split('/').at(-1),
+      }),
+  );
+  if (
+    deniedStatus.response.status !== 403 ||
+    hiddenStatus.response.status !== 200 ||
+    statusQuery.body.takedown?.ref !== 'integration-test' ||
+    hiddenRecord.response.status !== 400 ||
+    visibleStatus.response.status !== 200 ||
+    visibleRecord.response.status !== 200
+  )
+    throw new Error(
+      'Subject moderation failed: ' +
+        JSON.stringify([
+          deniedStatus.body,
+          hiddenStatus.body,
+          statusQuery.body,
+          hiddenRecord.body,
+          visibleStatus.body,
+          visibleRecord.body,
+        ]),
+    );
   const timelineRepost = await xrpcRequest(
     '/xrpc/com.atproto.repo.createRecord',
     {
@@ -5127,14 +5744,29 @@ ${workerOutput}`,
   const atprotoResolvedIdentity = await xrpcRequest(
     `/xrpc/com.atproto.identity.resolveIdentity?identifier=${encodeURIComponent(aliceAtprotoHandle)}`,
   );
-  const refreshedIdentity = await xrpcRequest('/xrpc/com.atproto.identity.refreshIdentity', {
-    method: 'POST', payload: { identifier: aliceAtprotoHandle },
-  });
-  const invalidRefresh = await xrpcRequest('/xrpc/com.atproto.identity.refreshIdentity', {
-    method: 'POST', payload: {},
-  });
-  if (refreshedIdentity.response.status !== 200 || refreshedIdentity.body.did !== atprotoResolvedIdentity.body.did || invalidRefresh.response.status !== 400)
-    throw new Error('Identity refresh failed: ' + JSON.stringify([refreshedIdentity.body, invalidRefresh.body]));
+  const refreshedIdentity = await xrpcRequest(
+    '/xrpc/com.atproto.identity.refreshIdentity',
+    {
+      method: 'POST',
+      payload: { identifier: aliceAtprotoHandle },
+    },
+  );
+  const invalidRefresh = await xrpcRequest(
+    '/xrpc/com.atproto.identity.refreshIdentity',
+    {
+      method: 'POST',
+      payload: {},
+    },
+  );
+  if (
+    refreshedIdentity.response.status !== 200 ||
+    refreshedIdentity.body.did !== atprotoResolvedIdentity.body.did ||
+    invalidRefresh.response.status !== 400
+  )
+    throw new Error(
+      'Identity refresh failed: ' +
+        JSON.stringify([refreshedIdentity.body, invalidRefresh.body]),
+    );
   const unknownAtprotoHandle = await xrpcRequest(
     '/xrpc/com.atproto.identity.resolveHandle?handle=missing.social.baudeberries.com',
   );
@@ -5377,14 +6009,23 @@ ${workerOutput}`,
     },
   );
   const chatToken = chatSession.body.accessJwt;
-  const chatMetadataPath = '/xrpc/chat.bsky.moderation.getActorMetadata?' +
+  const chatMetadataPath =
+    '/xrpc/chat.bsky.moderation.getActorMetadata?' +
     new URLSearchParams({ actor: chatSession.body.did });
-  const chatMetadata = await xrpcRequest(chatMetadataPath, { token: adminToken });
-  const chatMetadataDenied = await xrpcRequest(chatMetadataPath, { token: chatToken });
+  const chatMetadata = await xrpcRequest(chatMetadataPath, {
+    token: adminToken,
+  });
+  const chatMetadataDenied = await xrpcRequest(chatMetadataPath, {
+    token: chatToken,
+  });
   const chatMetadataAnonymous = await xrpcRequest(chatMetadataPath);
-  if (chatMetadata.response.status !== 200 || chatMetadata.body.all?.messagesSent !== 0 ||
-      chatMetadataDenied.response.status !== 403 || chatMetadataAnonymous.response.status !== 401 ||
-      chatMetadata.response.headers.get('cache-control') !== 'private, no-store')
+  if (
+    chatMetadata.response.status !== 200 ||
+    chatMetadata.body.all?.messagesSent !== 0 ||
+    chatMetadataDenied.response.status !== 403 ||
+    chatMetadataAnonymous.response.status !== 401 ||
+    chatMetadata.response.headers.get('cache-control') !== 'private, no-store'
+  )
     throw new Error('Chat moderation metadata authorization failed');
   if (!chatToken)
     throw new Error(`Chat session failed: ${JSON.stringify(chatSession.body)}`);
@@ -5399,17 +6040,35 @@ ${workerOutput}`,
   if (convo.response.status !== 200 || !convo.body.convo?.id)
     throw new Error(`Chat creation failed: ${JSON.stringify(convo.body)}`);
   const convoId = convo.body.convo.id;
-  const moderationConvo = await xrpcRequest('/xrpc/chat.bsky.moderation.getConvo?' +
-    new URLSearchParams({ convoId }), { token: adminToken });
-  const moderationMembers = await xrpcRequest('/xrpc/chat.bsky.moderation.getConvoMembers?' +
-    new URLSearchParams({ convoId, limit: '1' }), { token: adminToken });
-  const moderationList = await xrpcRequest('/xrpc/chat.bsky.moderation.getConvos?' +
-    new URLSearchParams([['convoIds', convoId], ['convoIds', 'missing']]), { token: adminToken });
-  const moderationDenied = await xrpcRequest('/xrpc/chat.bsky.moderation.getConvo?' +
-    new URLSearchParams({ convoId }), { token: chatToken });
-  if (moderationConvo.body.convo?.id !== convoId || moderationConvo.body.convo?.lastMessage ||
-      moderationMembers.body.members?.length !== 1 || !moderationMembers.body.cursor ||
-      moderationList.body.convos?.length !== 1 || moderationDenied.response.status !== 403)
+  const moderationConvo = await xrpcRequest(
+    '/xrpc/chat.bsky.moderation.getConvo?' + new URLSearchParams({ convoId }),
+    { token: adminToken },
+  );
+  const moderationMembers = await xrpcRequest(
+    '/xrpc/chat.bsky.moderation.getConvoMembers?' +
+      new URLSearchParams({ convoId, limit: '1' }),
+    { token: adminToken },
+  );
+  const moderationList = await xrpcRequest(
+    '/xrpc/chat.bsky.moderation.getConvos?' +
+      new URLSearchParams([
+        ['convoIds', convoId],
+        ['convoIds', 'missing'],
+      ]),
+    { token: adminToken },
+  );
+  const moderationDenied = await xrpcRequest(
+    '/xrpc/chat.bsky.moderation.getConvo?' + new URLSearchParams({ convoId }),
+    { token: chatToken },
+  );
+  if (
+    moderationConvo.body.convo?.id !== convoId ||
+    moderationConvo.body.convo?.lastMessage ||
+    moderationMembers.body.members?.length !== 1 ||
+    !moderationMembers.body.cursor ||
+    moderationList.body.convos?.length !== 1 ||
+    moderationDenied.response.status !== 403
+  )
     throw new Error('Chat moderation conversation isolation failed');
   const sent = await xrpcRequest(`${chat}sendMessage`, {
     method: 'POST',
@@ -5421,21 +6080,33 @@ ${workerOutput}`,
     sent.body.text !== 'Mensagem privada de teste'
   )
     throw new Error('Chat message was not stored');
-  const exportChat = (token) => fetch(
-    `${baseUrl}/xrpc/chat.bsky.actor.exportAccountData`,
-    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
-  );
+  const exportChat = (token) =>
+    fetch(`${baseUrl}/xrpc/chat.bsky.actor.exportAccountData`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
   const exported = await exportChat(chatToken);
   const exportRows = (await exported.text()).trim().split('\n').map(JSON.parse);
   const otherExport = await exportChat(adminToken);
-  const otherRows = (await otherExport.text()).trim().split('\n').filter(Boolean).map(JSON.parse);
+  const otherRows = (await otherExport.text())
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map(JSON.parse);
   const anonymousExport = await exportChat();
-  if (exported.status !== 200 || !exported.headers.get('content-type')?.includes('application/jsonl') ||
-      exported.headers.get('cache-control') !== 'private, no-store' ||
-      !exportRows.some((r) => r.type === 'message' && r.id === sent.body.id &&
-        r.input?.text === 'Mensagem privada de teste') ||
-      otherExport.status !== 200 || otherRows.some((r) => r.type === 'message' && r.id === sent.body.id) ||
-      anonymousExport.status !== 401)
+  if (
+    exported.status !== 200 ||
+    !exported.headers.get('content-type')?.includes('application/jsonl') ||
+    exported.headers.get('cache-control') !== 'private, no-store' ||
+    !exportRows.some(
+      (r) =>
+        r.type === 'message' &&
+        r.id === sent.body.id &&
+        r.input?.text === 'Mensagem privada de teste',
+    ) ||
+    otherExport.status !== 200 ||
+    otherRows.some((r) => r.type === 'message' && r.id === sent.body.id) ||
+    anonymousExport.status !== 401
+  )
     throw new Error('Chat account export isolation failed');
   const chatSubject = {
     $type: 'chat.bsky.convo.defs#messageRef',
@@ -5443,50 +6114,100 @@ ${workerOutput}`,
     convoId,
     messageId: sent.body.id,
   };
-  const contextPath = '/xrpc/chat.bsky.moderation.getMessageContext?' +
+  const contextPath =
+    '/xrpc/chat.bsky.moderation.getMessageContext?' +
     new URLSearchParams({ convoId, messageId: sent.body.id });
-  const unreportedContext = await xrpcRequest(contextPath, { token: adminToken });
-  const chatReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
-    method: 'POST', token: bobAtprotoSession.body.accessJwt,
-    payload: { reasonType: 'com.atproto.moderation.defs#reasonSpam', subject: chatSubject },
+  const unreportedContext = await xrpcRequest(contextPath, {
+    token: adminToken,
   });
-  const forgedReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
-    method: 'POST', token: bobAtprotoSession.body.accessJwt,
-    payload: { reasonType: 'com.atproto.moderation.defs#reasonSpam',
-      subject: { ...chatSubject, did: bobAtprotoSession.body.did } },
+  const chatReport = await xrpcRequest(
+    '/xrpc/com.atproto.moderation.createReport',
+    {
+      method: 'POST',
+      token: bobAtprotoSession.body.accessJwt,
+      payload: {
+        reasonType: 'com.atproto.moderation.defs#reasonSpam',
+        subject: chatSubject,
+      },
+    },
+  );
+  const forgedReport = await xrpcRequest(
+    '/xrpc/com.atproto.moderation.createReport',
+    {
+      method: 'POST',
+      token: bobAtprotoSession.body.accessJwt,
+      payload: {
+        reasonType: 'com.atproto.moderation.defs#reasonSpam',
+        subject: { ...chatSubject, did: bobAtprotoSession.body.did },
+      },
+    },
+  );
+  const wrongConvo = await xrpcRequest(
+    '/xrpc/chat.bsky.moderation.getMessageContext?' +
+      new URLSearchParams({ convoId: 'wrong', messageId: sent.body.id }),
+    { token: adminToken },
+  );
+  const negativeWindow = await xrpcRequest(contextPath + '&before=-1', {
+    token: adminToken,
   });
-  const wrongConvo = await xrpcRequest('/xrpc/chat.bsky.moderation.getMessageContext?' +
-    new URLSearchParams({ convoId: 'wrong', messageId: sent.body.id }), { token: adminToken });
-  const negativeWindow = await xrpcRequest(contextPath + '&before=-1', { token: adminToken });
   const reportedContext = await xrpcRequest(contextPath, { token: adminToken });
   const deniedContext = await xrpcRequest(contextPath, { token: chatToken });
-  if (unreportedContext.response.status !== 400 || forgedReport.response.status !== 400 ||
-      wrongConvo.response.status !== 400 || negativeWindow.response.status !== 400 || chatReport.response.status !== 200 ||
-      reportedContext.response.status !== 200 ||
-      !reportedContext.body.messages?.some((m) => m.id === sent.body.id) ||
-      deniedContext.response.status !== 403)
+  if (
+    unreportedContext.response.status !== 400 ||
+    forgedReport.response.status !== 400 ||
+    wrongConvo.response.status !== 400 ||
+    negativeWindow.response.status !== 400 ||
+    chatReport.response.status !== 200 ||
+    reportedContext.response.status !== 200 ||
+    !reportedContext.body.messages?.some((m) => m.id === sent.body.id) ||
+    deniedContext.response.status !== 403
+  )
     throw new Error('Reported chat context authorization failed');
   const accessPath = '/xrpc/chat.bsky.moderation.updateActorAccess';
-  const setChatAccess = (allowAccess, token) => xrpcRequest(accessPath, {
-    method: 'POST', token,
-    payload: { actor: chatSession.body.did, allowAccess, ref: 'test-chat-access' },
-  });
+  const setChatAccess = (allowAccess, token) =>
+    xrpcRequest(accessPath, {
+      method: 'POST',
+      token,
+      payload: {
+        actor: chatSession.body.did,
+        allowAccess,
+        ref: 'test-chat-access',
+      },
+    });
   const accessDenied = await setChatAccess(false, chatToken);
   const accessChanged = await setChatAccess(false, adminToken);
-  const blockedStatus = await xrpcRequest('/xrpc/chat.bsky.actor.getStatus', { token: chatToken });
-  const blockedSend = await xrpcRequest(chat + 'sendMessage', {
-    method: 'POST', token: chatToken, payload: { convoId, message: { text: 'blocked' } },
+  const blockedStatus = await xrpcRequest('/xrpc/chat.bsky.actor.getStatus', {
+    token: chatToken,
   });
-  const blockedRead = await xrpcRequest(chat + 'getMessages?' + new URLSearchParams({ convoId }), { token: chatToken });
-  const blockedPrefs = await xrpcRequest('/xrpc/chat.bsky.notification.getPreferences', { token: chatToken });
+  const blockedSend = await xrpcRequest(chat + 'sendMessage', {
+    method: 'POST',
+    token: chatToken,
+    payload: { convoId, message: { text: 'blocked' } },
+  });
+  const blockedRead = await xrpcRequest(
+    chat + 'getMessages?' + new URLSearchParams({ convoId }),
+    { token: chatToken },
+  );
+  const blockedPrefs = await xrpcRequest(
+    '/xrpc/chat.bsky.notification.getPreferences',
+    { token: chatToken },
+  );
   const invalidAccess = await xrpcRequest(accessPath, {
-    method: 'POST', token: adminToken, payload: { actor: chatSession.body.did, allowAccess: 'false' },
+    method: 'POST',
+    token: adminToken,
+    payload: { actor: chatSession.body.did, allowAccess: 'false' },
   });
   const accessRestored = await setChatAccess(true, adminToken);
-  if (accessDenied.response.status !== 403 || accessChanged.response.status !== 200 ||
-      blockedStatus.body.chatDisabled !== true || blockedSend.response.status !== 403 ||
-      accessRestored.response.status !== 200 || blockedRead.response.status !== 403 ||
-      blockedPrefs.response.status !== 403 || invalidAccess.response.status !== 400)
+  if (
+    accessDenied.response.status !== 403 ||
+    accessChanged.response.status !== 200 ||
+    blockedStatus.body.chatDisabled !== true ||
+    blockedSend.response.status !== 403 ||
+    accessRestored.response.status !== 200 ||
+    blockedRead.response.status !== 403 ||
+    blockedPrefs.response.status !== 403 ||
+    invalidAccess.response.status !== 400
+  )
     throw new Error('Chat actor access enforcement failed');
   const chatQuery = new URLSearchParams({ convoId });
   const bobMessages = await xrpcRequest(`${chat}getMessages?${chatQuery}`, {
@@ -5659,26 +6380,48 @@ ${workerOutput}`,
   )
     throw new Error('Chat status authorization failed');
   const chatPrefsPath = '/xrpc/chat.bsky.notification.';
-  for (const method of ['startUpload', 'uploadPart', 'finishUpload', 'abortUpload', 'getUploadStatus']) {
+  for (const method of [
+    'startUpload',
+    'uploadPart',
+    'finishUpload',
+    'abortUpload',
+    'getUploadStatus',
+  ]) {
     const denied = await xrpcRequest('/xrpc/app.bsky.video.' + method, {
       method: method === 'getUploadStatus' ? 'GET' : 'POST',
     });
-    if (denied.response.status !== 401) throw new Error('Unauthenticated video upload accepted: ' + method);
+    if (denied.response.status !== 401)
+      throw new Error('Unauthenticated video upload accepted: ' + method);
   }
-  const chatPrefs = await xrpcRequest(chatPrefsPath + 'getPreferences', { token: chatToken });
+  const chatPrefs = await xrpcRequest(chatPrefsPath + 'getPreferences', {
+    token: chatToken,
+  });
   const chatPrefsWrite = await xrpcRequest(chatPrefsPath + 'putPreferences', {
-    method: 'POST', token: chatToken, payload: { chatRequest: { include: 'follows', push: true } },
+    method: 'POST',
+    token: chatToken,
+    payload: { chatRequest: { include: 'follows', push: true } },
   });
-  const chatPrefsAfter = await xrpcRequest(chatPrefsPath + 'getPreferences', { token: chatToken });
+  const chatPrefsAfter = await xrpcRequest(chatPrefsPath + 'getPreferences', {
+    token: chatToken,
+  });
   const chatPrefsInvalid = await xrpcRequest(chatPrefsPath + 'putPreferences', {
-    method: 'POST', token: chatToken, payload: { chat: { include: 'invalid', push: true } },
+    method: 'POST',
+    token: chatToken,
+    payload: { chat: { include: 'invalid', push: true } },
   });
-  const chatPrefsAnonymous = await xrpcRequest(chatPrefsPath + 'getPreferences');
-  if (chatPrefs.response.status !== 200 || chatPrefsWrite.response.status !== 200 ||
-      chatPrefsAfter.body.preferences.chatRequest.include !== 'follows' ||
-      chatPrefsAfter.body.preferences.chatRequest.push !== true ||
-      chatPrefsAfter.body.preferences.chat.include !== chatPrefs.body.preferences.chat.include ||
-      chatPrefsInvalid.response.status !== 400 || chatPrefsAnonymous.response.status !== 401)
+  const chatPrefsAnonymous = await xrpcRequest(
+    chatPrefsPath + 'getPreferences',
+  );
+  if (
+    chatPrefs.response.status !== 200 ||
+    chatPrefsWrite.response.status !== 200 ||
+    chatPrefsAfter.body.preferences.chatRequest.include !== 'follows' ||
+    chatPrefsAfter.body.preferences.chatRequest.push !== true ||
+    chatPrefsAfter.body.preferences.chat.include !==
+      chatPrefs.body.preferences.chat.include ||
+    chatPrefsInvalid.response.status !== 400 ||
+    chatPrefsAnonymous.response.status !== 401
+  )
     throw new Error('Chat notification preferences failed');
   const group = '/xrpc/chat.bsky.group.';
   const groupCall = (method, payload, token = chatToken) =>
@@ -5836,23 +6579,39 @@ ${workerOutput}`,
     privateStatus.response.status !== 401
   )
     throw new Error('Account inventory failed');
-  const deleteChat = (token) => xrpcRequest('/xrpc/chat.bsky.actor.deleteAccount', {
-    method: 'POST', token,
-  });
+  const deleteChat = (token) =>
+    xrpcRequest('/xrpc/chat.bsky.actor.deleteAccount', {
+      method: 'POST',
+      token,
+    });
   const eraseProbe = await xrpcRequest(chat + 'sendMessage', {
-    method: 'POST', token: chatToken,
+    method: 'POST',
+    token: chatToken,
     payload: { convoId, message: { text: 'Conteúdo para apagar' } },
   });
   const anonymousDelete = await deleteChat();
   const erased = await deleteChat(chatToken);
   const erasedAgain = await deleteChat(chatToken);
-  const remaining = await xrpcRequest(chat + 'getMessages?' + new URLSearchParams({ convoId }),
-    { token: bobAtprotoSession.body.accessJwt });
-  const tombstone = remaining.body.messages?.find((m) => m.id === eraseProbe.body.id);
-  const stillActive = await xrpcRequest('/xrpc/com.atproto.server.checkAccountStatus', { token: chatToken });
-  if (eraseProbe.response.status !== 200 || anonymousDelete.response.status !== 401 || erased.response.status !== 200 ||
-      erasedAgain.response.status !== 200 || stillActive.response.status !== 200 ||
-      tombstone?.$type !== 'chat.bsky.convo.defs#deletedMessageView' || tombstone.text !== undefined)
+  const remaining = await xrpcRequest(
+    chat + 'getMessages?' + new URLSearchParams({ convoId }),
+    { token: bobAtprotoSession.body.accessJwt },
+  );
+  const tombstone = remaining.body.messages?.find(
+    (m) => m.id === eraseProbe.body.id,
+  );
+  const stillActive = await xrpcRequest(
+    '/xrpc/com.atproto.server.checkAccountStatus',
+    { token: chatToken },
+  );
+  if (
+    eraseProbe.response.status !== 200 ||
+    anonymousDelete.response.status !== 401 ||
+    erased.response.status !== 200 ||
+    erasedAgain.response.status !== 200 ||
+    stillActive.response.status !== 200 ||
+    tombstone?.$type !== 'chat.bsky.convo.defs#deletedMessageView' ||
+    tombstone.text !== undefined
+  )
     throw new Error('Chat erasure isolation or idempotency failed');
   const authenticatedAtprotoFollowers = await xrpcRequest(
     `/xrpc/app.bsky.graph.getFollowers?actor=${encodeURIComponent(bobHandle)}`,
@@ -5883,28 +6642,54 @@ ${workerOutput}`,
     },
   );
   const scopedMute = await xrpcRequest('/xrpc/app.bsky.graph.muteActor', {
-    method: 'POST', token: bobAtprotoSession.body.accessJwt,
+    method: 'POST',
+    token: bobAtprotoSession.body.accessJwt,
     payload: { actor: aliceHandle, onlyReposts: true },
   });
   const scopedList = await xrpcRequest('/xrpc/app.bsky.graph.getMutes', {
     token: bobAtprotoSession.body.accessJwt,
   });
-  const scopedProfile = await xrpcRequest('/xrpc/app.bsky.actor.getProfile?' + new URLSearchParams({ actor: aliceHandle }), {
-    token: bobAtprotoSession.body.accessJwt,
-  });
-  const publicProfile = await xrpcRequest('/xrpc/app.bsky.actor.getProfile?' + new URLSearchParams({ actor: aliceHandle }));
+  const scopedProfile = await xrpcRequest(
+    '/xrpc/app.bsky.actor.getProfile?' +
+      new URLSearchParams({ actor: aliceHandle }),
+    {
+      token: bobAtprotoSession.body.accessJwt,
+    },
+  );
+  const publicProfile = await xrpcRequest(
+    '/xrpc/app.bsky.actor.getProfile?' +
+      new URLSearchParams({ actor: aliceHandle }),
+  );
   const invalidMute = await xrpcRequest('/xrpc/app.bsky.graph.muteActor', {
-    method: 'POST', token: bobAtprotoSession.body.accessJwt,
+    method: 'POST',
+    token: bobAtprotoSession.body.accessJwt,
     payload: { actor: bobAtprotoSession.body.did },
   });
   const unmuteScoped = await xrpcRequest('/xrpc/app.bsky.graph.unmuteActor', {
-    method: 'POST', token: bobAtprotoSession.body.accessJwt,
+    method: 'POST',
+    token: bobAtprotoSession.body.accessJwt,
     payload: { actor: aliceHandle },
   });
-  if (scopedProfile.body.viewer?.muted !== false || scopedProfile.body.viewer?.mutedOnlyReposts !== true ||
-      publicProfile.body.viewer !== undefined || scopedMute.response.status !== 200 || invalidMute.response.status !== 400 ||
-      unmuteScoped.response.status !== 200 || !scopedList.body.mutes?.some((a) => a.handle === aliceHandle + ".social.baudeberries.com"))
-    throw new Error('Scoped actor mute failed: ' + JSON.stringify([scopedMute.body, scopedList.body, invalidMute.body, unmuteScoped.body]));
+  if (
+    scopedProfile.body.viewer?.muted !== false ||
+    scopedProfile.body.viewer?.mutedOnlyReposts !== true ||
+    publicProfile.body.viewer !== undefined ||
+    scopedMute.response.status !== 200 ||
+    invalidMute.response.status !== 400 ||
+    unmuteScoped.response.status !== 200 ||
+    !scopedList.body.mutes?.some(
+      (a) => a.handle === aliceHandle + '.social.baudeberries.com',
+    )
+  )
+    throw new Error(
+      'Scoped actor mute failed: ' +
+        JSON.stringify([
+          scopedMute.body,
+          scopedList.body,
+          invalidMute.body,
+          unmuteScoped.body,
+        ]),
+    );
   const authenticatedAtprotoBlocks = await xrpcRequest(
     '/xrpc/app.bsky.graph.getBlocks?limit=10',
     { token: bobAtprotoSession.body.accessJwt },
@@ -6109,621 +6894,2138 @@ ${workerOutput}`,
   ) {
     throw new Error('Local admin role was not loaded from the account record');
   }
-  const ozoneReport = await xrpcRequest('/xrpc/tools.ozone.report.getReport?' + new URLSearchParams({ id: String(report.body.id) }), { token: adminToken });
-  const ozoneOpen = await xrpcRequest('/xrpc/tools.ozone.report.queryReports?status=open&limit=100', { token: adminToken });
-  const ozoneDenied = await xrpcRequest('/xrpc/tools.ozone.report.getReport?' + new URLSearchParams({ id: String(report.body.id) }), { token: memberCredentialSession.body.accessJwt });
-  if (ozoneReport.response.status !== 200 || ozoneReport.body.reportedBy !== repoDid ||
-      !Number.isInteger(ozoneReport.body.eventId) || !ozoneOpen.body.reports?.some((r) => r.id === report.body.id) || ozoneDenied.response.status !== 403)
-    throw new Error('Ozone report projection failed: ' + JSON.stringify([ozoneReport.body, ozoneOpen.body, ozoneDenied.body]));
-  const ozoneAssign = await xrpcRequest('/xrpc/tools.ozone.report.assignModerator', {
-    method: 'POST', token: adminToken, payload: { reportId: report.body.id, isPermanent: true },
-  });
-  const ozoneAssignments = await xrpcRequest('/xrpc/tools.ozone.report.getAssignments?' + new URLSearchParams({ reportIds: String(report.body.id) }), { token: adminToken });
-  const ozoneAssigned = await xrpcRequest('/xrpc/tools.ozone.report.queryReports?status=assigned', { token: adminToken });
-  const ozoneUnassign = await xrpcRequest('/xrpc/tools.ozone.report.unassignModerator', {
-    method: 'POST', token: adminToken, payload: { reportId: report.body.id },
-  });
-  if (ozoneAssign.response.status !== 200 || !ozoneAssignments.body.assignments?.some((a) => a.reportId === report.body.id) ||
-      !ozoneAssigned.body.reports?.some((r) => r.id === report.body.id) || !ozoneUnassign.body.endAt)
-    throw new Error('Ozone assignment failed: ' + JSON.stringify([ozoneAssign.body, ozoneAssignments.body, ozoneAssigned.body, ozoneUnassign.body]));
-  const closeFixture = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
-    method: 'POST', token: integrationToken, payload: reportInput,
-  });
-  const ozoneClosed = await xrpcRequest('/xrpc/tools.ozone.report.closeReports', {
-    method: 'POST', token: adminToken, payload: { subject: repoDid, reportId: closeFixture.body.id, reportTypes: ['never-matches'] },
-  });
+  const ozoneReport = await xrpcRequest(
+    '/xrpc/tools.ozone.report.getReport?' +
+      new URLSearchParams({ id: String(report.body.id) }),
+    { token: adminToken },
+  );
+  const ozoneOpen = await xrpcRequest(
+    '/xrpc/tools.ozone.report.queryReports?status=open&limit=100',
+    { token: adminToken },
+  );
+  const ozoneDenied = await xrpcRequest(
+    '/xrpc/tools.ozone.report.getReport?' +
+      new URLSearchParams({ id: String(report.body.id) }),
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  if (
+    ozoneReport.response.status !== 200 ||
+    ozoneReport.body.reportedBy !== repoDid ||
+    !Number.isInteger(ozoneReport.body.eventId) ||
+    !ozoneOpen.body.reports?.some((r) => r.id === report.body.id) ||
+    ozoneDenied.response.status !== 403
+  )
+    throw new Error(
+      'Ozone report projection failed: ' +
+        JSON.stringify([ozoneReport.body, ozoneOpen.body, ozoneDenied.body]),
+    );
+  const ozoneAssign = await xrpcRequest(
+    '/xrpc/tools.ozone.report.assignModerator',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { reportId: report.body.id, isPermanent: true },
+    },
+  );
+  const ozoneAssignments = await xrpcRequest(
+    '/xrpc/tools.ozone.report.getAssignments?' +
+      new URLSearchParams({ reportIds: String(report.body.id) }),
+    { token: adminToken },
+  );
+  const ozoneAssigned = await xrpcRequest(
+    '/xrpc/tools.ozone.report.queryReports?status=assigned',
+    { token: adminToken },
+  );
+  const ozoneUnassign = await xrpcRequest(
+    '/xrpc/tools.ozone.report.unassignModerator',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { reportId: report.body.id },
+    },
+  );
+  if (
+    ozoneAssign.response.status !== 200 ||
+    !ozoneAssignments.body.assignments?.some(
+      (a) => a.reportId === report.body.id,
+    ) ||
+    !ozoneAssigned.body.reports?.some((r) => r.id === report.body.id) ||
+    !ozoneUnassign.body.endAt
+  )
+    throw new Error(
+      'Ozone assignment failed: ' +
+        JSON.stringify([
+          ozoneAssign.body,
+          ozoneAssignments.body,
+          ozoneAssigned.body,
+          ozoneUnassign.body,
+        ]),
+    );
+  const closeFixture = await xrpcRequest(
+    '/xrpc/com.atproto.moderation.createReport',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: reportInput,
+    },
+  );
+  const ozoneClosed = await xrpcRequest(
+    '/xrpc/tools.ozone.report.closeReports',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        subject: repoDid,
+        reportId: closeFixture.body.id,
+        reportTypes: ['never-matches'],
+      },
+    },
+  );
   if (!ozoneClosed.body.reportIds?.includes(closeFixture.body.id))
-    throw new Error('Ozone closure failed: ' + JSON.stringify(ozoneClosed.body));
-  const createdOzoneQueue = await xrpcRequest('/xrpc/tools.ozone.queue.createQueue', {
-    method: 'POST', token: adminToken, payload: { name: 'Spam de teste', reportTypes: [reportInput.reasonType], strictAccess: true },
-  });
+    throw new Error(
+      'Ozone closure failed: ' + JSON.stringify(ozoneClosed.body),
+    );
+  const createdOzoneQueue = await xrpcRequest(
+    '/xrpc/tools.ozone.queue.createQueue',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        name: 'Spam de teste',
+        reportTypes: [reportInput.reasonType],
+        strictAccess: true,
+      },
+    },
+  );
   const queueId = createdOzoneQueue.body.queue?.id;
-  if (!queueId) throw new Error('Ozone queue creation failed: ' + JSON.stringify(createdOzoneQueue.body));
-  const routedReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
-    method: 'POST', token: integrationToken, payload: reportInput,
+  if (!queueId)
+    throw new Error(
+      'Ozone queue creation failed: ' + JSON.stringify(createdOzoneQueue.body),
+    );
+  const routedReport = await xrpcRequest(
+    '/xrpc/com.atproto.moderation.createReport',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: reportInput,
+    },
+  );
+  const queuedReports = await xrpcRequest(
+    '/xrpc/tools.ozone.report.queryReports?' +
+      new URLSearchParams({ status: 'queued', queueId: String(queueId) }),
+    { token: adminToken },
+  );
+  const listedQueues = await xrpcRequest('/xrpc/tools.ozone.queue.listQueues', {
+    token: adminToken,
   });
-  const queuedReports = await xrpcRequest('/xrpc/tools.ozone.report.queryReports?' + new URLSearchParams({ status: 'queued', queueId: String(queueId) }), { token: adminToken });
-  const listedQueues = await xrpcRequest('/xrpc/tools.ozone.queue.listQueues', { token: adminToken });
-  const queueAssignment = await xrpcRequest('/xrpc/tools.ozone.queue.assignModerator', {
-    method: 'POST', token: adminToken, payload: { queueId, did: adminProtocolSession.body.did },
-  });
-  const queueAssignments = await xrpcRequest('/xrpc/tools.ozone.queue.getAssignments?' + new URLSearchParams({
-    queueIds: String(queueId), dids: adminProtocolSession.body.did, limit: '1',
-  }), { token: adminToken });
-  const deniedQueueAssignments = await xrpcRequest('/xrpc/tools.ozone.queue.getAssignments', {
-    token: memberCredentialSession.body.accessJwt,
-  });
-  if (queueAssignment.response.status !== 200 ||
-      !queueAssignments.body.assignments?.some((a) => a.queue.id === queueId && a.did === adminProtocolSession.body.did) ||
-      deniedQueueAssignments.response.status !== 403)
-    throw new Error('Ozone queue assignments failed: ' + JSON.stringify([queueAssignment.body, queueAssignments.body, deniedQueueAssignments.body]));
+  const queueAssignment = await xrpcRequest(
+    '/xrpc/tools.ozone.queue.assignModerator',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { queueId, did: adminProtocolSession.body.did },
+    },
+  );
+  const queueAssignments = await xrpcRequest(
+    '/xrpc/tools.ozone.queue.getAssignments?' +
+      new URLSearchParams({
+        queueIds: String(queueId),
+        dids: adminProtocolSession.body.did,
+        limit: '1',
+      }),
+    { token: adminToken },
+  );
+  const deniedQueueAssignments = await xrpcRequest(
+    '/xrpc/tools.ozone.queue.getAssignments',
+    {
+      token: memberCredentialSession.body.accessJwt,
+    },
+  );
+  if (
+    queueAssignment.response.status !== 200 ||
+    !queueAssignments.body.assignments?.some(
+      (a) => a.queue.id === queueId && a.did === adminProtocolSession.body.did,
+    ) ||
+    deniedQueueAssignments.response.status !== 403
+  )
+    throw new Error(
+      'Ozone queue assignments failed: ' +
+        JSON.stringify([
+          queueAssignment.body,
+          queueAssignments.body,
+          deniedQueueAssignments.body,
+        ]),
+    );
   const unroute = await xrpcRequest('/xrpc/tools.ozone.report.reassignQueue', {
-    method: 'POST', token: adminToken, payload: { reportId: routedReport.body.id, queueId: -1, comment: 'Revisão' },
+    method: 'POST',
+    token: adminToken,
+    payload: {
+      reportId: routedReport.body.id,
+      queueId: -1,
+      comment: 'Revisão',
+    },
   });
   const rerouted = await xrpcRequest('/xrpc/tools.ozone.queue.routeReports', {
-    method: 'POST', token: adminToken, payload: { startReportId: routedReport.body.id, endReportId: routedReport.body.id },
+    method: 'POST',
+    token: adminToken,
+    payload: {
+      startReportId: routedReport.body.id,
+      endReportId: routedReport.body.id,
+    },
   });
-  const invalidRoute = await xrpcRequest('/xrpc/tools.ozone.queue.routeReports', {
-    method: 'POST', token: adminToken, payload: { startReportId: 1, endReportId: 5001 },
-  });
+  const invalidRoute = await xrpcRequest(
+    '/xrpc/tools.ozone.queue.routeReports',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { startReportId: 1, endReportId: 5001 },
+    },
+  );
   if (rerouted.body.assigned !== 1 || invalidRoute.body.error !== 'OutOfRange')
-    throw new Error('Ozone bulk routing failed: ' + JSON.stringify([rerouted.body, invalidRoute.body]));
-  const deletedQueue = await xrpcRequest('/xrpc/tools.ozone.queue.deleteQueue', {
-    method: 'POST', token: adminToken, payload: { queueId },
-  });
-  if (!queuedReports.body.reports?.some((r) => r.id === routedReport.body.id && r.queue?.id === queueId) ||
-      !listedQueues.body.queues?.some((q) => q.id === queueId) || unroute.body.report?.queue ||
-      deletedQueue.body.deleted !== true)
-    throw new Error('Ozone queue routing failed: ' + JSON.stringify([queuedReports.body, listedQueues.body, unroute.body, deletedQueue.body]));
-  const ozoneSubject = { $type: 'com.atproto.admin.defs#repoRef', did: repoDid };
+    throw new Error(
+      'Ozone bulk routing failed: ' +
+        JSON.stringify([rerouted.body, invalidRoute.body]),
+    );
+  const deletedQueue = await xrpcRequest(
+    '/xrpc/tools.ozone.queue.deleteQueue',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { queueId },
+    },
+  );
+  if (
+    !queuedReports.body.reports?.some(
+      (r) => r.id === routedReport.body.id && r.queue?.id === queueId,
+    ) ||
+    !listedQueues.body.queues?.some((q) => q.id === queueId) ||
+    unroute.body.report?.queue ||
+    deletedQueue.body.deleted !== true
+  )
+    throw new Error(
+      'Ozone queue routing failed: ' +
+        JSON.stringify([
+          queuedReports.body,
+          listedQueues.body,
+          unroute.body,
+          deletedQueue.body,
+        ]),
+    );
+  const ozoneSubject = {
+    $type: 'com.atproto.admin.defs#repoRef',
+    did: repoDid,
+  };
   const ozoneEvent = {
     createdBy: adminProtocolSession.body.did,
     subject: ozoneSubject,
-    event: { $type: 'tools.ozone.moderation.defs#modEventTag', add: ['integration'], remove: [] },
+    event: {
+      $type: 'tools.ozone.moderation.defs#modEventTag',
+      add: ['integration'],
+      remove: [],
+    },
     externalId: 'integration-tag',
   };
-  const emitted = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', { method: 'POST', token: adminToken, payload: ozoneEvent });
-  const duplicateEvent = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', { method: 'POST', token: adminToken, payload: ozoneEvent });
-  const eventView = await xrpcRequest('/xrpc/tools.ozone.moderation.getEvent?' + new URLSearchParams({ id: String(emitted.body.id) }), { token: adminToken });
-  const eventList = await xrpcRequest('/xrpc/tools.ozone.moderation.queryEvents?' + new URLSearchParams({ subject: repoDid }), { token: adminToken });
-  const deniedEvent = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', { method: 'POST', token: memberCredentialSession.body.accessJwt, payload: ozoneEvent });
-  const bulkEvents = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvents', {
-    method: 'POST', token: adminToken,
-    payload: { createdBy: adminProtocolSession.body.did, subjects: [{ subject: ozoneSubject }, { subject: { $type: 'com.atproto.admin.defs#repoRef', did: 'did:plc:abcdefghijklmnopqrstuvwx' } }],
-      event: { $type: 'tools.ozone.moderation.defs#modEventTag', add: ['bulk-test'], remove: [] } },
+  const emitted = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
+    method: 'POST',
+    token: adminToken,
+    payload: ozoneEvent,
   });
-  const targetReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
-    method: 'POST', token: integrationToken, payload: reportInput,
+  const duplicateEvent = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.emitEvent',
+    { method: 'POST', token: adminToken, payload: ozoneEvent },
+  );
+  const eventView = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getEvent?' +
+      new URLSearchParams({ id: String(emitted.body.id) }),
+    { token: adminToken },
+  );
+  const eventList = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.queryEvents?' +
+      new URLSearchParams({ subject: repoDid }),
+    { token: adminToken },
+  );
+  const deniedEvent = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.emitEvent',
+    {
+      method: 'POST',
+      token: memberCredentialSession.body.accessJwt,
+      payload: ozoneEvent,
+    },
+  );
+  const bulkEvents = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.emitEvents',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        createdBy: adminProtocolSession.body.did,
+        subjects: [
+          { subject: ozoneSubject },
+          {
+            subject: {
+              $type: 'com.atproto.admin.defs#repoRef',
+              did: 'did:plc:abcdefghijklmnopqrstuvwx',
+            },
+          },
+        ],
+        event: {
+          $type: 'tools.ozone.moderation.defs#modEventTag',
+          add: ['bulk-test'],
+          remove: [],
+        },
+      },
+    },
+  );
+  const targetReport = await xrpcRequest(
+    '/xrpc/com.atproto.moderation.createReport',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: reportInput,
+    },
+  );
+  const acknowledged = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.emitEvent',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        createdBy: adminProtocolSession.body.did,
+        subject: ozoneSubject,
+        event: { $type: 'tools.ozone.moderation.defs#modEventAcknowledge' },
+        reportAction: { ids: [targetReport.body.id] },
+      },
+    },
+  );
+  const targetView = await xrpcRequest(
+    '/xrpc/tools.ozone.report.getReport?' +
+      new URLSearchParams({ id: String(targetReport.body.id) }),
+    { token: adminToken },
+  );
+  if (
+    emitted.response.status !== 200 ||
+    duplicateEvent.body.error !== 'DuplicateExternalId' ||
+    eventView.body.id !== emitted.body.id ||
+    !eventList.body.events?.some((e) => e.id === emitted.body.id) ||
+    deniedEvent.response.status !== 403 ||
+    bulkEvents.body.events?.length !== 1 ||
+    bulkEvents.body.failedEvents?.length !== 1 ||
+    acknowledged.response.status !== 200 ||
+    targetView.body.status !== 'closed'
+  )
+    throw new Error(
+      'Ozone moderation events failed: ' +
+        JSON.stringify([
+          emitted.body,
+          duplicateEvent.body,
+          eventView.body,
+          bulkEvents.body,
+          acknowledged.body,
+          targetView.body,
+        ]),
+    );
+  const activityCreated = await xrpcRequest(
+    '/xrpc/tools.ozone.report.createActivity',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        reportId: targetReport.body.id,
+        activity: { $type: 'tools.ozone.report.defs#noteActivity' },
+        internalNote: 'Revisão interna',
+      },
+    },
+  );
+  const activityList = await xrpcRequest(
+    '/xrpc/tools.ozone.report.listActivities?' +
+      new URLSearchParams({ reportId: String(targetReport.body.id) }),
+    { token: adminToken },
+  );
+  const latestReport = await xrpcRequest(
+    '/xrpc/tools.ozone.report.getLatestReport',
+    { token: adminToken },
+  );
+  if (
+    !activityCreated.body.activity?.id ||
+    !activityList.body.activities?.some(
+      (a) => a.id === activityCreated.body.activity.id,
+    ) ||
+    !latestReport.body.report?.id
+  )
+    throw new Error(
+      'Ozone report activity failed: ' +
+        JSON.stringify([
+          activityCreated.body,
+          activityList.body,
+          latestReport.body,
+        ]),
+    );
+  const activityQuery = new URLSearchParams({
+    sortDirection: 'asc',
+    limit: '1',
+    createdAfter: '2000-01-01T00:00:00.000Z',
+    createdBefore: '2100-01-01T00:00:00.000Z',
   });
-  const acknowledged = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
-    method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subject: ozoneSubject,
-      event: { $type: 'tools.ozone.moderation.defs#modEventAcknowledge' }, reportAction: { ids: [targetReport.body.id] } },
-  });
-  const targetView = await xrpcRequest('/xrpc/tools.ozone.report.getReport?' + new URLSearchParams({ id: String(targetReport.body.id) }), { token: adminToken });
-  if (emitted.response.status !== 200 || duplicateEvent.body.error !== 'DuplicateExternalId' ||
-      eventView.body.id !== emitted.body.id || !eventList.body.events?.some((e) => e.id === emitted.body.id) ||
-      deniedEvent.response.status !== 403 || bulkEvents.body.events?.length !== 1 || bulkEvents.body.failedEvents?.length !== 1 ||
-      acknowledged.response.status !== 200 || targetView.body.status !== 'closed')
-    throw new Error('Ozone moderation events failed: ' + JSON.stringify([emitted.body, duplicateEvent.body, eventView.body, bulkEvents.body, acknowledged.body, targetView.body]));
-  const activityCreated = await xrpcRequest('/xrpc/tools.ozone.report.createActivity', {
-    method: 'POST', token: adminToken, payload: { reportId: targetReport.body.id,
-      activity: { $type: 'tools.ozone.report.defs#noteActivity' }, internalNote: 'Revisão interna' },
-  });
-  const activityList = await xrpcRequest('/xrpc/tools.ozone.report.listActivities?' +
-    new URLSearchParams({ reportId: String(targetReport.body.id) }), { token: adminToken });
-  const latestReport = await xrpcRequest('/xrpc/tools.ozone.report.getLatestReport', { token: adminToken });
-  if (!activityCreated.body.activity?.id || !activityList.body.activities?.some((a) => a.id === activityCreated.body.activity.id) ||
-      !latestReport.body.report?.id)
-    throw new Error('Ozone report activity failed: ' + JSON.stringify([activityCreated.body, activityList.body, latestReport.body]));
-  const activityQuery = new URLSearchParams({ sortDirection: 'asc', limit: '1',
-    createdAfter: '2000-01-01T00:00:00.000Z', createdBefore: '2100-01-01T00:00:00.000Z' });
-  const activityPage = await xrpcRequest('/xrpc/tools.ozone.report.queryActivities?' + activityQuery, { token: adminToken });
+  const activityPage = await xrpcRequest(
+    '/xrpc/tools.ozone.report.queryActivities?' + activityQuery,
+    { token: adminToken },
+  );
   if (!activityPage.body.activities?.length || !activityPage.body.cursor)
-    throw new Error('Activity query failed: ' + JSON.stringify(activityPage.body));
+    throw new Error(
+      'Activity query failed: ' + JSON.stringify(activityPage.body),
+    );
   activityQuery.set('cursor', activityPage.body.cursor);
-  const activityNext = await xrpcRequest('/xrpc/tools.ozone.report.queryActivities?' + activityQuery, { token: adminToken });
-  if (!activityNext.body.activities?.length || activityNext.body.activities[0].id === activityPage.body.activities[0].id)
-    throw new Error('Activity query pagination failed: ' + JSON.stringify(activityNext.body));
+  const activityNext = await xrpcRequest(
+    '/xrpc/tools.ozone.report.queryActivities?' + activityQuery,
+    { token: adminToken },
+  );
+  if (
+    !activityNext.body.activities?.length ||
+    activityNext.body.activities[0].id === activityPage.body.activities[0].id
+  )
+    throw new Error(
+      'Activity query pagination failed: ' + JSON.stringify(activityNext.body),
+    );
   const spaceCall = (method, payload, token = adminToken) =>
-    xrpcRequest('/xrpc/com.atproto.space.' + method, { method: 'POST', token, payload });
-  const spaceCreated = await spaceCall('createSpace', { spaceType: 'com.example.group', skey: 'test',
-    policy: { $type: 'com.atproto.memberspace.policy', publishPolicy: true, publishMembers: true } });
+    xrpcRequest('/xrpc/com.atproto.space.' + method, {
+      method: 'POST',
+      token,
+      payload,
+    });
+  const spaceCreated = await spaceCall('createSpace', {
+    spaceType: 'com.example.group',
+    skey: 'test',
+    policy: {
+      $type: 'com.atproto.memberspace.policy',
+      publishPolicy: true,
+      publishMembers: true,
+    },
+  });
   const spaceUri = spaceCreated.body.space;
-  const delegation = await xrpcRequest('/xrpc/com.atproto.space.getDelegationToken?' + new URLSearchParams({ space: spaceUri }), { token: memberCredentialSession.body.accessJwt });
+  const delegation = await xrpcRequest(
+    '/xrpc/com.atproto.space.getDelegationToken?' +
+      new URLSearchParams({ space: spaceUri }),
+    { token: memberCredentialSession.body.accessJwt },
+  );
   const delegationParts = delegation.body.token?.split('.');
-  const delegationHeader = delegationParts && JSON.parse(Buffer.from(delegationParts[0], 'base64url'));
-  const delegationClaims = delegationParts && JSON.parse(Buffer.from(delegationParts[1], 'base64url'));
-  if (delegationHeader?.typ !== 'atproto-space-delegation+jwt' || delegationClaims?.sub !== spaceUri ||
-      delegationClaims?.iss !== memberCredentialSession.body.did || delegationClaims?.aud !== adminProtocolSession.body.did + '#atproto_pds' ||
-      delegationClaims?.exp - delegationClaims?.iat !== 60)
-    throw new Error('Space delegation failed: ' + JSON.stringify(delegationClaims));
-  const spaceRead = await xrpcRequest('/xrpc/com.atproto.space.getSpace?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
-  const unauthorizedSpace = await xrpcRequest('/xrpc/com.atproto.space.getSpace?' + new URLSearchParams({ space: spaceUri }), { token: memberCredentialSession.body.accessJwt });
-  const memberAdded = await xrpcRequest('/xrpc/com.atproto.memberspace.putMembers', { method: 'POST', token: adminToken,
-    payload: { space: spaceUri, members: [{ did: memberCredentialSession.body.did, read: true, write: true }] } });
-  const syncRequest = (payload) => xrpcRequest('/xrpc/com.atproto.space.authorizeSpaceSync', { method: 'POST', payload });
+  const delegationHeader =
+    delegationParts && JSON.parse(Buffer.from(delegationParts[0], 'base64url'));
+  const delegationClaims =
+    delegationParts && JSON.parse(Buffer.from(delegationParts[1], 'base64url'));
+  if (
+    delegationHeader?.typ !== 'atproto-space-delegation+jwt' ||
+    delegationClaims?.sub !== spaceUri ||
+    delegationClaims?.iss !== memberCredentialSession.body.did ||
+    delegationClaims?.aud !== adminProtocolSession.body.did + '#atproto_pds' ||
+    delegationClaims?.exp - delegationClaims?.iat !== 60
+  )
+    throw new Error(
+      'Space delegation failed: ' + JSON.stringify(delegationClaims),
+    );
+  const spaceRead = await xrpcRequest(
+    '/xrpc/com.atproto.space.getSpace?' +
+      new URLSearchParams({ space: spaceUri }),
+    { token: adminToken },
+  );
+  const unauthorizedSpace = await xrpcRequest(
+    '/xrpc/com.atproto.space.getSpace?' +
+      new URLSearchParams({ space: spaceUri }),
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  const memberAdded = await xrpcRequest(
+    '/xrpc/com.atproto.memberspace.putMembers',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        space: spaceUri,
+        members: [
+          { did: memberCredentialSession.body.did, read: true, write: true },
+        ],
+      },
+    },
+  );
+  const syncRequest = (payload) =>
+    xrpcRequest('/xrpc/com.atproto.space.authorizeSpaceSync', {
+      method: 'POST',
+      payload,
+    });
   const syncKey = 'did:key:zDnaepsL7AXenJkVYdkh5KuKsSU7Ykh7kyXaLLU7auN9FWSiZ';
-  const syncDenied = await syncRequest({ space: spaceUri, credentialKey: syncKey });
-  const syncAllowed = await syncRequest({ space: spaceUri, credentialKey: syncKey, delegationToken: delegation.body.token });
-  const syncReplay = await syncRequest({ space: spaceUri, credentialKey: syncKey, delegationToken: delegation.body.token });
+  const syncDenied = await syncRequest({
+    space: spaceUri,
+    credentialKey: syncKey,
+  });
+  const syncAllowed = await syncRequest({
+    space: spaceUri,
+    credentialKey: syncKey,
+    delegationToken: delegation.body.token,
+  });
+  const syncReplay = await syncRequest({
+    space: spaceUri,
+    credentialKey: syncKey,
+    delegationToken: delegation.body.token,
+  });
   const syncParts = syncAllowed.body.credential?.split('.');
-  const syncClaims = syncParts && JSON.parse(Buffer.from(syncParts[1], 'base64url'));
-  if (syncDenied.body.error !== 'SpaceNotFound' || syncClaims?.cnf?.kid !== syncKey || syncClaims?.sub !== spaceUri ||
-      syncClaims?.iss !== adminProtocolSession.body.did || syncReplay.body.error !== 'InvalidDelegationToken')
-    throw new Error('Space sync authorization failed: ' + JSON.stringify([syncDenied.body, syncAllowed.body, syncReplay.body]));
-  const publishedSpacePolicy = await xrpcRequest('/xrpc/com.atproto.space.getRecord?' + new URLSearchParams({
-    space: spaceUri, repo: adminProtocolSession.body.did, collection: 'com.atproto.space.policy', rkey: 'self',
-  }), { token: adminToken });
-  const publishedSpaceMember = await xrpcRequest('/xrpc/com.atproto.space.getRecord?' + new URLSearchParams({
-    space: spaceUri, repo: adminProtocolSession.body.did, collection: 'com.atproto.memberspace.member', rkey: memberCredentialSession.body.did,
-  }), { token: adminToken });
-  if (publishedSpacePolicy.body.value?.policy?.publishMembers !== true || publishedSpaceMember.body.value?.write !== true)
-    throw new Error('Space publication failed: ' + JSON.stringify([publishedSpacePolicy.body, publishedSpaceMember.body]));
-  const metaExport = await fetch(baseUrl + '/xrpc/com.atproto.space.exportSpaceMeta?' +
-    new URLSearchParams({ space: spaceUri }), { headers: { Authorization: 'Bearer ' + adminToken } });
+  const syncClaims =
+    syncParts && JSON.parse(Buffer.from(syncParts[1], 'base64url'));
+  if (
+    syncDenied.body.error !== 'SpaceNotFound' ||
+    syncClaims?.cnf?.kid !== syncKey ||
+    syncClaims?.sub !== spaceUri ||
+    syncClaims?.iss !== adminProtocolSession.body.did ||
+    syncReplay.body.error !== 'InvalidDelegationToken'
+  )
+    throw new Error(
+      'Space sync authorization failed: ' +
+        JSON.stringify([syncDenied.body, syncAllowed.body, syncReplay.body]),
+    );
+  const publishedSpacePolicy = await xrpcRequest(
+    '/xrpc/com.atproto.space.getRecord?' +
+      new URLSearchParams({
+        space: spaceUri,
+        repo: adminProtocolSession.body.did,
+        collection: 'com.atproto.space.policy',
+        rkey: 'self',
+      }),
+    { token: adminToken },
+  );
+  const publishedSpaceMember = await xrpcRequest(
+    '/xrpc/com.atproto.space.getRecord?' +
+      new URLSearchParams({
+        space: spaceUri,
+        repo: adminProtocolSession.body.did,
+        collection: 'com.atproto.memberspace.member',
+        rkey: memberCredentialSession.body.did,
+      }),
+    { token: adminToken },
+  );
+  if (
+    publishedSpacePolicy.body.value?.policy?.publishMembers !== true ||
+    publishedSpaceMember.body.value?.write !== true
+  )
+    throw new Error(
+      'Space publication failed: ' +
+        JSON.stringify([publishedSpacePolicy.body, publishedSpaceMember.body]),
+    );
+  const metaExport = await fetch(
+    baseUrl +
+      '/xrpc/com.atproto.space.exportSpaceMeta?' +
+      new URLSearchParams({ space: spaceUri }),
+    { headers: { Authorization: 'Bearer ' + adminToken } },
+  );
   const metaBytes = Buffer.from(await metaExport.arrayBuffer());
-  const metaDenied = await fetch(baseUrl + '/xrpc/com.atproto.space.importSpaceMeta', {
-    method: 'POST', headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
-      'Content-Type': 'application/vnd.dasl.star' }, body: metaBytes,
-  });
-  const metaDuplicate = await fetch(baseUrl + '/xrpc/com.atproto.space.importSpaceMeta', {
-    method: 'POST', headers: { Authorization: 'Bearer ' + adminToken,
-      'Content-Type': 'application/vnd.dasl.star' }, body: metaBytes,
-  });
-  if (metaExport.status !== 200 || !metaBytes.subarray(0, 4).equals(Buffer.from([0x2a,0x6c,1,0])) ||
-      metaDenied.status !== 403 || (await metaDuplicate.json()).error !== 'SpaceAlreadyExists')
+  const metaDenied = await fetch(
+    baseUrl + '/xrpc/com.atproto.space.importSpaceMeta',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+        'Content-Type': 'application/vnd.dasl.star',
+      },
+      body: metaBytes,
+    },
+  );
+  const metaDuplicate = await fetch(
+    baseUrl + '/xrpc/com.atproto.space.importSpaceMeta',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + adminToken,
+        'Content-Type': 'application/vnd.dasl.star',
+      },
+      body: metaBytes,
+    },
+  );
+  if (
+    metaExport.status !== 200 ||
+    !metaBytes.subarray(0, 4).equals(Buffer.from([0x2a, 0x6c, 1, 0])) ||
+    metaDenied.status !== 403 ||
+    (await metaDuplicate.json()).error !== 'SpaceAlreadyExists'
+  )
     throw new Error('Space metadata export/import authorization failed');
-  const members = await xrpcRequest('/xrpc/com.atproto.memberspace.listMembers?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
-  const spaceRecordInput = { space: spaceUri, repo: memberCredentialSession.body.did,
-    collection: 'com.example.note', rkey: 'first', record: { $type: 'com.example.note', text: 'private' } };
-  const recordCreated = await spaceCall('createRecord', spaceRecordInput, memberCredentialSession.body.accessJwt);
-  const memberSpaces = await xrpcRequest('/xrpc/com.atproto.space.listSpaces', { token: memberCredentialSession.body.accessJwt });
-  const duplicateSpaceRecord = await spaceCall('createRecord', spaceRecordInput, memberCredentialSession.body.accessJwt);
-  const spaceRecordQuery = new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo, collection: spaceRecordInput.collection, rkey: spaceRecordInput.rkey });
-  const recordRead = await xrpcRequest('/xrpc/com.atproto.space.getRecord?' + spaceRecordQuery, { token: memberCredentialSession.body.accessJwt });
+  const members = await xrpcRequest(
+    '/xrpc/com.atproto.memberspace.listMembers?' +
+      new URLSearchParams({ space: spaceUri }),
+    { token: adminToken },
+  );
+  const spaceRecordInput = {
+    space: spaceUri,
+    repo: memberCredentialSession.body.did,
+    collection: 'com.example.note',
+    rkey: 'first',
+    record: { $type: 'com.example.note', text: 'private' },
+  };
+  const recordCreated = await spaceCall(
+    'createRecord',
+    spaceRecordInput,
+    memberCredentialSession.body.accessJwt,
+  );
+  const memberSpaces = await xrpcRequest('/xrpc/com.atproto.space.listSpaces', {
+    token: memberCredentialSession.body.accessJwt,
+  });
+  const duplicateSpaceRecord = await spaceCall(
+    'createRecord',
+    spaceRecordInput,
+    memberCredentialSession.body.accessJwt,
+  );
+  const spaceRecordQuery = new URLSearchParams({
+    space: spaceUri,
+    repo: spaceRecordInput.repo,
+    collection: spaceRecordInput.collection,
+    rkey: spaceRecordInput.rkey,
+  });
+  const recordRead = await xrpcRequest(
+    '/xrpc/com.atproto.space.getRecord?' + spaceRecordQuery,
+    { token: memberCredentialSession.body.accessJwt },
+  );
   {
-  const proofKey = createECDH('prime256v1');
-  const privateScalar = Buffer.alloc(32); privateScalar[31] = 1;
-  proofKey.setPrivateKey(privateScalar);
-  const point = proofKey.getPublicKey();
-  const proofSigner = createPrivateKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256',
-    d: privateScalar.toString('base64url'), x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url') } });
-  const authorization = 'Atproto-Space-Credential ' + syncAllowed.body.credential;
-  const audience = spaceRecordInput.repo;
-  const signatureParams = '("authorization" "atproto-space-audience");tag="atproto-space-credential"';
-  const signatureBase = `"authorization": ${authorization}\n"atproto-space-audience": ${audience}\n"@signature-params": ${signatureParams}`;
-  const proof = sign('sha256', Buffer.from(signatureBase), { key: proofSigner, dsaEncoding: 'ieee-p1363' }).toString('base64');
-  const proofHeaders = { Authorization: authorization, 'Atproto-Space-Audience': audience,
-    'Signature-Input': 'sig=' + signatureParams, Signature: 'sig=:' + proof + ':',
-    'Accept-Signature': `mac=("atproto-space-record";sf);keyid="${syncKey}";tag="atproto-space-record"` };
-  const credentialReadUrl = baseUrl + '/xrpc/com.atproto.space.getRecord?' + spaceRecordQuery;
-  const credentialRead = await fetch(credentialReadUrl, { headers: proofHeaders });
-  const credentialBody = await credentialRead.json();
-  const badProof = await fetch(credentialReadUrl, { headers: { ...proofHeaders, Signature: 'sig=:AAAA:' } });
-  if (credentialRead.status !== 200 || credentialBody.cid !== recordCreated.body.cid ||
-      !credentialRead.headers.get('Signature') || !credentialRead.headers.get('Atproto-Space-Record') || badProof.status !== 401)
-    throw new Error('Credential read failed: ' + JSON.stringify([credentialBody, badProof.status]));
-  {
-    const commitHeaders = { ...proofHeaders,
-      'Accept-Signature': `mac=("atproto-space-commit";sf);keyid="${syncKey}";tag="atproto-space-commit"` };
-    const commitResponse = await fetch(baseUrl + '/xrpc/com.atproto.space.getLatestCommit?' +
-      new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { headers: commitHeaders });
-    const commitBody = await commitResponse.json();
-    if (commitResponse.status !== 200 || commitBody.commit?.repo !== spaceRecordInput.repo ||
-        commitBody.commit?.space !== spaceUri || Buffer.from(commitBody.commit?.data?.$bytes ?? '', 'base64').length !== 32 ||
-        !commitResponse.headers.get('Atproto-Space-Commit') || !commitResponse.headers.get('Signature'))
-      throw new Error('Space commit failed: ' + JSON.stringify(commitBody));
+    const proofKey = createECDH('prime256v1');
+    const privateScalar = Buffer.alloc(32);
+    privateScalar[31] = 1;
+    proofKey.setPrivateKey(privateScalar);
+    const point = proofKey.getPublicKey();
+    const proofSigner = createPrivateKey({
+      format: 'jwk',
+      key: {
+        kty: 'EC',
+        crv: 'P-256',
+        d: privateScalar.toString('base64url'),
+        x: point.subarray(1, 33).toString('base64url'),
+        y: point.subarray(33).toString('base64url'),
+      },
+    });
+    const authorization =
+      'Atproto-Space-Credential ' + syncAllowed.body.credential;
+    const audience = spaceRecordInput.repo;
+    const signatureParams =
+      '("authorization" "atproto-space-audience");tag="atproto-space-credential"';
+    const signatureBase = `"authorization": ${authorization}\n"atproto-space-audience": ${audience}\n"@signature-params": ${signatureParams}`;
+    const proof = sign('sha256', Buffer.from(signatureBase), {
+      key: proofSigner,
+      dsaEncoding: 'ieee-p1363',
+    }).toString('base64');
+    const proofHeaders = {
+      Authorization: authorization,
+      'Atproto-Space-Audience': audience,
+      'Signature-Input': 'sig=' + signatureParams,
+      Signature: 'sig=:' + proof + ':',
+      'Accept-Signature': `mac=("atproto-space-record";sf);keyid="${syncKey}";tag="atproto-space-record"`,
+    };
+    const credentialReadUrl =
+      baseUrl + '/xrpc/com.atproto.space.getRecord?' + spaceRecordQuery;
+    const credentialRead = await fetch(credentialReadUrl, {
+      headers: proofHeaders,
+    });
+    const credentialBody = await credentialRead.json();
+    const badProof = await fetch(credentialReadUrl, {
+      headers: { ...proofHeaders, Signature: 'sig=:AAAA:' },
+    });
+    if (
+      credentialRead.status !== 200 ||
+      credentialBody.cid !== recordCreated.body.cid ||
+      !credentialRead.headers.get('Signature') ||
+      !credentialRead.headers.get('Atproto-Space-Record') ||
+      badProof.status !== 401
+    )
+      throw new Error(
+        'Credential read failed: ' +
+          JSON.stringify([credentialBody, badProof.status]),
+      );
+    {
+      const commitHeaders = {
+        ...proofHeaders,
+        'Accept-Signature': `mac=("atproto-space-commit";sf);keyid="${syncKey}";tag="atproto-space-commit"`,
+      };
+      const commitResponse = await fetch(
+        baseUrl +
+          '/xrpc/com.atproto.space.getLatestCommit?' +
+          new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }),
+        { headers: commitHeaders },
+      );
+      const commitBody = await commitResponse.json();
+      if (
+        commitResponse.status !== 200 ||
+        commitBody.commit?.repo !== spaceRecordInput.repo ||
+        commitBody.commit?.space !== spaceUri ||
+        Buffer.from(commitBody.commit?.data?.$bytes ?? '', 'base64').length !==
+          32 ||
+        !commitResponse.headers.get('Atproto-Space-Commit') ||
+        !commitResponse.headers.get('Signature')
+      )
+        throw new Error('Space commit failed: ' + JSON.stringify(commitBody));
+    }
+    const writerAudience = adminProtocolSession.body.did;
+    const writerBase = `"authorization": ${authorization}\n"atproto-space-audience": ${writerAudience}\n"@signature-params": ${signatureParams}`;
+    const writerProof = sign('sha256', Buffer.from(writerBase), {
+      key: proofSigner,
+      dsaEncoding: 'ieee-p1363',
+    }).toString('base64');
+    const writerHeaders = {
+      ...proofHeaders,
+      'Atproto-Space-Audience': writerAudience,
+      Signature: 'sig=:' + writerProof + ':',
+    };
+    const writersUrl =
+      baseUrl +
+      '/xrpc/com.atproto.space.listWriters?' +
+      new URLSearchParams({ space: spaceUri });
+    const writersBefore = await (
+      await fetch(writersUrl, { headers: writerHeaders })
+    ).json();
+    const removedWriter = await xrpcRequest(
+      '/xrpc/com.atproto.space.removeWriter',
+      {
+        method: 'POST',
+        token: adminToken,
+        payload: { space: spaceUri, repo: spaceRecordInput.repo },
+      },
+    );
+    const writersAfter = await (
+      await fetch(writersUrl, { headers: writerHeaders })
+    ).json();
+    if (
+      !writersBefore.repos?.some(
+        (r) =>
+          r.repo === spaceRecordInput.repo && r.$type.endsWith('#repoWrite'),
+      ) ||
+      removedWriter.response.status !== 200 ||
+      !writersAfter.repos?.some(
+        (r) =>
+          r.repo === spaceRecordInput.repo && r.$type.endsWith('#repoRemoved'),
+      )
+    )
+      throw new Error(
+        'Writer set failed: ' +
+          JSON.stringify([writersBefore, removedWriter.body, writersAfter]),
+      );
   }
-  const writerAudience = adminProtocolSession.body.did;
-  const writerBase = `"authorization": ${authorization}\n"atproto-space-audience": ${writerAudience}\n"@signature-params": ${signatureParams}`;
-  const writerProof = sign('sha256', Buffer.from(writerBase), { key: proofSigner, dsaEncoding: 'ieee-p1363' }).toString('base64');
-  const writerHeaders = { ...proofHeaders, 'Atproto-Space-Audience': writerAudience, Signature: 'sig=:' + writerProof + ':' };
-  const writersUrl = baseUrl + '/xrpc/com.atproto.space.listWriters?' + new URLSearchParams({ space: spaceUri });
-  const writersBefore = await (await fetch(writersUrl, { headers: writerHeaders })).json();
-  const removedWriter = await xrpcRequest('/xrpc/com.atproto.space.removeWriter', { method: 'POST', token: adminToken,
-    payload: { space: spaceUri, repo: spaceRecordInput.repo } });
-  const writersAfter = await (await fetch(writersUrl, { headers: writerHeaders })).json();
-  if (!writersBefore.repos?.some(r => r.repo === spaceRecordInput.repo && r.$type.endsWith('#repoWrite')) ||
-      removedWriter.response.status !== 200 || !writersAfter.repos?.some(r => r.repo === spaceRecordInput.repo && r.$type.endsWith('#repoRemoved')))
-    throw new Error('Writer set failed: ' + JSON.stringify([writersBefore, removedWriter.body, writersAfter]));
-  }
-  const recordUpdated = await spaceCall('putRecord', { ...spaceRecordInput, record: { ...spaceRecordInput.record, text: 'updated' } }, memberCredentialSession.body.accessJwt);
-  const recordList = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
-  const recordDeleted = await spaceCall('deleteRecord', spaceRecordInput, memberCredentialSession.body.accessJwt);
-  if (!recordCreated.body.cid || duplicateSpaceRecord.body.error !== 'RecordAlreadyExists' ||
-      recordRead.body.value?.text !== 'private' || recordUpdated.body.cid === recordCreated.body.cid ||
-      recordList.body.records?.length !== 1 || recordDeleted.response.status !== 200)
-    throw new Error('Space records failed: ' + JSON.stringify([recordCreated.body, duplicateSpaceRecord.body, recordRead.body, recordUpdated.body, recordList.body, recordDeleted.body]));
-  const spaceTestBatchWrites = await spaceCall('applyWrites', { space: spaceUri, repo: spaceRecordInput.repo, writes: [
-    { $type: 'com.atproto.space.applyWrites#create', collection: 'com.example.note', rkey: 'batch-a', value: spaceRecordInput.record },
-    { $type: 'com.atproto.space.applyWrites#create', collection: 'com.example.note', rkey: 'batch-b', value: spaceRecordInput.record },
-  ] }, memberCredentialSession.body.accessJwt);
-  const spaceTestFailedBatch = await spaceCall('applyWrites', { space: spaceUri, repo: spaceRecordInput.repo, writes: [
-    { $type: 'com.atproto.space.applyWrites#create', collection: 'com.example.note', rkey: 'batch-c', value: spaceRecordInput.record },
-    { $type: 'com.atproto.space.applyWrites#update', collection: 'com.example.note', rkey: 'missing', value: spaceRecordInput.record },
-  ] }, memberCredentialSession.body.accessJwt);
-  const spaceTestBeforeClear = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
-  const opsQuery = new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo, limit: '1' });
-  const opsPage = await xrpcRequest('/xrpc/com.atproto.space.listRepoOps?' + opsQuery,
-    { token: memberCredentialSession.body.accessJwt });
+  const recordUpdated = await spaceCall(
+    'putRecord',
+    {
+      ...spaceRecordInput,
+      record: { ...spaceRecordInput.record, text: 'updated' },
+    },
+    memberCredentialSession.body.accessJwt,
+  );
+  const recordList = await xrpcRequest(
+    '/xrpc/com.atproto.space.listRecords?' +
+      new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }),
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  const recordDeleted = await spaceCall(
+    'deleteRecord',
+    spaceRecordInput,
+    memberCredentialSession.body.accessJwt,
+  );
+  if (
+    !recordCreated.body.cid ||
+    duplicateSpaceRecord.body.error !== 'RecordAlreadyExists' ||
+    recordRead.body.value?.text !== 'private' ||
+    recordUpdated.body.cid === recordCreated.body.cid ||
+    recordList.body.records?.length !== 1 ||
+    recordDeleted.response.status !== 200
+  )
+    throw new Error(
+      'Space records failed: ' +
+        JSON.stringify([
+          recordCreated.body,
+          duplicateSpaceRecord.body,
+          recordRead.body,
+          recordUpdated.body,
+          recordList.body,
+          recordDeleted.body,
+        ]),
+    );
+  const spaceTestBatchWrites = await spaceCall(
+    'applyWrites',
+    {
+      space: spaceUri,
+      repo: spaceRecordInput.repo,
+      writes: [
+        {
+          $type: 'com.atproto.space.applyWrites#create',
+          collection: 'com.example.note',
+          rkey: 'batch-a',
+          value: spaceRecordInput.record,
+        },
+        {
+          $type: 'com.atproto.space.applyWrites#create',
+          collection: 'com.example.note',
+          rkey: 'batch-b',
+          value: spaceRecordInput.record,
+        },
+      ],
+    },
+    memberCredentialSession.body.accessJwt,
+  );
+  const spaceTestFailedBatch = await spaceCall(
+    'applyWrites',
+    {
+      space: spaceUri,
+      repo: spaceRecordInput.repo,
+      writes: [
+        {
+          $type: 'com.atproto.space.applyWrites#create',
+          collection: 'com.example.note',
+          rkey: 'batch-c',
+          value: spaceRecordInput.record,
+        },
+        {
+          $type: 'com.atproto.space.applyWrites#update',
+          collection: 'com.example.note',
+          rkey: 'missing',
+          value: spaceRecordInput.record,
+        },
+      ],
+    },
+    memberCredentialSession.body.accessJwt,
+  );
+  const spaceTestBeforeClear = await xrpcRequest(
+    '/xrpc/com.atproto.space.listRecords?' +
+      new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }),
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  const opsQuery = new URLSearchParams({
+    space: spaceUri,
+    repo: spaceRecordInput.repo,
+    limit: '1',
+  });
+  const opsPage = await xrpcRequest(
+    '/xrpc/com.atproto.space.listRepoOps?' + opsQuery,
+    { token: memberCredentialSession.body.accessJwt },
+  );
   if (!opsPage.body.ops?.length || !opsPage.body.cursor || !opsPage.body.commit)
-    throw new Error('Space operations page failed: ' + JSON.stringify(opsPage.body));
+    throw new Error(
+      'Space operations page failed: ' + JSON.stringify(opsPage.body),
+    );
   opsQuery.set('cursor', opsPage.body.cursor);
-  const opsNext = await xrpcRequest('/xrpc/com.atproto.space.listRepoOps?' + opsQuery,
-    { token: memberCredentialSession.body.accessJwt });
-  if (!opsNext.body.ops?.length || JSON.stringify(opsNext.body.ops[0]) === JSON.stringify(opsPage.body.ops[0]))
-    throw new Error('Space operations pagination failed: ' + JSON.stringify(opsNext.body));
-  const repoExport = await fetch(baseUrl + '/xrpc/com.atproto.space.getRepo?' +
-    new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }),
-    { headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt } });
+  const opsNext = await xrpcRequest(
+    '/xrpc/com.atproto.space.listRepoOps?' + opsQuery,
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  if (
+    !opsNext.body.ops?.length ||
+    JSON.stringify(opsNext.body.ops[0]) === JSON.stringify(opsPage.body.ops[0])
+  )
+    throw new Error(
+      'Space operations pagination failed: ' + JSON.stringify(opsNext.body),
+    );
+  const repoExport = await fetch(
+    baseUrl +
+      '/xrpc/com.atproto.space.getRepo?' +
+      new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }),
+    {
+      headers: {
+        Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+      },
+    },
+  );
   const repoBytes = Buffer.from(await repoExport.arrayBuffer());
-  const repoImport = await fetch(baseUrl + '/xrpc/com.atproto.space.importRepo', {
-    method: 'POST', headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
-      'Content-Type': 'application/vnd.dasl.star' }, body: repoBytes,
-  });
-  const corruptRepo = Buffer.from(repoBytes); corruptRepo[0] ^= 1;
-  const invalidRepo = await fetch(baseUrl + '/xrpc/com.atproto.space.importRepo', {
-    method: 'POST', headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
-      'Content-Type': 'application/vnd.dasl.star' }, body: corruptRepo,
-  });
-  if (repoExport.status !== 200 || !repoBytes.subarray(0, 4).equals(Buffer.from([0x2a,0x6c,1,0])) ||
-      repoImport.status !== 200 || invalidRepo.status !== 400)
-    throw new Error('Space repo archive failed: ' + JSON.stringify([repoExport.status, repoImport.status, invalidRepo.status]));
+  const repoImport = await fetch(
+    baseUrl + '/xrpc/com.atproto.space.importRepo',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+        'Content-Type': 'application/vnd.dasl.star',
+      },
+      body: repoBytes,
+    },
+  );
+  const corruptRepo = Buffer.from(repoBytes);
+  corruptRepo[0] ^= 1;
+  const invalidRepo = await fetch(
+    baseUrl + '/xrpc/com.atproto.space.importRepo',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+        'Content-Type': 'application/vnd.dasl.star',
+      },
+      body: corruptRepo,
+    },
+  );
+  if (
+    repoExport.status !== 200 ||
+    !repoBytes.subarray(0, 4).equals(Buffer.from([0x2a, 0x6c, 1, 0])) ||
+    repoImport.status !== 200 ||
+    invalidRepo.status !== 400
+  )
+    throw new Error(
+      'Space repo archive failed: ' +
+        JSON.stringify([
+          repoExport.status,
+          repoImport.status,
+          invalidRepo.status,
+        ]),
+    );
   {
-  const privateImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=', 'base64');
-  const privateUpload = await fetch(baseUrl + '/xrpc/com.atproto.repo.uploadBlob', {
-    method: 'POST', headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
-      'Content-Type': 'image/png' }, body: privateImage });
-  const privateBlob = (await privateUpload.json()).blob;
-  const privateRecord = await spaceCall('createRecord', { ...spaceRecordInput, rkey: 'private-blob',
-    record: { $type: 'com.example.note', image: privateBlob } }, memberCredentialSession.body.accessJwt);
-  const privateQuery = new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo, cid: privateBlob.ref.$link });
-  const privateRead = await fetch(baseUrl + '/xrpc/com.atproto.space.getBlob?' + privateQuery,
-    { headers: { Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt } });
-  const privateDenied = await fetch(baseUrl + '/xrpc/com.atproto.space.getBlob?' + privateQuery,
-    { headers: { Authorization: 'Bearer ' + adminToken } });
-  if (privateRecord.response.status !== 200 || privateRead.status !== 200 ||
-      !Buffer.from(await privateRead.arrayBuffer()).equals(privateImage) || privateDenied.status !== 403)
-    throw new Error('Private space blob failed: ' + JSON.stringify([privateRecord.body, privateRead.status, privateDenied.status]));
-  await spaceCall('deleteRecord', { ...spaceRecordInput, rkey: 'private-blob' }, memberCredentialSession.body.accessJwt);
+    const privateImage = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=',
+      'base64',
+    );
+    const privateUpload = await fetch(
+      baseUrl + '/xrpc/com.atproto.repo.uploadBlob',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+          'Content-Type': 'image/png',
+        },
+        body: privateImage,
+      },
+    );
+    const privateBlob = (await privateUpload.json()).blob;
+    const privateRecord = await spaceCall(
+      'createRecord',
+      {
+        ...spaceRecordInput,
+        rkey: 'private-blob',
+        record: { $type: 'com.example.note', image: privateBlob },
+      },
+      memberCredentialSession.body.accessJwt,
+    );
+    const privateQuery = new URLSearchParams({
+      space: spaceUri,
+      repo: spaceRecordInput.repo,
+      cid: privateBlob.ref.$link,
+    });
+    const privateRead = await fetch(
+      baseUrl + '/xrpc/com.atproto.space.getBlob?' + privateQuery,
+      {
+        headers: {
+          Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+        },
+      },
+    );
+    const privateDenied = await fetch(
+      baseUrl + '/xrpc/com.atproto.space.getBlob?' + privateQuery,
+      { headers: { Authorization: 'Bearer ' + adminToken } },
+    );
+    if (
+      privateRecord.response.status !== 200 ||
+      privateRead.status !== 200 ||
+      !Buffer.from(await privateRead.arrayBuffer()).equals(privateImage) ||
+      privateDenied.status !== 403
+    )
+      throw new Error(
+        'Private space blob failed: ' +
+          JSON.stringify([
+            privateRecord.body,
+            privateRead.status,
+            privateDenied.status,
+          ]),
+      );
+    await spaceCall(
+      'deleteRecord',
+      { ...spaceRecordInput, rkey: 'private-blob' },
+      memberCredentialSession.body.accessJwt,
+    );
   }
-  const spaceTestCleared = await spaceCall('clearRecords', { space: spaceUri, repo: spaceRecordInput.repo }, memberCredentialSession.body.accessJwt);
-  const spaceTestAfterClear = await xrpcRequest('/xrpc/com.atproto.space.listRecords?' + new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }), { token: memberCredentialSession.body.accessJwt });
-  if (spaceTestBatchWrites.body.results?.length !== 2 || spaceTestFailedBatch.body.error !== 'RecordNotFound' ||
-      spaceTestBeforeClear.body.records?.length !== 2 || spaceTestCleared.response.status !== 200 || spaceTestAfterClear.body.records?.length !== 0)
-    throw new Error('Space batch failed: ' + JSON.stringify([spaceTestBatchWrites.body, spaceTestFailedBatch.body, spaceTestBeforeClear.body, spaceTestCleared.body, spaceTestAfterClear.body]));
-  const switched = await spaceCall('updateSpace', { space: spaceUri, policy: { $type: 'com.atproto.personalspace.policy' } });
-  const mismatch = await xrpcRequest('/xrpc/com.atproto.memberspace.listMembers?' + new URLSearchParams({ space: spaceUri }), { token: adminToken });
+  const spaceTestCleared = await spaceCall(
+    'clearRecords',
+    { space: spaceUri, repo: spaceRecordInput.repo },
+    memberCredentialSession.body.accessJwt,
+  );
+  const spaceTestAfterClear = await xrpcRequest(
+    '/xrpc/com.atproto.space.listRecords?' +
+      new URLSearchParams({ space: spaceUri, repo: spaceRecordInput.repo }),
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  if (
+    spaceTestBatchWrites.body.results?.length !== 2 ||
+    spaceTestFailedBatch.body.error !== 'RecordNotFound' ||
+    spaceTestBeforeClear.body.records?.length !== 2 ||
+    spaceTestCleared.response.status !== 200 ||
+    spaceTestAfterClear.body.records?.length !== 0
+  )
+    throw new Error(
+      'Space batch failed: ' +
+        JSON.stringify([
+          spaceTestBatchWrites.body,
+          spaceTestFailedBatch.body,
+          spaceTestBeforeClear.body,
+          spaceTestCleared.body,
+          spaceTestAfterClear.body,
+        ]),
+    );
+  const switched = await spaceCall('updateSpace', {
+    space: spaceUri,
+    policy: { $type: 'com.atproto.personalspace.policy' },
+  });
+  const mismatch = await xrpcRequest(
+    '/xrpc/com.atproto.memberspace.listMembers?' +
+      new URLSearchParams({ space: spaceUri }),
+    { token: adminToken },
+  );
   const spaceDeleted = await spaceCall('deleteSpace', { space: spaceUri });
-  if (!spaceUri?.startsWith('at:space/') || spaceRead.body.policy?.$type !== 'com.atproto.memberspace.policy' ||
-      unauthorizedSpace.response.status !== 403 || memberAdded.response.status !== 200 || members.body.members?.length !== 1 ||
-      !memberSpaces.body.spaces?.some(s => s.space === spaceUri) || switched.response.status !== 200 ||
-      mismatch.body.error !== 'PolicyMismatch' || spaceDeleted.response.status !== 200)
-    throw new Error('Space policy management failed: ' + JSON.stringify([spaceCreated.body, spaceRead.body, members.body, memberSpaces.body, mismatch.body, spaceDeleted.body]));
-  const liveStats = await xrpcRequest('/xrpc/tools.ozone.report.getLiveStats', { token: adminToken });
-  const privateStats = await xrpcRequest('/xrpc/tools.ozone.report.getLiveStats?' +
-    new URLSearchParams({ moderatorDid: adminProtocolSession.body.did }), { token: memberCredentialSession.body.accessJwt });
-  if (!(liveStats.body.stats?.inboundCount > 0) || !(liveStats.body.stats?.closedCount > 0) ||
-      privateStats.response.status !== 403)
-    throw new Error('Ozone live stats failed: ' + JSON.stringify([liveStats.body, privateStats.body]));
+  if (
+    !spaceUri?.startsWith('at:space/') ||
+    spaceRead.body.policy?.$type !== 'com.atproto.memberspace.policy' ||
+    unauthorizedSpace.response.status !== 403 ||
+    memberAdded.response.status !== 200 ||
+    members.body.members?.length !== 1 ||
+    !memberSpaces.body.spaces?.some((s) => s.space === spaceUri) ||
+    switched.response.status !== 200 ||
+    mismatch.body.error !== 'PolicyMismatch' ||
+    spaceDeleted.response.status !== 200
+  )
+    throw new Error(
+      'Space policy management failed: ' +
+        JSON.stringify([
+          spaceCreated.body,
+          spaceRead.body,
+          members.body,
+          memberSpaces.body,
+          mismatch.body,
+          spaceDeleted.body,
+        ]),
+    );
+  const liveStats = await xrpcRequest('/xrpc/tools.ozone.report.getLiveStats', {
+    token: adminToken,
+  });
+  const privateStats = await xrpcRequest(
+    '/xrpc/tools.ozone.report.getLiveStats?' +
+      new URLSearchParams({ moderatorDid: adminProtocolSession.body.did }),
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  if (
+    !(liveStats.body.stats?.inboundCount > 0) ||
+    !(liveStats.body.stats?.closedCount > 0) ||
+    privateStats.response.status !== 403
+  )
+    throw new Error(
+      'Ozone live stats failed: ' +
+        JSON.stringify([liveStats.body, privateStats.body]),
+    );
   const historyQuery = new URLSearchParams({ limit: '1' });
-  const history = await xrpcRequest('/xrpc/tools.ozone.report.getHistoricalStats?' + historyQuery, { token: adminToken });
-  if (!(history.body.stats?.[0]?.inboundCount > 0) || !history.body.stats[0].date)
-    throw new Error('Ozone historical stats failed: ' + JSON.stringify(history.body));
-  const restrictedHistory = await xrpcRequest('/xrpc/tools.ozone.report.getHistoricalStats?' +
-    new URLSearchParams({ moderatorDid: adminProtocolSession.body.did }), { token: memberCredentialSession.body.accessJwt });
-  if (restrictedHistory.response.status !== 403) throw new Error('Ozone historical stats authorization failed');
+  const history = await xrpcRequest(
+    '/xrpc/tools.ozone.report.getHistoricalStats?' + historyQuery,
+    { token: adminToken },
+  );
+  if (
+    !(history.body.stats?.[0]?.inboundCount > 0) ||
+    !history.body.stats[0].date
+  )
+    throw new Error(
+      'Ozone historical stats failed: ' + JSON.stringify(history.body),
+    );
+  const restrictedHistory = await xrpcRequest(
+    '/xrpc/tools.ozone.report.getHistoricalStats?' +
+      new URLSearchParams({ moderatorDid: adminProtocolSession.body.did }),
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  if (restrictedHistory.response.status !== 403)
+    throw new Error('Ozone historical stats authorization failed');
   const today = new Date().toISOString().slice(0, 10);
-  const statsRefresh = await xrpcRequest('/xrpc/tools.ozone.report.refreshStats', {
-    method: 'POST', token: adminToken, payload: { startDate: today, endDate: today },
+  const statsRefresh = await xrpcRequest(
+    '/xrpc/tools.ozone.report.refreshStats',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { startDate: today, endDate: today },
+    },
+  );
+  if (statsRefresh.response.status !== 200)
+    throw new Error(
+      'Stats refresh failed: ' + JSON.stringify(statsRefresh.body),
+    );
+  const details = await xrpcRequest(
+    '/xrpc/tools.ozone.report.getStatGroupDetails',
+    { token: adminToken },
+  );
+  const deniedDetails = await xrpcRequest(
+    '/xrpc/tools.ozone.report.getStatGroupDetails?' +
+      new URLSearchParams({ moderatorDid: adminProtocolSession.body.did }),
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  if (
+    !(details.body.reportTypeBreakdown?.totalCount > 0) ||
+    deniedDetails.response.status !== 403
+  )
+    throw new Error(
+      'Stats breakdown failed: ' +
+        JSON.stringify([details.body, deniedDetails.body]),
+    );
+  const moderatorQuery = new URLSearchParams({
+    moderator: adminProtocolSession.body.did,
+    createdAfter: '2000-01-01T00:00:00.000Z',
+    createdBefore: '2100-01-01T00:00:00.000Z',
+    limit: '1',
   });
-  if (statsRefresh.response.status !== 200) throw new Error('Stats refresh failed: ' + JSON.stringify(statsRefresh.body));
-  const details = await xrpcRequest('/xrpc/tools.ozone.report.getStatGroupDetails', { token: adminToken });
-  const deniedDetails = await xrpcRequest('/xrpc/tools.ozone.report.getStatGroupDetails?' +
-    new URLSearchParams({ moderatorDid: adminProtocolSession.body.did }), { token: memberCredentialSession.body.accessJwt });
-  if (!(details.body.reportTypeBreakdown?.totalCount > 0) || deniedDetails.response.status !== 403)
-    throw new Error('Stats breakdown failed: ' + JSON.stringify([details.body, deniedDetails.body]));
-  const moderatorQuery = new URLSearchParams({ moderator: adminProtocolSession.body.did,
-    createdAfter: '2000-01-01T00:00:00.000Z', createdBefore: '2100-01-01T00:00:00.000Z', limit: '1' });
-  const moderatorPage = await xrpcRequest('/xrpc/tools.ozone.report.queryModeratorActivity?' + moderatorQuery, { token: adminToken });
+  const moderatorPage = await xrpcRequest(
+    '/xrpc/tools.ozone.report.queryModeratorActivity?' + moderatorQuery,
+    { token: adminToken },
+  );
   if (!moderatorPage.body.rows?.length || !moderatorPage.body.cursor)
-    throw new Error('Moderator activity failed: ' + JSON.stringify(moderatorPage.body));
+    throw new Error(
+      'Moderator activity failed: ' + JSON.stringify(moderatorPage.body),
+    );
   moderatorQuery.set('cursor', moderatorPage.body.cursor);
-  const moderatorNext = await xrpcRequest('/xrpc/tools.ozone.report.queryModeratorActivity?' + moderatorQuery, { token: adminToken });
-  if (!moderatorNext.body.rows?.length || (moderatorNext.body.rows[0].source === moderatorPage.body.rows[0].source &&
-      moderatorNext.body.rows[0].id === moderatorPage.body.rows[0].id))
-    throw new Error('Moderator activity pagination failed: ' + JSON.stringify(moderatorNext.body));
-  const inboxCall = (method, token = integrationToken) => xrpcRequest('/xrpc/tools.ozone.inbox.' + method, { token });
-  const inboxLabel = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
-    method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subject: ozoneSubject,
-      event: { $type: 'tools.ozone.moderation.defs#modEventLabel', createLabelVals: ['inbox-test'], negateLabelVals: [] } },
-  });
+  const moderatorNext = await xrpcRequest(
+    '/xrpc/tools.ozone.report.queryModeratorActivity?' + moderatorQuery,
+    { token: adminToken },
+  );
+  if (
+    !moderatorNext.body.rows?.length ||
+    (moderatorNext.body.rows[0].source === moderatorPage.body.rows[0].source &&
+      moderatorNext.body.rows[0].id === moderatorPage.body.rows[0].id)
+  )
+    throw new Error(
+      'Moderator activity pagination failed: ' +
+        JSON.stringify(moderatorNext.body),
+    );
+  const inboxCall = (method, token = integrationToken) =>
+    xrpcRequest('/xrpc/tools.ozone.inbox.' + method, { token });
+  const inboxLabel = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.emitEvent',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        createdBy: adminProtocolSession.body.did,
+        subject: ozoneSubject,
+        event: {
+          $type: 'tools.ozone.moderation.defs#modEventLabel',
+          createLabelVals: ['inbox-test'],
+          negateLabelVals: [],
+        },
+      },
+    },
+  );
   const inboxSubjects = await inboxCall('listActionedSubjects?limit=1');
-  const inboxSubject = await inboxCall('getActionedSubject?' + new URLSearchParams({ subject: repoDid }));
+  const inboxSubject = await inboxCall(
+    'getActionedSubject?' + new URLSearchParams({ subject: repoDid }),
+  );
   const inboxStanding = await inboxCall('getAccountStatus');
-  const inboxSubjectNotOwned = await inboxCall('getActionedSubject?' + new URLSearchParams({ subject: repoDid }), memberCredentialSession.body.accessJwt);
-  if (inboxLabel.response.status !== 200 || inboxSubjects.body.subjects?.[0]?.subject?.did !== repoDid ||
-      inboxSubject.body.actions?.[0]?.type !== 'labelApplied' || inboxStanding.body.standing !== 'good' ||
-      inboxSubjectNotOwned.body.error !== 'NotFound')
-    throw new Error('Ozone inbox subjects failed: ' + JSON.stringify([inboxLabel.body, inboxSubjects.body, inboxSubject.body, inboxStanding.body, inboxSubjectNotOwned.body]));
-  const appealInput = { subject: ozoneSubject, action: { id: inboxLabel.body.id }, reason: 'Revisar rótulo' };
-  const appealCall = (token, payload = appealInput) => xrpcRequest('/xrpc/tools.ozone.inbox.appealActionedSubject',
-    { method: 'POST', token, payload });
+  const inboxSubjectNotOwned = await inboxCall(
+    'getActionedSubject?' + new URLSearchParams({ subject: repoDid }),
+    memberCredentialSession.body.accessJwt,
+  );
+  if (
+    inboxLabel.response.status !== 200 ||
+    inboxSubjects.body.subjects?.[0]?.subject?.did !== repoDid ||
+    inboxSubject.body.actions?.[0]?.type !== 'labelApplied' ||
+    inboxStanding.body.standing !== 'good' ||
+    inboxSubjectNotOwned.body.error !== 'NotFound'
+  )
+    throw new Error(
+      'Ozone inbox subjects failed: ' +
+        JSON.stringify([
+          inboxLabel.body,
+          inboxSubjects.body,
+          inboxSubject.body,
+          inboxStanding.body,
+          inboxSubjectNotOwned.body,
+        ]),
+    );
+  const appealInput = {
+    subject: ozoneSubject,
+    action: { id: inboxLabel.body.id },
+    reason: 'Revisar rótulo',
+  };
+  const appealCall = (token, payload = appealInput) =>
+    xrpcRequest('/xrpc/tools.ozone.inbox.appealActionedSubject', {
+      method: 'POST',
+      token,
+      payload,
+    });
   const appealDenied = await appealCall(memberCredentialSession.body.accessJwt);
   const appeal = await appealCall(integrationToken);
   const appealAgain = await appealCall(integrationToken);
   const appealView = await inboxCall('listActionedSubjects?filter=pending');
-  if (appealDenied.body.error !== 'InvalidAppealSubject' || appeal.response.status !== 200 ||
-      appeal.body.subject?.did !== repoDid || appeal.body.appeal?.state !== 'pending' ||
-      !appealView.body.subjects?.some((s) => s.subject?.did === repoDid && s.appeal?.state === 'pending' && s.availableActions?.length === 0) ||
-      appealAgain.body.error !== 'AlreadyAppealed')
-    throw new Error('Ozone appeal failed: ' + JSON.stringify([appealDenied.body, appeal.body, appealAgain.body]));
-  const inboxReport = await inboxCall('getReport?' + new URLSearchParams({ id: String(targetReport.body.id) }));
+  if (
+    appealDenied.body.error !== 'InvalidAppealSubject' ||
+    appeal.response.status !== 200 ||
+    appeal.body.subject?.did !== repoDid ||
+    appeal.body.appeal?.state !== 'pending' ||
+    !appealView.body.subjects?.some(
+      (s) =>
+        s.subject?.did === repoDid &&
+        s.appeal?.state === 'pending' &&
+        s.availableActions?.length === 0,
+    ) ||
+    appealAgain.body.error !== 'AlreadyAppealed'
+  )
+    throw new Error(
+      'Ozone appeal failed: ' +
+        JSON.stringify([appealDenied.body, appeal.body, appealAgain.body]),
+    );
+  const inboxReport = await inboxCall(
+    'getReport?' + new URLSearchParams({ id: String(targetReport.body.id) }),
+  );
   const inboxReports = await inboxCall('listReports?filter=resolved&limit=1');
-  const inboxOtherReport = await inboxCall('getReport?' + new URLSearchParams({ id: String(targetReport.body.id) }), memberCredentialSession.body.accessJwt);
-  if (inboxReport.body.report?.id !== targetReport.body.id || inboxReport.body.report?.status !== 'resolved' ||
-      inboxReports.body.reports?.length !== 1 || inboxOtherReport.body.error !== 'NotFound')
-    throw new Error('Ozone inbox reports failed: ' + JSON.stringify([inboxReport.body, inboxReports.body, inboxOtherReport.body]));
+  const inboxOtherReport = await inboxCall(
+    'getReport?' + new URLSearchParams({ id: String(targetReport.body.id) }),
+    memberCredentialSession.body.accessJwt,
+  );
+  if (
+    inboxReport.body.report?.id !== targetReport.body.id ||
+    inboxReport.body.report?.status !== 'resolved' ||
+    inboxReports.body.reports?.length !== 1 ||
+    inboxOtherReport.body.error !== 'NotFound'
+  )
+    throw new Error(
+      'Ozone inbox reports failed: ' +
+        JSON.stringify([
+          inboxReport.body,
+          inboxReports.body,
+          inboxOtherReport.body,
+        ]),
+    );
   const inboxUnread = await inboxCall('getUnreadCount');
   const inboxList = await inboxCall('listNotifications?section=reports');
-  const inboxPreviewDenied = await inboxCall('getUnreadCount?' + new URLSearchParams({ did: adminProtocolSession.body.did }), memberCredentialSession.body.accessJwt);
-  const inboxPreview = await inboxCall('getUnreadCount?' + new URLSearchParams({ did: repoDid }), adminToken);
-  const pushClaim = await xrpcRequest('/xrpc/tools.ozone.inbox.claimPushNotifications', { method: 'POST', token: adminToken, payload: { limit: 100 } });
-  const pushItem = pushClaim.body.notifications?.find((n) => n.recipientDid === repoDid);
-  const pushDenied = await xrpcRequest('/xrpc/tools.ozone.inbox.claimPushNotifications', { method: 'POST', token: memberCredentialSession.body.accessJwt, payload: {} });
-  const badAck = await xrpcRequest('/xrpc/tools.ozone.inbox.ackPushNotifications', { method: 'POST', token: adminToken, payload: { items: [{ id: pushItem?.id, leaseToken: 'wrong' }] } });
-  const goodAck = await xrpcRequest('/xrpc/tools.ozone.inbox.ackPushNotifications', { method: 'POST', token: adminToken, payload: { items: [{ id: pushItem?.id, leaseToken: pushItem?.leaseToken }] } });
-  const pushPref = await xrpcRequest('/xrpc/tools.ozone.inbox.getPushPreference?' + new URLSearchParams({ recipientDid: repoDid, category: 'reports' }), { token: adminToken });
-  if (!pushItem || pushDenied.response.status !== 403 || badAck.body.acknowledged?.length !== 0 ||
-      goodAck.body.acknowledged?.[0] !== pushItem.id || pushPref.body.enabled !== true)
-    throw new Error('Ozone inbox push failed: ' + JSON.stringify([pushClaim.body, pushDenied.body, badAck.body, goodAck.body, pushPref.body]));
-  const inboxPrefs = await xrpcRequest('/xrpc/tools.ozone.inbox.putNotificationPreferences', { method: 'POST', token: integrationToken, payload: { reports: false } });
-  const inboxPrefsPartial = await xrpcRequest('/xrpc/tools.ozone.inbox.putNotificationPreferences', { method: 'POST', token: integrationToken, payload: { labels: false } });
-  const inboxSeen = await xrpcRequest('/xrpc/tools.ozone.inbox.updateSeen', { method: 'POST', token: integrationToken, payload: { sections: ['reports'] } });
-  const inboxRead = await inboxCall('listNotifications?section=reports&unreadOnly=true');
+  const inboxPreviewDenied = await inboxCall(
+    'getUnreadCount?' +
+      new URLSearchParams({ did: adminProtocolSession.body.did }),
+    memberCredentialSession.body.accessJwt,
+  );
+  const inboxPreview = await inboxCall(
+    'getUnreadCount?' + new URLSearchParams({ did: repoDid }),
+    adminToken,
+  );
+  const pushClaim = await xrpcRequest(
+    '/xrpc/tools.ozone.inbox.claimPushNotifications',
+    { method: 'POST', token: adminToken, payload: { limit: 100 } },
+  );
+  const pushItem = pushClaim.body.notifications?.find(
+    (n) => n.recipientDid === repoDid,
+  );
+  const pushDenied = await xrpcRequest(
+    '/xrpc/tools.ozone.inbox.claimPushNotifications',
+    {
+      method: 'POST',
+      token: memberCredentialSession.body.accessJwt,
+      payload: {},
+    },
+  );
+  const badAck = await xrpcRequest(
+    '/xrpc/tools.ozone.inbox.ackPushNotifications',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { items: [{ id: pushItem?.id, leaseToken: 'wrong' }] },
+    },
+  );
+  const goodAck = await xrpcRequest(
+    '/xrpc/tools.ozone.inbox.ackPushNotifications',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        items: [{ id: pushItem?.id, leaseToken: pushItem?.leaseToken }],
+      },
+    },
+  );
+  const pushPref = await xrpcRequest(
+    '/xrpc/tools.ozone.inbox.getPushPreference?' +
+      new URLSearchParams({ recipientDid: repoDid, category: 'reports' }),
+    { token: adminToken },
+  );
+  if (
+    !pushItem ||
+    pushDenied.response.status !== 403 ||
+    badAck.body.acknowledged?.length !== 0 ||
+    goodAck.body.acknowledged?.[0] !== pushItem.id ||
+    pushPref.body.enabled !== true
+  )
+    throw new Error(
+      'Ozone inbox push failed: ' +
+        JSON.stringify([
+          pushClaim.body,
+          pushDenied.body,
+          badAck.body,
+          goodAck.body,
+          pushPref.body,
+        ]),
+    );
+  const inboxPrefs = await xrpcRequest(
+    '/xrpc/tools.ozone.inbox.putNotificationPreferences',
+    { method: 'POST', token: integrationToken, payload: { reports: false } },
+  );
+  const inboxPrefsPartial = await xrpcRequest(
+    '/xrpc/tools.ozone.inbox.putNotificationPreferences',
+    { method: 'POST', token: integrationToken, payload: { labels: false } },
+  );
+  const inboxSeen = await xrpcRequest('/xrpc/tools.ozone.inbox.updateSeen', {
+    method: 'POST',
+    token: integrationToken,
+    payload: { sections: ['reports'] },
+  });
+  const inboxRead = await inboxCall(
+    'listNotifications?section=reports&unreadOnly=true',
+  );
   const inboxAfter = await inboxCall('getUnreadCount?section=reports');
-  if (!inboxList.body.notifications?.some((n) => n.reason === 'reportResolved' && n.target.reportId === targetReport.body.id) ||
-      inboxUnread.body.unreadCounts?.reports < 1 || inboxPreviewDenied.response.status !== 403 ||
-      inboxPreview.body.unreadCounts?.total !== inboxUnread.body.unreadCounts?.total ||
-      inboxPrefs.body.preferences?.reports !== false || inboxPrefsPartial.body.preferences?.reports !== false ||
-      inboxPrefsPartial.body.preferences?.labels !== false || inboxSeen.response.status !== 200 ||
-      inboxRead.body.notifications?.length !== 0 || inboxAfter.body.unreadCounts?.total !== 0)
-    throw new Error('Ozone inbox failed: ' + JSON.stringify([inboxUnread.body, inboxList.body, inboxPreviewDenied.body, inboxPreview.body, inboxPrefs.body, inboxPrefsPartial.body, inboxSeen.body, inboxRead.body, inboxAfter.body]));
-  const emailEvent = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
-    method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subject: { $type: 'com.atproto.admin.defs#repoRef', did: fixtureSession.body.did },
-      event: { $type: 'tools.ozone.moderation.defs#modEventEmail', subjectLine: 'Teste', content: 'Aviso de moderação' } },
-  });
-  const revokeDenied = await xrpcRequest('/xrpc/tools.ozone.moderation.emitEvent', {
-    method: 'POST', token: memberCredentialSession.body.accessJwt, payload: { createdBy: adminProtocolSession.body.did,
-      subject: ozoneSubject, event: { $type: 'tools.ozone.moderation.defs#revokeAccountCredentialsEvent' } },
-  });
-  if (emailEvent.response.status !== 200 || revokeDenied.response.status !== 403)
-    throw new Error('Ozone email or credential protection failed: ' + JSON.stringify([emailEvent.body, revokeDenied.body]));
-  const linkedReport = await xrpcRequest('/xrpc/com.atproto.moderation.createReport', {
-    method: 'POST', token: integrationToken, payload: reportInput,
-  });
-  const linkedClosure = await xrpcRequest('/xrpc/tools.ozone.report.closeReports', {
-    method: 'POST', token: adminToken,
-    payload: { subject: repoDid, reportId: linkedReport.body.id, actionEventId: acknowledged.body.id },
-  });
-  const filteredEvents = await xrpcRequest('/xrpc/tools.ozone.moderation.queryEvents?' + new URLSearchParams({
-    subject: repoDid, sortDirection: 'asc', addedTags: 'integration',
-  }), { token: adminToken });
-  if (!linkedClosure.body.reportIds?.includes(linkedReport.body.id) ||
-      !filteredEvents.body.events?.some((e) => e.id === emitted.body.id) ||
-      filteredEvents.body.events?.some((e) => e.event.$type.endsWith('Acknowledge')))
-    throw new Error('Ozone event linkage or filtering failed: ' + JSON.stringify([linkedClosure.body, filteredEvents.body]));
-  const scheduled = await xrpcRequest('/xrpc/tools.ozone.moderation.scheduleAction', {
-    method: 'POST', token: adminToken, payload: { createdBy: adminProtocolSession.body.did, subjects: [repoDid],
-      action: { $type: 'tools.ozone.moderation.scheduleAction#takedown', comment: 'Teste agendado' },
-      scheduling: { executeAt: new Date(Date.now() + 86400000).toISOString() } },
-  });
-  const scheduledList = await xrpcRequest('/xrpc/tools.ozone.moderation.listScheduledActions', {
-    method: 'POST', token: adminToken, payload: { statuses: ['pending'], subjects: [repoDid] },
-  });
-  const cancelledSchedule = await xrpcRequest('/xrpc/tools.ozone.moderation.cancelScheduledActions', {
-    method: 'POST', token: adminToken, payload: { subjects: [repoDid], comment: 'Teste concluído' },
-  });
-  const cancelledList = await xrpcRequest('/xrpc/tools.ozone.moderation.listScheduledActions', {
-    method: 'POST', token: adminToken, payload: { statuses: ['cancelled'], subjects: [repoDid] },
-  });
-  if (!scheduled.body.succeeded?.includes(repoDid) || !scheduledList.body.actions?.some((a) => a.did === repoDid) ||
-      !cancelledSchedule.body.succeeded?.includes(repoDid) || !cancelledList.body.actions?.some((a) => a.did === repoDid))
-    throw new Error('Scheduled moderation failed: ' + JSON.stringify([scheduled.body, scheduledList.body, cancelledSchedule.body, cancelledList.body]));
-  const ozoneRepo = await xrpcRequest('/xrpc/tools.ozone.moderation.getRepo?' + new URLSearchParams({ did: repoDid }), { token: adminToken });
-  const ozoneRepos = await xrpcRequest('/xrpc/tools.ozone.moderation.getRepos?' + new URLSearchParams([['dids', repoDid], ['dids', 'did:plc:abcdefghijklmnopqrstuvwx']]), { token: adminToken });
-  const ozoneSearch = await xrpcRequest('/xrpc/tools.ozone.moderation.searchRepos?' + new URLSearchParams({ q: repoDid }), { token: adminToken });
-  const ozoneStatuses = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses?' + new URLSearchParams({ subject: repoDid }), { token: adminToken });
-  const ozoneRecordFixture = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
-    method: 'POST', token: integrationToken, payload: { repo: repoDid, collection: 'app.bsky.feed.post',
-      record: { $type: 'app.bsky.feed.post', text: 'Ozone subject fixture', createdAt: new Date().toISOString() } },
-  });
-  const ozoneSubjects = await xrpcRequest('/xrpc/tools.ozone.moderation.getSubjects?' + new URLSearchParams([
-    ['subjects', repoDid], ['subjects', ozoneRecordFixture.body.uri],
-  ]), { token: adminToken });
-  const ozoneTagged = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses?' + new URLSearchParams({
-    subject: repoDid, tags: 'integration', sortField: 'priorityScore', sortDirection: 'asc',
-  }), { token: adminToken });
-  const ozoneStatusDenied = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses', { token: memberCredentialSession.body.accessJwt });
-  if (ozoneRepo.body.did !== repoDid || !ozoneRepo.body.moderation?.subjectStatus ||
-      ozoneRepos.body.repos?.length !== 2 || !ozoneSearch.body.repos?.some((r) => r.did === repoDid) ||
-      !ozoneStatuses.body.subjectStatuses?.some((r) => r.subject?.did === repoDid) ||
-      !ozoneSubjects.body.subjects?.some((s) => s.record?.uri === ozoneRecordFixture.body.uri) ||
-      !ozoneTagged.body.subjectStatuses?.some((s) => s.tags?.includes('integration')) || ozoneStatusDenied.response.status !== 403)
-    throw new Error('Ozone subject views failed: ' + JSON.stringify([ozoneRepo.body, ozoneRepos.body, ozoneSearch.body, ozoneStatuses.body, ozoneSubjects.body, ozoneTagged.body, ozoneStatusDenied.body]));
-  const singleRecord = await xrpcRequest('/xrpc/tools.ozone.moderation.getRecord?' + new URLSearchParams({
-    uri: ozoneRecordFixture.body.uri, cid: ozoneRecordFixture.body.cid,
-  }), { token: adminToken });
-  const wrongRecord = await xrpcRequest('/xrpc/tools.ozone.moderation.getRecord?' + new URLSearchParams({
-    uri: ozoneRecordFixture.body.uri, cid: 'invalid',
-  }), { token: adminToken });
-  if (singleRecord.body.cid !== ozoneRecordFixture.body.cid || wrongRecord.body.error !== 'RecordNotFound')
-    throw new Error('Ozone single record failed: ' + JSON.stringify([singleRecord.body, wrongRecord.body]));
-  const ozoneRecords = await xrpcRequest('/xrpc/tools.ozone.moderation.getRecords?' + new URLSearchParams([
-    ['uris', ozoneRecordFixture.body.uri], ['uris', 'at://' + repoDid + '/app.bsky.feed.post/missing'],
-  ]), { token: adminToken });
-  if (ozoneRecords.body.records?.[0]?.cid !== ozoneRecordFixture.body.cid ||
-      ozoneRecords.body.records?.[1]?.$type !== 'tools.ozone.moderation.defs#recordViewNotFound')
-    throw new Error('Ozone records failed: ' + JSON.stringify(ozoneRecords.body));
+  if (
+    !inboxList.body.notifications?.some(
+      (n) =>
+        n.reason === 'reportResolved' &&
+        n.target.reportId === targetReport.body.id,
+    ) ||
+    inboxUnread.body.unreadCounts?.reports < 1 ||
+    inboxPreviewDenied.response.status !== 403 ||
+    inboxPreview.body.unreadCounts?.total !==
+      inboxUnread.body.unreadCounts?.total ||
+    inboxPrefs.body.preferences?.reports !== false ||
+    inboxPrefsPartial.body.preferences?.reports !== false ||
+    inboxPrefsPartial.body.preferences?.labels !== false ||
+    inboxSeen.response.status !== 200 ||
+    inboxRead.body.notifications?.length !== 0 ||
+    inboxAfter.body.unreadCounts?.total !== 0
+  )
+    throw new Error(
+      'Ozone inbox failed: ' +
+        JSON.stringify([
+          inboxUnread.body,
+          inboxList.body,
+          inboxPreviewDenied.body,
+          inboxPreview.body,
+          inboxPrefs.body,
+          inboxPrefsPartial.body,
+          inboxSeen.body,
+          inboxRead.body,
+          inboxAfter.body,
+        ]),
+    );
+  const emailEvent = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.emitEvent',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        createdBy: adminProtocolSession.body.did,
+        subject: {
+          $type: 'com.atproto.admin.defs#repoRef',
+          did: fixtureSession.body.did,
+        },
+        event: {
+          $type: 'tools.ozone.moderation.defs#modEventEmail',
+          subjectLine: 'Teste',
+          content: 'Aviso de moderação',
+        },
+      },
+    },
+  );
+  const revokeDenied = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.emitEvent',
+    {
+      method: 'POST',
+      token: memberCredentialSession.body.accessJwt,
+      payload: {
+        createdBy: adminProtocolSession.body.did,
+        subject: ozoneSubject,
+        event: {
+          $type: 'tools.ozone.moderation.defs#revokeAccountCredentialsEvent',
+        },
+      },
+    },
+  );
+  if (
+    emailEvent.response.status !== 200 ||
+    revokeDenied.response.status !== 403
+  )
+    throw new Error(
+      'Ozone email or credential protection failed: ' +
+        JSON.stringify([emailEvent.body, revokeDenied.body]),
+    );
+  const linkedReport = await xrpcRequest(
+    '/xrpc/com.atproto.moderation.createReport',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: reportInput,
+    },
+  );
+  const linkedClosure = await xrpcRequest(
+    '/xrpc/tools.ozone.report.closeReports',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        subject: repoDid,
+        reportId: linkedReport.body.id,
+        actionEventId: acknowledged.body.id,
+      },
+    },
+  );
+  const filteredEvents = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.queryEvents?' +
+      new URLSearchParams({
+        subject: repoDid,
+        sortDirection: 'asc',
+        addedTags: 'integration',
+      }),
+    { token: adminToken },
+  );
+  if (
+    !linkedClosure.body.reportIds?.includes(linkedReport.body.id) ||
+    !filteredEvents.body.events?.some((e) => e.id === emitted.body.id) ||
+    filteredEvents.body.events?.some((e) =>
+      e.event.$type.endsWith('Acknowledge'),
+    )
+  )
+    throw new Error(
+      'Ozone event linkage or filtering failed: ' +
+        JSON.stringify([linkedClosure.body, filteredEvents.body]),
+    );
+  const scheduled = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.scheduleAction',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: {
+        createdBy: adminProtocolSession.body.did,
+        subjects: [repoDid],
+        action: {
+          $type: 'tools.ozone.moderation.scheduleAction#takedown',
+          comment: 'Teste agendado',
+        },
+        scheduling: {
+          executeAt: new Date(Date.now() + 86400000).toISOString(),
+        },
+      },
+    },
+  );
+  const scheduledList = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.listScheduledActions',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { statuses: ['pending'], subjects: [repoDid] },
+    },
+  );
+  const cancelledSchedule = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.cancelScheduledActions',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { subjects: [repoDid], comment: 'Teste concluído' },
+    },
+  );
+  const cancelledList = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.listScheduledActions',
+    {
+      method: 'POST',
+      token: adminToken,
+      payload: { statuses: ['cancelled'], subjects: [repoDid] },
+    },
+  );
+  if (
+    !scheduled.body.succeeded?.includes(repoDid) ||
+    !scheduledList.body.actions?.some((a) => a.did === repoDid) ||
+    !cancelledSchedule.body.succeeded?.includes(repoDid) ||
+    !cancelledList.body.actions?.some((a) => a.did === repoDid)
+  )
+    throw new Error(
+      'Scheduled moderation failed: ' +
+        JSON.stringify([
+          scheduled.body,
+          scheduledList.body,
+          cancelledSchedule.body,
+          cancelledList.body,
+        ]),
+    );
+  const ozoneRepo = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getRepo?' +
+      new URLSearchParams({ did: repoDid }),
+    { token: adminToken },
+  );
+  const ozoneRepos = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getRepos?' +
+      new URLSearchParams([
+        ['dids', repoDid],
+        ['dids', 'did:plc:abcdefghijklmnopqrstuvwx'],
+      ]),
+    { token: adminToken },
+  );
+  const ozoneSearch = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.searchRepos?' +
+      new URLSearchParams({ q: repoDid }),
+    { token: adminToken },
+  );
+  const ozoneStatuses = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.queryStatuses?' +
+      new URLSearchParams({ subject: repoDid }),
+    { token: adminToken },
+  );
+  const ozoneRecordFixture = await xrpcRequest(
+    '/xrpc/com.atproto.repo.createRecord',
+    {
+      method: 'POST',
+      token: integrationToken,
+      payload: {
+        repo: repoDid,
+        collection: 'app.bsky.feed.post',
+        record: {
+          $type: 'app.bsky.feed.post',
+          text: 'Ozone subject fixture',
+          createdAt: new Date().toISOString(),
+        },
+      },
+    },
+  );
+  const ozoneSubjects = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getSubjects?' +
+      new URLSearchParams([
+        ['subjects', repoDid],
+        ['subjects', ozoneRecordFixture.body.uri],
+      ]),
+    { token: adminToken },
+  );
+  const ozoneTagged = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.queryStatuses?' +
+      new URLSearchParams({
+        subject: repoDid,
+        tags: 'integration',
+        sortField: 'priorityScore',
+        sortDirection: 'asc',
+      }),
+    { token: adminToken },
+  );
+  const ozoneStatusDenied = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.queryStatuses',
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  if (
+    ozoneRepo.body.did !== repoDid ||
+    !ozoneRepo.body.moderation?.subjectStatus ||
+    ozoneRepos.body.repos?.length !== 2 ||
+    !ozoneSearch.body.repos?.some((r) => r.did === repoDid) ||
+    !ozoneStatuses.body.subjectStatuses?.some(
+      (r) => r.subject?.did === repoDid,
+    ) ||
+    !ozoneSubjects.body.subjects?.some(
+      (s) => s.record?.uri === ozoneRecordFixture.body.uri,
+    ) ||
+    !ozoneTagged.body.subjectStatuses?.some((s) =>
+      s.tags?.includes('integration'),
+    ) ||
+    ozoneStatusDenied.response.status !== 403
+  )
+    throw new Error(
+      'Ozone subject views failed: ' +
+        JSON.stringify([
+          ozoneRepo.body,
+          ozoneRepos.body,
+          ozoneSearch.body,
+          ozoneStatuses.body,
+          ozoneSubjects.body,
+          ozoneTagged.body,
+          ozoneStatusDenied.body,
+        ]),
+    );
+  const singleRecord = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getRecord?' +
+      new URLSearchParams({
+        uri: ozoneRecordFixture.body.uri,
+        cid: ozoneRecordFixture.body.cid,
+      }),
+    { token: adminToken },
+  );
+  const wrongRecord = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getRecord?' +
+      new URLSearchParams({
+        uri: ozoneRecordFixture.body.uri,
+        cid: 'invalid',
+      }),
+    { token: adminToken },
+  );
+  if (
+    singleRecord.body.cid !== ozoneRecordFixture.body.cid ||
+    wrongRecord.body.error !== 'RecordNotFound'
+  )
+    throw new Error(
+      'Ozone single record failed: ' +
+        JSON.stringify([singleRecord.body, wrongRecord.body]),
+    );
+  const ozoneRecords = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getRecords?' +
+      new URLSearchParams([
+        ['uris', ozoneRecordFixture.body.uri],
+        ['uris', 'at://' + repoDid + '/app.bsky.feed.post/missing'],
+      ]),
+    { token: adminToken },
+  );
+  if (
+    ozoneRecords.body.records?.[0]?.cid !== ozoneRecordFixture.body.cid ||
+    ozoneRecords.body.records?.[1]?.$type !==
+      'tools.ozone.moderation.defs#recordViewNotFound'
+  )
+    throw new Error(
+      'Ozone records failed: ' + JSON.stringify(ozoneRecords.body),
+    );
   await xrpcRequest('/xrpc/com.atproto.repo.deleteRecord', {
-    method: 'POST', token: integrationToken, payload: { repo: repoDid, collection: 'app.bsky.feed.post',
-      rkey: ozoneRecordFixture.body.uri.split('/').at(-1) },
+    method: 'POST',
+    token: integrationToken,
+    payload: {
+      repo: repoDid,
+      collection: 'app.bsky.feed.post',
+      rkey: ozoneRecordFixture.body.uri.split('/').at(-1),
+    },
   });
-  const setCall = (method, payload) => xrpcRequest('/xrpc/tools.ozone.set.' + method, { method: 'POST', token: adminToken, payload });
-  const createdSet = await setCall('upsertSet', { name: 'integration-set', description: 'Teste' });
-  const addedValues = await setCall('addValues', { name: 'integration-set', values: ['one', 'two', 'one'] });
-  const setValues = await xrpcRequest('/xrpc/tools.ozone.set.getValues?' + new URLSearchParams({ name: 'integration-set', limit: '1' }), { token: adminToken });
-  const nextValues = await xrpcRequest('/xrpc/tools.ozone.set.getValues?' + new URLSearchParams({ name: 'integration-set', cursor: setValues.body.cursor }), { token: adminToken });
-  const listedSets = await xrpcRequest('/xrpc/tools.ozone.set.querySets?namePrefix=integration', { token: adminToken });
-  const removedValues = await setCall('deleteValues', { name: 'integration-set', values: ['one'] });
+  const setCall = (method, payload) =>
+    xrpcRequest('/xrpc/tools.ozone.set.' + method, {
+      method: 'POST',
+      token: adminToken,
+      payload,
+    });
+  const createdSet = await setCall('upsertSet', {
+    name: 'integration-set',
+    description: 'Teste',
+  });
+  const addedValues = await setCall('addValues', {
+    name: 'integration-set',
+    values: ['one', 'two', 'one'],
+  });
+  const setValues = await xrpcRequest(
+    '/xrpc/tools.ozone.set.getValues?' +
+      new URLSearchParams({ name: 'integration-set', limit: '1' }),
+    { token: adminToken },
+  );
+  const nextValues = await xrpcRequest(
+    '/xrpc/tools.ozone.set.getValues?' +
+      new URLSearchParams({
+        name: 'integration-set',
+        cursor: setValues.body.cursor,
+      }),
+    { token: adminToken },
+  );
+  const listedSets = await xrpcRequest(
+    '/xrpc/tools.ozone.set.querySets?namePrefix=integration',
+    { token: adminToken },
+  );
+  const removedValues = await setCall('deleteValues', {
+    name: 'integration-set',
+    values: ['one'],
+  });
   const deletedSet = await setCall('deleteSet', { name: 'integration-set' });
   const templateCall = (method, payload, token = adminToken) =>
-    xrpcRequest('/xrpc/tools.ozone.communication.' + method, { method: 'POST', token, payload });
+    xrpcRequest('/xrpc/tools.ozone.communication.' + method, {
+      method: 'POST',
+      token,
+      payload,
+    });
   const template = await templateCall('createTemplate', {
-    name: 'integration-template', subject: 'Aviso', contentMarkdown: 'Olá',
+    name: 'integration-template',
+    subject: 'Aviso',
+    contentMarkdown: 'Olá',
   });
   const templateId = template.body.id;
   const duplicateTemplate = await templateCall('createTemplate', {
-    name: 'integration-template', subject: 'Aviso', contentMarkdown: 'Olá',
+    name: 'integration-template',
+    subject: 'Aviso',
+    contentMarkdown: 'Olá',
   });
-  const deniedTemplate = await templateCall('deleteTemplate', { id: templateId }, memberCredentialSession.body.accessJwt);
-  const updatedTemplate = await templateCall('updateTemplate', { id: templateId, disabled: true });
-  const templates = await xrpcRequest('/xrpc/tools.ozone.communication.listTemplates', { token: adminToken });
-  const deletedTemplate = await templateCall('deleteTemplate', { id: templateId });
+  const deniedTemplate = await templateCall(
+    'deleteTemplate',
+    { id: templateId },
+    memberCredentialSession.body.accessJwt,
+  );
+  const updatedTemplate = await templateCall('updateTemplate', {
+    id: templateId,
+    disabled: true,
+  });
+  const templates = await xrpcRequest(
+    '/xrpc/tools.ozone.communication.listTemplates',
+    { token: adminToken },
+  );
+  const deletedTemplate = await templateCall('deleteTemplate', {
+    id: templateId,
+  });
   const safelinkCall = (method, payload, token = adminToken) =>
-    xrpcRequest('/xrpc/tools.ozone.safelink.' + method, { method: 'POST', token, payload });
-  const ruleInput = { url: 'example.com', pattern: 'domain', action: 'warn', reason: 'spam' };
+    xrpcRequest('/xrpc/tools.ozone.safelink.' + method, {
+      method: 'POST',
+      token,
+      payload,
+    });
+  const ruleInput = {
+    url: 'example.com',
+    pattern: 'domain',
+    action: 'warn',
+    reason: 'spam',
+  };
   const rule = await safelinkCall('addRule', ruleInput);
   const duplicateRule = await safelinkCall('addRule', ruleInput);
-  const deniedRule = await safelinkCall('removeRule', ruleInput, memberCredentialSession.body.accessJwt);
-  const updatedRule = await safelinkCall('updateRule', { ...ruleInput, action: 'block' });
+  const deniedRule = await safelinkCall(
+    'removeRule',
+    ruleInput,
+    memberCredentialSession.body.accessJwt,
+  );
+  const updatedRule = await safelinkCall('updateRule', {
+    ...ruleInput,
+    action: 'block',
+  });
   const rules = await safelinkCall('queryRules', { urls: ['example.com'] });
-  const eventPage = await safelinkCall('queryEvents', { urls: ['example.com'], patternType: 'domain', sortDirection: 'asc', limit: 1 });
-  const nextEventPage = await safelinkCall('queryEvents', { urls: ['example.com'], patternType: 'domain', sortDirection: 'asc', limit: 1, cursor: eventPage.body.cursor });
-  const deniedEvents = await safelinkCall('queryEvents', {}, memberCredentialSession.body.accessJwt);
-  if (eventPage.body.events?.[0]?.eventType !== 'addRule' || !eventPage.body.cursor ||
-      nextEventPage.body.events?.[0]?.eventType !== 'updateRule' || deniedEvents.response.status !== 403)
-    throw new Error('SafeLink event history failed: ' + JSON.stringify([eventPage.body, nextEventPage.body, deniedEvents.body]));
+  const eventPage = await safelinkCall('queryEvents', {
+    urls: ['example.com'],
+    patternType: 'domain',
+    sortDirection: 'asc',
+    limit: 1,
+  });
+  const nextEventPage = await safelinkCall('queryEvents', {
+    urls: ['example.com'],
+    patternType: 'domain',
+    sortDirection: 'asc',
+    limit: 1,
+    cursor: eventPage.body.cursor,
+  });
+  const deniedEvents = await safelinkCall(
+    'queryEvents',
+    {},
+    memberCredentialSession.body.accessJwt,
+  );
+  if (
+    eventPage.body.events?.[0]?.eventType !== 'addRule' ||
+    !eventPage.body.cursor ||
+    nextEventPage.body.events?.[0]?.eventType !== 'updateRule' ||
+    deniedEvents.response.status !== 403
+  )
+    throw new Error(
+      'SafeLink event history failed: ' +
+        JSON.stringify([eventPage.body, nextEventPage.body, deniedEvents.body]),
+    );
   const blockedPost = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
-    method: 'POST', token: integrationToken, payload: { repo: repoDid, collection: 'app.bsky.feed.post',
-      record: { $type: 'app.bsky.feed.post', text: 'https://example.com/unsafe', createdAt: new Date().toISOString() } },
+    method: 'POST',
+    token: integrationToken,
+    payload: {
+      repo: repoDid,
+      collection: 'app.bsky.feed.post',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'https://example.com/unsafe',
+        createdAt: new Date().toISOString(),
+      },
+    },
   });
   const removedRule = await safelinkCall('removeRule', ruleInput);
-  const sourceRule = { url: 'sync.example.com', pattern: 'domain', action: 'warn', reason: 'spam' };
-  const syncAdd = await safelinkCall('syncSource', { source: 'integration/sync', rules: [sourceRule] });
-  const syncUpdate = await safelinkCall('syncSource', { source: 'integration/sync', rules: [{ ...sourceRule, action: 'block' }] });
-  const syncOther = await safelinkCall('syncSource', { source: 'integration/other', rules: [sourceRule] });
-  const syncRemove = await safelinkCall('syncSource', { source: 'integration/sync', rules: [] });
-  if (syncAdd.body.added !== 1 || syncUpdate.body.updated !== 1 || syncOther.body.events !== 0 || syncRemove.body.removed !== 1)
-    throw new Error('SafeLink source sync failed: ' + JSON.stringify([syncAdd.body, syncUpdate.body, syncOther.body, syncRemove.body]));
+  const sourceRule = {
+    url: 'sync.example.com',
+    pattern: 'domain',
+    action: 'warn',
+    reason: 'spam',
+  };
+  const syncAdd = await safelinkCall('syncSource', {
+    source: 'integration/sync',
+    rules: [sourceRule],
+  });
+  const syncUpdate = await safelinkCall('syncSource', {
+    source: 'integration/sync',
+    rules: [{ ...sourceRule, action: 'block' }],
+  });
+  const syncOther = await safelinkCall('syncSource', {
+    source: 'integration/other',
+    rules: [sourceRule],
+  });
+  const syncRemove = await safelinkCall('syncSource', {
+    source: 'integration/sync',
+    rules: [],
+  });
+  if (
+    syncAdd.body.added !== 1 ||
+    syncUpdate.body.updated !== 1 ||
+    syncOther.body.events !== 0 ||
+    syncRemove.body.removed !== 1
+  )
+    throw new Error(
+      'SafeLink source sync failed: ' +
+        JSON.stringify([
+          syncAdd.body,
+          syncUpdate.body,
+          syncOther.body,
+          syncRemove.body,
+        ]),
+    );
 
-  if (rule.body.eventType !== 'addRule' || duplicateRule.body.error !== 'RuleAlreadyExists' ||
-      deniedRule.response.status !== 403 || updatedRule.body.eventType !== 'updateRule' ||
-      rules.body.rules?.[0]?.action !== 'block' || blockedPost.body.error !== 'UnsafeLink' ||
-      removedRule.body.eventType !== 'removeRule')
-    throw new Error('Ozone safelink failed: ' + JSON.stringify([rule.body, duplicateRule.body, deniedRule.body, updatedRule.body, rules.body, removedRule.body]));
-  const verifiedProfile = await xrpcRequest('/xrpc/app.bsky.actor.getProfile?' + new URLSearchParams({ actor: repoDid }));
-  const verificationInput = { verifications: [{ subject: repoDid, handle: verifiedProfile.body.handle, displayName: verifiedProfile.body.displayName }] };
+  if (
+    rule.body.eventType !== 'addRule' ||
+    duplicateRule.body.error !== 'RuleAlreadyExists' ||
+    deniedRule.response.status !== 403 ||
+    updatedRule.body.eventType !== 'updateRule' ||
+    rules.body.rules?.[0]?.action !== 'block' ||
+    blockedPost.body.error !== 'UnsafeLink' ||
+    removedRule.body.eventType !== 'removeRule'
+  )
+    throw new Error(
+      'Ozone safelink failed: ' +
+        JSON.stringify([
+          rule.body,
+          duplicateRule.body,
+          deniedRule.body,
+          updatedRule.body,
+          rules.body,
+          removedRule.body,
+        ]),
+    );
+  const verifiedProfile = await xrpcRequest(
+    '/xrpc/app.bsky.actor.getProfile?' +
+      new URLSearchParams({ actor: repoDid }),
+  );
+  const verificationInput = {
+    verifications: [
+      {
+        subject: repoDid,
+        handle: verifiedProfile.body.handle,
+        displayName: verifiedProfile.body.displayName,
+      },
+    ],
+  };
   const verificationCall = (method, payload, token = adminToken) =>
-    xrpcRequest('/xrpc/tools.ozone.verification.' + method, { method: 'POST', token, payload });
-  const deniedVerification = await verificationCall('grantVerifications', verificationInput, memberCredentialSession.body.accessJwt);
-  const grantedVerification = await verificationCall('grantVerifications', verificationInput);
+    xrpcRequest('/xrpc/tools.ozone.verification.' + method, {
+      method: 'POST',
+      token,
+      payload,
+    });
+  const deniedVerification = await verificationCall(
+    'grantVerifications',
+    verificationInput,
+    memberCredentialSession.body.accessJwt,
+  );
+  const grantedVerification = await verificationCall(
+    'grantVerifications',
+    verificationInput,
+  );
   const verificationUri = grantedVerification.body.verifications?.[0]?.uri;
-  const duplicateVerification = await verificationCall('grantVerifications', verificationInput);
-  const badgeProfile = await xrpcRequest('/xrpc/app.bsky.actor.getProfile?' + new URLSearchParams({ actor: repoDid }));
-  const revokedVerification = await verificationCall('revokeVerifications', { uris: [verificationUri], revokeReason: 'Integration test' });
-  const revokedProfile = await xrpcRequest('/xrpc/app.bsky.actor.getProfile?' + new URLSearchParams({ actor: repoDid }));
-  const verificationList = await xrpcRequest('/xrpc/tools.ozone.verification.listVerifications?' + new URLSearchParams({ subjects: repoDid, isRevoked: 'true' }), { token: adminToken });
-  if (deniedVerification.response.status !== 403 || !verificationUri ||
-      duplicateVerification.body.failedVerifications?.length !== 1 ||
-      badgeProfile.body.verification?.verifiedStatus !== 'valid' ||
-      revokedVerification.body.revokedVerifications?.[0] !== verificationUri ||
-      revokedProfile.body.verification?.verifiedStatus !== 'none' ||
-      verificationList.body.verifications?.[0]?.uri !== verificationUri)
-    throw new Error('Ozone verification failed: ' + JSON.stringify([deniedVerification.body, grantedVerification.body, duplicateVerification.body, badgeProfile.body, revokedVerification.body, revokedProfile.body, verificationList.body]));
+  const duplicateVerification = await verificationCall(
+    'grantVerifications',
+    verificationInput,
+  );
+  const badgeProfile = await xrpcRequest(
+    '/xrpc/app.bsky.actor.getProfile?' +
+      new URLSearchParams({ actor: repoDid }),
+  );
+  const revokedVerification = await verificationCall('revokeVerifications', {
+    uris: [verificationUri],
+    revokeReason: 'Integration test',
+  });
+  const revokedProfile = await xrpcRequest(
+    '/xrpc/app.bsky.actor.getProfile?' +
+      new URLSearchParams({ actor: repoDid }),
+  );
+  const verificationList = await xrpcRequest(
+    '/xrpc/tools.ozone.verification.listVerifications?' +
+      new URLSearchParams({ subjects: repoDid, isRevoked: 'true' }),
+    { token: adminToken },
+  );
+  if (
+    deniedVerification.response.status !== 403 ||
+    !verificationUri ||
+    duplicateVerification.body.failedVerifications?.length !== 1 ||
+    badgeProfile.body.verification?.verifiedStatus !== 'valid' ||
+    revokedVerification.body.revokedVerifications?.[0] !== verificationUri ||
+    revokedProfile.body.verification?.verifiedStatus !== 'none' ||
+    verificationList.body.verifications?.[0]?.uri !== verificationUri
+  )
+    throw new Error(
+      'Ozone verification failed: ' +
+        JSON.stringify([
+          deniedVerification.body,
+          grantedVerification.body,
+          duplicateVerification.body,
+          badgeProfile.body,
+          revokedVerification.body,
+          revokedProfile.body,
+          verificationList.body,
+        ]),
+    );
   const teamCall = (method, payload, token = adminToken) =>
-    xrpcRequest('/xrpc/tools.ozone.team.' + method, { method: 'POST', token, payload });
+    xrpcRequest('/xrpc/tools.ozone.team.' + method, {
+      method: 'POST',
+      token,
+      payload,
+    });
   const verifierRole = 'tools.ozone.team.defs#roleVerifier';
-  const teamDenied = await teamCall('addMember', { did: memberCredentialSession.body.did, role: verifierRole }, memberCredentialSession.body.accessJwt);
-  const teamAdded = await teamCall('addMember', { did: memberCredentialSession.body.did, role: verifierRole });
-  const teamDuplicate = await teamCall('addMember', { did: memberCredentialSession.body.did, role: verifierRole });
-  const verifierList = await xrpcRequest('/xrpc/tools.ozone.verification.listVerifications', { token: memberCredentialSession.body.accessJwt });
-  const verifierDenied = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses', { token: memberCredentialSession.body.accessJwt });
-  const onlineTeam = await xrpcRequest('/xrpc/tools.ozone.team.listOnlineMembers', { token: adminToken });
-  const disabledTeam = await teamCall('updateMember', { did: memberCredentialSession.body.did, disabled: true });
-  const disabledVerifier = await xrpcRequest('/xrpc/tools.ozone.verification.listVerifications', { token: memberCredentialSession.body.accessJwt });
-  const updatedTeam = await teamCall('updateMember', { did: memberCredentialSession.body.did, disabled: false, role: 'tools.ozone.team.defs#roleModerator' });
-  const moderatorList = await xrpcRequest('/xrpc/tools.ozone.moderation.queryStatuses', { token: memberCredentialSession.body.accessJwt });
+  const teamDenied = await teamCall(
+    'addMember',
+    { did: memberCredentialSession.body.did, role: verifierRole },
+    memberCredentialSession.body.accessJwt,
+  );
+  const teamAdded = await teamCall('addMember', {
+    did: memberCredentialSession.body.did,
+    role: verifierRole,
+  });
+  const teamDuplicate = await teamCall('addMember', {
+    did: memberCredentialSession.body.did,
+    role: verifierRole,
+  });
+  const verifierList = await xrpcRequest(
+    '/xrpc/tools.ozone.verification.listVerifications',
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  const verifierDenied = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.queryStatuses',
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  const onlineTeam = await xrpcRequest(
+    '/xrpc/tools.ozone.team.listOnlineMembers',
+    { token: adminToken },
+  );
+  const disabledTeam = await teamCall('updateMember', {
+    did: memberCredentialSession.body.did,
+    disabled: true,
+  });
+  const disabledVerifier = await xrpcRequest(
+    '/xrpc/tools.ozone.verification.listVerifications',
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  const updatedTeam = await teamCall('updateMember', {
+    did: memberCredentialSession.body.did,
+    disabled: false,
+    role: 'tools.ozone.team.defs#roleModerator',
+  });
+  const moderatorList = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.queryStatuses',
+    { token: memberCredentialSession.body.accessJwt },
+  );
   const settingCall = (method, payload, token = adminToken) =>
-    xrpcRequest('/xrpc/tools.ozone.setting.' + method, { method: 'POST', token, payload });
-  const setting = { scope: 'instance', key: 'com.baudeberries.test', value: { enabled: true }, managerRole: 'tools.ozone.team.defs#roleModerator' };
+    xrpcRequest('/xrpc/tools.ozone.setting.' + method, {
+      method: 'POST',
+      token,
+      payload,
+    });
+  const setting = {
+    scope: 'instance',
+    key: 'com.baudeberries.test',
+    value: { enabled: true },
+    managerRole: 'tools.ozone.team.defs#roleModerator',
+  };
   const settingCreated = await settingCall('upsertOption', setting);
-  const settingUpdated = await settingCall('upsertOption', { scope: 'instance', key: setting.key, value: false }, memberCredentialSession.body.accessJwt);
-  const settingEscalation = await settingCall('upsertOption', { ...setting, managerRole: 'tools.ozone.team.defs#roleAdmin' }, memberCredentialSession.body.accessJwt);
-  const personalSetting = await settingCall('upsertOption', { scope: 'personal', key: setting.key, value: 'private' }, memberCredentialSession.body.accessJwt);
-  const personalAdmin = await xrpcRequest('/xrpc/tools.ozone.setting.listOptions?scope=personal', { token: adminToken });
-  const settingsListed = await xrpcRequest('/xrpc/tools.ozone.setting.listOptions?' + new URLSearchParams({ prefix: 'com.baudeberries.' }), { token: adminToken });
-  const settingRemoved = await settingCall('removeOptions', { scope: 'instance', keys: [setting.key] }, memberCredentialSession.body.accessJwt);
-  if (settingCreated.body.option?.key !== setting.key || settingUpdated.body.option?.value !== false ||
-      settingUpdated.body.option?.managerRole !== setting.managerRole || settingEscalation.response.status !== 403 ||
-      personalSetting.body.option?.value !== 'private' || personalAdmin.body.options?.some((v) => v.key === setting.key) ||
-      !settingsListed.body.options?.some((v) => v.key === setting.key) || settingRemoved.response.status !== 200)
-    throw new Error('Ozone settings failed: ' + JSON.stringify([settingCreated.body, settingUpdated.body, settingEscalation.body, personalSetting.body, personalAdmin.body, settingsListed.body, settingRemoved.body]));
-  const deletedTeam = await teamCall('deleteMember', { did: memberCredentialSession.body.did });
-  const removedVerifier = await xrpcRequest('/xrpc/tools.ozone.verification.listVerifications', { token: memberCredentialSession.body.accessJwt });
-  if (teamDenied.response.status !== 403 || teamAdded.body.role !== verifierRole ||
-      teamDuplicate.body.error !== 'MemberAlreadyExists' || verifierList.response.status !== 200 ||
-      verifierDenied.response.status !== 403 || !onlineTeam.body.members?.some((m) => m.did === memberCredentialSession.body.did) ||
-      disabledTeam.body.disabled !== true || disabledVerifier.response.status !== 403 ||
-      updatedTeam.body.role !== 'tools.ozone.team.defs#roleModerator' || moderatorList.response.status !== 200 ||
-      deletedTeam.response.status !== 200 || removedVerifier.response.status !== 403)
-    throw new Error('Ozone team failed: ' + JSON.stringify([teamDenied.body, teamAdded.body, teamDuplicate.body, verifierList.body, verifierDenied.body, onlineTeam.body, disabledTeam.body, disabledVerifier.body, updatedTeam.body, moderatorList.body, deletedTeam.body, removedVerifier.body]));
-  const ozoneCapabilities = await xrpcRequest('/xrpc/tools.ozone.server.getCapabilities', { token: adminToken });
+  const settingUpdated = await settingCall(
+    'upsertOption',
+    { scope: 'instance', key: setting.key, value: false },
+    memberCredentialSession.body.accessJwt,
+  );
+  const settingEscalation = await settingCall(
+    'upsertOption',
+    { ...setting, managerRole: 'tools.ozone.team.defs#roleAdmin' },
+    memberCredentialSession.body.accessJwt,
+  );
+  const personalSetting = await settingCall(
+    'upsertOption',
+    { scope: 'personal', key: setting.key, value: 'private' },
+    memberCredentialSession.body.accessJwt,
+  );
+  const personalAdmin = await xrpcRequest(
+    '/xrpc/tools.ozone.setting.listOptions?scope=personal',
+    { token: adminToken },
+  );
+  const settingsListed = await xrpcRequest(
+    '/xrpc/tools.ozone.setting.listOptions?' +
+      new URLSearchParams({ prefix: 'com.baudeberries.' }),
+    { token: adminToken },
+  );
+  const settingRemoved = await settingCall(
+    'removeOptions',
+    { scope: 'instance', keys: [setting.key] },
+    memberCredentialSession.body.accessJwt,
+  );
+  if (
+    settingCreated.body.option?.key !== setting.key ||
+    settingUpdated.body.option?.value !== false ||
+    settingUpdated.body.option?.managerRole !== setting.managerRole ||
+    settingEscalation.response.status !== 403 ||
+    personalSetting.body.option?.value !== 'private' ||
+    personalAdmin.body.options?.some((v) => v.key === setting.key) ||
+    !settingsListed.body.options?.some((v) => v.key === setting.key) ||
+    settingRemoved.response.status !== 200
+  )
+    throw new Error(
+      'Ozone settings failed: ' +
+        JSON.stringify([
+          settingCreated.body,
+          settingUpdated.body,
+          settingEscalation.body,
+          personalSetting.body,
+          personalAdmin.body,
+          settingsListed.body,
+          settingRemoved.body,
+        ]),
+    );
+  const deletedTeam = await teamCall('deleteMember', {
+    did: memberCredentialSession.body.did,
+  });
+  const removedVerifier = await xrpcRequest(
+    '/xrpc/tools.ozone.verification.listVerifications',
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  if (
+    teamDenied.response.status !== 403 ||
+    teamAdded.body.role !== verifierRole ||
+    teamDuplicate.body.error !== 'MemberAlreadyExists' ||
+    verifierList.response.status !== 200 ||
+    verifierDenied.response.status !== 403 ||
+    !onlineTeam.body.members?.some(
+      (m) => m.did === memberCredentialSession.body.did,
+    ) ||
+    disabledTeam.body.disabled !== true ||
+    disabledVerifier.response.status !== 403 ||
+    updatedTeam.body.role !== 'tools.ozone.team.defs#roleModerator' ||
+    moderatorList.response.status !== 200 ||
+    deletedTeam.response.status !== 200 ||
+    removedVerifier.response.status !== 403
+  )
+    throw new Error(
+      'Ozone team failed: ' +
+        JSON.stringify([
+          teamDenied.body,
+          teamAdded.body,
+          teamDuplicate.body,
+          verifierList.body,
+          verifierDenied.body,
+          onlineTeam.body,
+          disabledTeam.body,
+          disabledVerifier.body,
+          updatedTeam.body,
+          moderatorList.body,
+          deletedTeam.body,
+          removedVerifier.body,
+        ]),
+    );
+  const ozoneCapabilities = await xrpcRequest(
+    '/xrpc/tools.ozone.server.getCapabilities',
+    { token: adminToken },
+  );
   // Risk-signal searches must remain restricted to privileged moderation accounts.
   for (const [method, params] of [
-    ['findCorrelation', new URLSearchParams([['dids', repoDid], ['dids', memberCredentialSession.body.did]])],
+    [
+      'findCorrelation',
+      new URLSearchParams([
+        ['dids', repoDid],
+        ['dids', memberCredentialSession.body.did],
+      ]),
+    ],
     ['findRelatedAccounts', new URLSearchParams({ did: repoDid })],
-    ['searchAccounts', new URLSearchParams({ values: 'unknown-test-signature' })],
+    [
+      'searchAccounts',
+      new URLSearchParams({ values: 'unknown-test-signature' }),
+    ],
   ]) {
     const path = '/xrpc/tools.ozone.signature.' + method;
-    const allowed = await xrpcRequest(path + '?' + params, { token: adminToken });
-    const denied = await xrpcRequest(path + '?' + params, { token: memberCredentialSession.body.accessJwt });
+    const allowed = await xrpcRequest(path + '?' + params, {
+      token: adminToken,
+    });
+    const denied = await xrpcRequest(path + '?' + params, {
+      token: memberCredentialSession.body.accessJwt,
+    });
     const anonymous = await xrpcRequest(path + '?' + params);
     const invalid = await xrpcRequest(path + '?limit=0', { token: adminToken });
     const expectedField = method === 'findCorrelation' ? 'details' : 'accounts';
-    if (allowed.response.status !== 200 || !Array.isArray(allowed.body[expectedField]) ||
-        denied.response.status !== 403 || anonymous.response.status !== 401 ||
-        invalid.response.status !== 400) {
-      throw new Error('Ozone signature search failed: ' + JSON.stringify({ method,
-        allowed: allowed.body, denied: denied.body, anonymous: anonymous.body, invalid: invalid.body }));
+    if (
+      allowed.response.status !== 200 ||
+      !Array.isArray(allowed.body[expectedField]) ||
+      denied.response.status !== 403 ||
+      anonymous.response.status !== 401 ||
+      invalid.response.status !== 400
+    ) {
+      throw new Error(
+        'Ozone signature search failed: ' +
+          JSON.stringify({
+            method,
+            allowed: allowed.body,
+            denied: denied.body,
+            anonymous: anonymous.body,
+            invalid: invalid.body,
+          }),
+      );
     }
   }
-  const ozoneConfig = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: adminToken });
-  const ozoneConfigDenied = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: memberCredentialSession.body.accessJwt });
-  const ozonePreferences = await xrpcRequest('/xrpc/tools.ozone.moderation.getAccountPreferences?' + new URLSearchParams({ did: repoDid }), { token: adminToken });
-  const ozoneTimeline = await xrpcRequest('/xrpc/tools.ozone.moderation.getAccountTimeline?' + new URLSearchParams({ did: repoDid }), { token: adminToken });
-  const ozoneReporterStats = await xrpcRequest('/xrpc/tools.ozone.moderation.getReporterStats?' + new URLSearchParams({ dids: repoDid }), { token: adminToken });
-  if (ozoneReporterStats.body.stats?.[0]?.did !== repoDid ||
-      typeof ozoneReporterStats.body.stats?.[0]?.accountReportCount !== 'number')
-    throw new Error('Ozone reporter stats failed: ' + JSON.stringify(ozoneReporterStats.body));
-  const ozonePreferencesDenied = await xrpcRequest('/xrpc/tools.ozone.moderation.getAccountPreferences?' + new URLSearchParams({ did: repoDid }), { token: memberCredentialSession.body.accessJwt });
-  if (!Array.isArray(ozonePreferences.body.preferences) || !Array.isArray(ozoneTimeline.body.timeline) ||
-      ozonePreferencesDenied.response.status !== 403)
-    throw new Error('Ozone account views failed: ' + JSON.stringify([ozonePreferences.body, ozoneTimeline.body, ozonePreferencesDenied.body]));
-  if (!ozoneCapabilities.body.notifications?.channels?.includes('inApp') ||
-      ozoneConfig.body.viewer?.role !== 'tools.ozone.team.defs#roleAdmin' ||
-      ozoneConfigDenied.response.status !== 403)
-    throw new Error('Ozone server discovery failed: ' + JSON.stringify([ozoneCapabilities.body, ozoneConfig.body, ozoneConfigDenied.body]));
-  if (!templateId || duplicateTemplate.body.error !== 'DuplicateTemplateName' ||
-      deniedTemplate.response.status !== 403 || updatedTemplate.body.disabled !== true ||
-      !templates.body.communicationTemplates?.some((t) => t.id === templateId) ||
-      deletedTemplate.response.status !== 200)
-    throw new Error('Ozone communication templates failed: ' + JSON.stringify([template.body, duplicateTemplate.body, deniedTemplate.body, updatedTemplate.body, templates.body]));
-  if (createdSet.body.name !== 'integration-set' || addedValues.response.status !== 200 ||
-      setValues.body.set?.setSize !== 2 || setValues.body.values?.[0] !== 'one' ||
-      nextValues.body.values?.[0] !== 'two' || listedSets.body.sets?.length !== 1 ||
-      removedValues.response.status !== 200 || deletedSet.response.status !== 200)
-    throw new Error('Ozone sets failed: ' + JSON.stringify([createdSet.body, addedValues.body, setValues.body, nextValues.body, listedSets.body]));
+  const ozoneConfig = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', {
+    token: adminToken,
+  });
+  const ozoneConfigDenied = await xrpcRequest(
+    '/xrpc/tools.ozone.server.getConfig',
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  const ozonePreferences = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getAccountPreferences?' +
+      new URLSearchParams({ did: repoDid }),
+    { token: adminToken },
+  );
+  const ozoneTimeline = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getAccountTimeline?' +
+      new URLSearchParams({ did: repoDid }),
+    { token: adminToken },
+  );
+  const ozoneReporterStats = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getReporterStats?' +
+      new URLSearchParams({ dids: repoDid }),
+    { token: adminToken },
+  );
+  if (
+    ozoneReporterStats.body.stats?.[0]?.did !== repoDid ||
+    typeof ozoneReporterStats.body.stats?.[0]?.accountReportCount !== 'number'
+  )
+    throw new Error(
+      'Ozone reporter stats failed: ' + JSON.stringify(ozoneReporterStats.body),
+    );
+  const ozonePreferencesDenied = await xrpcRequest(
+    '/xrpc/tools.ozone.moderation.getAccountPreferences?' +
+      new URLSearchParams({ did: repoDid }),
+    { token: memberCredentialSession.body.accessJwt },
+  );
+  if (
+    !Array.isArray(ozonePreferences.body.preferences) ||
+    !Array.isArray(ozoneTimeline.body.timeline) ||
+    ozonePreferencesDenied.response.status !== 403
+  )
+    throw new Error(
+      'Ozone account views failed: ' +
+        JSON.stringify([
+          ozonePreferences.body,
+          ozoneTimeline.body,
+          ozonePreferencesDenied.body,
+        ]),
+    );
+  if (
+    !ozoneCapabilities.body.notifications?.channels?.includes('inApp') ||
+    ozoneConfig.body.viewer?.role !== 'tools.ozone.team.defs#roleAdmin' ||
+    ozoneConfigDenied.response.status !== 403
+  )
+    throw new Error(
+      'Ozone server discovery failed: ' +
+        JSON.stringify([
+          ozoneCapabilities.body,
+          ozoneConfig.body,
+          ozoneConfigDenied.body,
+        ]),
+    );
+  if (
+    !templateId ||
+    duplicateTemplate.body.error !== 'DuplicateTemplateName' ||
+    deniedTemplate.response.status !== 403 ||
+    updatedTemplate.body.disabled !== true ||
+    !templates.body.communicationTemplates?.some((t) => t.id === templateId) ||
+    deletedTemplate.response.status !== 200
+  )
+    throw new Error(
+      'Ozone communication templates failed: ' +
+        JSON.stringify([
+          template.body,
+          duplicateTemplate.body,
+          deniedTemplate.body,
+          updatedTemplate.body,
+          templates.body,
+        ]),
+    );
+  if (
+    createdSet.body.name !== 'integration-set' ||
+    addedValues.response.status !== 200 ||
+    setValues.body.set?.setSize !== 2 ||
+    setValues.body.values?.[0] !== 'one' ||
+    nextValues.body.values?.[0] !== 'two' ||
+    listedSets.body.sets?.length !== 1 ||
+    removedValues.response.status !== 200 ||
+    deletedSet.response.status !== 200
+  )
+    throw new Error(
+      'Ozone sets failed: ' +
+        JSON.stringify([
+          createdSet.body,
+          addedValues.body,
+          setValues.body,
+          nextValues.body,
+          listedSets.body,
+        ]),
+    );
   const reportQueue = await accountRequest('/site/admin/moderation/reports', {
     cookie: adminCookie,
   });
@@ -7378,50 +9680,189 @@ ${workerOutput}`,
   }
 
   if (process.env.BACKEND_CONTRACT_PROBE) {
-    const results = await probeBlueskyContracts(baseUrl, process.env.BACKEND_CONTRACT_PROBE);
+    const results = await probeBlueskyContracts(
+      baseUrl,
+      process.env.BACKEND_CONTRACT_PROBE,
+    );
     const counts = Object.groupBy(results, (r) => r.outcome);
-    process.stdout.write('Contract probe: ' + JSON.stringify(Object.fromEntries(
-      Object.entries(counts).map(([key, values]) => [key, values.length]),
-    )) + '\n');
+    process.stdout.write(
+      'Contract probe: ' +
+        JSON.stringify(
+          Object.fromEntries(
+            Object.entries(counts).map(([key, values]) => [key, values.length]),
+          ),
+        ) +
+        '\n',
+    );
   }
+  // Account settings are protected by the shared session and CSRF policy.
+  const profilePatch = (payload, csrfToken = aliceSession.csrfToken) =>
+    accountRequest('/auth/account', {
+      method: 'PATCH',
+      cookie: aliceCookie,
+      csrfToken,
+      payload,
+    });
+  const anonymousProfile = await accountRequest('/auth/account', {
+    method: 'PATCH',
+    payload: { displayName: 'Alice' },
+  });
+  if (anonymousProfile.response.status !== 401)
+    throw new Error('Anonymous profile update accepted');
+  for (const [payload, csrf, status, code] of [
+    [{ displayName: 'Alice' }, 'wrong-token', 403, 'CSRF_INVALID'],
+    [{ displayName: '' }, undefined, 400, 'INVALID_DISPLAY_NAME'],
+    [{ displayName: 'a'.repeat(81) }, undefined, 400, 'INVALID_DISPLAY_NAME'],
+    [
+      { displayName: 'Alice', handle: '../bad' },
+      undefined,
+      400,
+      'INVALID_HANDLE',
+    ],
+    [
+      { displayName: 'Alice', bio: 'a'.repeat(501) },
+      undefined,
+      400,
+      'PROFILE_FIELD_TOO_LONG',
+    ],
+    [
+      { displayName: 'Alice', websiteUrl: 'http://example.com' },
+      undefined,
+      400,
+      'INVALID_WEBSITE_URL',
+    ],
+  ]) {
+    const result = await profilePatch(payload, csrf);
+    if (result.response.status !== status || result.body.code !== code)
+      throw new Error(
+        `Profile validation failed: ${code}: ${JSON.stringify(result.body)}`,
+      );
+  }
+  const updatedProfile = await profilePatch({
+    displayName: 'Alice Teste',
+    bio: 'Perfil de teste',
+    location: 'Brasil',
+    websiteUrl: 'https://example.com/',
+  });
+  if (
+    updatedProfile.response.status !== 200 ||
+    updatedProfile.body.account?.displayName !== 'Alice Teste'
+  )
+    throw new Error(
+      'Valid profile update failed: ' + JSON.stringify(updatedProfile.body),
+    );
+  for (const query of ['', 'a', 'a'.repeat(101)]) {
+    const result = await accountRequest(
+      '/social/search?' + new URLSearchParams({ q: query }),
+    );
+    if (result.response.status !== 400 || result.body.code !== 'INVALID_QUERY')
+      throw new Error('Invalid social search accepted');
+  }
+  const searchProfile = await accountRequest(
+    '/social/search?' + new URLSearchParams({ q: 'Alice Teste' }),
+  );
+  if (
+    searchProfile.response.status !== 200 ||
+    !searchProfile.body.people?.some((p) => p.id === aliceSession.account.id)
+  )
+    throw new Error(
+      'Public account search failed: ' + JSON.stringify(searchProfile.body),
+    );
   // Crawl hints must validate hosts and deduplicate without trusting remote data.
   for (const endpoint of ['requestCrawl', 'notifyOfUpdate']) {
-    for (const hostname of ['127.0.0.1', 'localhost', 'https://example.com', 'UPPER.example.com']) {
+    for (const hostname of [
+      '127.0.0.1',
+      'localhost',
+      'https://example.com',
+      'UPPER.example.com',
+    ]) {
       const result = await xrpcRequest(`/xrpc/com.atproto.sync.${endpoint}`, {
-        method: 'POST', payload: { hostname },
+        method: 'POST',
+        payload: { hostname },
       });
-      if (result.response.status !== 400 || result.body.error !== 'InvalidRequest')
+      if (
+        result.response.status !== 400 ||
+        result.body.error !== 'InvalidRequest'
+      )
         throw new Error(`Crawl accepted invalid hostname: ${hostname}`);
     }
     const result = await xrpcRequest(`/xrpc/com.atproto.sync.${endpoint}`, {
-      method: 'POST', payload: { hostname: 'crawl-test.example.com' },
+      method: 'POST',
+      payload: { hostname: 'crawl-test.example.com' },
     });
-    if (result.response.status !== 200) throw new Error(`Crawl hint failed: ${endpoint}`);
+    if (result.response.status !== 200)
+      throw new Error(`Crawl hint failed: ${endpoint}`);
   }
-  const crawlCleanup = spawnSync(command, [
-    'exec', 'wrangler', 'd1', 'execute', 'DB', '--local', '--env', 'local',
-    '--persist-to', persistDirectory, '--json', '--command',
-    "DELETE FROM atproto_crawl_hosts WHERE hostname='crawl-test.example.com' RETURNING hostname",
-  ], { encoding: 'utf8' });
-  if (crawlCleanup.status !== 0 || JSON.parse(crawlCleanup.stdout)[0]?.results?.length !== 1)
+  const crawlCleanup = spawnSync(
+    command,
+    [
+      'exec',
+      'wrangler',
+      'd1',
+      'execute',
+      'DB',
+      '--local',
+      '--env',
+      'local',
+      '--persist-to',
+      persistDirectory,
+      '--json',
+      '--command',
+      "DELETE FROM atproto_crawl_hosts WHERE hostname='crawl-test.example.com' RETURNING hostname",
+    ],
+    { encoding: 'utf8' },
+  );
+  if (
+    crawlCleanup.status !== 0 ||
+    JSON.parse(crawlCleanup.stdout)[0]?.results?.length !== 1
+  )
     throw new Error('Crawl hints were not deduplicated');
   for (const nsid of ['', 'invalid', '../bad']) {
-    const result = await xrpcRequest('/xrpc/com.atproto.lexicon.resolveLexicon?' + new URLSearchParams({ nsid }));
-    if (result.response.status !== 400 || result.body.error !== 'InvalidRequest')
+    const result = await xrpcRequest(
+      '/xrpc/com.atproto.lexicon.resolveLexicon?' +
+        new URLSearchParams({ nsid }),
+    );
+    if (
+      result.response.status !== 400 ||
+      result.body.error !== 'InvalidRequest'
+    )
       throw new Error(`Invalid lexicon accepted: ${nsid}`);
   }
   // Exercise the real cron entry point against local D1 and R2.
-  const scheduledResponse = await fetch(`${baseUrl}/__scheduled?cron=*+*+*+*+*`);
-  if (!scheduledResponse.ok) throw new Error(`Scheduled event failed: ${scheduledResponse.status}`);
-  const garbage = spawnSync(command, [
-    'exec', 'wrangler', 'd1', 'execute', 'DB', '--local', '--env', 'local',
-    '--persist-to', persistDirectory, '--json', '--command',
-    "SELECT object_key FROM atproto_video_garbage WHERE object_key IN ('test-expired-object','test-future-object') ORDER BY object_key",
-  ], { encoding: 'utf8' });
-  if (garbage.status !== 0) throw new Error(`Scheduled cleanup query failed: ${garbage.stderr}`);
+  const scheduledResponse = await fetch(
+    `${baseUrl}/__scheduled?cron=*+*+*+*+*`,
+  );
+  if (!scheduledResponse.ok)
+    throw new Error(`Scheduled event failed: ${scheduledResponse.status}`);
+  const garbage = spawnSync(
+    command,
+    [
+      'exec',
+      'wrangler',
+      'd1',
+      'execute',
+      'DB',
+      '--local',
+      '--env',
+      'local',
+      '--persist-to',
+      persistDirectory,
+      '--json',
+      '--command',
+      "SELECT object_key FROM atproto_video_garbage WHERE object_key IN ('test-expired-object','test-future-object') ORDER BY object_key",
+    ],
+    { encoding: 'utf8' },
+  );
+  if (garbage.status !== 0)
+    throw new Error(`Scheduled cleanup query failed: ${garbage.stderr}`);
   const remainingGarbage = JSON.parse(garbage.stdout)[0]?.results;
-  if (remainingGarbage?.length !== 1 || remainingGarbage[0].object_key !== 'test-future-object') {
-    throw new Error('Scheduled cleanup did not preserve only the unexpired object');
+  if (
+    remainingGarbage?.length !== 1 ||
+    remainingGarbage[0].object_key !== 'test-future-object'
+  ) {
+    throw new Error(
+      'Scheduled cleanup did not preserve only the unexpired object',
+    );
   }
   process.stdout.write(
     'Local Worker, store catalog/checkout/RBAC, GraphQL guards, D1 migration/batch/idempotency, and R2 checks passed.\n',
@@ -7433,12 +9874,22 @@ try {
   if (coverageEnabled) {
     await captureWorkerProfile();
     await mkdir('backend/target/coverage', { recursive: true });
-    const merged = spawnSync('llvm-profdata', [
-      'merge', '-sparse', ...profiles, '-o', 'backend/target/coverage/worker.profdata',
-    ], { stdio: 'inherit' });
+    const merged = spawnSync(
+      'llvm-profdata',
+      [
+        'merge',
+        '-sparse',
+        ...profiles,
+        '-o',
+        'backend/target/coverage/worker.profdata',
+      ],
+      { stdio: 'inherit' },
+    );
     if (merged.error) throw merged.error;
     if (merged.status !== 0) throw new Error('Worker profile merge failed');
-    process.stdout.write(`Worker coverage: ${profiles.length} snapshots merged.\n`);
+    process.stdout.write(
+      `Worker coverage: ${profiles.length} snapshots merged.\n`,
+    );
   }
 } catch (error) {
   process.stderr.write(workerOutput + '\n');
@@ -7455,5 +9906,6 @@ try {
     });
   }
   await rm(persistDirectory, { recursive: true, force: true });
-  if (coverageDirectory) await rm(coverageDirectory, { recursive: true, force: true });
+  if (coverageDirectory)
+    await rm(coverageDirectory, { recursive: true, force: true });
 }
