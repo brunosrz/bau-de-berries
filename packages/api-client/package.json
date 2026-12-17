@@ -3,8 +3,12 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./deployment": "./src/deployment.ts",
-    "./graphql": "./src/graphql/operations.ts"
+    "./deployment": {
+      "types": "./src/deployment.ts",
+      "default": "./src/deployment.mjs"
+    },
+    "./graphql": "./src/graphql/operations.ts",
+    "./social/*": "./src/graphql/social/*"
   },
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json",

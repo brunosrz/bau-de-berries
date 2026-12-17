@@ -1,0 +1,69 @@
+{
+  "framework": "vite",
+  "buildCommand": "cd ../.. && pnpm --filter @baudeberries/social build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap?section=index"
+    },
+    {
+      "source": "/sitemaps/:page",
+      "destination": "/api/sitemap?section=posts&page=:page"
+    },
+    {
+      "source": "/profile/:id",
+      "destination": "/api/render?kind=profile&id=:id"
+    },
+    {
+      "source": "/post/:id",
+      "destination": "/api/render?kind=post&id=:id"
+    },
+    {
+      "source": "/en/profile/:id",
+      "destination": "/api/render?kind=profile&id=:id&locale=en"
+    },
+    {
+      "source": "/en/post/:id",
+      "destination": "/api/render?kind=post&id=:id&locale=en"
+    },
+    {
+      "source": "/en",
+      "destination": "/en/index.html"
+    },
+    {
+      "source": "/search",
+      "destination": "/search/index.html"
+    },
+    {
+      "source": "/en/search",
+      "destination": "/en/search/index.html"
+    },
+    {
+      "source": "/notifications",
+      "destination": "/notifications/index.html"
+    },
+    {
+      "source": "/en/notifications",
+      "destination": "/en/notifications/index.html"
+    },
+    {
+      "source": "/saved",
+      "destination": "/saved/index.html"
+    },
+    {
+      "source": "/en/saved",
+      "destination": "/en/saved/index.html"
+    },
+    {
+      "source": "/((?!.*\\.).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "functions": {
+    "api/render.mjs": {
+      "includeFiles": "dist/index.html"
+    },
+    "api/sitemap.mjs": {}
+  }
+}

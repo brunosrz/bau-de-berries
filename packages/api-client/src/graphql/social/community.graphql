@@ -1,0 +1,123 @@
+query SocialSession {
+  accountSession {
+    csrfToken
+    account {
+      id
+      displayName
+      avatarUrl
+      active
+      roles
+    }
+  }
+}
+
+query SocialProfile($handle: String!) {
+  socialProfile(handle: $handle) {
+    profile {
+      id
+      handle
+      displayName
+      avatarUrl
+      bio
+      location
+      websiteUrl
+      postCount
+      followerCount
+      followingCount
+      followedByViewer
+    }
+    posts {
+      nodes {
+        ...SocialPostFields
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}
+
+query SocialSearch($query: String!) {
+  socialSearch(query: $query) {
+    people {
+      id
+      handle
+      displayName
+      avatarUrl
+      followedByViewer
+    }
+    posts {
+      nodes {
+        ...SocialPostFields
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}
+
+query SocialNotifications {
+  socialNotifications {
+    nodes {
+      id
+      kind
+      createdAt
+      readAt
+      postId
+      commentId
+      actor {
+        id
+        handle
+        displayName
+        avatarUrl
+        followedByViewer
+      }
+    }
+    unreadCount
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
+query SocialPost($id: String!) {
+  socialPost(id: $id) {
+    ...SocialPostFields
+  }
+}
+
+query SocialComments($id: String!) {
+  socialComments(postId: $id) {
+    id
+    postId
+    parentCommentId
+    bodyMarkdown
+    authorDisplayName
+    authorAvatarUrl
+    createdAt
+  }
+}
+
+mutation SocialCreatePost($input: CreateSocialPostInput!) {
+  createSocialPost(input: $input)
+}
+mutation SocialDeletePost($id: String!) {
+  deleteSocialPost(id: $id)
+}
+mutation SocialCreateComment($id: String!, $body: String!) {
+  createSocialComment(postId: $id, bodyMarkdown: $body)
+}
+mutation SocialInteraction($id: String!, $kind: String!, $enabled: Boolean!) {
+  setSocialInteraction(postId: $id, kind: $kind, enabled: $enabled)
+}
+mutation SocialRelationship($id: String!, $kind: String!, $enabled: Boolean!) {
+  setSocialRelationship(accountId: $id, kind: $kind, enabled: $enabled)
+}
+
+mutation SocialReadNotifications {
+  markSocialNotificationsRead
+}

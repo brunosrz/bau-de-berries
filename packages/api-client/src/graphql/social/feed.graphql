@@ -1,0 +1,28 @@
+fragment SocialPostFields on SocialPostView {
+  id
+  authorAccountId
+  title
+  bodyMarkdown
+  authorDisplayName
+  authorAvatarUrl
+  projectUrl
+  publishedAt
+  reactionCount
+  replyCount
+  repostCount
+  viewerReaction
+  viewerHasBookmarked
+  viewerHasReposted
+}
+
+query SocialFeed($first: Int, $after: String, $feed: String, $search: String) {
+  socialPosts(first: $first, after: $after, feed: $feed, search: $search) {
+    nodes {
+      ...SocialPostFields
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
