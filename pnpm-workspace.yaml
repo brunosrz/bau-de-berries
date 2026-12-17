@@ -6,6 +6,10 @@ packages:
 allowBuilds:
   esbuild: true
   workerd: true
+  '@parcel/watcher@2.6.0': true
+  '@swc/core@1.16.31': true
+  '@sentry/cli@2.58.6': false
+  '@sentry/cli@3.7.0': false
 minimumReleaseAgeExclude:
   - '@cloudflare/workers-utils@0.62.0'
   - miniflare@5.20261203.0-beta

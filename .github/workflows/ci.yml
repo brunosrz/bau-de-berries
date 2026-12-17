@@ -64,6 +64,18 @@ jobs:
         run: pnpm cf:build
       - name: Local Worker integration checks
         run: pnpm cf:test:local
+      - name: Set up Firefox for Social browser tests
+        id: social_firefox
+        uses: browser-actions/setup-firefox@0bc507ddf224827e3b1af68e014d5e42ab93e795
+        with:
+          firefox-version: latest-esr
+      - name: Run Social browser integration tests
+        env:
+          BAU_E2E_SKIP_BUILD: '1'
+          FIREFOX_BIN: ${{ steps.social_firefox.outputs.firefox-path }}
+        run: pnpm --filter @baudeberries/social test:e2e
+      - name: Validate Social React Native, Expo and Metro
+        run: pnpm --filter @baudeberries/social native:check
       - name: Frontend regression tests
         run: pnpm test:frontend
       - name: Generate and check GraphQL client types
@@ -78,6 +90,50 @@ jobs:
         run: pnpm typecheck
       - name: Build
         run: pnpm build
+
+  social_native_bundle:
+    name: Bundle Social Android and iOS with Metro
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.13.1
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          version: 11.5.0
+      - run: pnpm install --frozen-lockfile
+      - name: Export native JavaScript bundles
+        run: pnpm --filter @baudeberries/social native:bundle
+
+  social_web_distribution:
+    name: Build Social web distribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.13.1
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          version: 11.5.0
+      - run: pnpm install --frozen-lockfile
+      - name: Build web and SEO artifacts
+        env:
+          VERCEL_ENV: ${{ github.event_name == 'pull_request' && 'preview' || 'production' }}
+          VERCEL_GIT_PULL_REQUEST_ID: ${{ github.event.pull_request.number }}
+        run: pnpm --filter @baudeberries/social build
+      - uses: actions/upload-artifact@v6
+        with:
+          name: social-web
+          path: |
+            apps/social/dist
+            apps/social/api
+          if-no-files-found: error
 
   mobile_android:
     name: Build Capacitor Android apps

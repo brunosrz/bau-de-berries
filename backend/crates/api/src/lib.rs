@@ -40,6 +40,7 @@ pub(crate) mod ozone_fingerprint;
 #[path = "plc_provisioning.rs"]
 mod plc_provisioning;
 pub mod social_domain;
+pub mod social_graphql;
 #[cfg(all(test, not(feature = "worker-coverage")))]
 #[path = "social_handles.rs"]
 mod social_handles;
@@ -212,6 +213,88 @@ pub struct QueryRoot;
 
 #[Object]
 impl QueryRoot {
+    async fn social_sitemap(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        page: i32,
+    ) -> async_graphql::Result<social_graphql::SocialSitemapPage> {
+        social_graphql::typed(ctx, "sitemap", serde_json::json!({"page": page})).await
+    }
+
+    async fn social_posts(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        first: Option<i32>,
+        after: Option<String>,
+        search: Option<String>,
+        feed: Option<String>,
+    ) -> async_graphql::Result<social_graphql::SocialPostPage> {
+        social_graphql::posts(
+            ctx,
+            serde_json::json!({
+                "first": first, "after": after, "q": search, "feed": feed
+            }),
+        )
+        .await
+    }
+
+    async fn social_post(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        id: String,
+    ) -> async_graphql::Result<social_graphql::SocialPostView> {
+        let value = social_graphql::operation(ctx, "post", serde_json::json!({"id": id}))
+            .await?
+            .0;
+        serde_json::from_value(value)
+            .map_err(|_| async_graphql::Error::new("Resposta social inválida"))
+    }
+
+    async fn social_profile(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        handle: String,
+    ) -> async_graphql::Result<social_graphql::SocialProfilePage> {
+        social_graphql::typed(ctx, "profile", serde_json::json!({"handle": handle})).await
+    }
+
+    async fn social_search(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        query: String,
+    ) -> async_graphql::Result<social_graphql::SocialSearchPage> {
+        social_graphql::typed(ctx, "search", serde_json::json!({"q": query, "first": 10})).await
+    }
+
+    async fn social_comments(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        post_id: String,
+    ) -> async_graphql::Result<Vec<social_graphql::SocialCommentView>> {
+        social_graphql::typed(ctx, "comments", serde_json::json!({"id": post_id})).await
+    }
+
+    async fn social_notifications(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        filter: Option<String>,
+        after: Option<String>,
+    ) -> async_graphql::Result<social_graphql::SocialNotificationPage> {
+        social_graphql::typed(
+            ctx,
+            "notifications",
+            serde_json::json!({"filter": filter, "after": after}),
+        )
+        .await
+    }
+
+    async fn account_session(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<social_graphql::AccountSessionView> {
+        social_graphql::typed(ctx, "session", serde_json::json!({})).await
+    }
+
     async fn foundation_status(&self) -> &'static str {
         "Baú de Berries API"
     }
@@ -413,6 +496,99 @@ pub struct MutationRoot;
 
 #[Object]
 impl MutationRoot {
+    async fn update_social_profile(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        input: social_graphql::UpdateSocialProfileInput,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        let input = serde_json::to_value(input)
+            .map_err(|_| async_graphql::Error::new("Entrada inválida"))?;
+        social_graphql::operation(ctx, "updateProfile", input).await
+    }
+
+    async fn report_social_post(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        id: String,
+        reason: String,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "reportPost",
+            serde_json::json!({"id": id, "reason": reason}),
+        )
+        .await
+    }
+
+    async fn mark_social_notifications_read(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(ctx, "readNotifications", serde_json::json!({})).await
+    }
+
+    async fn delete_social_post(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        id: String,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(ctx, "deletePost", serde_json::json!({"id": id})).await
+    }
+
+    async fn create_social_post(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        input: social_graphql::CreateSocialPostInput,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        let value = serde_json::to_value(input)
+            .map_err(|_| async_graphql::Error::new("Entrada inválida"))?;
+        social_graphql::operation(ctx, "createPost", value).await
+    }
+
+    async fn create_social_comment(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        post_id: String,
+        body_markdown: String,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "createComment",
+            serde_json::json!({"id": post_id, "bodyMarkdown": body_markdown}),
+        )
+        .await
+    }
+
+    async fn set_social_interaction(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        post_id: String,
+        kind: String,
+        enabled: bool,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "interaction",
+            serde_json::json!({"id": post_id, "kind": kind, "enabled": enabled}),
+        )
+        .await
+    }
+
+    async fn set_social_relationship(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        account_id: String,
+        kind: String,
+        enabled: bool,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "relationship",
+            serde_json::json!({"id": account_id, "kind": kind, "enabled": enabled}),
+        )
+        .await
+    }
+
     async fn echo(&self, value: String) -> async_graphql::Result<String> {
         if value.len() > 256 {
             return Err(async_graphql::Error::new("valor acima do limite permitido"));
@@ -771,7 +947,12 @@ mod tests {
 
     #[test]
     fn schema_matches_the_checked_in_frontend_contract() {
-        let normalize = |schema: &str| schema.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+        let normalize = |schema: &str| {
+            schema
+                .chars()
+                .filter(|c| !c.is_whitespace() && *c != ',')
+                .collect::<String>()
+        };
         assert_eq!(
             normalize(&build_schema().sdl()),
             normalize(include_str!("../../../schema.graphql"))

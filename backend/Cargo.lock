@@ -43,6 +43,7 @@ dependencies = [
  "chrono",
  "cid",
  "commerce",
+ "futures-channel",
  "futures-util",
  "hmac",
  "ipld-core",

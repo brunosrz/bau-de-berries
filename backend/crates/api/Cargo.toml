@@ -39,6 +39,7 @@ js-sys = "0.3.87"
 web-sys = { version = "0.3.87", features = ["WebSocket", "BinaryType"] }
 wasm-bindgen-futures = "0.4"
 futures-util = "0.3"
+futures-channel = "0.3"
 
 [dev-dependencies]
 async-graphql.workspace = true

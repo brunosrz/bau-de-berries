@@ -1,3 +1,16 @@
+type AccountSessionView {
+  account: AccountView
+  csrfToken: String
+}
+
+type AccountView {
+  id: String!
+  displayName: String!
+  avatarUrl: String
+  active: Boolean!
+  roles: [String!]!
+}
+
 type BackendCapabilities {
   api: String!
   persistence: String!
@@ -14,7 +27,33 @@ type BackendModulesPage {
   pageInfo: PageInfo!
 }
 
+input CreateSocialPostInput {
+  title: String!
+  bodyMarkdown: String!
+  projectUrl: String
+  postType: String
+  topic: String
+  quotePostId: String
+}
+
+"""
+A scalar that can represent any JSON value.
+"""
+scalar JSON
+
 type MutationRoot {
+  updateSocialProfile(input: UpdateSocialProfileInput!): JSON!
+  reportSocialPost(id: String!, reason: String!): JSON!
+  markSocialNotificationsRead: JSON!
+  deleteSocialPost(id: String!): JSON!
+  createSocialPost(input: CreateSocialPostInput!): JSON!
+  createSocialComment(postId: String!, bodyMarkdown: String!): JSON!
+  setSocialInteraction(postId: String!, kind: String!, enabled: Boolean!): JSON!
+  setSocialRelationship(
+    accountId: String!
+    kind: String!
+    enabled: Boolean!
+  ): JSON!
   echo(value: String!): String!
 }
 
@@ -24,9 +63,125 @@ type PageInfo {
 }
 
 type QueryRoot {
+  socialSitemap(page: Int!): SocialSitemapPage!
+  socialPosts(
+    first: Int
+    after: String
+    search: String
+    feed: String
+  ): SocialPostPage!
+  socialPost(id: String!): SocialPostView!
+  socialProfile(handle: String!): SocialProfilePage!
+  socialSearch(query: String!): SocialSearchPage!
+  socialComments(postId: String!): [SocialCommentView!]!
+  socialNotifications(filter: String, after: String): SocialNotificationPage!
+  accountSession: AccountSessionView!
   foundationStatus: String!
   backendCapabilities: BackendCapabilities!
   backendModules(first: Int, after: String): BackendModulesPage!
+}
+
+type SocialCommentView {
+  id: String!
+  postId: String!
+  parentCommentId: String
+  bodyMarkdown: String!
+  authorDisplayName: String!
+  authorAvatarUrl: String
+  createdAt: String!
+}
+
+type SocialNotificationPage {
+  nodes: [SocialNotificationView!]!
+  unreadCount: Int!
+  pageInfo: SocialPageInfo!
+}
+
+type SocialNotificationView {
+  id: String!
+  kind: String!
+  createdAt: String!
+  readAt: String
+  actor: SocialPersonView
+  postId: String
+  commentId: String
+}
+
+type SocialPageInfo {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type SocialPersonView {
+  id: String!
+  handle: String!
+  displayName: String!
+  avatarUrl: String
+  followedByViewer: Boolean!
+}
+
+type SocialPostPage {
+  nodes: [SocialPostView!]!
+  pageInfo: SocialPageInfo!
+}
+
+type SocialPostView {
+  id: String!
+  authorAccountId: String
+  title: String!
+  bodyMarkdown: String!
+  authorDisplayName: String!
+  authorAvatarUrl: String
+  projectUrl: String
+  publishedAt: String!
+  reactionCount: Int!
+  replyCount: Int!
+  repostCount: Int!
+  viewerReaction: String
+  viewerHasBookmarked: Boolean!
+  viewerHasReposted: Boolean!
+}
+
+type SocialProfilePage {
+  profile: SocialProfileView!
+  posts: SocialPostPage!
+}
+
+type SocialProfileView {
+  id: String!
+  handle: String!
+  displayName: String!
+  avatarUrl: String
+  bio: String!
+  location: String!
+  websiteUrl: String
+  postCount: Int!
+  followerCount: Int!
+  followingCount: Int!
+  followedByViewer: Boolean!
+}
+
+type SocialSearchPage {
+  posts: SocialPostPage!
+  people: [SocialPersonView!]!
+}
+
+type SocialSitemapEntry {
+  id: String!
+  publishedAt: String!
+}
+
+type SocialSitemapPage {
+  total: Int!
+  entries: [SocialSitemapEntry!]!
+}
+
+input UpdateSocialProfileInput {
+  displayName: String!
+  handle: String
+  bio: String
+  location: String
+  websiteUrl: String
 }
 
 """

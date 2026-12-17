@@ -5,6 +5,8 @@ use crate::authorization::{
     PostAttributes, SiteRole, SubjectAttributes,
 };
 use crate::origin_is_allowed;
+#[path = "social_graphql_transport.rs"]
+pub(crate) mod social_graphql_transport;
 use crate::{
     confirmation_email_html, is_valid_oauth_return_path, resend_confirmation_payload,
     resend_request_succeeded, validate_site_return_origin,
@@ -2000,13 +2002,13 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
 
     if request.method() == Method::Options {
         let mut response = Response::empty()?.with_status(204);
-        set_cors_headers(&mut response, origin.as_deref())?;
+        api_cors_headers(&mut response, origin.as_deref())?;
         response
             .headers_mut()
             .set("Access-Control-Allow-Methods", "POST, OPTIONS")?;
         response
             .headers_mut()
-            .set("Access-Control-Allow-Headers", "Content-Type")?;
+            .set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token")?;
         response
             .headers_mut()
             .set("Access-Control-Max-Age", "600")?;
@@ -2049,6 +2051,12 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         }
     }
 
+    let identity = crate::social_graphql::RequestIdentity {
+        origin: request.headers().get("Origin")?,
+        cookie: request.headers().get("Cookie")?,
+        csrf: request.headers().get("X-CSRF-Token")?,
+        connecting_ip: request.headers().get("CF-Connecting-IP")?,
+    };
     let body = request.bytes().await?;
     if body.len() > MAX_GRAPHQL_BODY_BYTES {
         return response_with_cors(
@@ -2068,7 +2076,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
 
     let graphql_request = match serde_json::from_slice::<GraphqlRequest>(&body) {
-        Ok(request) => request.data(env),
+        Ok(request) => request.data(env).data(identity),
         Err(_) => {
             return response_with_cors(
                 Response::from_json(&PublicError {
@@ -2082,7 +2090,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
 
     let graphql_response = crate::build_schema().execute(graphql_request).await;
     let mut response = Response::from_json(&graphql_response)?;
-    set_cors_headers(&mut response, origin.as_deref())?;
+    api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     response
         .headers_mut()
@@ -2210,6 +2218,7 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     let mobile_app = match query.mobile_app.as_deref() {
         Some("site") => Some("site"),
         Some("store") => Some("store"),
+        Some("social") => Some("social"),
         Some(_) => return oauth_failure_redirect(env, Some(&return_origin)),
         None => None,
     };
@@ -2730,10 +2739,10 @@ fn site_return_origin(env: &Env, raw_origin: Option<&str>) -> Option<String> {
 }
 
 fn mobile_auth_scheme(mobile_app: Option<&str>) -> &'static str {
-    if mobile_app == Some("store") {
-        "baudeberries-store"
-    } else {
-        "baudeberries"
+    match mobile_app {
+        Some("store") => "baudeberries-store",
+        Some("social") => "baudeberries-social",
+        _ => "baudeberries",
     }
 }
 
@@ -2886,6 +2895,7 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
     let mobile_app = match input.mobile_app.as_deref() {
         Some("site") => Some("site"),
         Some("store") => Some("store"),
+        Some("social") => Some("social"),
         Some(_) => {
             return api_cors_response(
                 Response::error("invalid mobile app", 400)?,

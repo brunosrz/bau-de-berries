@@ -1,5 +1,5 @@
 {
-  "extends": "./tsconfig.json",
+  "extends": "./tsconfig.native.json",
   "compilerOptions": {
     "moduleSuffixes": [".web", ""],
     "paths": {

@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Baú de Berries Social",
+    "slug": "baudeberries-social",
+    "scheme": "baudeberries-social",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./public/favicon-512x512.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.baudeberries.social",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.baudeberries.social"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permitir acesso às fotos para publicar imagens no Social.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "extends": "./tsconfig.json",
+  "extends": "./tsconfig.native.json",
   "include": ["src", "modules", "app.config.js"],
   /*
    * Ambient check shims apply only to the platform pass that includes them

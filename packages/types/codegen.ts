@@ -6,11 +6,19 @@ const config: CodegenConfig = {
     '../api-client/src/graphql/backend-capabilities.graphql',
     '../api-client/src/graphql/backend-modules.graphql',
     '../api-client/src/graphql/echo.graphql',
+    '../api-client/src/graphql/social/*.graphql',
   ],
   generates: {
-    'src/graphql/generated.ts': {
-      plugins: ['typescript', 'typescript-operations'],
+    'src/graphql/schema-types.ts': {
+      plugins: ['typescript'],
       config: { enumsAsTypes: true },
+    },
+    'src/graphql/operations.ts': {
+      plugins: ['typescript-operations'],
+      config: {
+        enumsAsTypes: true,
+        importSchemaTypesFrom: './src/graphql/schema-types.js',
+      },
     },
   },
 };

@@ -1,6 +1,6 @@
 // @ts-check
-const pkg = require('./package.json')
-const {getNativeQueries} = require('./src/components/ShareDialog/catalog.ts')
+const pkg = require('./package.json');
+const { getNativeQueries } = require('./src/components/ShareDialog/catalog.ts');
 
 /**
  * @param {import('@expo/config-types').ExpoConfig} _config
@@ -10,19 +10,19 @@ module.exports = function (_config) {
   /**
    * App version number. Should be incremented as part of a release cycle.
    */
-  const VERSION = pkg.version
+  const VERSION = pkg.version;
 
   /**
    * Uses built-in Expo env vars
    *
    * @see https://docs.expo.dev/build-reference/variables/#built-in-environment-variables
    */
-  const PLATFORM = process.env.EAS_BUILD_PLATFORM ?? 'web'
+  const PLATFORM = process.env.EAS_BUILD_PLATFORM ?? 'web';
 
-  const IS_TESTFLIGHT = process.env.EXPO_PUBLIC_ENV === 'testflight'
-  const IS_PRODUCTION = process.env.EXPO_PUBLIC_ENV === 'production'
-  const IS_E2E = process.env.EXPO_PUBLIC_ENV === 'e2e'
-  const IS_DEV = !IS_TESTFLIGHT && !IS_PRODUCTION
+  const IS_TESTFLIGHT = process.env.EXPO_PUBLIC_ENV === 'testflight';
+  const IS_PRODUCTION = process.env.EXPO_PUBLIC_ENV === 'production';
+  const IS_E2E = process.env.EXPO_PUBLIC_ENV === 'e2e';
+  const IS_DEV = !IS_TESTFLIGHT && !IS_PRODUCTION;
 
   const ASSOCIATED_DOMAINS = [
     'applinks:bsky.app',
@@ -35,7 +35,7 @@ module.exports = function (_config) {
     'webcredentials:bsky.social',
     // When testing local services, enter an ngrok (et al) domain here. It must use a standard HTTP/HTTPS port.
     ...(IS_DEV || IS_TESTFLIGHT ? [] : []),
-  ]
+  ];
 
   /*
    * EXPO_PUBLIC_ENV is also an EAS environment secret, which wins over a build
@@ -43,22 +43,22 @@ module.exports = function (_config) {
    * dev client with updates on rejects unsigned manifests from a local Metro.
    */
   const UPDATES_ENABLED =
-    (IS_TESTFLIGHT || IS_PRODUCTION) && !process.env.DISABLE_UPDATES
+    (IS_TESTFLIGHT || IS_PRODUCTION) && !process.env.DISABLE_UPDATES;
 
-  const USE_SENTRY = Boolean(process.env.SENTRY_AUTH_TOKEN)
+  const USE_SENTRY = Boolean(process.env.SENTRY_AUTH_TOKEN);
 
   /**
    * Apps the share sheet can detect, generated from the share platform
    * catalog. Changing these needs a native build.
    */
-  const SHARE_PLATFORM_QUERIES = getNativeQueries()
+  const SHARE_PLATFORM_QUERIES = getNativeQueries();
 
   const IOS_ICON_FILE =
     PLATFORM === 'web' // web build doesn't like .icon files
       ? './assets/app-icons/ios_icon_default_next.png'
       : IS_TESTFLIGHT
         ? './assets/app-icons/ios_icon_testflight.icon'
-        : './assets/app-icons/ios_icon_default.icon'
+        : './assets/app-icons/ios_icon_default.icon';
 
   return {
     expo: {
@@ -360,7 +360,7 @@ module.exports = function (_config) {
              * One font per codegen directory under `assets/icons/`, see
              * `scripts/icons/README.md`.
              */
-            iconSets: ['ui', 'brands', 'community'].map(lane => ({
+            iconSets: ['ui', 'brands', 'community'].map((lane) => ({
               inputDir: `./assets/icons/${lane}`,
               outputDir: './assets/nano-icons/nanoicons',
               fontFamily: `icons-${lane}`,
@@ -373,7 +373,7 @@ module.exports = function (_config) {
          * `android:windowLightNavigationBar` when no `style` is set.
          */
         './plugins/withAndroidStylesSystemBarsPlugin.js',
-        ['expo-navigation-bar', {enforceContrast: false}],
+        ['expo-navigation-bar', { enforceContrast: false }],
         /*
          * Expo runs Gradle mods in reverse registration order. Keep Bitdrift
          * before Sentry so its plugins block is prepended after Sentry's apply
@@ -650,5 +650,5 @@ module.exports = function (_config) {
         buildCacheProvider: 'eas',
       },
     },
-  }
-}
+  };
+};
