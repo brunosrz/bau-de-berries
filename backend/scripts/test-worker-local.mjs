@@ -2891,6 +2891,49 @@ async function main() {
   ) {
     throw new Error('Public store catalog/search/details or validation failed');
   }
+  for (const [path, code] of [
+    ['/games/all?page=not-a-number', 'INVALID_QUERY'],
+    ['/games/all?size=0', 'INVALID_PAGINATION'],
+    ['/games/all?size=101', 'INVALID_PAGINATION'],
+    ['/games/all?sort=unsafe', 'INVALID_PAGINATION'],
+    ['/games/find/2147483647', 'GAME_NOT_FOUND'],
+    ['/orders/missing-order', 'AUTH_REQUIRED'],
+  ]) {
+    const result = await storeRequest(path);
+    if (result.response.status < 400 || result.body.code !== code)
+      throw new Error(
+        'Store validation failed: ' +
+          JSON.stringify({
+            path,
+            status: result.response.status,
+            body: result.body,
+          }),
+      );
+  }
+  for (const sort of ['title,asc', 'title,desc', 'id,asc', 'id,desc']) {
+    const result = await storeRequest(
+      '/games/all?' + new URLSearchParams({ sort, size: '1' }),
+    );
+    if (result.response.status !== 200 || result.body.content.length > 1)
+      throw new Error('Store sorting failed: ' + sort);
+  }
+  const emptyCatalog = await storeRequest(
+    '/games/all?q=missing-catalog-fixture',
+  );
+  if (
+    emptyCatalog.response.status !== 200 ||
+    emptyCatalog.body.totalPages !== 0 ||
+    emptyCatalog.body.content.length !== 0
+  )
+    throw new Error('Empty store catalog pagination failed');
+  const wrongStoreMethod = await storeRequest('/games/all', {
+    method: 'DELETE',
+  });
+  if (
+    wrongStoreMethod.response.status !== 405 ||
+    wrongStoreMethod.body.code !== 'METHOD_NOT_ALLOWED'
+  )
+    throw new Error('Store method guard failed');
   const guestWishlist = await storeRequest('/wishlist/me');
   const guestCheckout = await storeRequest('/orders/checkout', {
     method: 'POST',
