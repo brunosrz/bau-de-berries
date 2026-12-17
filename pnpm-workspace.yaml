@@ -3,6 +3,9 @@ packages:
   - backend
   - packages/*
 
+# Comandos de deploy e verificação não devem instalar o monorepo implicitamente.
+verifyDepsBeforeRun: false
+
 allowBuilds:
   esbuild: true
   workerd: true

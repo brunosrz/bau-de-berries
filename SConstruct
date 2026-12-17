@@ -65,6 +65,8 @@ def _dotenv_values(path):
 DOTENV_VALUES = _dotenv_values(DOTENV)
 CONFIG = merge_environment(DOTENV_VALUES, os.environ, ARGUMENTS)
 PNPM = shutil.which("pnpm") or "pnpm"
+LOCAL_WRANGLER = ROOT / "node_modules" / ".bin" / "wrangler"
+WRANGLER = str(LOCAL_WRANGLER) if LOCAL_WRANGLER.is_file() else (shutil.which("wrangler") or "wrangler")
 VERCEL = shutil.which("vercel") or "vercel"
 UV = shutil.which("uv") or "uv"
 
@@ -94,9 +96,7 @@ def _run(command, *, input_text=None, env=None, unset_env=(), cwd=ROOT):
 
 def _require(names, provider):
     if "CLOUDFLARE_API_TOKEN" in names and not CONFIG.get("CLOUDFLARE_API_TOKEN", "").strip():
-        local_wrangler = ROOT / "node_modules" / ".bin" / "wrangler"
-        wrangler = str(local_wrangler) if local_wrangler.is_file() else (shutil.which("wrangler") or "wrangler")
-        token = resolve_cloudflare_token(CONFIG, wrangler, ROOT)
+        token = resolve_cloudflare_token(CONFIG, WRANGLER, ROOT)
         if token:
             CONFIG["CLOUDFLARE_API_TOKEN"] = token
     missing = [name for name in names if not CONFIG.get(name, "").strip()]
@@ -173,7 +173,7 @@ def _action_lint(target, source, env):
 
 def _check_cloudflare():
     _require(("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"), "Cloudflare")
-    _run([PNPM, "exec", "wrangler", "whoami"])
+    _run([WRANGLER, "whoami"])
 
 
 def _require_resend_key():
@@ -200,7 +200,7 @@ def _sync_cloudflare_secrets(worker_name=None):
     if not secrets:
         print(">> nenhum secret OAuth foi definido; os existentes serão preservados")
         return
-    command = [PNPM, "exec", "wrangler", "secret", "bulk"]
+    command = [WRANGLER, "secret", "bulk"]
     if worker_name:
         command.extend(["--name", worker_name])
     else:
