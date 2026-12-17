@@ -202,3 +202,17 @@ pub struct SocialSitemapPage {
     pub total: i64,
     pub entries: Vec<SocialSitemapEntry>,
 }
+
+#[derive(async_graphql::InputObject, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSocialProfileInput {
+    pub display_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bio: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub website_url: Option<String>,
+}

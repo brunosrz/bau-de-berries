@@ -121,3 +121,11 @@ mutation SocialRelationship($id: String!, $kind: String!, $enabled: Boolean!) {
 mutation SocialReadNotifications {
   markSocialNotificationsRead
 }
+
+mutation SocialUpdateProfile($input: UpdateSocialProfileInput!) {
+  updateSocialProfile(input: $input)
+}
+
+mutation SocialReportPost($id: String!, $reason: String!) {
+  reportSocialPost(id: $id, reason: $reason)
+}

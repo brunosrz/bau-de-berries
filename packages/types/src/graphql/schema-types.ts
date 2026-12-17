@@ -61,8 +61,10 @@ export type MutationRoot = {
   deleteSocialPost: Scalars['JSON']['output'];
   echo: Scalars['String']['output'];
   markSocialNotificationsRead: Scalars['JSON']['output'];
+  reportSocialPost: Scalars['JSON']['output'];
   setSocialInteraction: Scalars['JSON']['output'];
   setSocialRelationship: Scalars['JSON']['output'];
+  updateSocialProfile: Scalars['JSON']['output'];
 };
 
 export type MutationRootCreateSocialCommentArgs = {
@@ -82,6 +84,11 @@ export type MutationRootEchoArgs = {
   value: Scalars['String']['input'];
 };
 
+export type MutationRootReportSocialPostArgs = {
+  id: Scalars['String']['input'];
+  reason: Scalars['String']['input'];
+};
+
 export type MutationRootSetSocialInteractionArgs = {
   enabled: Scalars['Boolean']['input'];
   kind: Scalars['String']['input'];
@@ -92,6 +99,10 @@ export type MutationRootSetSocialRelationshipArgs = {
   accountId: Scalars['String']['input'];
   enabled: Scalars['Boolean']['input'];
   kind: Scalars['String']['input'];
+};
+
+export type MutationRootUpdateSocialProfileArgs = {
+  input: UpdateSocialProfileInput;
 };
 
 export type PageInfo = {
@@ -257,4 +268,12 @@ export type SocialSitemapPage = {
   __typename?: 'SocialSitemapPage';
   entries: Array<SocialSitemapEntry>;
   total: Scalars['Int']['output'];
+};
+
+export type UpdateSocialProfileInput = {
+  bio?: InputMaybe<Scalars['String']['input']>;
+  displayName: Scalars['String']['input'];
+  handle?: InputMaybe<Scalars['String']['input']>;
+  location?: InputMaybe<Scalars['String']['input']>;
+  websiteUrl?: InputMaybe<Scalars['String']['input']>;
 };

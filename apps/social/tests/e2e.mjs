@@ -163,6 +163,7 @@ bucket_name = "bau-de-berries-local"
       '--port',
       String(webPort),
       '--strictPort',
+      '--force',
     ],
     {
       cwd: resolve(root, 'apps/social'),
@@ -293,6 +294,38 @@ bucket_name = "bau-de-berries-local"
   await evaluate("document.querySelector('.search').requestSubmit()");
   await until("document.body.innerText.includes('Projeto de teste E2E')");
   assert.equal(await login('bob'), true);
+  // As mutações usam a mesma sessão e a mesma autorização dos outros apps.
+  const graphql = (document, variables = {}) =>
+    evaluate(`(async () => {
+    const send = async (query, variables, csrf) => (await fetch(${JSON.stringify(api + '/graphql')}, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) },
+      body: JSON.stringify({ query, variables })
+    })).json();
+    const session = await send('query { accountSession { csrfToken } }');
+    const result = await send(${JSON.stringify(document)}, ${JSON.stringify(variables)}, session.data.accountSession.csrfToken);
+    return JSON.stringify(result);
+  })()`);
+  const update = JSON.parse(
+    await graphql(
+      'mutation($input: UpdateSocialProfileInput!) { updateSocialProfile(input: $input) }',
+      { input: { displayName: 'Beto Teste', bio: 'Biografia de teste' } },
+    ),
+  );
+  assert.ok(update.data?.updateSocialProfile, JSON.stringify(update));
+  const postId = await evaluate("location.pathname.split('/').pop()");
+  // A busca está aberta; o identificador é obtido pelo link da publicação.
+  const href = await evaluate(
+    "document.querySelector('.post .post-title')?.getAttribute('href') || ''",
+  );
+  const reportId = href.split('/').pop() || postId;
+  const report = JSON.parse(
+    await graphql(
+      'mutation($id: String!, $reason: String!) { reportSocialPost(id: $id, reason: $reason) }',
+      { id: reportId, reason: 'Denúncia de teste E2E' },
+    ),
+  );
+  assert.ok(report.data?.reportSocialPost, JSON.stringify(report));
   await send('browsingContext.reload', { context, wait: 'complete' });
   await until("!!document.querySelector('.post .post-title')");
   assert.equal(

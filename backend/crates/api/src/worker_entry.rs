@@ -2218,6 +2218,7 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
     let mobile_app = match query.mobile_app.as_deref() {
         Some("site") => Some("site"),
         Some("store") => Some("store"),
+        Some("social") => Some("social"),
         Some(_) => return oauth_failure_redirect(env, Some(&return_origin)),
         None => None,
     };
@@ -2738,10 +2739,10 @@ fn site_return_origin(env: &Env, raw_origin: Option<&str>) -> Option<String> {
 }
 
 fn mobile_auth_scheme(mobile_app: Option<&str>) -> &'static str {
-    if mobile_app == Some("store") {
-        "baudeberries-store"
-    } else {
-        "baudeberries"
+    match mobile_app {
+        Some("store") => "baudeberries-store",
+        Some("social") => "baudeberries-social",
+        _ => "baudeberries",
     }
 }
 
@@ -2894,6 +2895,7 @@ async fn register_email_account(mut request: Request, env: &Env) -> Result<Respo
     let mobile_app = match input.mobile_app.as_deref() {
         Some("site") => Some("site"),
         Some("store") => Some("store"),
+        Some("social") => Some("social"),
         Some(_) => {
             return api_cors_response(
                 Response::error("invalid mobile app", 400)?,

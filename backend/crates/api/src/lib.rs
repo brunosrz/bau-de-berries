@@ -496,6 +496,30 @@ pub struct MutationRoot;
 
 #[Object]
 impl MutationRoot {
+    async fn update_social_profile(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        input: social_graphql::UpdateSocialProfileInput,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        let input = serde_json::to_value(input)
+            .map_err(|_| async_graphql::Error::new("Entrada inválida"))?;
+        social_graphql::operation(ctx, "updateProfile", input).await
+    }
+
+    async fn report_social_post(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        id: String,
+        reason: String,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "reportPost",
+            serde_json::json!({"id": id, "reason": reason}),
+        )
+        .await
+    }
+
     async fn mark_social_notifications_read(
         &self,
         ctx: &async_graphql::Context<'_>,

@@ -42,6 +42,8 @@ A scalar that can represent any JSON value.
 scalar JSON
 
 type MutationRoot {
+  updateSocialProfile(input: UpdateSocialProfileInput!): JSON!
+  reportSocialPost(id: String!, reason: String!): JSON!
   markSocialNotificationsRead: JSON!
   deleteSocialPost(id: String!): JSON!
   createSocialPost(input: CreateSocialPostInput!): JSON!
@@ -172,6 +174,14 @@ type SocialSitemapEntry {
 type SocialSitemapPage {
   total: Int!
   entries: [SocialSitemapEntry!]!
+}
+
+input UpdateSocialProfileInput {
+  displayName: String!
+  handle: String
+  bio: String
+  location: String
+  websiteUrl: String
 }
 
 """

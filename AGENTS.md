@@ -20,7 +20,7 @@ Preserve alterações não relacionadas presentes no checkout. Este repositório
 
 ## Stack e organização
 
-- `apps/web/src/routes/`: rotas do TanStack Router/Start. A rede social permanece aqui nesta etapa.
+- `apps/web/src/routes/`: rotas do TanStack Router/Start. O Social tem sua própria aplicação web e nativa em `apps/social`.
 - `apps/web/src/components/`: componentes React reutilizáveis do site.
 - `apps/web/src/store.ts`: estado local com Zustand.
 - `apps/web/public/` e `apps/web/content/`: arquivos públicos e conteúdo usado pelo site.
@@ -58,7 +58,7 @@ Analytics é opcional e exige `VITE_GA_MEASUREMENT_ID`; nunca grave IDs privados
 
 Ordene chaves de forma determinística com `pnpm i18n:sort`; valide com `pnpm i18n:check`. Compile mensagens com `pnpm i18n:compile` ou por meio de `pnpm typecheck`.
 
-O repositório usa pnpm workspaces e Turborepo. `pnpm dev` inicia os apps web (`web`, `social`, `loja`) e a API Rust local via Wrangler; `mobile` e `loja-mobile` empacotam respectivamente `web` e `loja` com Capacitor e não têm frontend independente. Social permanece web; app React Native será tratado em PR próprio. O workspace `backend` fornece a tarefa `dev` do Worker. Os comandos de qualidade executados na raiz delegam tarefas aos workspaces.
+O repositório usa pnpm workspaces e Turborepo. `pnpm dev` inicia os apps web (`web`, `social`, `loja`) e a API Rust local via Wrangler; `mobile` e `loja-mobile` empacotam respectivamente `web` e `loja` com Capacitor e não têm frontend independente. Social possui interface web em `apps/social/web` e React Native/Expo em `apps/social/native`, com configuração Metro no próprio app. O workspace `backend` fornece a tarefa `dev` do Worker. Os comandos de qualidade executados na raiz delegam tarefas aos workspaces.
 
 ## Qualidade
 

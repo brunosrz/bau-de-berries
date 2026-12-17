@@ -32,14 +32,20 @@ repos:
         name: Prettier
         entry: pnpm exec prettier --write
         language: system
-        files: \.(ts|tsx|js|jsx|mjs|json|md|yaml|yml|css)$
-        exclude: ^(apps/(web|social|loja)/src/paraglide/|pnpm-lock\.yaml$|packages/i18n/project\.inlang/cache/)
+        files: \.(ts|tsx|js|jsx|mjs|cjs|json|md|yaml|yml|css)$
+        exclude: ^(apps/(web|social|loja)/src/paraglide/|apps/social/native/operations\.generated\.ts$|pnpm-lock\.yaml$|packages/i18n/project\.inlang/cache/)
       - id: oxlint
         name: Oxlint
         entry: pnpm exec oxlint --deny-warnings
         language: system
-        files: \.(ts|tsx|js|jsx)$
-        exclude: ^(apps/(web|social|loja)/src/paraglide/|apps/(web|social|loja)/src/routeTree\.gen\.ts$)
+        files: \.(ts|tsx|js|jsx|cjs)$
+        exclude: ^(apps/(web|social|loja)/src/paraglide/|apps/social/native/operations\.generated\.ts$|apps/(web|social|loja)/src/routeTree\.gen\.ts$)
+      - id: social-native
+        name: Validar Social React Native, Expo e Metro
+        entry: pnpm --filter @baudeberries/social native:check
+        language: system
+        files: ^(apps/social/(native/|index\.ts|app\.json|metro\.config\.cjs|babel\.config\.cjs|tsconfig\.native\.json)|packages/api-client/src/graphql/social/|utils/(generate_social_native_operations|validate_social_native)\.mjs)
+        pass_filenames: false
       - id: typecheck
         name: TypeScript typecheck
         entry: pnpm run typecheck

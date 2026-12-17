@@ -95,3 +95,6 @@ export async function uploadImage(file: File, csrf: string): Promise<string> {
 }
 
 export const readNotificationsMutation = operation('SocialReadNotifications');
+
+export const updateProfileMutation = operation('SocialUpdateProfile');
+export const reportPostMutation = operation('SocialReportPost');

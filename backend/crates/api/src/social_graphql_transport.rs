@@ -240,6 +240,27 @@ pub(crate) async fn execute(
             )
             .await
         }
+        "updateProfile" => {
+            handle_update_account_profile(
+                request_for(identity, "/auth/account", Method::Patch, Some(input))?,
+                env,
+            )
+            .await
+        }
+        "reportPost" => {
+            let id = id(&input)?;
+            handle_create_report(
+                request_for(
+                    identity,
+                    &format!("/social/posts/{id}/report"),
+                    Method::Post,
+                    Some(json!({"reason": input["reason"]})),
+                )?,
+                env,
+                id,
+            )
+            .await
+        }
         "createPost" => {
             handle_create_post(
                 request_for(identity, "/social/posts", Method::Post, Some(input))?,

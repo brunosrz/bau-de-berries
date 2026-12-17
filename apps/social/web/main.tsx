@@ -35,6 +35,8 @@ import {
   deletePostMutation,
   readNotificationsMutation,
   uploadImage,
+  updateProfileMutation,
+  reportPostMutation,
   type Page,
   type Post,
   type Session,
@@ -168,6 +170,8 @@ function PostCard({
   refresh: () => void;
 }) {
   const [error, setError] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const [reported, setReported] = useState(false);
   const interact = async (kind: string, enabled: boolean) => {
     if (!session.csrfToken) {
       window.location.href = accountUrl();
@@ -279,6 +283,50 @@ function PostCard({
               {m.social_delete()}
             </button>
           )}
+          {session.account && session.account.id !== post.authorAccountId && (
+            <>
+              <button onClick={() => setReporting(!reporting)}>
+                {m.social_report_post()}
+              </button>
+              {reporting && (
+                <form
+                  onSubmit={async (event) => {
+                    event.preventDefault();
+                    if (!session.csrfToken) return;
+                    const reason = String(
+                      new FormData(event.currentTarget).get('reason') || '',
+                    );
+                    try {
+                      await graphql(
+                        reportPostMutation,
+                        { id: post.id, reason },
+                        session.csrfToken,
+                      );
+                      setReporting(false);
+                      setReported(true);
+                      setError(false);
+                    } catch {
+                      setError(true);
+                    }
+                  }}
+                >
+                  <label>
+                    {m.social_report_reason_label()}
+                    <textarea
+                      name="reason"
+                      minLength={5}
+                      maxLength={1000}
+                      required
+                    />
+                  </label>
+                  <button className="primary">
+                    {m.social_report_submit()}
+                  </button>
+                </form>
+              )}
+              {reported && <p role="status">{m.social_report_success()}</p>}
+            </>
+          )}
           {error && <p role="alert">{m.social_error()}</p>}
         </div>
       </div>
@@ -379,6 +427,132 @@ function Composer({
     </form>
   );
 }
+function ProfileEditor({
+  profile,
+  csrf,
+  onSaved,
+}: {
+  profile: Profile;
+  csrf: string;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [status, setStatus] = useState<'saved' | 'error' | null>(null);
+  if (!editing)
+    return (
+      <>
+        <button
+          className="primary"
+          onClick={() => {
+            setEditing(true);
+            setStatus(null);
+          }}
+        >
+          {m.social_edit_profile()}
+        </button>
+        {status === 'saved' && <p role="status">{m.social_profile_saved()}</p>}
+      </>
+    );
+  return (
+    <form
+      className="profile-editor"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        try {
+          await graphql(
+            updateProfileMutation,
+            {
+              input: {
+                displayName: String(form.get('displayName') || ''),
+                bio: String(form.get('bio') || ''),
+                location: String(form.get('location') || ''),
+                websiteUrl: String(form.get('websiteUrl') || ''),
+              },
+            },
+            csrf,
+          );
+          setStatus('saved');
+          setEditing(false);
+          onSaved();
+        } catch {
+          setStatus('error');
+        }
+      }}
+    >
+      <label>
+        {m.social_display_name_label()}
+        <input
+          name="displayName"
+          defaultValue={profile.displayName}
+          maxLength={80}
+          required
+        />
+      </label>
+      <label>
+        {m.social_profile_bio()}
+        <textarea name="bio" defaultValue={profile.bio} maxLength={500} />
+      </label>
+      <label>
+        {m.social_location()}
+        <input
+          name="location"
+          defaultValue={profile.location}
+          maxLength={120}
+        />
+      </label>
+      <label>
+        {m.social_website()}
+        <input
+          name="websiteUrl"
+          type="url"
+          defaultValue={profile.websiteUrl || ''}
+        />
+      </label>
+      <button className="primary">{m.social_save_changes()}</button>
+      <button type="button" onClick={() => setEditing(false)}>
+        {m.social_cancel()}
+      </button>
+      {status === 'error' && <p role="alert">{m.social_error()}</p>}
+    </form>
+  );
+}
+function ProfileSafety({
+  profile,
+  csrf,
+  onChanged,
+}: {
+  profile: Profile;
+  csrf: string;
+  onChanged: () => void;
+}) {
+  const [error, setError] = useState(false);
+  const [changed, setChanged] = useState(false);
+  async function update(kind: 'block' | 'mute') {
+    try {
+      await graphql(
+        relationshipMutation,
+        { id: profile.id, kind, enabled: true },
+        csrf,
+      );
+      setError(false);
+      setChanged(true);
+      onChanged();
+    } catch {
+      setError(true);
+    }
+  }
+  return (
+    <details className="profile-safety">
+      <summary>{m.social_settings()}</summary>
+      <button onClick={() => void update('mute')}>{m.social_mute()}</button>
+      <button onClick={() => void update('block')}>{m.social_block()}</button>
+      {changed && <p role="status">{m.social_relationship_updated()}</p>}
+      {error && <p role="alert">{m.social_error()}</p>}
+    </details>
+  );
+}
+
 function App() {
   const [path, setPath] = useState(window.location.pathname);
   const [session, setSession] = useState<Session>({
@@ -673,6 +847,20 @@ function App() {
               {profile.followerCount} {m.social_followers()} ·{' '}
               {profile.followingCount} {m.social_following()}
             </p>
+            {profile.id === session.account?.id && session.csrfToken && (
+              <ProfileEditor
+                profile={profile}
+                csrf={session.csrfToken}
+                onSaved={refresh}
+              />
+            )}
+            {profile.id !== session.account?.id && session.csrfToken && (
+              <ProfileSafety
+                profile={profile}
+                csrf={session.csrfToken}
+                onChanged={refresh}
+              />
+            )}
             {profile.id !== session.account?.id && (
               <button className="primary" onClick={() => void follow(profile)}>
                 {profile.followedByViewer

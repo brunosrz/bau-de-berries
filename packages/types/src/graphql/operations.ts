@@ -233,6 +233,19 @@ export type SocialReadNotificationsMutation = {
   markSocialNotificationsRead: unknown;
 };
 
+export type SocialUpdateProfileMutationVariables = Exact<{
+  input: Types.UpdateSocialProfileInput;
+}>;
+
+export type SocialUpdateProfileMutation = { updateSocialProfile: unknown };
+
+export type SocialReportPostMutationVariables = Exact<{
+  id: string;
+  reason: string;
+}>;
+
+export type SocialReportPostMutation = { reportSocialPost: unknown };
+
 export type SocialPostFieldsFragment = {
   id: string;
   authorAccountId: string | null;
