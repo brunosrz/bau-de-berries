@@ -8091,6 +8091,48 @@ ${workerOutput}`,
       body: repoBytes,
     },
   );
+  const importSpaceRepo = (body) =>
+    fetch(baseUrl + '/xrpc/com.atproto.space.importRepo', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+        'Content-Type': 'application/vnd.dasl.star',
+      },
+      body,
+    });
+  const wrongRepo = Buffer.from(repoBytes);
+  const spaceRepoDid = memberCredentialSession.body.did;
+  const repoDidOffset = wrongRepo.indexOf(Buffer.from(spaceRepoDid));
+  if (repoDidOffset < 0)
+    throw new Error('Space archive does not contain its repository DID');
+  wrongRepo[repoDidOffset + Buffer.byteLength(spaceRepoDid) - 1] ^= 1;
+  const wrongRepoResponse = await importSpaceRepo(wrongRepo);
+  if (
+    wrongRepoResponse.status !== 400 ||
+    (await wrongRepoResponse.json()).error !== 'RepoMismatch'
+  )
+    throw new Error('Space archive accepted another repository');
+  const changedRecord = Buffer.from(repoBytes);
+  const recordKey = Buffer.from('com.example.note');
+  const recordOffset = changedRecord.indexOf(recordKey);
+  if (recordOffset < 0) throw new Error('Space archive has no expected record');
+  {
+    changedRecord[recordOffset + recordKey.length - 2] ^= 1;
+    const changedResponse = await importSpaceRepo(changedRecord);
+    if (
+      changedResponse.status !== 400 ||
+      (await changedResponse.json()).error !== 'InvalidRepoFile'
+    )
+      throw new Error('Space archive accepted a modified record');
+  }
+  const trailingRepo = await importSpaceRepo(
+    Buffer.concat([repoBytes, Buffer.from([0])]),
+  );
+  if (
+    trailingRepo.status !== 400 ||
+    (await trailingRepo.json()).error !== 'InvalidRepoFile'
+  )
+    throw new Error('Space archive accepted trailing bytes');
   const corruptRepo = Buffer.from(repoBytes);
   corruptRepo[0] ^= 1;
   const invalidRepo = await fetch(
