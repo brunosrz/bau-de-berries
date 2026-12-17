@@ -18,6 +18,7 @@ import process from 'node:process';
 import { probeBlueskyContracts } from './probe-bluesky-contracts.mjs';
 import { testWorkerOutbound } from './test-worker-outbound.mjs';
 import { testWorkerDelivery } from './test-worker-delivery.mjs';
+import { testWorkerOAuth } from './test-worker-oauth.mjs';
 
 const testPort = Number(process.env.WORKER_TEST_PORT ?? 8787);
 if (!Number.isInteger(testPort) || testPort < 1024 || testPort > 65535) {
@@ -10354,6 +10355,10 @@ ${workerOutput}`,
 
 try {
   await main();
+  await testWorkerOAuth({
+    coverage: coverageEnabled,
+    saveProfile: saveWorkerProfile,
+  });
   await testWorkerDelivery({
     coverage: coverageEnabled,
     saveProfile: saveWorkerProfile,
