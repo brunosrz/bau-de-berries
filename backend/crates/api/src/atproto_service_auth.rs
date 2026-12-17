@@ -171,6 +171,12 @@ mod tests {
             );
         }
         assert!(verify_with_key(&token, "aud", "method", 150, &[0; 33], true).is_none());
+        // A structurally valid signature from a different key must fail verification.
+        let other = SigningKey::from_slice(&[8; 32]).unwrap();
+        let other_public = other.verifying_key().to_encoded_point(true);
+        assert!(
+            verify_with_key(&token, "aud", "method", 150, other_public.as_bytes(), true).is_none()
+        );
     }
     #[test]
     fn validates_signature_audience_method_and_expiration() {
