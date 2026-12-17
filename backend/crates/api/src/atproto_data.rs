@@ -290,6 +290,66 @@ mod tests {
     use serde_ipld_dagcbor::from_slice;
 
     #[test]
+    fn rejects_malformed_wire_values_without_losing_nested_errors() {
+        use serde_json::json;
+        for value in [
+            json!({"$bytes": 4}),
+            json!({"$bytes": "!"}),
+            json!({"$bytes": "AQ==", "extra": true}),
+        ] {
+            assert_eq!(super::json_to_ipld(&value), Err(AtprotoDataError::Encoding));
+            assert_eq!(
+                super::json_to_ipld(&json!({"nested":[value]})),
+                Err(AtprotoDataError::Encoding)
+            );
+        }
+        for value in [
+            json!({"$link": 4}),
+            json!({"$link": "not-a-cid"}),
+            json!({"$link": "not-a-cid", "extra": true}),
+        ] {
+            assert_eq!(
+                super::json_to_ipld(&value),
+                Err(AtprotoDataError::InvalidLink)
+            );
+        }
+        assert_eq!(
+            super::ipld_to_json(Ipld::Integer(i128::MAX)),
+            Err(AtprotoDataError::Encoding)
+        );
+        assert_eq!(
+            super::ipld_to_json(Ipld::Float(f64::NAN)),
+            Err(AtprotoDataError::Encoding)
+        );
+        assert_eq!(
+            super::ipld_to_json(Ipld::Integer(u64::MAX as i128)).unwrap(),
+            json!(u64::MAX)
+        );
+    }
+
+    #[test]
+    fn did_document_urls_reject_unsafe_paths_and_unsupported_methods() {
+        assert_eq!(
+            super::document_url("did:web:example.com").as_deref(),
+            Some("https://example.com/.well-known/did.json")
+        );
+        assert_eq!(
+            super::document_url("did:web:example.com:users:alice").as_deref(),
+            Some("https://example.com/users/alice/did.json")
+        );
+        for did in [
+            "did:web:example.com:",
+            "did:web:example.com:..",
+            "did:web:example.com:a/b",
+            "did:web:127.0.0.1",
+            "did:plc:short",
+            "did:other:abc",
+        ] {
+            assert!(super::document_url(did).is_none(), "{did}");
+        }
+    }
+
+    #[test]
     fn encodes_lexicon_records_as_canonical_dag_cbor() {
         let record = serde_json::json!({
             "createdAt": "2024-01-01T00:00:00.000Z",

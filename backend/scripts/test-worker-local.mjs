@@ -4685,6 +4685,17 @@ ${workerOutput}`,
     '/xrpc/app.bsky.unspecced.getTrendingTopics?limit=25',
     { token: integrationToken },
   );
+  const matchingTopics = await xrpcRequest(
+    '/xrpc/app.bsky.feed.searchTopics?q=tendencia&limit=1',
+    { token: integrationToken },
+  );
+  if (
+    matchingTopics.response.status !== 200 ||
+    matchingTopics.body.topics?.[0]?.value !== 'tendenciateste' ||
+    matchingTopics.body.topics[0].postCount < 1 ||
+    matchingTopics.body.topics[0].postCountWindow < 1
+  )
+    throw new Error('Topic prefix did not return the indexed post');
   if (
     trendingTopics.response.status !== 200 ||
     !trendingTopics.body.topics?.some(
