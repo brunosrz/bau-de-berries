@@ -96,6 +96,13 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
         contents: `import Worker from './index.js';
 export default { async fetch(request,env,ctx) {
  const worker=new Worker(ctx,env);
+ const url=new URL(request.url);
+ if (url.pathname.startsWith('/__unbound/')) {
+   url.pathname=url.pathname.slice('/__unbound'.length);
+   const bindings={...env};
+   delete bindings.GRAPHQL_RATE_LIMITER;
+   return new Worker(ctx,bindings).fetch(new Request(url,request));
+ }
  if (new URL(request.url).pathname === '/__local/coverage') return new Worker(ctx,{...env,APP_ENV:'local'}).fetch(request);
  if (new URL(request.url).pathname !== '/run') return worker.fetch(request);
  await worker.scheduled({cron:'* * * * *',scheduledTime:Date.now()});
@@ -701,6 +708,47 @@ export default { async fetch(request,env,ctx) {
     );
     assert.equal(failedSignup.status, 502, await failedSignup.clone().text());
     mailFails = false;
+    // Missing rate-limit bindings must fail closed for production writes.
+    const exampleId = '00000000-0000-4000-8000-000000000001';
+    for (const [path, method] of [
+      ['/auth/email/register', 'POST'],
+      ['/auth/email/login', 'POST'],
+      ['/auth/mobile/exchange', 'POST'],
+      ['/auth/logout', 'POST'],
+      ['/auth/account', 'PATCH'],
+      ['/social/posts', 'POST'],
+      ['/social/media', 'POST'],
+
+      ['/social/notifications', 'GET'],
+      ['/social/profiles/test', 'GET'],
+      ['/social/posts/' + exampleId, 'PATCH'],
+      ['/social/posts/' + exampleId + '/comments', 'POST'],
+      ['/social/posts/' + exampleId + '/report', 'POST'],
+      ['/social/posts/' + exampleId + '/reaction', 'POST'],
+      ['/social/accounts/' + exampleId + '/follow', 'POST'],
+      ['/xrpc/com.atproto.server.createAccount', 'POST'],
+      ['/xrpc/com.atproto.server.createSession', 'POST'],
+      ['/xrpc/com.atproto.server.reserveSigningKey', 'POST'],
+      ['/xrpc/com.atproto.identity.refreshIdentity', 'POST'],
+      ['/xrpc/com.atproto.sync.requestCrawl', 'POST'],
+    ]) {
+      const result = await mf.dispatchFetch(
+        'http://localhost/__unbound' + path,
+        {
+          method,
+          headers: {
+            Origin: 'http://localhost',
+            'Content-Type': 'application/json',
+          },
+          ...(method === 'GET' ? {} : { body: '{}' }),
+        },
+      );
+      assert.equal(
+        result.status,
+        429,
+        path + ': ' + (await result.clone().text()),
+      );
+    }
     await testScheduledModeration(db, run, issuer);
     if (coverage) {
       const profile = await mf.dispatchFetch(
