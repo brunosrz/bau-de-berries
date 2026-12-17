@@ -43,7 +43,7 @@ impl StreamConfig {
         let mut init = worker::RequestInit::new();
         init.with_method(method)
             .with_headers(headers)
-            .with_redirect(worker::RequestRedirect::Error);
+            .with_redirect(worker::RequestRedirect::Manual);
         if let Some(body) = body {
             init.with_body(Some(wasm_bindgen::JsValue::from_str(&body.to_string())));
         }
@@ -293,7 +293,7 @@ async fn upload_bytes(
     let mut init = worker::RequestInit::new();
     init.with_method(Method::Post)
         .with_headers(headers)
-        .with_redirect(worker::RequestRedirect::Error)
+        .with_redirect(worker::RequestRedirect::Manual)
         .with_body(Some(js_sys::Uint8Array::from(multipart.as_slice()).into()));
     let req = Request::new_with_init(url, &init)?;
     let sent = worker::Fetch::Request(req)
@@ -441,7 +441,7 @@ async fn process(env: &Env, config: &StreamConfig, row: &JobRow, provider: &str)
         return Ok(());
     };
     let mut init = worker::RequestInit::new();
-    init.with_redirect(worker::RequestRedirect::Error);
+    init.with_redirect(worker::RequestRedirect::Manual);
     let req = Request::new_with_init(&url, &init)?;
     let Ok(mut response) = worker::Fetch::Request(req).send().await else {
         return Ok(());

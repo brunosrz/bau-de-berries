@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { probeBlueskyContracts } from './probe-bluesky-contracts.mjs';
+import { testWorkerOutbound } from './test-worker-outbound.mjs';
 
 const testPort = Number(process.env.WORKER_TEST_PORT ?? 8787);
 if (!Number.isInteger(testPort) || testPort < 1024 || testPort > 65535) {
@@ -35,7 +36,9 @@ async function captureWorkerProfile() {
   const response = await originalFetch(`${baseUrl}/__local/coverage`);
   if (!response.ok)
     throw new Error(`Worker coverage returned ${response.status}`);
-  const profile = Buffer.from(await response.arrayBuffer());
+  await saveWorkerProfile(Buffer.from(await response.arrayBuffer()));
+}
+async function saveWorkerProfile(profile) {
   if (
     profile.length < 152 ||
     profile.readBigUInt64LE(0) !== 0xff6c70726f665281n
@@ -7694,6 +7697,26 @@ ${workerOutput}`,
     '/xrpc/com.atproto.space.listRepoOps?' + opsQuery,
     { token: memberCredentialSession.body.accessJwt },
   );
+  for (const [parameter, value, error] of [
+    ['limit', '0', 'InvalidRequest'],
+    ['limit', '1001', 'InvalidRequest'],
+    ['since', 'invalid', 'InvalidRequest'],
+    ['cursor', 'invalid', 'InvalidCursor'],
+    ['cursor', '3jzfcijpj2z2a/-1', 'InvalidCursor'],
+  ]) {
+    const invalid = new URLSearchParams(opsQuery);
+    invalid.set(parameter, value);
+    const result = await xrpcRequest(
+      '/xrpc/com.atproto.space.listRepoOps?' + invalid,
+      {
+        token: memberCredentialSession.body.accessJwt,
+      },
+    );
+    if (result.response.status !== 400 || result.body.error !== error)
+      throw new Error(
+        `Space operation pagination accepted ${parameter}=${value}`,
+      );
+  }
   if (!opsPage.body.ops?.length || !opsPage.body.cursor || !opsPage.body.commit)
     throw new Error(
       'Space operations page failed: ' + JSON.stringify(opsPage.body),
@@ -9695,6 +9718,38 @@ ${workerOutput}`,
         '\n',
     );
   }
+  // Space service endpoints reject malformed requests before resolving remote identities.
+  for (const endpoint of ['notifyRepoUpdate', 'notifyCredentialsRevoked']) {
+    const path = `/xrpc/com.atproto.space.${endpoint}`;
+    const wrongMethod = await xrpcRequest(path);
+    const noAuth = await xrpcRequest(path, { method: 'POST', payload: {} });
+    const badToken = await xrpcRequest(path, {
+      method: 'POST',
+      token: 'invalid',
+      payload: {},
+    });
+    if (
+      wrongMethod.response.status !== 405 ||
+      noAuth.body.error !== 'AuthenticationRequired' ||
+      badToken.body.error !== 'InvalidToken'
+    )
+      throw new Error(`Space service guard failed: ${endpoint}`);
+  }
+  for (const [payload, code] of [
+    [{}, 'InvalidSpaceUri'],
+    [{ space: 'invalid' }, 'InvalidSpaceUri'],
+    [{ space: spaceUri }, 'InvalidRequest'],
+    [{ space: spaceUri, credentialKey: 'did:key:invalid' }, 'InvalidRequest'],
+  ]) {
+    const result = await xrpcRequest(
+      '/xrpc/com.atproto.space.authorizeSpaceSync',
+      { method: 'POST', payload },
+    );
+    if (result.response.status !== 400 || result.body.error !== code)
+      throw new Error(
+        `Space authorization guard failed: ${JSON.stringify(result.body)}`,
+      );
+  }
   // Account settings are protected by the shared session and CSRF policy.
   const profilePatch = (payload, csrfToken = aliceSession.csrfToken) =>
     accountRequest('/auth/account', {
@@ -9871,6 +9926,10 @@ ${workerOutput}`,
 
 try {
   await main();
+  await testWorkerOutbound({
+    coverage: coverageEnabled,
+    saveProfile: saveWorkerProfile,
+  });
   if (coverageEnabled) {
     await captureWorkerProfile();
     await mkdir('backend/target/coverage', { recursive: true });

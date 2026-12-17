@@ -340,6 +340,26 @@ mod tests {
     }
 
     #[test]
+    fn resource_actions_require_explicit_attributes() {
+        let admin = subject(
+            "admin",
+            &[
+                Permission::SocialPostDeleteAny,
+                Permission::SiteAccountsDelete,
+            ],
+        );
+        for action in [
+            Action::UpdatePost,
+            Action::DeletePost,
+            Action::DeleteAccount,
+        ] {
+            let decision = authorize(&admin, action, None, None);
+            assert!(!decision.allowed);
+            assert_eq!(decision.reason, DecisionReason::UnsupportedContext);
+        }
+    }
+
+    #[test]
     fn permits_own_published_post_and_denies_other_owner() {
         let owner = subject("account-a", &[Permission::SocialPostDeleteOwn]);
         let own = authorize(

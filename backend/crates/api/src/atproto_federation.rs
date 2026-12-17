@@ -49,7 +49,7 @@ pub(super) fn identity(doc: &Value, did: &str) -> Option<(String, Vec<u8>, bool)
 pub(crate) async fn fetch_bytes(url: &str, max: usize) -> Option<Vec<u8>> {
     crate::atproto_oauth::public_https_url(url)?;
     let mut init = worker::RequestInit::new();
-    init.with_redirect(worker::RequestRedirect::Error);
+    init.with_redirect(worker::RequestRedirect::Manual);
     let request = Request::new_with_init(url, &init).ok()?;
     let response = worker::Fetch::Request(request).send().await.ok()?;
     if response.status_code() != 200
@@ -132,7 +132,7 @@ async fn resolve_handle(handle: &str) -> Option<String> {
         .append_pair("name", &format!("_atproto.{handle}"))
         .append_pair("type", "TXT");
     let mut init = worker::RequestInit::new();
-    init.with_redirect(worker::RequestRedirect::Error);
+    init.with_redirect(worker::RequestRedirect::Manual);
     let headers = worker::Headers::new();
     headers.set("Accept", "application/dns-json").ok()?;
     init.with_headers(headers);

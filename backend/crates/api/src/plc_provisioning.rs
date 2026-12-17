@@ -157,7 +157,7 @@ pub(super) async fn publish(did: &str, operation: &str) -> bool {
     let mut init = RequestInit::new();
     init.with_method(Method::Post)
         .with_headers(headers)
-        .with_redirect(worker::RequestRedirect::Error)
+        .with_redirect(worker::RequestRedirect::Manual)
         .with_body(Some(worker::wasm_bindgen::JsValue::from_str(operation)));
     if let Ok(request) = Request::new_with_init(&url, &init)
         && let Ok(response) = worker::Fetch::Request(request).send().await

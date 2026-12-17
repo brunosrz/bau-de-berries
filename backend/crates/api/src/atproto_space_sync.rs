@@ -789,7 +789,7 @@ pub(super) async fn managed_access(
         .ok()?;
     let mut init = worker::RequestInit::new();
     init.with_headers(headers);
-    init.with_redirect(worker::RequestRedirect::Error);
+    init.with_redirect(worker::RequestRedirect::Manual);
     let request = Request::new_with_init(target.as_str(), &init).ok()?;
     let mut response = worker::Fetch::Request(request).send().await.ok()?;
     if response.status_code() != 200 {
@@ -824,7 +824,7 @@ async fn notify_request(endpoint: &str, method: &str, body: &Value) -> Option<Va
     init.with_method(Method::Post)
         .with_headers(headers)
         .with_body(Some(serde_json::to_string(body).ok()?.into()))
-        .with_redirect(worker::RequestRedirect::Error);
+        .with_redirect(worker::RequestRedirect::Manual);
     let request = Request::new_with_init(url.as_str(), &init).ok()?;
     let mut response = worker::Fetch::Request(request).send().await.ok()?;
     if !(200..300).contains(&response.status_code()) {

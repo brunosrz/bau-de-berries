@@ -148,7 +148,7 @@ async fn post(
     let mut init = worker::RequestInit::new();
     init.with_method(Method::Post)
         .with_headers(headers)
-        .with_redirect(worker::RequestRedirect::Error)
+        .with_redirect(worker::RequestRedirect::Manual)
         .with_body(Some(JsValue::from_str(body)));
     let req = Request::new_with_init(url, &init).ok()?;
     let mut res = worker::Fetch::Request(req).send().await.ok()?;

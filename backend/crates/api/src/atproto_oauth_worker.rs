@@ -31,7 +31,7 @@ fn failure(error: &str, nonce: &str) -> Result<Response> {
 async fn fetch_json(url: &str) -> Option<serde_json::Value> {
     atproto_oauth::public_https_url(url)?;
     let mut init = worker::RequestInit::new();
-    init.with_redirect(worker::RequestRedirect::Error);
+    init.with_redirect(worker::RequestRedirect::Manual);
     let req = Request::new_with_init(url, &init).ok()?;
     let mut res = worker::Fetch::Request(req).send().await.ok()?;
     if res.status_code() != 200 {

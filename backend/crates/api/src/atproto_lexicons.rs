@@ -105,7 +105,7 @@ pub(super) async fn resolve_schema(
     let headers = worker::Headers::new();
     headers.set("Accept", "application/dns-json").ok()?;
     init.with_headers(headers)
-        .with_redirect(worker::RequestRedirect::Error);
+        .with_redirect(worker::RequestRedirect::Manual);
     let req = worker::Request::new_with_init(dns.as_str(), &init).ok()?;
     let mut response = worker::Fetch::Request(req).send().await.ok()?;
     if response.status_code() != 200 {

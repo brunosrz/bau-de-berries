@@ -160,6 +160,75 @@ mod tests {
     }
 
     #[test]
+    fn rejects_malformed_public_keys_and_proof_segments() {
+        let claims = serde_json::json!({"htm":"GET","htu":"https://api.example/x",
+            "iat":1000,"jti":"id","nonce":"nonce"});
+        let valid = proof(claims);
+        let parts: Vec<_> = valid.split('.').collect();
+        let header: serde_json::Value =
+            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[0]).unwrap()).unwrap();
+        for (field, value) in [
+            ("typ", serde_json::json!("JWT")),
+            ("alg", serde_json::json!("none")),
+            (
+                "jwk",
+                serde_json::json!({"crv":"P-384","kty":"EC","x":"AA","y":"AA"}),
+            ),
+            (
+                "jwk",
+                serde_json::json!({"crv":"P-256","kty":"RSA","x":"AA","y":"AA"}),
+            ),
+            (
+                "jwk",
+                serde_json::json!({"crv":"P-256","kty":"EC","x":"AA","y":"AA"}),
+            ),
+            (
+                "jwk",
+                serde_json::json!({"crv":"P-256","kty":"EC","x":"!","y":"AA"}),
+            ),
+        ] {
+            let mut changed = header.clone();
+            changed[field] = value;
+            let encoded = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&changed).unwrap());
+            let token = format!("{encoded}.{}.{}", parts[1], parts[2]);
+            assert_eq!(
+                verify(&token, "GET", "https://api.example/x", "nonce", None, 1000),
+                Err(DpopError::Invalid)
+            );
+        }
+        for token in [
+            format!("{}.!.{}", parts[0], parts[2]),
+            format!("{}.{}.AA", parts[0], parts[1]),
+            format!(
+                "{}.{}.{}",
+                parts[0],
+                parts[1],
+                URL_SAFE_NO_PAD.encode([0; 64])
+            ),
+        ] {
+            assert_eq!(
+                verify(&token, "GET", "https://api.example/x", "nonce", None, 1000),
+                Err(DpopError::Invalid)
+            );
+        }
+        assert_eq!(
+            verify(&valid, "GET", "https://api.example/x", "", None, 1000),
+            Err(DpopError::Invalid)
+        );
+        assert_eq!(
+            verify(
+                &"a".repeat(8193),
+                "GET",
+                "https://api.example/x",
+                "nonce",
+                None,
+                1000
+            ),
+            Err(DpopError::Invalid)
+        );
+    }
+
+    #[test]
     fn verifies_bound_proof_and_rejects_mismatches() {
         let ath = URL_SAFE_NO_PAD.encode(Sha256::digest(b"access"));
         let claims = serde_json::json!({"htm":"POST","htu":"https://api.example/xrpc/test",

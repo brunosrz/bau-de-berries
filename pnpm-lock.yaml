@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      miniflare:
+        specifier: 5.20261208.1
+        version: 5.20261208.1
       oxlint:
         specifier: ^1.97.0
         version: 1.97.0

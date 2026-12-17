@@ -68,7 +68,7 @@ async fn verify_sms(env: &Env, phone: &str, code: Option<&str>) -> Option<bool> 
     let mut init = worker::RequestInit::new();
     init.with_method(Method::Post)
         .with_headers(headers)
-        .with_redirect(worker::RequestRedirect::Error)
+        .with_redirect(worker::RequestRedirect::Manual)
         .with_body(Some(wasm_bindgen::JsValue::from_str(&form.finish())));
     let req = Request::new_with_init(
         &format!("https://verify.twilio.com/v2/Services/{service}/{endpoint}"),
