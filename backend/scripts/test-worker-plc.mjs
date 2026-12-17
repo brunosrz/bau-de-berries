@@ -76,7 +76,9 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
           /^Bearer [\w-]+\.[\w-]+\.[\w-]+$/,
         );
         assert.ok(url.searchParams.get('space')?.startsWith('at:space/'));
-        assert.ok(url.searchParams.get('repo'));
+        assert.ok(
+          url.searchParams.has('repo') || !url.searchParams.has('clientId'),
+        );
         managedChecks++;
         return Response.json(managedAccess ?? {}, {
           status: managedAccess ? 200 : 503,
@@ -1432,6 +1434,48 @@ export default { async fetch(request,env,ctx) {
       (await spaceCall('getRecord', spaceRecord, 'GET')).status,
       502,
     );
+    managedAccess = { read: true, write: true };
+    const authorizeSpace = (payload) =>
+      mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.space.authorizeSpaceSync',
+        {
+          method: 'POST',
+          headers: {
+            Origin: 'http://localhost',
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '192.0.2.14',
+          },
+          body: JSON.stringify(payload),
+        },
+      );
+    const syncInput = {
+      space,
+      credentialKey:
+        'did:key:zDnaepsL7AXenJkVYdkh5KuKsSU7Ykh7kyXaLLU7auN9FWSiZ',
+    };
+    for (const [changes, error] of [
+      [{ clientAttestation: 'not.a.jwt' }, 'InvalidClientAttestation'],
+      [{ delegationToken: 'not.a.jwt' }, 'InvalidDelegationToken'],
+      [
+        { notify: { endpoint: 'http://unsafe.example', token: 'token' } },
+        'RegistrationNotConfirmed',
+      ],
+    ]) {
+      const response = await authorizeSpace({ ...syncInput, ...changes });
+      assert.equal(response.status, 400, error);
+      assert.equal((await response.json()).error, error);
+    }
+    const authorizedSpace = await authorizeSpace(syncInput);
+    assert.equal(
+      authorizedSpace.status,
+      200,
+      await authorizedSpace.clone().text(),
+    );
+    assert.ok((await authorizedSpace.json()).credential);
+    managedAccess = { read: false, write: false };
+    assert.equal((await authorizeSpace(syncInput)).status, 400);
+    managedAccess = null;
+    assert.equal((await authorizeSpace(syncInput)).status, 502);
     managedAccess = { read: true, write: true };
     for (const id of ['graph-a', 'graph-b']) {
       await db
