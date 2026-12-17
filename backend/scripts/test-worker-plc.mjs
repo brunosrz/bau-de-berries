@@ -1365,6 +1365,136 @@ export default { async fetch(request,env,ctx) {
     const createdRecord = await createRecord.json();
     assert.ok(createdRecord.cid);
     const reference = { uri: createdRecord.uri, cid: createdRecord.cid };
+    // Exercise public engagement cursors and owner-only liked feeds in the production Worker.
+    for (const [collection, rkey] of [
+      ['app.bsky.feed.like', 'fixture-like-1'],
+      ['app.bsky.feed.repost', 'fixture-repost'],
+    ]) {
+      const created = await recordAction('createRecord', {
+        repo: issuer,
+        collection,
+        rkey,
+        record: {
+          $type: collection,
+          subject: reference,
+          createdAt: postRecord.createdAt,
+        },
+      });
+      assert.equal(created.status, 200, await created.clone().text());
+    }
+    // A second actor supplies the second public like for cursor pagination.
+    await db
+      .prepare(
+        "INSERT INTO atproto_repo_records(account_id,collection,rkey,cid,value_json) VALUES ('migration-user','app.bsky.feed.like','fixture-like-2',?1,?2)",
+      )
+      .bind(
+        reference.cid,
+        JSON.stringify({
+          $type: 'app.bsky.feed.like',
+          subject: reference,
+          createdAt: postRecord.createdAt,
+        }),
+      )
+      .run();
+    const engagement = (method, params, bearer) =>
+      readEndpoint(
+        'app.bsky.feed.' + method + '?' + new URLSearchParams(params),
+        'GET',
+        bearer,
+      );
+    for (const [method, field] of [
+      ['getLikes', 'likes'],
+      ['getRepostedBy', 'repostedBy'],
+    ]) {
+      assert.equal((await engagement(method, { uri: 'bad' })).status, 400);
+      assert.equal(
+        (await engagement(method, { uri: reference.uri, cursor: 'bad' }))
+          .status,
+        400,
+      );
+      assert.equal(
+        (await engagement(method, { uri: reference.uri, limit: '0' })).status,
+        400,
+      );
+      const first = await engagement(method, {
+        uri: reference.uri,
+        limit: '1',
+      });
+      assert.equal(first.status, 200, await first.clone().text());
+      const page = await first.json();
+      assert.equal(page[field].length, 1);
+      if (method === 'getLikes') {
+        assert.ok(page.cursor);
+        const second = await engagement(method, {
+          uri: reference.uri,
+          limit: '1',
+          cursor: page.cursor,
+        });
+        assert.equal((await second.json())[field].length, 1);
+      }
+    }
+    for (const [params, bearer, status] of [
+      [{ actor: issuer }, undefined, 401],
+      [{ actor: issuer, cursor: 'bad' }, token, 400],
+      [{ actor: 'did:plc:missing' }, token, 400],
+      [{ actor: 'migration', limit: '0' }, token, 400],
+      [{ actor: 'migration' }, token, 403],
+    ])
+      assert.equal(
+        (await engagement('getActorLikes', params, bearer)).status,
+        status,
+      );
+    const secondPost = await recordAction('createRecord', {
+      repo: issuer,
+      collection: 'app.bsky.feed.post',
+      rkey: 'fixture-second',
+      record: { ...postRecord, text: 'second fixture' },
+    });
+    assert.equal(secondPost.status, 200, await secondPost.clone().text());
+    const secondRef = await secondPost.json();
+    const extraLike = await recordAction('createRecord', {
+      repo: issuer,
+      collection: 'app.bsky.feed.like',
+      rkey: 'fixture-like-other',
+      record: {
+        $type: 'app.bsky.feed.like',
+        subject: { uri: secondRef.uri, cid: secondRef.cid },
+        createdAt: postRecord.createdAt,
+      },
+    });
+    assert.equal(extraLike.status, 200, await extraLike.clone().text());
+    const ownLikes = await engagement(
+      'getActorLikes',
+      { actor: issuer, limit: '1' },
+      token,
+    );
+    assert.equal(ownLikes.status, 200, await ownLikes.clone().text());
+    const ownPage = await ownLikes.json();
+    assert.ok(ownPage.cursor && ownPage.feed.length === 1);
+    const ownNext = await engagement(
+      'getActorLikes',
+      { actor: issuer, limit: '1', cursor: ownPage.cursor },
+      token,
+    );
+    assert.equal((await ownNext.json()).feed.length, 1);
+    for (const [collection, rkey] of [
+      ['app.bsky.feed.like', 'fixture-like-1'],
+      ['app.bsky.feed.like', 'fixture-like-other'],
+      ['app.bsky.feed.repost', 'fixture-repost'],
+      ['app.bsky.feed.post', 'fixture-second'],
+    ]) {
+      const deleted = await recordAction('deleteRecord', {
+        repo: issuer,
+        collection,
+        rkey,
+      });
+      assert.equal(deleted.status, 200, await deleted.clone().text());
+    }
+    await db
+      .prepare(
+        "DELETE FROM atproto_repo_records WHERE account_id='migration-user' AND rkey='fixture-like-2'",
+      )
+      .run();
     const replyRecord = await recordAction('createRecord', {
       repo: issuer,
       collection: 'app.bsky.feed.post',
