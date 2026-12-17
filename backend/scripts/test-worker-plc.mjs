@@ -1024,6 +1024,7 @@ export default { async fetch(request,env,ctx) {
       $type: 'app.bsky.feed.post',
       text: 'fixture',
       createdAt: '2026-12-17T00:00:00.000Z',
+      tags: ['coveragegame'],
     };
     const createWrite = {
       $type: 'com.atproto.repo.applyWrites#create',
@@ -1113,6 +1114,21 @@ export default { async fetch(request,env,ctx) {
     assert.equal(createRecord.status, 200, await createRecord.clone().text());
     const createdRecord = await createRecord.json();
     assert.ok(createdRecord.cid);
+    for (const [path, field] of [
+      ['app.bsky.unspecced.getTrends', 'trends'],
+      ['app.bsky.unspecced.getTrendsSkeleton', 'trends'],
+      ['app.bsky.unspecced.getTrendingTopics', 'topics'],
+      ['app.bsky.feed.searchTopics?q=coveragegame', 'topics'],
+    ]) {
+      const response = await readEndpoint(path);
+      assert.equal(
+        response.status,
+        200,
+        path + ' ' + (await response.clone().text()),
+      );
+      const body = await response.json();
+      assert.ok(body[field].length > 0, path);
+    }
     for (const [method, body, error] of [
       ['createRecord', { record: postRecord }, 'RecordAlreadyExists'],
       ['putRecord', { record: postRecord, swapRecord: 'wrong' }, 'InvalidSwap'],
