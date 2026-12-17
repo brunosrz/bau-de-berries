@@ -26,6 +26,8 @@ export async function testWorkerDelivery({ coverage, saveProfile }) {
   let videoMode = 'pending';
   const videoUid = '0123456789abcdef0123456789abcdef';
   let videoCalls = [];
+  const notificationBodies = [];
+  let managedMode = 'allow';
   const options = convertV4MiniflareOptions({
     modules: true,
     script: 'export default {}',
@@ -47,6 +49,45 @@ export async function testWorkerDelivery({ coverage, saveProfile }) {
     r2Buckets: { OBJECTS: 'delivery-objects' },
     outboundService: async (request) => {
       const url = new URL(request.url);
+      if (
+        url.hostname === 'manager.example.com' &&
+        url.pathname === '/.well-known/did.json'
+      )
+        return Response.json({
+          id: 'did:web:manager.example.com',
+          service: [
+            { id: '#app', serviceEndpoint: 'https://policy.example.com' },
+          ],
+        });
+      if (url.hostname === 'policy.example.com') {
+        assert.equal(
+          url.pathname,
+          '/xrpc/com.atproto.managedspace.checkAccess',
+        );
+        const auth = request.headers
+          .get('Authorization')
+          .slice('Bearer '.length);
+        const claims = JSON.parse(Buffer.from(auth.split('.')[1], 'base64url'));
+        assert.equal(claims.iss, 'did:web:example.com');
+        assert.equal(claims.aud, 'did:web:manager.example.com#app');
+        if (managedMode === 'unavailable')
+          return Response.json({}, { status: 503 });
+        return Response.json({ read: managedMode === 'allow', write: false });
+      }
+      if (url.hostname === 'notify.example.com') {
+        const body = await request.json();
+        if (url.pathname === '/xrpc/com.atproto.space.confirmRegistration')
+          return Response.json({
+            challenge:
+              body.token === 'bad-registration' ? 'wrong' : body.challenge,
+          });
+        assert.equal(url.pathname, '/xrpc/com.atproto.space.notifySpaceUpdate');
+        notificationBodies.push(body);
+        return Response.json(
+          {},
+          { status: body.token === 'retry' ? 503 : 200 },
+        );
+      }
       if (url.hostname === 'verify.twilio.com') {
         assert.equal(
           request.headers.get('Authorization'),
@@ -251,14 +292,16 @@ INSERT INTO atproto_visible_notifications VALUES('notification','recipient','act
         'atproto_contact_imports',
         'atproto_contact_dismissals',
         'atproto_phone_verification_cooldowns',
-        'atproto_space_notify',
+        'atproto_spaces',
         'atproto_space_writers',
+        'atproto_space_records',
+        'atproto_space_notify',
+        'atproto_space_notify_queue',
         'atproto_video_parts',
         'atproto_video_garbage',
         'atproto_video_jobs',
         'atproto_blobs',
         'ozone_scheduled_actions',
-        'atproto_space_notify_queue',
         'ozone_threat_signatures',
         'ozone_scheduled_moderation',
         'ozone_moderation_events',
@@ -559,6 +602,141 @@ INSERT INTO atproto_visible_notifications VALUES('notification','recipient','act
       'JOB_STATE_ENCODING',
     );
 
+    // Durable space notifications coalesce revisions and retry failed deliveries.
+    const space = 'at:space/did:web:example.com/com.example.group/test';
+    const repo = 'did:web:writer.example.com';
+    const endpoint = 'https://notify.example.com';
+    await db
+      .prepare(
+        "INSERT INTO atproto_spaces(uri,authority_id,space_type,skey,policy_json,policy_type,revision) VALUES(?,'recipient','com.example.group','test','{}','members','2222222222222')",
+      )
+      .bind(space)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO atproto_space_writers(space_uri,repo_did,repo_rev,space_rev,removed) VALUES(?,?, '2222222222222','2222222222222',0)",
+      )
+      .bind(space, repo)
+      .run();
+    for (const [token, expiry, removed, expected] of [
+      ['success', 9999999999, 0, 'repoWrite'],
+      ['removed', 9999999999, 1, 'repoRemoved'],
+      ['expired', 1, 0, 'registrationExpired'],
+      ['retry', 9999999999, 0, 'repoWrite'],
+    ]) {
+      await db
+        .prepare('UPDATE atproto_space_writers SET removed=? WHERE space_uri=?')
+        .bind(removed, space)
+        .run();
+      await db
+        .prepare(
+          'INSERT INTO atproto_space_notify(space_uri,endpoint,token,expires_at) VALUES(?,?,?,?)',
+        )
+        .bind(space, endpoint, token, expiry)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO atproto_space_notify_queue(space_uri,endpoint,token,repo_did,space_rev) VALUES(?,?,?,?, '2222222222222')",
+        )
+        .bind(space, endpoint, token, repo)
+        .run();
+      await run();
+      const last = notificationBodies.at(-1);
+      assert.equal(last.token, token);
+      assert(last.update.$type.endsWith(expected), JSON.stringify(last));
+      const queue = await db
+        .prepare(
+          'SELECT attempts FROM atproto_space_notify_queue WHERE token=?',
+        )
+        .bind(token)
+        .first();
+      if (token === 'retry') assert.equal(queue.attempts, 1);
+      else assert.equal(queue, null);
+      const registration = await db
+        .prepare('SELECT token FROM atproto_space_notify WHERE token=?')
+        .bind(token)
+        .first();
+      if (token === 'expired') assert.equal(registration, null);
+      await db
+        .prepare('DELETE FROM atproto_space_notify WHERE token=?')
+        .bind(token)
+        .run();
+    }
+    // Managed spaces consult the registered service and fail closed on errors.
+    const managedSpace =
+      'at:space/did:web:example.com/com.example.group/managed';
+    await db
+      .prepare(
+        "INSERT INTO atproto_spaces(uri,authority_id,space_type,skey,policy_json,policy_type,revision) VALUES(?,'recipient','com.example.group','managed',?,'managed','2222222222222')",
+      )
+      .bind(
+        managedSpace,
+        JSON.stringify({
+          $type: 'com.atproto.managedspace.policy',
+          managingApp: 'did:web:manager.example.com#app',
+        }),
+      )
+      .run();
+    for (const [scenario, status, error] of [
+      ['deny', 400, 'SpaceNotFound'],
+      ['unavailable', 502, 'UpstreamFailure'],
+      ['allow', 200, undefined],
+    ]) {
+      managedMode = scenario;
+      const response = await mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.space.authorizeSpaceSync',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            space: managedSpace,
+            credentialKey:
+              'did:key:zDnaepsL7AXenJkVYdkh5KuKsSU7Ykh7kyXaLLU7auN9FWSiZ',
+          }),
+        },
+      );
+      const body = await response.json();
+      assert.equal(response.status, status, JSON.stringify(body));
+      if (error) assert.equal(body.error, error);
+      else
+        assert.equal(
+          JSON.parse(Buffer.from(body.credential.split('.')[1], 'base64url'))
+            .sub,
+          managedSpace,
+        );
+    }
+    const registerNotify = async (token) => {
+      const response = await mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.space.authorizeSpaceSync',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            space: managedSpace,
+            credentialKey:
+              'did:key:zDnaepsL7AXenJkVYdkh5KuKsSU7Ykh7kyXaLLU7auN9FWSiZ',
+            notify: { endpoint, token },
+          }),
+        },
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    assert.equal(
+      (await registerNotify('bad-registration')).body.error,
+      'RegistrationNotConfirmed',
+    );
+    assert.equal((await registerNotify('registered')).status, 200);
+    assert.equal((await registerNotify('registered')).status, 200);
+    assert.equal(
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM atproto_space_notify WHERE token='registered'",
+          )
+          .first()
+      ).n,
+      1,
+    );
     // Exercise SMS verification, one-use imports, mutual matching and deletion.
     const session = async (id, issuer) => {
       await db
