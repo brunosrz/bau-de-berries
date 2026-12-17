@@ -7431,6 +7431,109 @@ ${workerOutput}`,
     'chat.bsky.group.defs#disabledJoinLinkPreviewView'
   )
     throw new Error('Disabled group link preview failed');
+  // Exercise group validation and the complete join-link lifecycle.
+  for (const [method, payload, status, code] of [
+    ['createGroup', { name: '', members: [] }, 400, 'InvalidRequest'],
+    ['createGroup', { name: 'Teste', members: [null] }, 400, 'InvalidRequest'],
+    [
+      'createGroup',
+      { name: 'Teste', members: ['did:plc:unknown'] },
+      400,
+      'RecipientUnavailable',
+    ],
+    ['editGroup', { convoId: groupId, name: '' }, 400, 'InvalidRequest'],
+    ['editGroup', { convoId: 'missing', name: 'Teste' }, 404, 'ConvoNotFound'],
+    [
+      'createJoinLink',
+      { convoId: groupId, joinRule: 'anyone' },
+      409,
+      'JoinLinkAlreadyExists',
+    ],
+    [
+      'editJoinLink',
+      { convoId: groupId, joinRule: 'invalid' },
+      400,
+      'InvalidRequest',
+    ],
+    ['requestJoin', {}, 400, 'InvalidRequest'],
+    ['requestJoin', { code: joinCode }, 404, 'InvalidJoinLink'],
+    ['approveJoinRequest', { convoId: groupId }, 400, 'InvalidRequest'],
+    [
+      'rejectJoinRequest',
+      { convoId: groupId, member: 'did:plc:unknown' },
+      404,
+      'RequestNotFound',
+    ],
+    ['addMembers', { convoId: groupId, members: [] }, 400, 'InvalidRequest'],
+    [
+      'addMembers',
+      { convoId: groupId, members: [null] },
+      400,
+      'InvalidRequest',
+    ],
+    [
+      'removeMembers',
+      { convoId: groupId, members: ['did:plc:unknown'] },
+      400,
+      'RecipientUnavailable',
+    ],
+  ]) {
+    const result = await groupCall(method, payload);
+    if (result.response.status !== status || result.body.error !== code)
+      throw new Error(
+        'Group validation ' +
+          method +
+          ': ' +
+          JSON.stringify([result.response.status, result.body]),
+      );
+  }
+  const renamedGroup = await groupCall('editGroup', {
+    convoId: groupId,
+    name: 'Equipe atualizada',
+  });
+  const editedLink = await groupCall('editJoinLink', {
+    convoId: groupId,
+    joinRule: 'anyone',
+    requireApproval: false,
+  });
+  const enabledLink = await groupCall('enableJoinLink', { convoId: groupId });
+  if (
+    renamedGroup.body.convo?.kind?.name !== 'Equipe atualizada' ||
+    editedLink.response.status !== 200 ||
+    enabledLink.response.status !== 200
+  )
+    throw new Error('Group settings update failed');
+  const removedAgain = await groupCall('removeMembers', {
+    convoId: groupId,
+    members: [bobAtprotoSession.body.did],
+  });
+  const directJoin = await groupCall(
+    'requestJoin',
+    { code: joinCode },
+    bobAtprotoSession.body.accessJwt,
+  );
+  if (
+    removedAgain.response.status !== 200 ||
+    directJoin.body.status !== 'joined'
+  )
+    throw new Error('Group direct join failed');
+  const mutualGroups = await xrpcRequest(
+    group +
+      'listMutualGroups?' +
+      new URLSearchParams({ subject: bobAtprotoSession.body.did }),
+    { token: chatToken },
+  );
+  if (!mutualGroups.body.convos?.some((c) => c.id === groupId))
+    throw new Error('Mutual group listing failed');
+  const readded = await groupCall('addMembers', {
+    convoId: groupId,
+    members: [bobAtprotoSession.body.did],
+  });
+  const readRequests = await groupCall('updateJoinRequestsRead', {
+    convoId: groupId,
+  });
+  if (readded.response.status !== 200 || readRequests.response.status !== 200)
+    throw new Error('Group membership update failed');
   const pushRegistration = {
     serviceDid: 'did:web:api.baudeberries.com',
     token: 'local-test-device-token',
