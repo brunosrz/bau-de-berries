@@ -999,7 +999,9 @@ pub(super) async fn notify_repo(mut req: Request, env: &Env) -> Result<Response>
     };
     let db = env.d1("DB")?;
     let Some(space) = db
-        .prepare("SELECT policy_type,policy_json,revision FROM atproto_spaces WHERE uri=?1")
+        .prepare(
+            "SELECT policy_type,policy_json,revision,authority_id FROM atproto_spaces WHERE uri=?1",
+        )
         .bind_refs([&D1Type::Text(uri)])?
         .first::<Space>(None)
         .await?
