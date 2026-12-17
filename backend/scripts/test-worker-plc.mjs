@@ -864,6 +864,163 @@ export default { async fetch(request,env,ctx) {
       )
       .run();
     await testScheduledModeration(db, run, issuer);
+    const recordAction = (method, body, bearer = token) =>
+      mf.dispatchFetch('http://localhost/xrpc/com.atproto.repo.' + method, {
+        method: 'POST',
+        headers: {
+          Origin: 'http://localhost',
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '192.0.2.11',
+          ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    const postRecord = {
+      $type: 'app.bsky.feed.post',
+      text: 'fixture',
+      createdAt: '2026-12-17T00:00:00.000Z',
+    };
+    const createWrite = {
+      $type: 'com.atproto.repo.applyWrites#create',
+      collection: 'app.bsky.feed.post',
+      rkey: 'fixture',
+      value: postRecord,
+    };
+    for (const [method, body, bearer, status, error] of [
+      ['createRecord', {}, '', 401, 'AuthenticationRequired'],
+      ['createRecord', {}, 'invalid', 401, 'InvalidToken'],
+      ['createRecord', {}, token, 400, 'InvalidRequest'],
+      ['createRecord', { repo: 'did:plc:other' }, token, 403, 'Forbidden'],
+      [
+        'applyWrites',
+        { repo: issuer, writes: [] },
+        token,
+        400,
+        'InvalidRequest',
+      ],
+      [
+        'applyWrites',
+        { repo: issuer, writes: [{}] },
+        token,
+        400,
+        'InvalidRequest',
+      ],
+      [
+        'applyWrites',
+        { repo: issuer, writes: [createWrite, createWrite] },
+        token,
+        400,
+        'InvalidRequest',
+      ],
+      [
+        'deleteRecord',
+        { repo: issuer, collection: 'app.bsky.feed.post' },
+        token,
+        400,
+        'InvalidRequest',
+      ],
+      [
+        'deleteRecord',
+        { repo: issuer, collection: 'app.bsky.feed.post', rkey: 'missing' },
+        token,
+        400,
+        'RecordNotFound',
+      ],
+      [
+        'createRecord',
+        {
+          repo: issuer,
+          collection: 'invalid',
+          rkey: 'fixture',
+          record: postRecord,
+        },
+        token,
+        400,
+        'InvalidRequest',
+      ],
+      [
+        'createRecord',
+        {
+          repo: issuer,
+          collection: 'app.bsky.feed.threadgate',
+          rkey: 'fixture',
+          record: {},
+        },
+        token,
+        400,
+        'InvalidRecord',
+      ],
+    ]) {
+      const response = await recordAction(method, body, bearer);
+      assert.equal(
+        response.status,
+        status,
+        method + ' ' + JSON.stringify(body),
+      );
+      assert.equal((await response.json()).error, error);
+    }
+    const createRecord = await recordAction('createRecord', {
+      repo: issuer,
+      collection: 'app.bsky.feed.post',
+      rkey: 'fixture',
+      record: postRecord,
+    });
+    assert.equal(createRecord.status, 200, await createRecord.clone().text());
+    const createdRecord = await createRecord.json();
+    assert.ok(createdRecord.cid);
+    for (const [method, body, error] of [
+      ['createRecord', { record: postRecord }, 'RecordAlreadyExists'],
+      ['putRecord', { record: postRecord, swapRecord: 'wrong' }, 'InvalidSwap'],
+      ['deleteRecord', { swapRecord: 'wrong' }, 'InvalidSwap'],
+    ]) {
+      const response = await recordAction(method, {
+        repo: issuer,
+        collection: 'app.bsky.feed.post',
+        rkey: 'fixture',
+        ...body,
+      });
+      assert.equal(
+        response.status,
+        400,
+        method + ' ' + (await response.clone().text()),
+      );
+      assert.equal((await response.json()).error, error);
+    }
+    const readRecord = (method, params) =>
+      mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.repo.' +
+          method +
+          '?' +
+          new URLSearchParams(params),
+        { headers: { Origin: 'http://localhost' } },
+      );
+    const recordQuery = {
+      repo: issuer,
+      collection: 'app.bsky.feed.post',
+      rkey: 'fixture',
+    };
+    assert.equal(
+      (await (await readRecord('getRecord', recordQuery)).json()).cid,
+      createdRecord.cid,
+    );
+    assert.equal(
+      (await readRecord('getRecord', { ...recordQuery, cid: 'wrong' })).status,
+      400,
+    );
+    assert.equal(
+      (await readRecord('listRecords', { ...recordQuery, limit: '101' }))
+        .status,
+      400,
+    );
+    for (const reverse of ['true', 'false']) {
+      const listed = await (
+        await readRecord('listRecords', { ...recordQuery, reverse })
+      ).json();
+      assert.equal(listed.records.length, 1);
+    }
+    const deletedRecord = await recordAction('deleteRecord', recordQuery);
+    assert.equal(deletedRecord.status, 200, await deletedRecord.clone().text());
+    assert.equal((await readRecord('getRecord', recordQuery)).status, 400);
     for (const id of ['graph-a', 'graph-b']) {
       await db
         .prepare(
