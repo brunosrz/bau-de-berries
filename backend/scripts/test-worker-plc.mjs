@@ -1114,6 +1114,99 @@ export default { async fetch(request,env,ctx) {
     assert.equal(createRecord.status, 200, await createRecord.clone().text());
     const createdRecord = await createRecord.json();
     assert.ok(createdRecord.cid);
+    const reference = { uri: createdRecord.uri, cid: createdRecord.cid };
+    const replyRecord = await recordAction('createRecord', {
+      repo: issuer,
+      collection: 'app.bsky.feed.post',
+      rkey: 'fixture-reply',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'reply',
+        createdAt: postRecord.createdAt,
+        reply: { root: reference, parent: reference },
+      },
+    });
+    assert.equal(replyRecord.status, 200, await replyRecord.clone().text());
+    const replyRef = await replyRecord.json();
+    const gate = await recordAction('createRecord', {
+      repo: issuer,
+      collection: 'app.bsky.feed.threadgate',
+      rkey: 'fixture',
+      record: {
+        $type: 'app.bsky.feed.threadgate',
+        post: createdRecord.uri,
+        createdAt: postRecord.createdAt,
+        hiddenReplies: [replyRef.uri],
+        allow: [
+          { $type: 'app.bsky.feed.threadgate#mentionRule' },
+          { $type: 'app.bsky.feed.threadgate#followerRule' },
+          { $type: 'app.bsky.feed.threadgate#followingRule' },
+        ],
+      },
+    });
+    assert.equal(gate.status, 200, await gate.clone().text());
+    const threadRequest = (method, params) =>
+      readEndpoint(
+        'app.bsky.unspecced.' + method + '?' + new URLSearchParams(params),
+      );
+    for (const sort of ['oldest', 'newest', 'top']) {
+      const thread = await threadRequest('getPostThreadV2', {
+        anchor: createdRecord.uri,
+        sort,
+        below: '4',
+      });
+      assert.equal(thread.status, 200, await thread.clone().text());
+      assert.equal((await thread.json()).thread.length, 1);
+    }
+    const anchored = await threadRequest('getPostThreadV2', {
+      anchor: replyRef.uri,
+      above: 'true',
+    });
+    assert.equal(anchored.status, 200);
+    assert.ok((await anchored.json()).thread.length >= 2);
+    const other = await threadRequest('getPostThreadOtherV2', {
+      anchor: createdRecord.uri,
+    });
+    assert.equal(other.status, 200);
+    assert.ok(
+      (await other.json()).thread.some((item) => item.value.hiddenByThreadgate),
+    );
+    const removeGate = await recordAction('deleteRecord', {
+      repo: issuer,
+      collection: 'app.bsky.feed.threadgate',
+      rkey: 'fixture',
+    });
+    assert.equal(removeGate.status, 200, await removeGate.clone().text());
+    const quote = await recordAction('createRecord', {
+      repo: issuer,
+      collection: 'app.bsky.feed.post',
+      rkey: 'fixture-quote',
+      record: {
+        $type: 'app.bsky.feed.post',
+        text: 'quote',
+        createdAt: postRecord.createdAt,
+        embed: { $type: 'app.bsky.embed.record', record: reference },
+      },
+    });
+    assert.equal(quote.status, 200, await quote.clone().text());
+    const quotes = await readEndpoint(
+      'app.bsky.feed.getQuotes?' +
+        new URLSearchParams({ uri: createdRecord.uri, sort: 'top' }),
+    );
+    assert.equal(quotes.status, 200, await quotes.clone().text());
+    assert.ok((await quotes.json()).posts.length >= 1);
+    const removeQuote = await recordAction('deleteRecord', {
+      repo: issuer,
+      collection: 'app.bsky.feed.post',
+      rkey: 'fixture-quote',
+    });
+    assert.equal(removeQuote.status, 200, await removeQuote.clone().text());
+    const removeReply = await recordAction('deleteRecord', {
+      repo: issuer,
+      collection: 'app.bsky.feed.post',
+      rkey: 'fixture-reply',
+    });
+    assert.equal(removeReply.status, 200, await removeReply.clone().text());
     for (const [path, field] of [
       ['app.bsky.unspecced.getTrends', 'trends'],
       ['app.bsky.unspecced.getTrendsSkeleton', 'trends'],
