@@ -7567,6 +7567,47 @@ ${workerOutput}`,
     credentialKey: syncKey,
     delegationToken: delegation.body.token,
   });
+  // Reject malformed and replayed credentials before issuing a space token.
+  for (const [extra, expected] of [
+    [{ clientAttestation: 123 }, 'InvalidClientAttestation'],
+    [{ clientAttestation: 'x'.repeat(8193) }, 'InvalidClientAttestation'],
+    [{ clientAttestation: 'not.a.jwt' }, 'InvalidClientAttestation'],
+    [{ delegationToken: 123 }, 'InvalidDelegationToken'],
+    [{ delegationToken: 'not.a.jwt' }, 'InvalidDelegationToken'],
+    [
+      {
+        delegationToken:
+          delegation.body.token.split('.').slice(0, 2).join('.') + '.invalid',
+      },
+      'InvalidDelegationToken',
+    ],
+  ]) {
+    const denied = await syncRequest({
+      space: spaceUri,
+      credentialKey: syncKey,
+      ...extra,
+    });
+    if (denied.response.status !== 400 || denied.body.error !== expected)
+      throw new Error(
+        'Space credential guard failed: ' + JSON.stringify(denied.body),
+      );
+  }
+  const syncRoute = '/xrpc/com.atproto.space.authorizeSpaceSync';
+  const syncMethod = await xrpcRequest(syncRoute);
+  if (syncMethod.response.status !== 405)
+    throw new Error('Space sync method guard failed');
+  for (const [body, expectedStatus] of [
+    ['{', 400],
+    ['x'.repeat(16385), 413],
+  ]) {
+    const response = await fetch(baseUrl + syncRoute, {
+      method: 'POST',
+      headers: { Origin: 'http://localhost:5173' },
+      body,
+    });
+    if (response.status !== expectedStatus)
+      throw new Error('Space sync size guard failed');
+  }
   const syncParts = syncAllowed.body.credential?.split('.');
   const syncClaims =
     syncParts && JSON.parse(Buffer.from(syncParts[1], 'base64url'));
