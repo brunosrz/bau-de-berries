@@ -1,6 +1,7 @@
 """Configuração temporária para builds locais da Vercel com dependências instaladas."""
 
 import json
+import shutil
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -21,12 +22,31 @@ def missing_build_tools(root):
 
 
 @contextmanager
-def local_vercel_config(project_directory):
+def vercel_build_cache(root):
+    """Isola os arquivos locais da CLI e restaura o vínculo original ao sair."""
+    root = Path(root)
+    cache = root / ".vercel"
+    with tempfile.TemporaryDirectory(prefix="scons-vercel-", dir=root / ".git") as backup:
+        original = Path(backup) / "original"
+        if cache.exists():
+            cache.rename(original)
+        try:
+            cache.mkdir()
+            yield
+        finally:
+            if cache.exists():
+                shutil.rmtree(cache)
+            if original.exists():
+                original.rename(cache)
+
+
+@contextmanager
+def local_vercel_config(project_directory, cache_root=None):
     project_directory = Path(project_directory)
     source = project_directory / "vercel.json"
     config = json.loads(source.read_text(encoding="utf-8")) if source.is_file() else {}
     config["installCommand"] = "true"
-    directory = project_directory / ".vercel"
+    directory = Path(cache_root or project_directory) / ".vercel"
     directory.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", suffix=".json", dir=directory, delete=False

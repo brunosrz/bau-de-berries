@@ -3,10 +3,24 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from vercel_local_build import local_vercel_config, missing_build_tools
+from vercel_local_build import local_vercel_config, missing_build_tools, vercel_build_cache
 
 
 class LocalVercelBuildTests(unittest.TestCase):
+    def test_cache_restores_original_link_and_output_on_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".git").mkdir()
+            cache = root / ".vercel"
+            cache.mkdir()
+            (cache / "project.json").write_text("original")
+            with self.assertRaises(RuntimeError):
+                with vercel_build_cache(root):
+                    self.assertFalse((cache / "project.json").exists())
+                    (cache / "project.json").write_text("temporary")
+                    raise RuntimeError("build failed")
+            self.assertEqual((cache / "project.json").read_text(), "original")
+
     def test_preserves_project_configuration_and_removes_temporary_file(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

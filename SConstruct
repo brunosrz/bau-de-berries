@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "backend" / "scripts"))
 sys.path.insert(0, str(ROOT / "utils"))
 from cloudflare_secret_config import atproto_secret_sources, preview_worker_names
 from cloudflare_auth import list_cloudflare_secret_names, merge_environment, resolve_cloudflare_token
-from vercel_local_build import local_vercel_config, missing_build_tools
+from vercel_local_build import local_vercel_config, missing_build_tools, vercel_build_cache
 
 CLOUDFLARE_RUNTIME_SECRETS = (
     "GOOGLE_OAUTH_CLIENT_ID",
@@ -341,35 +341,29 @@ def _run_vercel(args, *, input_text=None, env=None, cwd=ROOT):
     )
 
 
-def _link_vercel(environment, project_id, cwd):
-    linked = any(
-        (cwd / ".vercel" / filename).is_file()
-        for filename in ("project.json", "repo.json")
+def _run_vercel_project(args, project_id, *, env=None, input_text=None):
+    """A CLI parte sempre da raiz do monorepo e seleciona o projeto pelo ID."""
+    _run_vercel(
+        args,
+        input_text=input_text,
+        env={
+            **(env or {}),
+            "VERCEL_ORG_ID": CONFIG["VERCEL_ORG_ID"],
+            "VERCEL_PROJECT_ID": project_id,
+        },
+        cwd=ROOT,
     )
-    if not linked:
-        _run_vercel(
-            [
-                "link",
-                "--yes",
-                "--scope",
-                CONFIG["VERCEL_ORG_ID"],
-                "--project",
-                project_id,
-            ],
-            cwd=cwd,
-        )
 
 
-def _sync_vercel_environment(environment, project_id, cwd):
+def _sync_vercel_environment(environment, project_id):
     _check_vercel()
-    _link_vercel(environment, project_id, cwd)
     synced = []
     for name in VERCEL_BUILD_ENV:
         value = CONFIG.get(name, "").strip()
         if not value:
             print(f">> {name} vazio; valor remoto existente preservado")
             continue
-        _run_vercel(
+        _run_vercel_project(
             [
                 "env",
                 "add",
@@ -379,8 +373,8 @@ def _sync_vercel_environment(environment, project_id, cwd):
                 "--force",
                 "--yes",
             ],
+            project_id,
             input_text=value + "\n",
-            cwd=cwd,
         )
         synced.append(name)
     print(
@@ -397,14 +391,14 @@ def _selected_vercel_environments():
     return selected
 
 
-def _build_vercel(cwd, *, production=False, env=None):
+def _build_vercel(project_id, app_directory, *, production=False, env=None):
     # O build local usa node_modules já instalado. Builds Git na Vercel
     # continuam usando o installCommand do projeto.
-    with local_vercel_config(cwd) as config:
+    with local_vercel_config(app_directory, cache_root=ROOT) as config:
         args = ["build", "--local-config", str(config)]
         if production:
             args.append("--prod")
-        _run_vercel(args, env=env, cwd=cwd)
+        _run_vercel_project(args, project_id, env=env)
 
 
 def _check_local_build_tools():
@@ -418,22 +412,12 @@ def _check_local_build_tools():
 
 def _deploy_vercel_preview(preview_id, project_id, cwd):
     _check_vercel()
-    _sync_vercel_environment("preview", project_id, cwd)
-    _run_vercel(
-        [
-            "pull",
-            "--yes",
-            "--environment=preview",
-        ],
-        env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
-        cwd=cwd,
-    )
-    _build_vercel(cwd, env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id})
-    _run_vercel(
-        ["deploy", "--prebuilt", "--yes"],
-        env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
-        cwd=cwd,
-    )
+    preview_env = {"VERCEL_GIT_PULL_REQUEST_ID": preview_id}
+    with vercel_build_cache(ROOT):
+        _sync_vercel_environment("preview", project_id)
+        _run_vercel_project(["pull", "--yes", "--environment=preview"], project_id, env=preview_env)
+        _build_vercel(project_id, cwd, env=preview_env)
+        _run_vercel_project(["deploy", "--prebuilt", "--yes"], project_id, env=preview_env)
 
 
 def _action_preview(target, source, env):
@@ -469,27 +453,12 @@ def _action_preview(target, source, env):
 
 def _deploy_vercel_prod(project_id, cwd):
     _check_vercel()
-    _link_vercel("production", project_id, cwd)
-    _sync_vercel_environment("preview", project_id, cwd)
-    _sync_vercel_environment("production", project_id, cwd)
-    _run_vercel(
-        [
-            "pull",
-            "--yes",
-            "--environment=production",
-        ],
-        cwd=cwd,
-    )
-    _build_vercel(cwd, production=True)
-    _run_vercel(
-        [
-            "deploy",
-            "--prebuilt",
-            "--prod",
-            "--yes",
-        ],
-        cwd=cwd,
-    )
+    with vercel_build_cache(ROOT):
+        _sync_vercel_environment("preview", project_id)
+        _sync_vercel_environment("production", project_id)
+        _run_vercel_project(["pull", "--yes", "--environment=production"], project_id)
+        _build_vercel(project_id, cwd, production=True)
+        _run_vercel_project(["deploy", "--prebuilt", "--prod", "--yes"], project_id)
 
 
 def _action_prod(target, source, env):
@@ -527,19 +496,12 @@ def _action_env(target, source, env):
     _check_vercel()
     preview_workers = _existing_cloudflare_preview_workers()
     for environment in _selected_vercel_environments():
-        _sync_vercel_environment(
-            environment, CONFIG["VERCEL_PROJECT_ID"], ROOT
-        )
-        _sync_vercel_environment(
-            environment,
+        for project_id in (
+            CONFIG["VERCEL_PROJECT_ID"],
             CONFIG["VERCEL_SOCIAL_PROJECT_ID"],
-            ROOT / "apps" / "social",
-        )
-        _sync_vercel_environment(
-            environment,
             CONFIG["VERCEL_LOJA_PROJECT_ID"],
-            ROOT / "apps" / "loja",
-        )
+        ):
+            _sync_vercel_environment(environment, project_id)
     _sync_cloudflare_secrets()
     for worker_name in preview_workers:
         _sync_cloudflare_secrets(worker_name)
