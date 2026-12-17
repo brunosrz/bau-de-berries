@@ -5052,6 +5052,28 @@ ${workerOutput}`,
   for (const endpoint of [
     '/xrpc/app.bsky.feed.searchTopics',
     '/xrpc/app.bsky.unspecced.getTrends',
+    '/xrpc/app.bsky.unspecced.getTrendsSkeleton',
+    '/xrpc/app.bsky.unspecced.getTrendingTopics',
+  ]) {
+    for (const query of ['?limit=0', '?limit=invalid', '?limit=101']) {
+      assert.equal(
+        (await fetch(baseUrl + endpoint + query)).status,
+        400,
+        endpoint + query,
+      );
+    }
+  }
+  assert.equal(
+    (
+      await fetch(
+        baseUrl + '/xrpc/app.bsky.feed.searchTopics?q=' + 'x'.repeat(101),
+      )
+    ).status,
+    400,
+  );
+  for (const endpoint of [
+    '/xrpc/app.bsky.feed.searchTopics',
+    '/xrpc/app.bsky.unspecced.getTrends',
   ]) {
     for (const [options, expected] of [
       [{ method: 'POST' }, 405],
@@ -5420,6 +5442,72 @@ ${workerOutput}`,
         403,
       ],
     ]),
+  ]) {
+    const result = await accountRequest(path, options);
+    assert.equal(
+      result.response.status,
+      status,
+      path + ' ' + JSON.stringify(result.body),
+    );
+  }
+  for (const [path, options, status] of [
+    ['/social/notifications', {}, 401],
+    [
+      '/social/notifications/preferences',
+      { ...aliceAuth, method: 'PATCH', payload: {} },
+      400,
+    ],
+    [
+      '/social/notifications/preferences',
+      { ...aliceAuth, method: 'PATCH', csrfToken: undefined, payload: {} },
+      403,
+    ],
+    [
+      '/social/notifications/preferences',
+      { ...aliceAuth, method: 'DELETE' },
+      405,
+    ],
+    ['/social/notifications/read-all', { ...aliceAuth }, 405],
+    [
+      '/social/notifications/read-all',
+      { ...aliceAuth, method: 'POST', csrfToken: undefined },
+      403,
+    ],
+    [
+      '/social/notifications/invalid/read',
+      { ...aliceAuth, method: 'PATCH', payload: { read: true } },
+      404,
+    ],
+    [
+      '/social/notifications/00000000-0000-4000-8000-000000000099/read',
+      { ...aliceAuth, method: 'PATCH', payload: {} },
+      400,
+    ],
+    [
+      '/social/notifications/00000000-0000-4000-8000-000000000099/read',
+      { ...aliceAuth, method: 'PATCH', payload: { read: false } },
+      404,
+    ],
+    ['/social/notifications?filter=invalid', aliceAuth, 400],
+    ['/social/notifications?after=invalid', aliceAuth, 400],
+    ['/site/admin/accounts/invalid', {}, 404],
+    ['/site/admin/accounts', {}, 401],
+    ['/site/admin/accounts', aliceAuth, 403],
+    [
+      '/site/admin/accounts/' + bobSession.account.id,
+      { ...aliceAuth, method: 'DELETE', csrfToken: undefined },
+      403,
+    ],
+    [
+      '/site/admin/accounts/' + bobSession.account.id,
+      { ...aliceAuth, method: 'DELETE' },
+      403,
+    ],
+    [
+      '/site/admin/accounts/' + bobSession.account.id + '/roles',
+      { ...aliceAuth, method: 'PATCH', payload: {} },
+      403,
+    ],
   ]) {
     const result = await accountRequest(path, options);
     assert.equal(
