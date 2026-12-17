@@ -1,3 +1,4 @@
+import { testScheduledModeration } from './test-worker-ozone-maintenance.mjs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
@@ -147,6 +148,14 @@ export default { async fetch(request,env,ctx) {
         'ozone_threat_signatures',
         'ozone_scheduled_moderation',
         'ozone_moderation_events',
+        'ozone_subject_state',
+        'ozone_subject_tags',
+        'ozone_event_reports',
+        'forum_reports',
+        'moderation_report_assignments',
+        'atproto_label_events',
+        'atproto_subject_status',
+        'ozone_record_blob_takedowns',
         'atproto_handle_updates',
         'atproto_crawl_hosts',
         'atproto_discovery_queue',
@@ -445,6 +454,7 @@ export default { async fetch(request,env,ctx) {
           .first()
       ).revoked_at,
     );
+    await testScheduledModeration(db, run, issuer);
     if (coverage) {
       const profile = await mf.dispatchFetch(
         'http://localhost/__local/coverage',
