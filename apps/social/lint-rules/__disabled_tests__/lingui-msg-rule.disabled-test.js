@@ -1,5 +1,5 @@
-const {RuleTester} = require('oxlint/plugins-dev')
-const linguiMsgRule = require('../lingui-msg-rule')
+const { RuleTester } = require('oxlint/plugins-dev');
+const linguiMsgRule = require('../lingui-msg-rule');
 
 const ruleTester = new RuleTester({
   eslintCompat: true,
@@ -8,7 +8,7 @@ const ruleTester = new RuleTester({
       lang: 'tsx',
     },
   },
-})
+});
 
 describe('lingui-msg-rule', () => {
   const tests = {
@@ -78,7 +78,7 @@ const x = _('Bad')
 const {_} = useLingui()
 const x = _(msg\`Bad\`)
         `,
-        errors: [{messageId: 'missingMsg'}],
+        errors: [{ messageId: 'missingMsg' }],
       },
       // Plain string literal (double quotes) - with auto-fix
       {
@@ -90,7 +90,7 @@ const x = _("Bad")
 const {_} = useLingui()
 const x = _(msg\`Bad\`)
         `,
-        errors: [{messageId: 'missingMsg'}],
+        errors: [{ messageId: 'missingMsg' }],
       },
       // Template literal without msg tag - with auto-fix
       {
@@ -102,7 +102,7 @@ const x = _(\`Bad\`)
 const {_} = useLingui()
 const x = _(msg\`Bad\`)
         `,
-        errors: [{messageId: 'missingMsg'}],
+        errors: [{ messageId: 'missingMsg' }],
       },
       // Template literal with interpolation - with auto-fix
       {
@@ -116,7 +116,7 @@ const {_} = useLingui()
 const name = 'World'
 const x = _(msg\`Hello \${name}\`)
         `,
-        errors: [{messageId: 'missingMsg'}],
+        errors: [{ messageId: 'missingMsg' }],
       },
       // String with backticks that need escaping
       {
@@ -128,7 +128,7 @@ const x = _('Use \\\`code\\\` here')
 const {_} = useLingui()
 const x = _(msg\`Use \\\`code\\\` here\`)
         `,
-        errors: [{messageId: 'missingMsg'}],
+        errors: [{ messageId: 'missingMsg' }],
       },
       // Variable/identifier - no auto-fix possible
       {
@@ -138,7 +138,7 @@ const message = 'Hello'
 const x = _(message)
         `,
         output: null,
-        errors: [{messageId: 'missingMsg'}],
+        errors: [{ messageId: 'missingMsg' }],
       },
       // Arbitrary function call - no auto-fix possible
       {
@@ -147,7 +147,7 @@ const {_} = useLingui()
 const x = _(getMessage())
         `,
         output: null,
-        errors: [{messageId: 'missingMsg'}],
+        errors: [{ messageId: 'missingMsg' }],
       },
       // Empty call - no auto-fix possible
       {
@@ -156,7 +156,7 @@ const {_} = useLingui()
 const x = _()
         `,
         output: null,
-        errors: [{messageId: 'missingMsg'}],
+        errors: [{ messageId: 'missingMsg' }],
       },
       // Tagged template with wrong tag - no auto-fix (would need to replace tag)
       {
@@ -165,7 +165,7 @@ const {_} = useLingui()
 const x = _(html\`Hello\`)
         `,
         output: null,
-        errors: [{messageId: 'missingMsg'}],
+        errors: [{ messageId: 'missingMsg' }],
       },
       // Number literal - no auto-fix possible
       {
@@ -174,10 +174,10 @@ const {_} = useLingui()
 const x = _(123)
         `,
         output: null,
-        errors: [{messageId: 'missingMsg'}],
+        errors: [{ messageId: 'missingMsg' }],
       },
     ],
-  }
+  };
 
-  ruleTester.run('lingui-msg-rule', linguiMsgRule, tests)
-})
+  ruleTester.run('lingui-msg-rule', linguiMsgRule, tests);
+});

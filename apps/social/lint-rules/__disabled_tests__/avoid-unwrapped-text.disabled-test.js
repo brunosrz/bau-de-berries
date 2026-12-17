@@ -1,5 +1,5 @@
-const {RuleTester} = require('oxlint/plugins-dev')
-const avoidUnwrappedText = require('../avoid-unwrapped-text')
+const { RuleTester } = require('oxlint/plugins-dev');
+const avoidUnwrappedText = require('../avoid-unwrapped-text');
 
 const ruleTester = new RuleTester({
   eslintCompat: true,
@@ -8,7 +8,7 @@ const ruleTester = new RuleTester({
       lang: 'tsx',
     },
   },
-})
+});
 
 describe('avoid-unwrapped-text', () => {
   const tests = {
@@ -782,33 +782,33 @@ function MyText({ foo }) {
         errors: 1,
       },
     ],
-  }
+  };
 
   // For easier local testing
   if (!process.env.CI) {
-    let only = []
-    let skipped = []
-    ;[...tests.valid, ...tests.invalid].forEach(t => {
+    let only = [];
+    let skipped = [];
+    [...tests.valid, ...tests.invalid].forEach((t) => {
       if (t.skip) {
-        delete t.skip
-        skipped.push(t)
+        delete t.skip;
+        skipped.push(t);
       }
       if (t.only) {
-        delete t.only
-        only.push(t)
+        delete t.only;
+        only.push(t);
       }
-    })
-    const predicate = t => {
+    });
+    const predicate = (t) => {
       if (only.length > 0) {
-        return only.indexOf(t) !== -1
+        return only.indexOf(t) !== -1;
       }
       if (skipped.length > 0) {
-        return skipped.indexOf(t) === -1
+        return skipped.indexOf(t) === -1;
       }
-      return true
-    }
-    tests.valid = tests.valid.filter(predicate)
-    tests.invalid = tests.invalid.filter(predicate)
+      return true;
+    };
+    tests.valid = tests.valid.filter(predicate);
+    tests.invalid = tests.invalid.filter(predicate);
   }
-  ruleTester.run('avoid-unwrapped-text', avoidUnwrappedText, tests)
-})
+  ruleTester.run('avoid-unwrapped-text', avoidUnwrappedText, tests);
+});

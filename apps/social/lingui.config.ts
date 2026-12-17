@@ -1,4 +1,4 @@
-import {defineConfig} from '@lingui/cli'
+import { defineConfig } from '@lingui/cli';
 
 export default defineConfig({
   sourceLocale: 'en',
@@ -55,4 +55,4 @@ export default defineConfig({
     },
   ],
   compileNamespace: 'ts',
-})
+});

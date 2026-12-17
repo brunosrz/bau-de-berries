@@ -11,15 +11,15 @@ const stripSymbolLocs = () => ({
     file.path.traverse({
       enter(path) {
         if (typeof path.node.loc === 'symbol') {
-          path.node.loc = undefined
+          path.node.loc = undefined;
         }
       },
-    })
+    });
     if (typeof file.ast.program.loc === 'symbol') {
-      file.ast.program.loc = undefined
+      file.ast.program.loc = undefined;
     }
   },
-})
+});
 
 /**
  * Inline Sentry's debug flags before Metro tree shaking. Replacing only the
@@ -29,28 +29,28 @@ const stripSymbolLocs = () => ({
  * @param {{types: typeof import('@babel/types')}} api
  * @returns {import('@babel/core').PluginObj}
  */
-const stripSentryDebug = ({types}) => ({
+const stripSentryDebug = ({ types }) => ({
   visitor: {
     ImportDeclaration(path, state) {
       if (
         !/[/\\]node_modules[/\\]@sentry[/\\]/.test(state.filename ?? '') ||
         !/^(?:\.\.?\/)+debug-build(?:\.js)?$/.test(path.node.source.value)
       ) {
-        return
+        return;
       }
 
       for (const specifier of path.get('specifiers')) {
         if (
           !specifier.isImportSpecifier() ||
-          !types.isIdentifier(specifier.node.imported, {name: 'DEBUG_BUILD'})
+          !types.isIdentifier(specifier.node.imported, { name: 'DEBUG_BUILD' })
         ) {
-          continue
+          continue;
         }
-        const binding = path.scope.getBinding(specifier.node.local.name)
+        const binding = path.scope.getBinding(specifier.node.local.name);
         for (const reference of binding?.referencePaths ?? []) {
           // Preserve re-exports; only replace expressions using this binding.
           if (!reference.parentPath.isExportSpecifier()) {
-            reference.replaceWith(types.booleanLiteral(false))
+            reference.replaceWith(types.booleanLiteral(false));
           }
         }
       }
@@ -60,16 +60,16 @@ const stripSentryDebug = ({types}) => ({
         path.node.name === '__SENTRY_DEBUG__' &&
         !path.scope.hasBinding('__SENTRY_DEBUG__')
       ) {
-        path.replaceWith(types.booleanLiteral(false))
+        path.replaceWith(types.booleanLiteral(false));
       }
     },
   },
-})
+});
 
 const workletsPluginOptions = {
   bundleMode: true,
   strictGlobal: true, // optional, but recommended
-}
+};
 
 /**
  * @param {import("@babel/core").ConfigAPI} api
@@ -92,7 +92,7 @@ module.exports = function (api) {
     ],
     plugins: [
       '@lingui/babel-plugin-lingui-macro',
-      ['babel-plugin-react-compiler', {target: '19'}],
+      ['babel-plugin-react-compiler', { target: '19' }],
       [
         'module-resolver',
         {
@@ -122,5 +122,5 @@ module.exports = function (api) {
       stripSymbolLocs,
       ['react-native-worklets/plugin', workletsPluginOptions], // NOTE: this plugin MUST be last
     ],
-  }
-}
+  };
+};

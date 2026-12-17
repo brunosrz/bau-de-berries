@@ -1,4 +1,4 @@
-'use strict'
+'use strict';
 
 /**
  * @type {import('eslint').Rule.RuleModule}
@@ -26,13 +26,13 @@ module.exports = {
       'plural',
       'select',
       'selectOrdinal',
-    ])
+    ]);
 
     /**
      * Escape backticks and backslashes for template literal
      */
     function escapeForTemplateLiteral(str) {
-      return str.replace(/\\`/g, '`').replace(/`/g, '\\`')
+      return str.replace(/\\`/g, '`').replace(/`/g, '\\`');
     }
 
     /**
@@ -40,32 +40,32 @@ module.exports = {
      * Returns null if we can't safely fix it
      */
     function getFixer(firstArg) {
-      const sourceCode = context.sourceCode ?? context.getSourceCode()
+      const sourceCode = context.sourceCode ?? context.getSourceCode();
 
       // Fix string literals: _('foo') -> _(msg`foo`)
       if (firstArg.type === 'Literal' && typeof firstArg.value === 'string') {
-        const escaped = escapeForTemplateLiteral(firstArg.value)
+        const escaped = escapeForTemplateLiteral(firstArg.value);
         return function (fixer) {
-          return fixer.replaceText(firstArg, 'msg`' + escaped + '`')
-        }
+          return fixer.replaceText(firstArg, 'msg`' + escaped + '`');
+        };
       }
 
       // Fix untagged template literals: _(`foo`) -> _(msg`foo`)
       if (firstArg.type === 'TemplateLiteral') {
-        const text = sourceCode.getText(firstArg)
+        const text = sourceCode.getText(firstArg);
         return function (fixer) {
-          return fixer.replaceText(firstArg, 'msg' + text)
-        }
+          return fixer.replaceText(firstArg, 'msg' + text);
+        };
       }
 
-      return null
+      return null;
     }
 
     return {
       CallExpression(node) {
         // Check if this is a call to _()
         if (node.callee.type !== 'Identifier' || node.callee.name !== '_') {
-          return
+          return;
         }
 
         // Must have at least one argument
@@ -73,11 +73,11 @@ module.exports = {
           context.report({
             node,
             messageId: 'missingMsg',
-          })
-          return
+          });
+          return;
         }
 
-        const firstArg = node.arguments[0]
+        const firstArg = node.arguments[0];
 
         // Valid: _(msg`...`)
         if (
@@ -85,7 +85,7 @@ module.exports = {
           firstArg.tag.type === 'Identifier' &&
           firstArg.tag.name === 'msg'
         ) {
-          return
+          return;
         }
 
         // Valid: _(msg(...)), _(plural(...)), _(select(...)), _(selectOrdinal(...))
@@ -94,17 +94,17 @@ module.exports = {
           firstArg.callee.type === 'Identifier' &&
           VALID_MACRO_FUNCTIONS.has(firstArg.callee.name)
         ) {
-          return
+          return;
         }
 
         // Everything else is invalid
-        const fix = getFixer(firstArg)
+        const fix = getFixer(firstArg);
         context.report({
           node,
           messageId: 'missingMsg',
           fix,
-        })
+        });
       },
-    }
+    };
   },
-}
+};

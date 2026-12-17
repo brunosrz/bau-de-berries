@@ -1,15 +1,15 @@
 // Learn more https://docs.expo.io/guides/customizing-metro
-import {withNanoIcons} from 'react-native-nano-icons/metro'
-import {getBundleModeMetroConfig} from 'react-native-worklets/bundleMode/index.js'
-import {type CacheStore} from '@expo/metro/metro-cache'
-import {type CustomResolver} from '@expo/metro/metro-resolver'
-import {getDefaultConfig} from '@expo/metro-config'
-import {existsSync} from 'node:fs'
-import {createRequire} from 'node:module'
-import path from 'node:path'
-import {getSentryExpoConfig} from '@sentry/react-native/metro.js'
+import { withNanoIcons } from 'react-native-nano-icons/metro';
+import { getBundleModeMetroConfig } from 'react-native-worklets/bundleMode/index.js';
+import { type CacheStore } from '@expo/metro/metro-cache';
+import { type CustomResolver } from '@expo/metro/metro-resolver';
+import { getDefaultConfig } from '@expo/metro-config';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { getSentryExpoConfig } from '@sentry/react-native/metro.js';
 
-const WORKLET_FILE_PREFIX = 'react-native-worklets/.worklets/'
+const WORKLET_FILE_PREFIX = 'react-native-worklets/.worklets/';
 const workletsDir = path.join(
   path.dirname(
     createRequire(import.meta.url).resolve(
@@ -17,26 +17,26 @@ const workletsDir = path.join(
     ),
   ),
   '.worklets',
-)
+);
 
-type CachedTransform = {dependencies?: readonly {name: string}[]}
+type CachedTransform = { dependencies?: readonly { name: string }[] };
 
 /**
  * Expo wraps the cache stores in `VaryingCacheStore`, which can store a
  * registry record holding the base transform under `value` instead of the
  * transform itself.
  */
-type VaryRegistry = {expoVaryHead: number; value: CachedTransform}
+type VaryRegistry = { expoVaryHead: number; value: CachedTransform };
 
 function hasMissingWorkletFile(cached: CachedTransform | VaryRegistry) {
-  const transform = 'expoVaryHead' in cached ? cached.value : cached
+  const transform = 'expoVaryHead' in cached ? cached.value : cached;
   return !!transform.dependencies?.some(
-    dep =>
+    (dep) =>
       dep.name.startsWith(WORKLET_FILE_PREFIX) &&
       !existsSync(
         path.join(workletsDir, dep.name.slice(WORKLET_FILE_PREFIX.length)),
       ),
-  )
+  );
 }
 
 /**
@@ -53,18 +53,18 @@ function hasMissingWorkletFile(cached: CachedTransform | VaryRegistry) {
 function withWorkletFileCheck<T extends CachedTransform>(
   stores: readonly CacheStore<T>[],
 ): CacheStore<T>[] {
-  return stores.map(store => ({
+  return stores.map((store) => ({
     name: store.name,
     async get(key) {
-      const result = await store.get(key)
+      const result = await store.get(key);
       if (result != null && hasMissingWorkletFile(result)) {
-        return null
+        return null;
       }
-      return result
+      return result;
     },
     set: (key, value) => store.set(key, value),
     clear: () => store.clear(),
-  }))
+  }));
 }
 
 let config = getSentryExpoConfig(import.meta.dirname, {
@@ -75,22 +75,22 @@ let config = getSentryExpoConfig(import.meta.dirname, {
     textComponentNames: ['Text', 'ButtonText'],
   },
   getDefaultConfig: (projectRoot, options) => {
-    const config = getDefaultConfig(projectRoot, options)
+    const config = getDefaultConfig(projectRoot, options);
 
     if (typeof process.env.RN_SRC_EXT === 'string') {
       // inject `.e2e.ts` and `.e2e.tsx` into the sourceExts when running tests)
-      config.resolver.sourceExts.unshift(...process.env.RN_SRC_EXT.split(','))
+      config.resolver.sourceExts.unshift(...process.env.RN_SRC_EXT.split(','));
     }
 
-    config.resolver.assetExts = [...config.resolver.assetExts, 'woff2']
+    config.resolver.assetExts = [...config.resolver.assetExts, 'woff2'];
 
     if (config.resolver.resolveRequest) {
-      throw Error('Update this override because it is conflicting now.')
+      throw Error('Update this override because it is conflicting now.');
     }
 
     if (process.env.BSKY_PROFILE) {
       // @ts-expect-error readonly property
-      config.cacheVersion += ':PROFILE'
+      config.cacheVersion += ':PROFILE';
     }
 
     const resolver: CustomResolver = (context, moduleName, platform) => {
@@ -100,7 +100,7 @@ let config = getSentryExpoConfig(import.meta.dirname, {
       ) {
         throw new Error(
           `react-native-gesture-handler must not be imported on web (requested from ${context.originModulePath})`,
-        )
+        );
       }
       /*
        * react-native-webview has no web implementation (its fallback renders
@@ -112,7 +112,7 @@ let config = getSentryExpoConfig(import.meta.dirname, {
           context,
           'react-native-web-webview',
           platform,
-        )
+        );
       }
       if (
         process.env.BSKY_PROFILE &&
@@ -122,13 +122,13 @@ let config = getSentryExpoConfig(import.meta.dirname, {
           context,
           moduleName.replace('-prod', '-profiling'),
           platform,
-        )
+        );
       }
-      return context.resolveRequest(context, moduleName, platform)
-    }
+      return context.resolveRequest(context, moduleName, platform);
+    };
 
     // @ts-expect-error readonly property
-    config.resolver.resolveRequest = resolver
+    config.resolver.resolveRequest = resolver;
 
     config.transformer.getTransformOptions = () =>
       Promise.resolve({
@@ -136,19 +136,19 @@ let config = getSentryExpoConfig(import.meta.dirname, {
           experimentalImportSupport: true,
           inlineRequires: true as false, // ??? typescript why?
         },
-      })
+      });
 
-    return config as unknown as Record<string, unknown>
+    return config as unknown as Record<string, unknown>;
   },
-})
+});
 
-config = getBundleModeMetroConfig(config)
+config = getBundleModeMetroConfig(config);
 
 if (!Array.isArray(config.cacheStores)) {
-  throw Error('Update the worklets cache check: cacheStores is not an array.')
+  throw Error('Update the worklets cache check: cacheStores is not an array.');
 }
 // @ts-expect-error readonly property
-config.cacheStores = withWorkletFileCheck(config.cacheStores)
+config.cacheStores = withWorkletFileCheck(config.cacheStores);
 
 /*
  * The icon fonts are baked into the native binary, so a dev client built from
@@ -159,6 +159,6 @@ config.cacheStores = withWorkletFileCheck(config.cacheStores)
  * glyphmap in `assets/nano-icons/`, like `pnpm icons:generate` would. It does
  * nothing in production, where the fonts must ship in the binary.
  */
-config = withNanoIcons(config)
+config = withNanoIcons(config);
 
-export default config
+export default config;

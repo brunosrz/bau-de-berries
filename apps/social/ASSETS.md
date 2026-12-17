@@ -14,22 +14,22 @@ For the assets Bluesky itself owns, we are not treating anyone's past use as bad
 
 ## Summary
 
-| Where | Rights holder | Our MIT license covers it? | If you fork |
-|---|---|---|---|
-| [`assets/illustrations/`](#1-commissioned-artwork--licensed-to-bluesky-only) | Owen D. Pomery, via Brilliant Artists Ltd | No | Replace |
-| [`assets/icons/ui/`](#2-licensed-icon-system--not-ours-to-pass-on) and Central icon glyphs in `bskyembed/assets/` except the Starter Pack mark | Iconists (David & Storm GbR) | No | Source your own |
-| [Bluesky-owned marks](#3-bluesky-trademarks-and-brand-assets) — app icons, logos, favicons, Attie | Bluesky Social PBC | No | Replace |
-| [`assets/kawaii.png`, `assets/kawaii_smol.png`](#4-community-and-contest-artwork--credited-but-not-ours-to-license) | [@sawaratsuki.bsky.social](https://bsky.app/profile/sawaratsuki.bsky.social) | No | Replace or remove |
-| [`assets/icons/brands/AppleLogo.svg`](#5-third-party-trademarks) | Apple Inc. | No | Rests on your own basis |
-| [`assets/icons/brands/AndroidLogo.svg`](#5-third-party-trademarks) | Google LLC | No | Rests on your own basis |
-| [`assets/icons/community/`](#5-third-party-trademarks) | Leaflet, Offprint, pckt, Standard.site, Germ Network, and the share sheet's apps (see Section 5) | No | Rests on your own basis |
-| [Share sheet logos in `src/components/ShareDialog/icons.tsx`](#5-third-party-trademarks) | Apple Inc., Snap Inc., Google LLC, Meta Platforms | No | Rests on your own basis |
-| [`assets/images/share_instagram.png`](#5-third-party-trademarks) | Meta Platforms | No | Rests on your own basis |
-| [`assets/fonts/inter/`](#6-third-party-assets-you-may-redistribute), Inter files in `bskyogcard/src/assets/fonts/` | The Inter Project Authors | Separate — OFL 1.1 | **Keep, with the notice** |
-| [Noto fonts downloaded by `bskyogcard/scripts/install-fonts.ts`](#6-third-party-assets-you-may-redistribute) | Adobe, Google LLC, and The Noto Project Authors | Separate — OFL 1.1 | **Keep, with the notice** |
-| [`assets/icons/flags/`](#6-third-party-assets-you-may-redistribute) | @catamphetamine | Separate — MIT | **Keep, with the license** |
-| [`bskyweb/static/media/MaterialIcons.*.ttf`](#6-third-party-assets-you-may-redistribute) | Google, Inc. | Separate — Apache 2.0 | **Keep, with the notice** |
-| [`assets/images/`](#7-product-imagery--provenance-being-documented) | Mixed, and not yet fully documented — see Section 7 | No | Replace or ship without |
+| Where                                                                                                                                          | Rights holder                                                                                    | Our MIT license covers it? | If you fork                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------- | -------------------------- |
+| [`assets/illustrations/`](#1-commissioned-artwork--licensed-to-bluesky-only)                                                                   | Owen D. Pomery, via Brilliant Artists Ltd                                                        | No                         | Replace                    |
+| [`assets/icons/ui/`](#2-licensed-icon-system--not-ours-to-pass-on) and Central icon glyphs in `bskyembed/assets/` except the Starter Pack mark | Iconists (David & Storm GbR)                                                                     | No                         | Source your own            |
+| [Bluesky-owned marks](#3-bluesky-trademarks-and-brand-assets) — app icons, logos, favicons, Attie                                              | Bluesky Social PBC                                                                               | No                         | Replace                    |
+| [`assets/kawaii.png`, `assets/kawaii_smol.png`](#4-community-and-contest-artwork--credited-but-not-ours-to-license)                            | [@sawaratsuki.bsky.social](https://bsky.app/profile/sawaratsuki.bsky.social)                     | No                         | Replace or remove          |
+| [`assets/icons/brands/AppleLogo.svg`](#5-third-party-trademarks)                                                                               | Apple Inc.                                                                                       | No                         | Rests on your own basis    |
+| [`assets/icons/brands/AndroidLogo.svg`](#5-third-party-trademarks)                                                                             | Google LLC                                                                                       | No                         | Rests on your own basis    |
+| [`assets/icons/community/`](#5-third-party-trademarks)                                                                                         | Leaflet, Offprint, pckt, Standard.site, Germ Network, and the share sheet's apps (see Section 5) | No                         | Rests on your own basis    |
+| [Share sheet logos in `src/components/ShareDialog/icons.tsx`](#5-third-party-trademarks)                                                       | Apple Inc., Snap Inc., Google LLC, Meta Platforms                                                | No                         | Rests on your own basis    |
+| [`assets/images/share_instagram.png`](#5-third-party-trademarks)                                                                               | Meta Platforms                                                                                   | No                         | Rests on your own basis    |
+| [`assets/fonts/inter/`](#6-third-party-assets-you-may-redistribute), Inter files in `bskyogcard/src/assets/fonts/`                             | The Inter Project Authors                                                                        | Separate — OFL 1.1         | **Keep, with the notice**  |
+| [Noto fonts downloaded by `bskyogcard/scripts/install-fonts.ts`](#6-third-party-assets-you-may-redistribute)                                   | Adobe, Google LLC, and The Noto Project Authors                                                  | Separate — OFL 1.1         | **Keep, with the notice**  |
+| [`assets/icons/flags/`](#6-third-party-assets-you-may-redistribute)                                                                            | @catamphetamine                                                                                  | Separate — MIT             | **Keep, with the license** |
+| [`bskyweb/static/media/MaterialIcons.*.ttf`](#6-third-party-assets-you-may-redistribute)                                                       | Google, Inc.                                                                                     | Separate — Apache 2.0      | **Keep, with the notice**  |
+| [`assets/images/`](#7-product-imagery--provenance-being-documented)                                                                            | Mixed, and not yet fully documented — see Section 7                                              | No                         | Replace or ship without    |
 
 Everything in [Section 6](#6-third-party-assets-you-may-redistribute) is already permissively licensed. It is the largest group of files listed here and it needs no action from you beyond keeping the notices in place.
 
@@ -142,12 +142,12 @@ Apple's and Google's marks in particular carry their own brand guidelines govern
 
 These are licensed on terms that permit redistribution. Nothing in this document restricts them. We list them so you know they are safe, and so you know to carry their notices. This is the largest group of assets in this document.
 
-| Asset | Path | Rights holder | License | Notice |
-|---|---|---|---|---|
-| Inter typeface | `assets/fonts/inter/`, `bskyogcard/src/assets/fonts/Inter-*.ttf` | The Inter Project Authors | SIL Open Font License 1.1 | [`OFL.txt`](./assets/fonts/inter/OFL.txt) |
-| Noto Sans families (OG card service) | Downloaded by `bskyogcard/scripts/install-fonts.ts` | Adobe, Google LLC, and The Noto Project Authors | SIL Open Font License 1.1 | [`README.md`](./bskyogcard/src/assets/fonts/README.md) |
-| country-flag-icons | `assets/icons/flags/` | @catamphetamine | MIT | [`LICENSE`](./assets/icons/flags/LICENSE) |
-| Material Icons | `bskyweb/static/media/MaterialIcons.*.ttf` | Google, Inc. | Apache License 2.0 | [`NOTICE.md`](./NOTICE.md) |
+| Asset                                | Path                                                             | Rights holder                                   | License                   | Notice                                                 |
+| ------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------------- | ------------------------- | ------------------------------------------------------ |
+| Inter typeface                       | `assets/fonts/inter/`, `bskyogcard/src/assets/fonts/Inter-*.ttf` | The Inter Project Authors                       | SIL Open Font License 1.1 | [`OFL.txt`](./assets/fonts/inter/OFL.txt)              |
+| Noto Sans families (OG card service) | Downloaded by `bskyogcard/scripts/install-fonts.ts`              | Adobe, Google LLC, and The Noto Project Authors | SIL Open Font License 1.1 | [`README.md`](./bskyogcard/src/assets/fonts/README.md) |
+| country-flag-icons                   | `assets/icons/flags/`                                            | @catamphetamine                                 | MIT                       | [`LICENSE`](./assets/icons/flags/LICENSE)              |
+| Material Icons                       | `bskyweb/static/media/MaterialIcons.*.ttf`                       | Google, Inc.                                    | Apache License 2.0        | [`NOTICE.md`](./NOTICE.md)                             |
 
 Build output under `bskyweb/static/media/` also contains compiled Inter files. They are the same OFL-licensed typeface, emitted by the web build. The bundled Inter license does not designate a Reserved Font Name.
 
@@ -196,4 +196,4 @@ If something in this repository looks like it should be on this list and is not,
 
 ---
 
-*This document describes the licensing position of assets in this repository. It is not a grant of rights, and it does not modify the [MIT license](./LICENSE) as it applies to source code.*
+_This document describes the licensing position of assets in this repository. It is not a grant of rights, and it does not modify the [MIT license](./LICENSE) as it applies to source code._

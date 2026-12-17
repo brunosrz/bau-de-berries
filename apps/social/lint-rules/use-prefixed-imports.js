@@ -8,7 +8,7 @@ const BANNED_IMPORT_PREFIXES = [
   'state/',
   'storage/',
   'view/',
-]
+];
 
 /** @type {import('eslint').Rule.RuleModule} */
 module.exports = {
@@ -23,22 +23,24 @@ module.exports = {
   create(context) {
     return {
       ImportDeclaration(node) {
-        const source = node.source
+        const source = node.source;
         if (typeof source.value !== 'string') {
-          return
+          return;
         }
         if (
-          BANNED_IMPORT_PREFIXES.some(banned => source.value.startsWith(banned))
+          BANNED_IMPORT_PREFIXES.some((banned) =>
+            source.value.startsWith(banned),
+          )
         ) {
           context.report({
             node: source,
             message: `Use '#/${source.value}'`,
             fix(fixer) {
-              return fixer.replaceText(source, `'#/${source.value}'`)
+              return fixer.replaceText(source, `'#/${source.value}'`);
             },
-          })
+          });
         }
       },
-    }
+    };
   },
-}
+};

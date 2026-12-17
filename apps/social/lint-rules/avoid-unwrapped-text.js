@@ -1,32 +1,32 @@
-'use strict'
+'use strict';
 
 // Partially based on eslint-plugin-react-native.
 // Portions of code by Alex Zhukov, MIT license.
 
 function hasOnlyLineBreak(value) {
-  return /^[\r\n\t\f\v]+$/.test(value.replace(/ /g, ''))
+  return /^[\r\n\t\f\v]+$/.test(value.replace(/ /g, ''));
 }
 
 function getTagName(node) {
-  const reversedIdentifiers = []
+  const reversedIdentifiers = [];
   if (
     node.type === 'JSXElement' &&
     node.openingElement.type === 'JSXOpeningElement'
   ) {
-    let object = node.openingElement.name
+    let object = node.openingElement.name;
     while (object.type === 'JSXMemberExpression') {
       if (object.property.type === 'JSXIdentifier') {
-        reversedIdentifiers.push(object.property.name)
+        reversedIdentifiers.push(object.property.name);
       }
-      object = object.object
+      object = object.object;
     }
 
     if (object.type === 'JSXIdentifier') {
-      reversedIdentifiers.push(object.name)
+      reversedIdentifiers.push(object.name);
     }
   }
 
-  return reversedIdentifiers.reverse().join('.')
+  return reversedIdentifiers.reverse().join('.');
 }
 
 /** @type {import('eslint').Rule.RuleModule} */
@@ -42,15 +42,15 @@ module.exports = {
         properties: {
           impliedTextComponents: {
             type: 'array',
-            items: {type: 'string'},
+            items: { type: 'string' },
           },
           impliedTextProps: {
             type: 'array',
-            items: {type: 'string'},
+            items: { type: 'string' },
           },
           suggestedTextWrappers: {
             type: 'object',
-            additionalProperties: {type: 'string'},
+            additionalProperties: { type: 'string' },
           },
         },
         additionalProperties: false,
@@ -58,37 +58,37 @@ module.exports = {
     ],
   },
   create(context) {
-    const options = context.options[0] || {}
-    const impliedTextProps = options.impliedTextProps ?? []
-    const impliedTextComponents = options.impliedTextComponents ?? []
-    const suggestedTextWrappers = options.suggestedTextWrappers ?? {}
-    const textProps = [...impliedTextProps]
-    const textComponents = ['Text', ...impliedTextComponents]
+    const options = context.options[0] || {};
+    const impliedTextProps = options.impliedTextProps ?? [];
+    const impliedTextComponents = options.impliedTextComponents ?? [];
+    const suggestedTextWrappers = options.suggestedTextWrappers ?? {};
+    const textProps = [...impliedTextProps];
+    const textComponents = ['Text', ...impliedTextComponents];
 
     function isTextComponent(tagName) {
-      return textComponents.includes(tagName) || tagName.endsWith('Text')
+      return textComponents.includes(tagName) || tagName.endsWith('Text');
     }
 
     return {
       JSXText(node) {
         if (typeof node.value !== 'string' || hasOnlyLineBreak(node.value)) {
-          return
+          return;
         }
-        let parent = node.parent
+        let parent = node.parent;
         while (parent) {
           if (parent.type === 'JSXElement') {
-            const tagName = getTagName(parent)
+            const tagName = getTagName(parent);
             if (isTextComponent(tagName)) {
               // We're good.
-              return
+              return;
             }
             if (tagName === 'Trans') {
               // Exit and rely on the traversal for <Trans> JSXElement (code below).
               // TODO: Maybe validate that it's present.
-              return
+              return;
             }
-            const suggestedWrapper = suggestedTextWrappers[tagName]
-            let message = `Wrap this string in <${suggestedWrapper ?? 'Text'}>.`
+            const suggestedWrapper = suggestedTextWrappers[tagName];
+            let message = `Wrap this string in <${suggestedWrapper ?? 'Text'}>.`;
             if (tagName !== 'View' && !suggestedWrapper) {
               message +=
                 ' If <' +
@@ -96,13 +96,13 @@ module.exports = {
                 '> is guaranteed to render <Text>, ' +
                 'rename it to <' +
                 tagName +
-                'Text> or add it to impliedTextComponents.'
+                'Text> or add it to impliedTextComponents.';
             }
             context.report({
               node,
               message,
-            })
-            return
+            });
+            return;
           }
 
           if (
@@ -111,15 +111,15 @@ module.exports = {
             parent.parent.type === 'JSXOpeningElement' &&
             parent.parent.parent.type === 'JSXElement'
           ) {
-            const tagName = getTagName(parent.parent.parent)
-            const propName = parent.name.name
+            const tagName = getTagName(parent.parent.parent);
+            const propName = parent.name.name;
             if (
               textProps.includes(tagName + ' ' + propName) ||
               propName === 'text' ||
               propName.endsWith('Text')
             ) {
               // We're good.
-              return
+              return;
             }
             const message =
               'Wrap this string in <Text>.' +
@@ -129,37 +129,37 @@ module.exports = {
               'rename it to `' +
               propName +
               'Text' +
-              '` or add it to impliedTextProps.'
+              '` or add it to impliedTextProps.';
             context.report({
               node,
               message,
-            })
-            return
+            });
+            return;
           }
 
-          parent = parent.parent
-          continue
+          parent = parent.parent;
+          continue;
         }
       },
       Literal(node) {
         if (typeof node.value !== 'string' && typeof node.value !== 'number') {
-          return
+          return;
         }
-        let parent = node.parent
+        let parent = node.parent;
         while (parent) {
           if (parent.type === 'JSXElement') {
-            const tagName = getTagName(parent)
+            const tagName = getTagName(parent);
             if (isTextComponent(tagName)) {
               // We're good.
-              return
+              return;
             }
             if (tagName === 'Trans') {
               // Exit and rely on the traversal for <Trans> JSXElement (code below).
               // TODO: Maybe validate that it's present.
-              return
+              return;
             }
-            const suggestedWrapper = suggestedTextWrappers[tagName]
-            let message = `Wrap this string in <${suggestedWrapper ?? 'Text'}>.`
+            const suggestedWrapper = suggestedTextWrappers[tagName];
+            let message = `Wrap this string in <${suggestedWrapper ?? 'Text'}>.`;
             if (tagName !== 'View' && !suggestedWrapper) {
               message +=
                 ' If <' +
@@ -167,48 +167,48 @@ module.exports = {
                 '> is guaranteed to render <Text>, ' +
                 'rename it to <' +
                 tagName +
-                'Text> or add it to impliedTextComponents.'
+                'Text> or add it to impliedTextComponents.';
             }
             context.report({
               node,
               message,
-            })
-            return
+            });
+            return;
           }
 
           if (parent.type === 'BinaryExpression' && parent.operator === '+') {
-            parent = parent.parent
-            continue
+            parent = parent.parent;
+            continue;
           }
 
           if (
             parent.type === 'JSXExpressionContainer' ||
             parent.type === 'LogicalExpression'
           ) {
-            parent = parent.parent
-            continue
+            parent = parent.parent;
+            continue;
           }
 
           // Be conservative for other types.
-          return
+          return;
         }
       },
       TemplateLiteral(node) {
-        let parent = node.parent
+        let parent = node.parent;
         while (parent) {
           if (parent.type === 'JSXElement') {
-            const tagName = getTagName(parent)
+            const tagName = getTagName(parent);
             if (isTextComponent(tagName)) {
               // We're good.
-              return
+              return;
             }
             if (tagName === 'Trans') {
               // Exit and rely on the traversal for <Trans> JSXElement (code below).
               // TODO: Maybe validate that it's present.
-              return
+              return;
             }
-            const suggestedWrapper = suggestedTextWrappers[tagName]
-            let message = `Wrap this string in <${suggestedWrapper ?? 'Text'}>.`
+            const suggestedWrapper = suggestedTextWrappers[tagName];
+            let message = `Wrap this string in <${suggestedWrapper ?? 'Text'}>.`;
             if (tagName !== 'View' && !suggestedWrapper) {
               message +=
                 ' If <' +
@@ -216,13 +216,13 @@ module.exports = {
                 '> is guaranteed to render <Text>, ' +
                 'rename it to <' +
                 tagName +
-                'Text> or add it to impliedTextComponents.'
+                'Text> or add it to impliedTextComponents.';
             }
             context.report({
               node,
               message,
-            })
-            return
+            });
+            return;
           }
 
           if (
@@ -231,13 +231,13 @@ module.exports = {
             parent.callee.name === '_'
           ) {
             // This is a user-facing string, keep going up.
-            parent = parent.parent
-            continue
+            parent = parent.parent;
+            continue;
           }
 
           if (parent.type === 'BinaryExpression' && parent.operator === '+') {
-            parent = parent.parent
-            continue
+            parent = parent.parent;
+            continue;
           }
 
           if (
@@ -245,33 +245,33 @@ module.exports = {
             parent.type === 'LogicalExpression' ||
             parent.type === 'TaggedTemplateExpression'
           ) {
-            parent = parent.parent
-            continue
+            parent = parent.parent;
+            continue;
           }
 
           // Be conservative for other types.
-          return
+          return;
         }
       },
       JSXElement(node) {
         if (getTagName(node) !== 'Trans') {
-          return
+          return;
         }
-        let parent = node.parent
+        let parent = node.parent;
         while (parent) {
           if (parent.type === 'JSXElement') {
-            const tagName = getTagName(parent)
+            const tagName = getTagName(parent);
             if (isTextComponent(tagName)) {
               // We're good.
-              return
+              return;
             }
             if (tagName === 'Trans') {
               // Exit and rely on the traversal for this JSXElement.
               // TODO: Should nested <Trans> even be allowed?
-              return
+              return;
             }
-            const suggestedWrapper = suggestedTextWrappers[tagName]
-            let message = `Wrap this <Trans> in <${suggestedWrapper ?? 'Text'}>.`
+            const suggestedWrapper = suggestedTextWrappers[tagName];
+            let message = `Wrap this <Trans> in <${suggestedWrapper ?? 'Text'}>.`;
             if (tagName !== 'View' && !suggestedWrapper) {
               message +=
                 ' If <' +
@@ -279,13 +279,13 @@ module.exports = {
                 '> is guaranteed to render <Text>, ' +
                 'rename it to <' +
                 tagName +
-                'Text> or add it to impliedTextComponents.'
+                'Text> or add it to impliedTextComponents.';
             }
             context.report({
               node,
               message,
-            })
-            return
+            });
+            return;
           }
 
           if (
@@ -294,15 +294,15 @@ module.exports = {
             parent.parent.type === 'JSXOpeningElement' &&
             parent.parent.parent.type === 'JSXElement'
           ) {
-            const tagName = getTagName(parent.parent.parent)
-            const propName = parent.name.name
+            const tagName = getTagName(parent.parent.parent);
+            const propName = parent.name.name;
             if (
               textProps.includes(tagName + ' ' + propName) ||
               propName === 'text' ||
               propName.endsWith('Text')
             ) {
               // We're good.
-              return
+              return;
             }
             const message =
               'Wrap this <Trans> in <Text>.' +
@@ -312,49 +312,49 @@ module.exports = {
               'rename it to `' +
               propName +
               'Text' +
-              '` or add it to impliedTextProps.'
+              '` or add it to impliedTextProps.';
             context.report({
               node,
               message,
-            })
-            return
+            });
+            return;
           }
 
-          parent = parent.parent
-          continue
+          parent = parent.parent;
+          continue;
         }
       },
       ReturnStatement(node) {
-        let fnScope = context.sourceCode.getScope(node)
+        let fnScope = context.sourceCode.getScope(node);
         while (fnScope && fnScope.type !== 'function') {
-          fnScope = fnScope.upper
+          fnScope = fnScope.upper;
         }
         if (!fnScope) {
-          return
+          return;
         }
-        const fn = fnScope.block
+        const fn = fnScope.block;
         if (!fn.id || fn.id.type !== 'Identifier' || !fn.id.name) {
-          return
+          return;
         }
         if (!/^[A-Z]\w*Text$/.test(fn.id.name)) {
-          return
+          return;
         }
         if (!node.argument || node.argument.type !== 'JSXElement') {
-          return
+          return;
         }
-        const openingEl = node.argument.openingElement
+        const openingEl = node.argument.openingElement;
         if (openingEl.name.type !== 'JSXIdentifier') {
-          return
+          return;
         }
-        const returnedComponentName = openingEl.name.name
+        const returnedComponentName = openingEl.name.name;
         if (!isTextComponent(returnedComponentName)) {
           context.report({
             node,
             message:
               'Components ending with *Text must return <Text> or <SomeText>.',
-          })
+          });
         }
       },
-    }
+    };
   },
-}
+};

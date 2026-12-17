@@ -1,4 +1,4 @@
-'use strict'
+'use strict';
 
 const plugin = {
   meta: {
@@ -10,6 +10,6 @@ const plugin = {
     'use-prefixed-imports': require('./use-prefixed-imports'),
     'lingui-msg-rule': require('./lingui-msg-rule'),
   },
-}
+};
 
-module.exports = plugin
+module.exports = plugin;
