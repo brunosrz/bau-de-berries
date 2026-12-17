@@ -82,6 +82,132 @@ pub fn decapsulate(recipient: &SecretKey, key_share: &str) -> Option<[u8; 32]> {
 mod tests {
     use super::*;
     #[test]
+    fn rejects_invalid_delegations_credentials_and_signature_parameters() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+        let authority = k256::ecdsa::SigningKey::from_slice(&[3; 32]).unwrap();
+        let syncer = SigningKey::from_slice(&[4; 32]).unwrap();
+        let key = SecretKey::from_slice(&[4; 32]).unwrap();
+        let kid = public_did(&key.public_key());
+        assert!(
+            delegation_token(&authority, "invalid", "space", "did:example:a", 10, "id").is_none()
+        );
+        assert!(
+            delegation_token(
+                &authority,
+                "did:example:a",
+                "space",
+                "did:example:b",
+                u64::MAX,
+                "id"
+            )
+            .is_none()
+        );
+        assert!(
+            space_credential(&authority, "did:example:a", "space", "invalid", 10, "id").is_none()
+        );
+        assert!(
+            space_credential(&authority, "did:example:a", "space", &kid, u64::MAX, "id").is_none()
+        );
+        let token = space_credential(&authority, "did:example:a", "space", &kid, 10, "id").unwrap();
+        let public = authority.verifying_key().to_encoded_point(true);
+        assert!(
+            verify_token(
+                &token,
+                public.as_bytes(),
+                false,
+                "atproto-space-credential+jwt",
+                20
+            )
+            .is_some()
+        );
+        for invalid in ["", "a.b", "a.b.c.d", &"x".repeat(4097)] {
+            assert!(
+                verify_token(
+                    invalid,
+                    public.as_bytes(),
+                    false,
+                    "atproto-space-credential+jwt",
+                    20
+                )
+                .is_none()
+            );
+        }
+        assert!(verify_token(&token, public.as_bytes(), false, "unknown", 20).is_none());
+        let params =
+            "(\"authorization\" \"atproto-space-audience\");tag=\"atproto-space-credential\"";
+        let base = "\"authorization\": DPoP token\n\"atproto-space-audience\": audience\n\"@signature-params\": ".to_owned() + params;
+        let signature: Signature = syncer.sign(base.as_bytes());
+        let sig = format!("sig=:{}:", STANDARD.encode(signature.to_bytes()));
+        let input = format!("sig={params}");
+        assert!(verify_credential_proof(
+            "DPoP token",
+            "audience",
+            &input,
+            &sig,
+            &kid
+        ));
+        for (authorization, audience, input, signature, key_id) in [
+            (
+                "bad\nheader",
+                "audience",
+                input.as_str(),
+                sig.as_str(),
+                kid.as_str(),
+            ),
+            (
+                "DPoP token",
+                "bad\rheader",
+                input.as_str(),
+                sig.as_str(),
+                kid.as_str(),
+            ),
+            (
+                "DPoP token",
+                "audience",
+                "missing",
+                sig.as_str(),
+                kid.as_str(),
+            ),
+            (
+                "DPoP token",
+                "audience",
+                "BAD=wrong",
+                sig.as_str(),
+                kid.as_str(),
+            ),
+            (
+                "DPoP token",
+                "audience",
+                input.as_str(),
+                "sig=:invalid:",
+                kid.as_str(),
+            ),
+            (
+                "DPoP token",
+                "audience",
+                input.as_str(),
+                sig.as_str(),
+                "did:key:invalid",
+            ),
+            (
+                "DPoP changed",
+                "audience",
+                input.as_str(),
+                sig.as_str(),
+                kid.as_str(),
+            ),
+        ] {
+            assert!(!verify_credential_proof(
+                authorization,
+                audience,
+                input,
+                signature,
+                key_id
+            ));
+        }
+    }
+    #[test]
     fn rejects_noncanonical_and_invalid_key_shares() {
         let key = SecretKey::from_slice(&[7; 32]).unwrap();
         let did = public_did(&key.public_key());
