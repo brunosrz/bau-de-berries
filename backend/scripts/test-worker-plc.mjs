@@ -12,6 +12,7 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
   let mailFails = false;
   let confirmation;
   let directoryFails = true;
+  let replayLog;
   const audit = JSON.parse(
     await readFile(
       'backend/crates/api/tests/fixtures/atproto-public-plc-audit.json',
@@ -56,9 +57,18 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
           });
         }
         if (request.method === 'POST') {
+          if (replayLog && url.pathname === '/' + replayLog.did) {
+            const operation = JSON.parse(await request.text());
+            replayLog.operations.push(operation);
+            // The directory accepted the operation but the response was lost.
+            return Response.json({}, { status: 503 });
+          }
           assert.equal(url.pathname, '/' + did);
           posts.push(await request.text());
           return Response.json({}, { status: fail ? 503 : 200 });
+        }
+        if (replayLog && url.pathname === '/' + replayLog.did + '/log') {
+          return Response.json(replayLog.operations);
         }
         return Response.json({}, { status: 503 });
       }
@@ -121,6 +131,8 @@ export default { async fetch(request,env,ctx) {
         'atproto_video_garbage',
         'atproto_video_jobs',
         'atproto_blobs',
+        'atproto_repo_events',
+        'atproto_repo_records',
         'ozone_scheduled_actions',
         'ozone_threat_signatures',
         'ozone_scheduled_moderation',
@@ -277,6 +289,114 @@ export default { async fetch(request,env,ctx) {
       assert.equal(result.status, 400);
       assert.equal((await result.json()).error, error);
     }
+    const provision = (method, bearer, origin = 'http://localhost') =>
+      mf.dispatchFetch('http://localhost/internal/atproto/plc/provision', {
+        method,
+        headers: {
+          Origin: origin,
+          'CF-Connecting-IP': '192.0.2.1',
+          ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+        },
+      });
+    assert.equal(
+      (await provision('POST', token, 'https://untrusted.example')).status,
+      403,
+    );
+    assert.equal((await provision('OPTIONS')).status, 204);
+    assert.equal((await provision('GET')).status, 405);
+    assert.equal((await provision('POST')).status, 401);
+    // The existing external DID cannot be replaced.
+    const ineligible = await provision('POST', token);
+    assert.equal(ineligible.status, 409);
+    assert.equal((await ineligible.json()).error, 'IdentityNotEligible');
+    const hostedDid = 'did:web:api.baudeberries.com:users:provision-user';
+    await db
+      .prepare(
+        "INSERT INTO forum_accounts(id,provider,provider_subject,email,email_verified_at,display_name,handle,atproto_did,age_attested_at) VALUES ('provision-user','email','provision@example.com','provision@example.com',CURRENT_TIMESTAMP,'Provision','provision-user',?1,CURRENT_TIMESTAMP)",
+      )
+      .bind(hostedDid)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO atproto_sessions(id,account_id,refresh_token_hash,expires_at) VALUES ('provision-session','provision-user',?1,datetime('now','+1 hour'))",
+      )
+      .bind('b'.repeat(64))
+      .run();
+    const claims = encode({
+      iss: hostedDid,
+      sub: hostedDid,
+      aud: 'did:web:api.baudeberries.com',
+      iat: now,
+      exp: now + 3600,
+      jti: 'provision-session',
+      sessionId: 'provision-session',
+      scope: 'com.atproto.access',
+      privileged: true,
+    });
+    const input = encode({ alg: 'HS256', typ: 'JWT' }) + '.' + claims;
+    const hostedToken =
+      input +
+      '.' +
+      createHmac('sha256', 'test-plc-session-signing-secret-1234567890')
+        .update(input)
+        .digest('base64url');
+    const queued = await provision('POST', hostedToken);
+    assert.equal(queued.status, 202, await queued.clone().text());
+    const queuedBody = await queued.json();
+    assert.match(queuedBody.did, /^did:plc:[a-z2-7]{24}$/);
+    assert.equal(queuedBody.status, 'pending');
+    assert.equal((await provision('POST', hostedToken)).status, 409);
+    const pending = await db
+      .prepare(
+        "SELECT * FROM atproto_plc_jobs WHERE account_id='provision-user'",
+      )
+      .first();
+    assert.equal(pending.did, queuedBody.did);
+    assert.equal(JSON.parse(pending.genesis_json).prev, null);
+    assert.ok(JSON.parse(pending.update_json).prev);
+    replayLog = { did: pending.did, operations: [] };
+    await run();
+    assert.equal(
+      (
+        await db
+          .prepare(
+            "SELECT stage FROM atproto_plc_jobs WHERE account_id='provision-user'",
+          )
+          .first()
+      ).stage,
+      'update',
+    );
+    await run();
+    assert.equal(
+      (
+        await db
+          .prepare(
+            "SELECT stage FROM atproto_plc_jobs WHERE account_id='provision-user'",
+          )
+          .first()
+      ).stage,
+      'complete',
+    );
+    assert.equal(
+      (
+        await db
+          .prepare(
+            "SELECT atproto_did FROM forum_accounts WHERE id='provision-user'",
+          )
+          .first()
+      ).atproto_did,
+      pending.did,
+    );
+    assert.equal(replayLog.operations.length, 2);
+    assert.ok(
+      (
+        await db
+          .prepare(
+            "SELECT revoked_at FROM atproto_sessions WHERE id='provision-session'",
+          )
+          .first()
+      ).revoked_at,
+    );
     if (coverage) {
       const profile = await mf.dispatchFetch(
         'http://localhost/__local/coverage',
