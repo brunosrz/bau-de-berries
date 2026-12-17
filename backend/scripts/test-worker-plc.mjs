@@ -1432,6 +1432,118 @@ export default { async fetch(request,env,ctx) {
       ).status,
       200,
     );
+    // Verify Ozone report assignments, closure validation and permission boundaries.
+    await db
+      .prepare(
+        "INSERT INTO ozone_team_members(account_id,role) VALUES ('plc-user','admin'),('migration-user','moderator')",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO site_account_roles(account_id,role_key,grant_source) VALUES ('plc-user','member','system')",
+      )
+      .run();
+    const ozone = (method, payload, bearer = token, write = true) =>
+      mf.dispatchFetch(
+        'http://localhost/xrpc/tools.ozone.report.' +
+          method +
+          (write ? '' : '?' + new URLSearchParams(payload)),
+        {
+          method: write ? 'POST' : 'GET',
+          headers: {
+            Origin: 'http://localhost',
+            'CF-Connecting-IP': '192.0.2.15',
+            'Content-Type': 'application/json',
+            ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+          },
+          ...(write ? { body: JSON.stringify(payload) } : {}),
+        },
+      );
+    const report = await mf.dispatchFetch(
+      'http://localhost/xrpc/com.atproto.moderation.createReport',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '192.0.2.15',
+        },
+        body: JSON.stringify({
+          reasonType: 'com.atproto.moderation.defs#reasonSpam',
+          subject: {
+            $type: 'com.atproto.admin.defs#repoRef',
+            did: 'did:web:api.baudeberries.com:users:migration-user',
+          },
+          reason: 'Coverage report',
+        }),
+      },
+    );
+    assert.equal(report.status, 200, await report.clone().text());
+    const reportId = (await report.json()).id;
+    assert.ok(Number.isInteger(reportId));
+    for (const payload of [
+      {},
+      { reportId: -1 },
+      { reportId, queueId: 0 },
+      { reportId, queueId: 999999 },
+      { reportId, did: 'did:plc:missing' },
+    ])
+      assert.equal((await ozone('assignModerator', payload)).status, 400);
+    assert.equal((await ozone('unassignModerator', { reportId })).status, 400);
+    assert.equal(
+      (await ozone('assignModerator', { reportId, isPermanent: true })).status,
+      200,
+    );
+    assert.equal((await ozone('assignModerator', { reportId })).status, 200);
+    const otherDid = 'did:web:api.baudeberries.com:users:migration-user';
+    const conflict = await ozone('assignModerator', {
+      reportId,
+      did: otherDid,
+    });
+    assert.equal((await conflict.json()).error, 'AlreadyAssigned');
+    const assignments = await ozone(
+      'getAssignments',
+      { reportIds: String(reportId) },
+      token,
+      false,
+    );
+    assert.equal(assignments.status, 200);
+    assert.ok(
+      (await assignments.json()).assignments.some(
+        (a) => a.reportId === reportId,
+      ),
+    );
+    assert.equal((await ozone('unassignModerator', { reportId })).status, 200);
+    for (const extra of [
+      { subject: 'bad' },
+      { subject: otherDid, reportId: -1 },
+      { subject: otherDid, actionEventId: -1 },
+      { subject: otherDid, actionEventId: 999999 },
+      { subject: otherDid, reportTypes: 'bad' },
+      { subject: otherDid, internalNote: 1 },
+      { subject: otherDid, isAutomated: 'yes' },
+    ])
+      assert.equal(
+        (await ozone('closeReports', extra)).status,
+        400,
+        JSON.stringify(extra),
+      );
+    const closed = await ozone('closeReports', {
+      subject: otherDid,
+      reportId,
+      internalNote: 'Reviewed',
+      isAutomated: true,
+    });
+    assert.equal(closed.status, 200, await closed.clone().text());
+    assert.ok((await closed.json()).reportIds.includes(reportId));
+    await db
+      .prepare(
+        "DELETE FROM ozone_team_members WHERE account_id IN ('plc-user','migration-user')",
+      )
+      .run();
+    await db
+      .prepare("DELETE FROM site_account_roles WHERE account_id='plc-user'")
+      .run();
     const readEndpoint = (
       path,
       method = 'GET',
