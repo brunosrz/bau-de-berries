@@ -3233,6 +3233,56 @@ async function main() {
     throw new Error('Social accepted a post without the session CSRF token');
   }
 
+  const createInput = {
+    title: 'Publicação de teste',
+    bodyMarkdown: 'Conteúdo de teste',
+    postType: 'discussion',
+    topic: 'games',
+  };
+  for (const [payload, status, code] of [
+    [{ ...createInput, title: '' }, 400, 'INVALID_CONTENT'],
+    [{ ...createInput, postType: 'unknown' }, 400, 'INVALID_CONTENT'],
+    [{ ...createInput, topic: '' }, 400, 'INVALID_CONTENT'],
+    [
+      { ...createInput, bodyMarkdown: 'x'.repeat(17000) },
+      413,
+      'PAYLOAD_TOO_LARGE',
+    ],
+    [
+      { ...createInput, projectUrl: 'javascript:alert(1)' },
+      400,
+      'INVALID_PROJECT_URL',
+    ],
+    [{ ...createInput, quotePostId: 'invalid' }, 400, 'INVALID_QUOTE'],
+    [
+      { ...createInput, quotePostId: '00000000-0000-4000-8000-000000000004' },
+      404,
+      'QUOTE_NOT_FOUND',
+    ],
+    [
+      { ...createInput, bodyMarkdown: '![x](/social/media/invalid)' },
+      400,
+      'INVALID_MEDIA_URL',
+    ],
+    [
+      {
+        ...createInput,
+        bodyMarkdown:
+          '![x](/social/media/00000000-0000-4000-8000-000000000099)',
+      },
+      400,
+      'MEDIA_NOT_OWNED',
+    ],
+  ]) {
+    const result = await jsonRequest('/social/posts', payload, {
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+    });
+    if (result.response.status !== status || result.body.code !== code)
+      throw new Error(
+        `Post creation validation failed: ${code}: ${JSON.stringify(result.body)}`,
+      );
+  }
   const alicePost = await jsonRequest(
     '/social/posts',
     {
@@ -5166,6 +5216,75 @@ ${workerOutput}`,
   if (bobEditAttempt.response.status !== 403) {
     throw new Error('A member could edit another member’s post');
   }
+  const editPath = `/social/posts/${alicePost.body.id}`;
+  const editInput = {
+    title: 'Jogo da Alice atualizado',
+    bodyMarkdown: 'Descrição atualizada',
+    postType: 'project',
+    topic: 'games',
+  };
+  for (const [payload, status, code] of [
+    [{ ...editInput, title: '' }, 400, 'INVALID_CONTENT'],
+    [{ ...editInput, postType: 'unknown' }, 400, 'INVALID_CONTENT'],
+    [{ ...editInput, topic: 'x'.repeat(41) }, 400, 'INVALID_CONTENT'],
+    [
+      { ...editInput, projectUrl: 'http://example.com' },
+      400,
+      'INVALID_PROJECT_URL',
+    ],
+    [{ ...editInput, quotePostId: 'invalid' }, 400, 'INVALID_QUOTE'],
+    [{ ...editInput, quotePostId: alicePost.body.id }, 400, 'INVALID_QUOTE'],
+    [
+      { ...editInput, quotePostId: '00000000-0000-4000-8000-000000000004' },
+      404,
+      'QUOTE_NOT_FOUND',
+    ],
+    [
+      { ...editInput, bodyMarkdown: '![x](/social/media/invalid)' },
+      400,
+      'INVALID_MEDIA_URL',
+    ],
+    [
+      {
+        ...editInput,
+        bodyMarkdown:
+          '![x](/social/media/00000000-0000-4000-8000-000000000099)',
+      },
+      400,
+      'MEDIA_NOT_OWNED',
+    ],
+    [
+      { ...editInput, bodyMarkdown: 'x'.repeat(17000) },
+      413,
+      'PAYLOAD_TOO_LARGE',
+    ],
+    [{ title: 'Incompleto' }, 400, 'INVALID_INPUT'],
+  ]) {
+    const result = await accountRequest(editPath, {
+      method: 'PATCH',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+      payload,
+    });
+    if (result.response.status !== status || result.body.code !== code)
+      throw new Error(
+        `Post edit validation failed: ${code}: ${JSON.stringify(result.body)}`,
+      );
+  }
+  const missingEdit = await accountRequest(
+    '/social/posts/00000000-0000-4000-8000-000000000099',
+    {
+      method: 'PATCH',
+      cookie: aliceCookie,
+      csrfToken: aliceSession.csrfToken,
+      payload: editInput,
+    },
+  );
+  if (
+    missingEdit.response.status !== 404 ||
+    missingEdit.body.code !== 'POST_NOT_FOUND'
+  )
+    throw new Error('Editing a nonexistent post was accepted');
   if (
     bobLogin.response.status !== 200 ||
     bobSession.account?.displayName !== 'Beto Teste' ||
@@ -7130,6 +7249,111 @@ ${workerOutput}`,
   ) {
     throw new Error('Notification read state did not update for Bob');
   }
+  for (const [path, method, cookie, csrfToken, payload, status, code] of [
+    [
+      '/social/notifications/preferences',
+      'PATCH',
+      bobCookie,
+      'invalid',
+      {},
+      403,
+      'CSRF_INVALID',
+    ],
+    [
+      '/social/notifications/preferences',
+      'PATCH',
+      bobCookie,
+      bobSession.csrfToken,
+      {},
+      400,
+      'INVALID_INPUT',
+    ],
+    [
+      '/social/notifications/read-all',
+      'POST',
+      bobCookie,
+      'invalid',
+      undefined,
+      403,
+      'CSRF_INVALID',
+    ],
+    [
+      '/social/notifications/read-all',
+      'GET',
+      bobCookie,
+      undefined,
+      undefined,
+      405,
+      'METHOD_NOT_ALLOWED',
+    ],
+    [
+      '/social/notifications/invalid/read',
+      'PATCH',
+      bobCookie,
+      bobSession.csrfToken,
+      { read: true },
+      404,
+      'NOT_FOUND',
+    ],
+    [
+      `/social/notifications/${followNotice.id}/read`,
+      'PATCH',
+      bobCookie,
+      bobSession.csrfToken,
+      {},
+      400,
+      'INVALID_INPUT',
+    ],
+    [
+      `/social/notifications/${followNotice.id}/read`,
+      'PATCH',
+      aliceCookie,
+      aliceSession.csrfToken,
+      { read: true },
+      404,
+      'NOT_FOUND',
+    ],
+  ]) {
+    const result = await accountRequest(path, {
+      method,
+      cookie,
+      csrfToken,
+      payload,
+    });
+    if (result.response.status !== status || result.body.code !== code)
+      throw new Error(
+        `Notification guard failed: ${path}: ${JSON.stringify(result.body)}`,
+      );
+  }
+  const unreadAgain = await accountRequest(
+    `/social/notifications/${followNotice.id}/read`,
+    {
+      method: 'PATCH',
+      cookie: bobCookie,
+      csrfToken: bobSession.csrfToken,
+      payload: { read: false },
+    },
+  );
+  const afterUnread = await accountRequest(
+    '/social/notifications?filter=unread',
+    { cookie: bobCookie },
+  );
+  const readAll = await accountRequest('/social/notifications/read-all', {
+    method: 'POST',
+    cookie: bobCookie,
+    csrfToken: bobSession.csrfToken,
+  });
+  const afterReadAll = await accountRequest(
+    '/social/notifications?filter=unread',
+    { cookie: bobCookie },
+  );
+  if (
+    unreadAgain.response.status !== 200 ||
+    !afterUnread.body.nodes.some((n) => n.id === followNotice.id) ||
+    readAll.response.status !== 200 ||
+    afterReadAll.body.unreadCount !== 0
+  )
+    throw new Error('Notification read/unread transitions failed');
   const adminLogin = await jsonRequest('/__local/test-session', {
     account: 'admin',
   });
