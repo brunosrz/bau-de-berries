@@ -13,6 +13,7 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
   let confirmation;
   let directoryFails = true;
   let replayLog;
+  let crawlPage;
   const audit = JSON.parse(
     await readFile(
       'backend/crates/api/tests/fixtures/atproto-public-plc-audit.json',
@@ -42,6 +43,15 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
     },
     outboundService: async (request) => {
       const url = new URL(request.url);
+      if (
+        url.hostname === 'pds.example.com' &&
+        url.pathname === '/xrpc/com.atproto.sync.listRepos'
+      ) {
+        assert.equal(url.searchParams.get('limit'), '25');
+        return Response.json(crawlPage ?? {}, {
+          status: crawlPage ? 200 : 503,
+        });
+      }
       if (url.hostname === 'api.resend.com') {
         const body = await request.json();
         confirmation = body.text.match(/[a-f0-9]{64}/)?.[0];
@@ -196,6 +206,44 @@ export default { async fetch(request,env,ctx) {
     assert.deepEqual(posts, ['{}', '{}', '[]']);
     await run();
     assert.equal(posts.length, 3);
+    await db
+      .prepare(
+        "INSERT INTO atproto_crawl_hosts(hostname) VALUES ('pds.example.com')",
+      )
+      .run();
+    await run();
+    const crawl = () =>
+      db
+        .prepare(
+          "SELECT * FROM atproto_crawl_hosts WHERE hostname='pds.example.com'",
+        )
+        .first();
+    assert.equal((await crawl()).failures, 1);
+    assert.ok((await crawl()).next_attempt_at > Math.floor(Date.now() / 1000));
+    await db.prepare('UPDATE atproto_crawl_hosts SET next_attempt_at=0').run();
+    crawlPage = {
+      repos: [
+        { did: 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb', active: true },
+        { did: 'did:plc:cccccccccccccccccccccccc', active: false },
+        { did: 'invalid' },
+      ],
+      cursor: 'next-page',
+    };
+    await run();
+    assert.equal((await crawl()).cursor, 'next-page');
+    assert.equal((await crawl()).failures, 0);
+    assert.equal(
+      (
+        await db
+          .prepare('SELECT COUNT(*) AS n FROM atproto_discovery_queue')
+          .first()
+      ).n,
+      1,
+    );
+    crawlPage = { repos: [] };
+    await run();
+    assert.equal((await crawl()).cursor, '');
+    assert.ok((await crawl()).next_attempt_at > Math.floor(Date.now() / 1000));
     // Exercise the production identity endpoint with a real signed session.
     const issuer = audit[0].did;
     await db
