@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
@@ -9,6 +9,13 @@ export async function testWorkerOAuth({ coverage, saveProfile }) {
   let scenario = 'ok';
   let challenge;
   let expectedProvider;
+  const clientKeys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const clientJwk = {
+    ...clientKeys.publicKey.export({ format: 'jwk' }),
+    kid: 'client-key',
+    alg: 'ES256',
+  };
+  const clientId = 'https://client.example.com/metadata.json';
   const options = convertV4MiniflareOptions({
     modules: true,
     script: 'export default {}',
@@ -26,6 +33,26 @@ export async function testWorkerOAuth({ coverage, saveProfile }) {
     d1Databases: { DB: 'oauth-test' },
     outboundService: async (request) => {
       const url = new URL(request.url);
+      if (url.href === clientId) {
+        if (scenario === 'metadata-error')
+          return Response.json({}, { status: 503 });
+        return Response.json({
+          client_id: clientId,
+          redirect_uris: ['https://client.example.com/callback'],
+          scope: 'atproto',
+          response_types: ['code'],
+          grant_types: ['authorization_code', 'refresh_token'],
+          token_endpoint_auth_method: 'private_key_jwt',
+          token_endpoint_auth_signing_alg: 'ES256',
+          dpop_bound_access_tokens: true,
+          ...(scenario === 'remote-jwks'
+            ? { jwks_uri: 'https://client.example.com/keys.json' }
+            : { jwks: { keys: [clientJwk] } }),
+        });
+      }
+      if (url.href === 'https://client.example.com/keys.json') {
+        return Response.json({ keys: [clientJwk] });
+      }
       if (['oauth2.googleapis.com', 'github.com'].includes(url.hostname)) {
         assert.equal(request.method, 'POST');
         const form = new URLSearchParams(await request.text());
@@ -105,6 +132,9 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
         'site_roles',
         'site_account_roles',
         'site_role_assignment_audit',
+        'atproto_oauth_proofs',
+        'atproto_oauth_challenges',
+        'atproto_oauth_requests',
       ]) {
         const row = schema
           .prepare(
@@ -238,6 +268,117 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
       const suspended = await start('google', extra);
       failed(await callback('google', suspended.state, suspended.cookie));
     }
+    // Confidential OAuth clients must prove possession of their registered key.
+    const dpopKeys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const dpopJwk = dpopKeys.publicKey.export({ format: 'jwk' });
+    const jwt = (header, claims, key) => {
+      const encode = (value) =>
+        Buffer.from(JSON.stringify(value)).toString('base64url');
+      const input = encode(header) + '.' + encode(claims);
+      return (
+        input +
+        '.' +
+        sign('sha256', Buffer.from(input), {
+          key,
+          dsaEncoding: 'ieee-p1363',
+        }).toString('base64url')
+      );
+    };
+    const parUrl = 'http://localhost/oauth/par';
+    const challengeResponse = await mf.dispatchFetch(parUrl, {
+      method: 'POST',
+    });
+    const nonce = challengeResponse.headers.get('DPoP-Nonce');
+    assert(nonce);
+    const now = Math.floor(Date.now() / 1000);
+    const assertion = jwt(
+      { alg: 'ES256', kid: 'client-key' },
+      {
+        iss: clientId,
+        sub: clientId,
+        aud: 'http://localhost',
+        iat: now,
+        exp: now + 120,
+        jti: randomUUID(),
+      },
+      clientKeys.privateKey,
+    );
+    const push = async (extra) => {
+      const proof = jwt(
+        { typ: 'dpop+jwt', alg: 'ES256', jwk: dpopJwk },
+        {
+          htm: 'POST',
+          htu: parUrl,
+          iat: Math.floor(Date.now() / 1000),
+          jti: randomUUID(),
+          nonce,
+        },
+        dpopKeys.privateKey,
+      );
+      return mf.dispatchFetch(parUrl, {
+        method: 'POST',
+        headers: {
+          DPoP: proof,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          client_id: clientId,
+          redirect_uri: 'https://client.example.com/callback',
+          scope: 'atproto',
+          state: randomUUID(),
+          response_type: 'code',
+          code_challenge_method: 'S256',
+          code_challenge: createHash('sha256')
+            .update(randomUUID())
+            .digest('base64url'),
+          ...extra,
+        }).toString(),
+      });
+    };
+    const credentials = {
+      client_assertion_type:
+        'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+      client_assertion: assertion,
+    };
+    scenario = 'metadata-error';
+    assert.equal(
+      (await (await push(credentials)).json()).error,
+      'invalid_client',
+    );
+    scenario = 'ok';
+    assert.equal((await (await push({})).json()).error, 'invalid_client');
+    assert.equal(
+      (
+        await (
+          await push({ ...credentials, client_assertion: 'invalid' })
+        ).json()
+      ).error,
+      'invalid_client',
+    );
+    const accepted = await push(credentials);
+    assert.equal(accepted.status, 201, await accepted.text());
+    assert.equal(
+      (await (await push(credentials)).json()).error,
+      'invalid_client',
+    );
+    scenario = 'remote-jwks';
+    const remoteAssertion = jwt(
+      { alg: 'ES256', kid: 'client-key' },
+      {
+        iss: clientId,
+        sub: clientId,
+        aud: 'http://localhost',
+        iat: now,
+        exp: now + 120,
+        jti: randomUUID(),
+      },
+      clientKeys.privateKey,
+    );
+    const remote = await push({
+      ...credentials,
+      client_assertion: remoteAssertion,
+    });
+    assert.equal(remote.status, 201, await remote.text());
     if (coverage) {
       const profile = await mf.dispatchFetch(
         'http://localhost/__local/coverage',

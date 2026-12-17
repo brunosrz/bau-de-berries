@@ -14,6 +14,7 @@ import {
 } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import process from 'node:process';
 import { probeBlueskyContracts } from './probe-bluesky-contracts.mjs';
@@ -23,7 +24,22 @@ import { testWorkerOAuth } from './test-worker-oauth.mjs';
 import { testWorkerSpaceSync } from './test-worker-space-sync.mjs';
 import { testWorkerPlc } from './test-worker-plc.mjs';
 
-const testPort = Number(process.env.WORKER_TEST_PORT ?? 8787);
+// Each integration run owns its own port, including concurrent coverage runs.
+async function availablePort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const port = server.address().port;
+  await new Promise((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
+  return port;
+}
+const testPort = Number(
+  process.env.WORKER_TEST_PORT ?? (await availablePort()),
+);
 if (!Number.isInteger(testPort) || testPort < 1024 || testPort > 65535) {
   throw new Error('WORKER_TEST_PORT must be a valid TCP port');
 }
@@ -219,6 +235,14 @@ function stopWorker() {
     if (process.platform === 'win32') worker.kill('SIGTERM');
     else process.kill(-worker.pid, 'SIGTERM');
   }
+}
+// A detached Wrangler process must also be stopped if the runner is interrupted.
+process.once('exit', stopWorker);
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    stopWorker();
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  });
 }
 
 async function getJson(path) {
