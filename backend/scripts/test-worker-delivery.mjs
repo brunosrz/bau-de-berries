@@ -1,6 +1,13 @@
 // Exercise the real scheduled push and video delivery against isolated D1, R2 and provider mocks.
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, verify } from 'node:crypto';
+import {
+  createECDH,
+  createHmac,
+  createPrivateKey,
+  generateKeyPairSync,
+  sign,
+  verify,
+} from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
@@ -26,6 +33,8 @@ export async function testWorkerDelivery({ coverage, saveProfile }) {
     bindings: {
       APP_ENV: 'local',
       FCM_SERVICE_ACCOUNT_JSON: JSON.stringify(account),
+      ATPROTO_REPO_SIGNING_SECRET:
+        'test-repository-signing-secret-for-video-fixtures',
       ATPROTO_STREAM_ACCOUNT_ID: 'a'.repeat(32),
       ATPROTO_STREAM_API_TOKEN: 'stream-test-token',
     },
@@ -40,6 +49,19 @@ export async function testWorkerDelivery({ coverage, saveProfile }) {
         );
         const path = url.pathname.split('/stream/')[1];
         videoCalls.push(request.method + ' ' + path);
+        if (path === 'direct_upload') {
+          assert.equal(request.method, 'POST');
+          assert.equal((await request.json()).requireSignedURLs, true);
+          if (videoMode === 'upload-failure')
+            return Response.json({}, { status: 503 });
+          return Response.json({
+            success: true,
+            result: {
+              uid: videoUid,
+              uploadURL: 'https://upload.videodelivery.net/upload/test',
+            },
+          });
+        }
         if (request.method === 'DELETE')
           return Response.json({ success: true, result: {} });
         if (path === videoUid) {
@@ -90,6 +112,15 @@ export async function testWorkerDelivery({ coverage, saveProfile }) {
             success: true,
             result: { token: 'signed-token' },
           });
+      }
+      if (url.hostname === 'upload.videodelivery.net') {
+        assert.equal(request.method, 'POST');
+        assert.match(
+          request.headers.get('Content-Type'),
+          /^multipart\/form-data; boundary=/,
+        );
+        assert((await request.text()).includes('0000ftypisomtest'));
+        return new Response('uploaded');
       }
       if (url.hostname === 'customer-test.cloudflarestream.com') {
         assert.equal(url.pathname, '/signed-token/downloads/default.mp4');
@@ -347,6 +378,157 @@ INSERT INTO atproto_visible_notifications VALUES('notification','recipient','act
         .prepare("DELETE FROM atproto_video_jobs WHERE id='video-job'")
         .run();
     }
+
+    // Sign real service JWTs for the local fixture repository.
+    const did = 'did:web:example.com';
+    await db
+      .prepare("UPDATE forum_accounts SET atproto_did=? WHERE id='recipient'")
+      .bind(did)
+      .run();
+    const secret = 'test-repository-signing-secret-for-video-fixtures';
+    const d = createHmac('sha256', secret)
+      .update('baudeberries-atproto-repo-secp256k1-v1\0')
+      .update(did)
+      .update(Buffer.from([0]))
+      .digest();
+    const ecdh = createECDH('secp256k1');
+    ecdh.setPrivateKey(d);
+    const point = ecdh.getPublicKey();
+    const key = createPrivateKey({
+      format: 'jwk',
+      key: {
+        kty: 'EC',
+        crv: 'secp256k1',
+        d: d.toString('base64url'),
+        x: point.subarray(1, 33).toString('base64url'),
+        y: point.subarray(33).toString('base64url'),
+      },
+    });
+    const token = (method) => {
+      const encode = (v) =>
+        Buffer.from(JSON.stringify(v)).toString('base64url');
+      const now = Math.floor(Date.now() / 1000);
+      const input =
+        encode({ alg: 'ES256K', typ: 'JWT', kid: '#atproto' }) +
+        '.' +
+        encode({
+          iss: did,
+          aud: 'did:web:api.baudeberries.com#video',
+          lxm: 'app.bsky.video.' + method,
+          iat: now,
+          exp: now + 300,
+          jti: 'video-test',
+        });
+      const signature = sign('sha256', Buffer.from(input), {
+        key,
+        dsaEncoding: 'ieee-p1363',
+      });
+      const order = BigInt(
+        '0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141',
+      );
+      const s = BigInt('0x' + signature.subarray(32).toString('hex'));
+      if (s > order / 2n)
+        Buffer.from((order - s).toString(16).padStart(64, '0'), 'hex').copy(
+          signature,
+          32,
+        );
+      return input + '.' + signature.toString('base64url');
+    };
+    const call = async (
+      method,
+      { query = '', body, type = 'application/json' } = {},
+    ) => {
+      const response = await mf.dispatchFetch(
+        'http://localhost/xrpc/app.bsky.video.' + method + query,
+        {
+          method: ['getUploadStatus', 'getUploadLimits'].includes(method)
+            ? 'GET'
+            : 'POST',
+          headers: {
+            Authorization: 'Bearer ' + token(method),
+            'Content-Type': type,
+          },
+          body,
+        },
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    const start = await call('startUpload', {
+      body: JSON.stringify({ sizeBytes: 16, mimeType: 'video/mp4' }),
+    });
+    assert.equal(start.status, 200, JSON.stringify(start.body));
+    const jobId = start.body.jobId;
+    const query = '?' + new URLSearchParams({ jobId, partNumber: '1' });
+    const missing = await call('finishUpload', {
+      body: JSON.stringify({ jobId }),
+    });
+    assert.equal(missing.body.error, 'MissingParts');
+    const wrongType = await call('uploadPart', {
+      query,
+      body: '0000ftypisomtest',
+    });
+    assert.equal(wrongType.body.error, 'UnsupportedContentType');
+    const wrongSize = await call('uploadPart', {
+      query,
+      body: 'short',
+      type: 'application/octet-stream',
+    });
+    assert.equal(wrongSize.body.error, 'PartSizeMismatch');
+    const part = await call('uploadPart', {
+      query,
+      body: '0000ftypisomtest',
+      type: 'application/octet-stream',
+    });
+    assert.equal(part.status, 200, JSON.stringify(part.body));
+    const status = await call('getUploadStatus', { query });
+    assert.deepEqual(status.body.receivedParts, [1]);
+    const finished = await call('finishUpload', {
+      body: JSON.stringify({ jobId }),
+    });
+    assert.equal(finished.status, 200, JSON.stringify(finished.body));
+    assert.equal(finished.body.jobStatus.state, 'JOB_STATE_ENCODING');
+    const repeated = await call('finishUpload', {
+      body: JSON.stringify({ jobId }),
+    });
+    assert.equal(repeated.status, 200);
+    const second = await call('startUpload', {
+      body: JSON.stringify({ sizeBytes: 16, mimeType: 'video/mp4' }),
+    });
+    assert.equal(second.status, 200);
+    const aborted = await call('abortUpload', {
+      body: JSON.stringify({ jobId: second.body.jobId }),
+    });
+    assert.equal(aborted.body.state, 'aborted');
+    const limits = await call('getUploadLimits');
+    assert.equal(limits.status, 200);
+    assert.equal(limits.body.canUpload, true);
+    const invalidVideo = await call('uploadVideo', {
+      body: 'invalid',
+      type: 'video/mp4',
+    });
+    assert.equal(invalidVideo.body.error, 'InvalidRequest');
+    videoMode = 'upload-failure';
+    const failedUpload = await call('uploadVideo', {
+      body: '0000ftypisomtest',
+      type: 'video/mp4',
+    });
+    assert.equal(failedUpload.status, 503);
+    assert.equal(failedUpload.body.error, 'VideoServiceUnavailable');
+    videoMode = 'pending';
+    const direct = await call('uploadVideo', {
+      body: '0000ftypisomtest',
+      type: 'video/mp4',
+    });
+    assert.equal(direct.status, 200, JSON.stringify(direct.body));
+    assert.equal(direct.body.jobStatus.state, 'JOB_STATE_ENCODING');
+    const jobResponse = await mf.dispatchFetch(
+      'http://localhost/xrpc/app.bsky.video.getJobStatus?jobId=' +
+        direct.body.jobStatus.jobId,
+    );
+    assert.equal(
+      (await jobResponse.json()).jobStatus.state,
+      'JOB_STATE_ENCODING',
+    );
 
     if (coverage) {
       const profile = await mf.dispatchFetch(
