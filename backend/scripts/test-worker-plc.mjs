@@ -21,6 +21,8 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
   let replayLog;
   let crawlPage;
   let relayConnections = 0;
+  let managedAccess = { read: true, write: true };
+  let managedChecks = 0;
   const audit = JSON.parse(
     await readFile(
       'backend/crates/api/tests/fixtures/atproto-public-plc-audit.json',
@@ -56,6 +58,30 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
     },
     outboundService: async (request) => {
       const url = new URL(request.url);
+      if (url.hostname === 'manager.example.com') {
+        if (url.pathname === '/.well-known/did.json') {
+          return Response.json({
+            id: 'did:web:manager.example.com',
+            service: [
+              { id: '#svc', serviceEndpoint: 'https://manager.example.com' },
+            ],
+          });
+        }
+        assert.equal(
+          url.pathname,
+          '/xrpc/com.atproto.managedspace.checkAccess',
+        );
+        assert.match(
+          request.headers.get('authorization'),
+          /^Bearer [\w-]+\.[\w-]+\.[\w-]+$/,
+        );
+        assert.ok(url.searchParams.get('space')?.startsWith('at:space/'));
+        assert.ok(url.searchParams.get('repo'));
+        managedChecks++;
+        return Response.json(managedAccess ?? {}, {
+          status: managedAccess ? 200 : 503,
+        });
+      }
       if (url.hostname === 'relay.example.com') {
         relayConnections++;
         assert.equal(request.headers.get('upgrade'), 'websocket');
@@ -1353,6 +1379,60 @@ export default { async fetch(request,env,ctx) {
       assert.equal(second.followers.length, 1);
       assert.notEqual(second.followers[0].did, first.followers[0].did);
     }
+    const space =
+      'at:space/did:web:api.baudeberries.com:users:graph-a/com.example.space/managed';
+    await db
+      .prepare(
+        "INSERT INTO atproto_spaces(uri,authority_id,space_type,skey,policy_json,policy_type,revision) VALUES (?1,'graph-a','com.example.space','managed',?2,'managed','2222222222222')",
+      )
+      .bind(
+        space,
+        JSON.stringify({
+          $type: 'com.atproto.space.defs#managed',
+          managingApp: 'did:web:manager.example.com#svc',
+        }),
+      )
+      .run();
+    const spaceCall = (method, payload, verb = 'POST') =>
+      mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.space.' +
+          method +
+          (verb === 'GET' ? '?' + new URLSearchParams(payload) : ''),
+        {
+          method: verb,
+          headers: {
+            Origin: 'http://localhost',
+            Authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '192.0.2.13',
+          },
+          ...(verb === 'POST' ? { body: JSON.stringify(payload) } : {}),
+        },
+      );
+    const spaceRecord = {
+      space,
+      repo: issuer,
+      collection: 'com.example.note',
+      rkey: 'first',
+      record: { $type: 'com.example.note', text: 'private' },
+    };
+    const spaceCreated = await spaceCall('createRecord', spaceRecord);
+    assert.equal(spaceCreated.status, 200, await spaceCreated.clone().text());
+    const spaceRead = await spaceCall('getRecord', spaceRecord, 'GET');
+    assert.equal(spaceRead.status, 200, await spaceRead.clone().text());
+    assert.equal((await spaceRead.json()).value.text, 'private');
+    assert.ok(managedChecks >= 2);
+    managedAccess = { read: false, write: false };
+    assert.equal(
+      (await spaceCall('getRecord', spaceRecord, 'GET')).status,
+      403,
+    );
+    managedAccess = null;
+    assert.equal(
+      (await spaceCall('getRecord', spaceRecord, 'GET')).status,
+      502,
+    );
+    managedAccess = { read: true, write: true };
     for (const id of ['graph-a', 'graph-b']) {
       await db
         .prepare(
