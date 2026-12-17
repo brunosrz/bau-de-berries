@@ -5333,6 +5333,101 @@ ${workerOutput}`,
     .get('set-cookie')
     ?.split(';', 1)[0];
   const bobSession = bobLogin.body;
+  const postPath = '/social/posts/' + alicePost.body.id;
+  const missingPost = '/social/posts/00000000-0000-4000-8000-000000000099';
+  const aliceAuth = { cookie: aliceCookie, csrfToken: aliceSession.csrfToken };
+  const bobAuth = { cookie: bobCookie, csrfToken: bobSession.csrfToken };
+  const validEdit = {
+    title: 'Edição',
+    bodyMarkdown: 'Texto válido',
+    postType: 'project',
+    topic: 'games',
+  };
+  for (const [path, options, status] of [
+    [postPath, { method: 'PATCH', payload: validEdit }, 401],
+    [
+      postPath,
+      {
+        ...aliceAuth,
+        method: 'PATCH',
+        csrfToken: undefined,
+        payload: validEdit,
+      },
+      403,
+    ],
+    [postPath, { ...aliceAuth, method: 'PATCH', payload: {} }, 400],
+    [postPath, { ...bobAuth, method: 'PATCH', payload: validEdit }, 403],
+    [missingPost, { ...aliceAuth, method: 'PATCH', payload: validEdit }, 404],
+    [postPath, { method: 'DELETE' }, 401],
+    [postPath, { ...aliceAuth, method: 'DELETE', csrfToken: undefined }, 403],
+    [postPath, { ...bobAuth, method: 'DELETE' }, 403],
+    [missingPost, { ...aliceAuth, method: 'DELETE' }, 404],
+    [postPath + '/comments', { method: 'POST' }, 415],
+    [
+      postPath + '/comments',
+      { method: 'POST', payload: { bodyMarkdown: 'Comentário' } },
+      401,
+    ],
+    [
+      postPath + '/comments',
+      { ...aliceAuth, method: 'POST', csrfToken: undefined, payload: {} },
+      403,
+    ],
+    [
+      postPath + '/comments',
+      { ...aliceAuth, method: 'POST', payload: {} },
+      400,
+    ],
+    [
+      postPath + '/comments',
+      { ...aliceAuth, method: 'POST', payload: { bodyMarkdown: '' } },
+      400,
+    ],
+    [
+      missingPost + '/comments',
+      { ...aliceAuth, method: 'POST', payload: { bodyMarkdown: 'Comentário' } },
+      404,
+    ],
+    ...['reaction', 'bookmark', 'repost'].flatMap((action) => [
+      [postPath + '/' + action, { method: 'POST' }, 401],
+      [
+        postPath + '/' + action,
+        { ...aliceAuth, method: 'POST', csrfToken: undefined },
+        403,
+      ],
+      [missingPost + '/' + action, { ...aliceAuth, method: 'POST' }, 404],
+      [postPath + '/' + action, { ...aliceAuth, method: 'PUT' }, 405],
+    ]),
+    ...['follow', 'block', 'mute'].flatMap((action) => [
+      [
+        '/social/accounts/' + aliceSession.account.id + '/' + action,
+        { ...aliceAuth, method: 'POST' },
+        400,
+      ],
+      [
+        '/social/accounts/00000000-0000-4000-8000-000000000099/' + action,
+        { ...aliceAuth, method: 'POST' },
+        404,
+      ],
+      [
+        '/social/accounts/' + bobSession.account.id + '/' + action,
+        { method: 'POST' },
+        401,
+      ],
+      [
+        '/social/accounts/' + bobSession.account.id + '/' + action,
+        { ...aliceAuth, method: 'POST', csrfToken: undefined },
+        403,
+      ],
+    ]),
+  ]) {
+    const result = await accountRequest(path, options);
+    assert.equal(
+      result.response.status,
+      status,
+      path + ' ' + JSON.stringify(result.body),
+    );
+  }
   const bobEditAttempt = await accountRequest(
     `/social/posts/${alicePost.body.id}`,
     {
