@@ -33,6 +33,11 @@ export async function testWorkerDelivery({ coverage, saveProfile }) {
     bindings: {
       APP_ENV: 'local',
       FCM_SERVICE_ACCOUNT_JSON: JSON.stringify(account),
+      ATPROTO_JWT_SECRET: 'test-session-signing-secret-for-contact-fixtures',
+      CONTACT_HASH_SECRET: 'test-contact-hash-secret-for-contact-fixtures',
+      TWILIO_ACCOUNT_SID: 'ACtest123',
+      TWILIO_AUTH_TOKEN: 'test-token',
+      TWILIO_VERIFY_SERVICE_SID: 'VAtest123',
       ATPROTO_REPO_SIGNING_SECRET:
         'test-repository-signing-secret-for-video-fixtures',
       ATPROTO_STREAM_ACCOUNT_ID: 'a'.repeat(32),
@@ -42,6 +47,21 @@ export async function testWorkerDelivery({ coverage, saveProfile }) {
     r2Buckets: { OBJECTS: 'delivery-objects' },
     outboundService: async (request) => {
       const url = new URL(request.url);
+      if (url.hostname === 'verify.twilio.com') {
+        assert.equal(
+          request.headers.get('Authorization'),
+          'Basic ' + Buffer.from('ACtest123:test-token').toString('base64'),
+        );
+        const form = new URLSearchParams(await request.text());
+        assert(form.get('To').startsWith('+'));
+        return Response.json({
+          status: url.pathname.endsWith('VerificationCheck')
+            ? form.get('Code') === '123456'
+              ? 'approved'
+              : 'pending'
+            : 'pending',
+        });
+      }
       if (url.hostname === 'api.cloudflare.com') {
         assert.equal(
           request.headers.get('Authorization'),
@@ -203,9 +223,10 @@ export default { async fetch(request, env, ctx) {
     await db.exec(`CREATE TABLE atproto_push_delivery_failures(registration_id TEXT,notification_id TEXT,attempts INTEGER,reason TEXT,failed_at TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(registration_id,notification_id));
 CREATE TABLE atproto_push_outbox(registration_id TEXT,notification_id TEXT,attempts INTEGER DEFAULT 0,available_at TEXT DEFAULT CURRENT_TIMESTAMP,lease_until TEXT,lease_id TEXT,PRIMARY KEY(registration_id,notification_id));
 CREATE TABLE atproto_push_registrations(id TEXT PRIMARY KEY,account_id TEXT,token TEXT,platform TEXT);
-CREATE TABLE forum_accounts(id TEXT PRIMARY KEY,status TEXT,atproto_did TEXT);
+CREATE TABLE forum_accounts(id TEXT PRIMARY KEY,status TEXT,atproto_did TEXT,handle TEXT,email TEXT,email_verified_at TEXT,display_name TEXT,avatar_url TEXT);
 CREATE TABLE atproto_visible_notifications(id TEXT,recipient_account_id TEXT,actor_account_id TEXT,kind TEXT);
 CREATE TABLE atproto_effective_blocks(actor_account_id TEXT,target_account_id TEXT);
+CREATE TABLE forum_follows(follower_account_id TEXT,followed_account_id TEXT);
 CREATE TABLE ozone_inbox_notifications(id INTEGER,account_id TEXT,category TEXT,reason TEXT,push_state TEXT);
 CREATE TABLE ozone_inbox_preferences(account_id TEXT,reports INTEGER,labels INTEGER,account INTEGER);
 CREATE TABLE atproto_chat_push_eligible(message_id TEXT,account_id TEXT);
@@ -222,6 +243,14 @@ INSERT INTO atproto_visible_notifications VALUES('notification','recipient','act
         schema.exec(await readFile('backend/migrations/' + name, 'utf8'));
       }
       for (const name of [
+        'atproto_sessions',
+        'atproto_app_passwords',
+        'atproto_contact_challenges',
+        'atproto_contact_tokens',
+        'atproto_contact_phones',
+        'atproto_contact_imports',
+        'atproto_contact_dismissals',
+        'atproto_phone_verification_cooldowns',
         'atproto_space_notify',
         'atproto_space_writers',
         'atproto_video_parts',
@@ -530,6 +559,169 @@ INSERT INTO atproto_visible_notifications VALUES('notification','recipient','act
       'JOB_STATE_ENCODING',
     );
 
+    // Exercise SMS verification, one-use imports, mutual matching and deletion.
+    const session = async (id, issuer) => {
+      await db
+        .prepare(
+          "INSERT INTO forum_accounts(id,status,atproto_did,handle,display_name) VALUES(?,'active',?,?,?) ON CONFLICT(id) DO UPDATE SET atproto_did=excluded.atproto_did,handle=excluded.handle,display_name=excluded.display_name",
+        )
+        .bind(id, issuer, id, id)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO atproto_sessions(id,account_id,refresh_token_hash,expires_at) VALUES(?,?,?,datetime('now','+1 hour'))",
+        )
+        .bind(id, id, id.padEnd(64, 'a'))
+        .run();
+      const encode = (v) =>
+        Buffer.from(JSON.stringify(v)).toString('base64url');
+      const now = Math.floor(Date.now() / 1000);
+      const input =
+        encode({ alg: 'HS256', typ: 'JWT' }) +
+        '.' +
+        encode({
+          iss: issuer,
+          sub: issuer,
+          aud: 'did:web:api.baudeberries.com',
+          iat: now,
+          exp: now + 3600,
+          jti: id,
+          sessionId: id,
+          scope: 'com.atproto.access',
+          privileged: true,
+        });
+      return (
+        input +
+        '.' +
+        createHmac('sha256', 'test-session-signing-secret-for-contact-fixtures')
+          .update(input)
+          .digest('base64url')
+      );
+    };
+    const alice = await session('alice', 'did:web:alice.example.com');
+    const bob = await session('bob', 'did:web:bob.example.com');
+    const contact = async (method, token, payload, query = '') => {
+      const response = await mf.dispatchFetch(
+        'http://localhost/xrpc/app.bsky.contact.' + method + query,
+        {
+          method: ['getMatches', 'getSyncStatus'].includes(method)
+            ? 'GET'
+            : 'POST',
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+          },
+          body: payload === undefined ? undefined : JSON.stringify(payload),
+        },
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    const phones = ['+15550000001', '+15550000002'];
+    const contactTokens = [];
+    for (const [index, auth] of [alice, bob].entries()) {
+      const phone = phones[index];
+      assert.equal(
+        (await contact('startPhoneVerification', auth, { phone })).status,
+        200,
+      );
+      assert.equal(
+        (await contact('startPhoneVerification', auth, { phone })).status,
+        429,
+      );
+      assert.equal(
+        (await contact('verifyPhone', auth, { phone, code: '000000' })).status,
+        400,
+      );
+      const verified = await contact('verifyPhone', auth, {
+        phone,
+        code: '123456',
+      });
+      assert.equal(verified.status, 200, JSON.stringify(verified.body));
+      contactTokens.push(verified.body.token);
+    }
+    // A verification token belongs only to the account that requested it.
+    assert.equal(
+      (
+        await contact('importContacts', bob, {
+          token: contactTokens[0],
+          contacts: [phones[0]],
+        })
+      ).body.error,
+      'InvalidToken',
+    );
+    assert.equal(
+      (await contact('startPhoneVerification', alice, { phone: 'not-a-phone' }))
+        .body.error,
+      'InvalidPhone',
+    );
+    assert.equal(
+      (await contact('verifyPhone', alice, { phone: phones[0], code: 'abc' }))
+        .body.error,
+      'InvalidCode',
+    );
+    const signupSms = async (phoneNumber) => {
+      const response = await mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.temp.requestPhoneVerification',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phoneNumber }),
+        },
+      );
+      return response.status;
+    };
+    assert.equal(await signupSms('+15550000003'), 200);
+    assert.equal(await signupSms('+15550000003'), 429);
+    assert.equal(await signupSms('invalid'), 400);
+    const importedBob = await contact('importContacts', bob, {
+      token: contactTokens[1],
+      contacts: [phones[0]],
+    });
+    assert.equal(importedBob.status, 200);
+    assert.deepEqual(importedBob.body.matchesAndContactIndexes, []);
+    const importedAlice = await contact('importContacts', alice, {
+      token: contactTokens[0],
+      contacts: [phones[1], 'invalid', phones[0]],
+    });
+    assert.equal(importedAlice.status, 200);
+    assert.equal(
+      importedAlice.body.matchesAndContactIndexes[0].match.did,
+      'did:web:bob.example.com',
+    );
+    assert.equal(
+      importedAlice.body.matchesAndContactIndexes[0].contactIndex,
+      0,
+    );
+    assert.equal(
+      (
+        await contact('importContacts', alice, {
+          token: contactTokens[0],
+          contacts: [phones[1]],
+        })
+      ).body.error,
+      'InvalidToken',
+    );
+    const matches = await contact('getMatches', alice);
+    assert.equal(matches.body.matches.length, 1);
+    assert.equal(
+      (await contact('getMatches', alice, undefined, '?limit=0')).body.error,
+      'InvalidLimit',
+    );
+    assert.equal(
+      (await contact('getSyncStatus', alice)).body.syncStatus.matchesCount,
+      1,
+    );
+    assert.equal(
+      (
+        await contact('dismissMatch', alice, {
+          subject: 'did:web:bob.example.com',
+        })
+      ).status,
+      200,
+    );
+    assert.equal((await contact('getMatches', alice)).body.matches.length, 0);
+    assert.equal((await contact('removeData', alice, {})).status, 200);
+    assert.deepEqual((await contact('getSyncStatus', alice)).body, {});
     if (coverage) {
       const profile = await mf.dispatchFetch(
         'http://localhost/__local/coverage',
