@@ -8347,6 +8347,27 @@ ${workerOutput}`,
   );
   if (restrictedHistory.response.status !== 403)
     throw new Error('Ozone historical stats authorization failed');
+  for (const [method, query, expected] of [
+    ['getLiveStats', 'queueId=0', 400],
+    ['getLiveStats', 'queueId=2147483647', 400],
+    ['getHistoricalStats', 'limit=0', 400],
+    ['getHistoricalStats', 'limit=101', 400],
+    ['getHistoricalStats', 'cursor=invalid', 400],
+    ['getHistoricalStats', 'startDate=invalid', 400],
+    ['getStatGroupDetails', 'startDate=invalid', 400],
+    ['getStatGroupDetails', 'startDate=1900-01-01&endDate=2026-01-01', 400],
+  ]) {
+    const result = await xrpcRequest(
+      `/xrpc/tools.ozone.report.${method}?${query}`,
+      {
+        token: adminToken,
+      },
+    );
+    if (result.response.status !== expected)
+      throw new Error(
+        `Unexpected ${method} response for ${query}: ${result.response.status}`,
+      );
+  }
   const today = new Date().toISOString().slice(0, 10);
   const statsRefresh = await xrpcRequest(
     '/xrpc/tools.ozone.report.refreshStats',
