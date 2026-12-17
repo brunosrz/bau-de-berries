@@ -18,26 +18,26 @@ A auditoria inicial foi seguida de correções descritas ao final deste document
 
 O arquivo [inventário XRPC](backend-bluesky-contracts.csv) relaciona cada NSID de query, procedure ou subscription encontrado nas duas árvores de Lexicons locais com a evidência de despacho no Worker. São **391 contratos** e **38 definições de registro** inventariadas separadamente na leitura, fora da contagem de métodos.
 
-| Evidência estática | Quantidade | Significado |
-|---|---:|---|
-| literal | 108 | Caminho literal encontrado no Worker. |
-| dispatch | 203 | Método encontrado em uma lista/condição de despacho. |
-| generic-handler-reference | 38 | Prefixo genérico de chat e referência ao nome no handler. Exige inspeção de cada ramificação. |
-| no-static-evidence | 42 | Nenhuma correspondência no levantamento estático. Pode ser serviço externo, API interna, método ausente ou despacho não reconhecido. |
+| Evidência estática        | Quantidade | Significado                                                                                                                          |
+| ------------------------- | ---------: | ------------------------------------------------------------------------------------------------------------------------------------ |
+| literal                   |        108 | Caminho literal encontrado no Worker.                                                                                                |
+| dispatch                  |        203 | Método encontrado em uma lista/condição de despacho.                                                                                 |
+| generic-handler-reference |         38 | Prefixo genérico de chat e referência ao nome no handler. Exige inspeção de cada ramificação.                                        |
+| no-static-evidence        |         42 | Nenhuma correspondência no levantamento estático. Pode ser serviço externo, API interna, método ausente ou despacho não reconhecido. |
 
 A contagem é de **evidência de roteamento**, não porcentagem de paridade. O CSV traz arquivo Lexicon, linha do Worker quando encontrada e evidência do HEAD. O método de extração procura literais, listas `method @`, `matches!`, alguns despachos dinâmicos e referências dos handlers de chat. Não valida schemas de saída, autenticação, efeitos ou testes. As linhas podem mudar após refatoração. A lista abrange schemas internos e experimentais, que exigem classificação individual antes de virar requisito.
 
 ## Arquitetura e fluxo
 
-| Área | Bluesky de referência | Baú atual | Avaliação |
-|---|---|---|---|
-| Runtime | Serviços TypeScript/Node, Express e bibliotecas compartilhadas | Rust compilado para WASM em Cloudflare Workers | Adaptado. Limites de execução e memória precisam ser medidos. |
-| Dados | PDS com SQLite por repositório na referência, AppView/Ozone com PostgreSQL e componentes Redis/etcd | D1 compartilhado, R2 e tabelas/projeções sociais; migrações SQL | Adaptado. Escala e isolamento têm características diferentes. |
-| Identidade | DID, handle, PDS, PLC, OAuth e sessões de protocolo | Conta global do Baú, sessões próprias, DID e operações PLC acopladas à mesma conta | Parcialmente interoperável; ciclo de vida externo precisa de ensaio. |
-| Escrita | Registro assinado no PDS, commit/MST/CAR, eventos de sequência | Escritas D1 e estruturas assinadas, blocos e eventos persistidos | Implementação relevante. Verificar invariantes em falhas e concorrência. |
-| Leitura | AppView hidrata registros e relações a partir do dataplane; bsync sincroniza serviços | Consultas SQL, vistas e projeções sobre dados locais e remotos verificados | Parcial. Hidração, busca, ordenação e frescor não são equivalentes por definição. |
-| Distribuição | Stream de repositórios, relay, indexadores, serviços separados | Durable Objects, WebSockets, filas D1 e cron, snapshots de repositórios | Parcial. Descoberta e indexação não reproduzem um relay/BGS completo. |
-| Moderação | Ozone separado com banco, API de equipe, eventos, inbox e integrações | Módulos Ozone no Worker e tabelas D1, RBAC/ABAC compartilhado | Parcial. Faltam contratos e validação operacional de integrações. |
+| Área         | Bluesky de referência                                                                               | Baú atual                                                                          | Avaliação                                                                         |
+| ------------ | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Runtime      | Serviços TypeScript/Node, Express e bibliotecas compartilhadas                                      | Rust compilado para WASM em Cloudflare Workers                                     | Adaptado. Limites de execução e memória precisam ser medidos.                     |
+| Dados        | PDS com SQLite por repositório na referência, AppView/Ozone com PostgreSQL e componentes Redis/etcd | D1 compartilhado, R2 e tabelas/projeções sociais; migrações SQL                    | Adaptado. Escala e isolamento têm características diferentes.                     |
+| Identidade   | DID, handle, PDS, PLC, OAuth e sessões de protocolo                                                 | Conta global do Baú, sessões próprias, DID e operações PLC acopladas à mesma conta | Parcialmente interoperável; ciclo de vida externo precisa de ensaio.              |
+| Escrita      | Registro assinado no PDS, commit/MST/CAR, eventos de sequência                                      | Escritas D1 e estruturas assinadas, blocos e eventos persistidos                   | Implementação relevante. Verificar invariantes em falhas e concorrência.          |
+| Leitura      | AppView hidrata registros e relações a partir do dataplane; bsync sincroniza serviços               | Consultas SQL, vistas e projeções sobre dados locais e remotos verificados         | Parcial. Hidração, busca, ordenação e frescor não são equivalentes por definição. |
+| Distribuição | Stream de repositórios, relay, indexadores, serviços separados                                      | Durable Objects, WebSockets, filas D1 e cron, snapshots de repositórios            | Parcial. Descoberta e indexação não reproduzem um relay/BGS completo.             |
+| Moderação    | Ozone separado com banco, API de equipe, eventos, inbox e integrações                               | Módulos Ozone no Worker e tabelas D1, RBAC/ABAC compartilhado                      | Parcial. Faltam contratos e validação operacional de integrações.                 |
 
 O fluxo de referência é PDS → evento assinado → relay/stream → consumidor/indexador → AppView. O consumidor deve tolerar repetição, interrupções e reindexação. O Baú mantém dados nativos e representações de protocolo ligados à conta compartilhada. Para dados externos, resolve identidade, verifica CAR/assinatura e projeta registros. O replay atual usa eventos como **indícios de DID** e agenda snapshots, em vez de aplicar cada operação do stream como indexador incremental completo. A diferença afeta latência, custo, históricos e recuperação.
 
@@ -119,14 +119,14 @@ Referências locais de comparação: `packages/pds/src/{repo,sequencer,account-m
 
 ### Mensageria e consistência operacional
 
-| Mecanismo | Implementação observada | Lacuna/risco |
-|---|---|---|
-| Evento local | Triggers D1 para notificações, moderação e alterações de estado | Triggers não substituem consumidor distribuído. Verificar atomicidade sob rollback. |
-| Outbox | Tabelas para push, PLC, espaços e descoberta | Formatos e políticas distintos. Não foi identificado um outbox geral com fila de falhas comum. |
-| Pub/sub | WebSocket de repositório/labels via Durable Objects | Sem prova de fanout e replay sob carga ou múltiplas regiões. |
-| Fila de tarefas | Leases e tentativas em D1, alarm e cron de 10 minutos | Não foi identificado binding Cloudflare Queues em `wrangler.toml`. Verificar saturação, justiça entre filas e falhas terminais. |
-| Notificação externa | FCM, e-mail, Twilio, Stream, PLC e callbacks de espaços | Dependência de credenciais, limites, timeouts e resposta do provedor. Testes reais pendentes. |
-| Cache | D1 e respostas com regras de cache; consultas com filtros | Redis/etcd do stack de referência não são dependências necessárias do Baú. Medir antes de adicionar infraestrutura. |
+| Mecanismo           | Implementação observada                                         | Lacuna/risco                                                                                                                    |
+| ------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Evento local        | Triggers D1 para notificações, moderação e alterações de estado | Triggers não substituem consumidor distribuído. Verificar atomicidade sob rollback.                                             |
+| Outbox              | Tabelas para push, PLC, espaços e descoberta                    | Formatos e políticas distintos. Não foi identificado um outbox geral com fila de falhas comum.                                  |
+| Pub/sub             | WebSocket de repositório/labels via Durable Objects             | Sem prova de fanout e replay sob carga ou múltiplas regiões.                                                                    |
+| Fila de tarefas     | Leases e tentativas em D1, alarm e cron de 10 minutos           | Não foi identificado binding Cloudflare Queues em `wrangler.toml`. Verificar saturação, justiça entre filas e falhas terminais. |
+| Notificação externa | FCM, e-mail, Twilio, Stream, PLC e callbacks de espaços         | Dependência de credenciais, limites, timeouts e resposta do provedor. Testes reais pendentes.                                   |
+| Cache               | D1 e respostas com regras de cache; consultas com filtros       | Redis/etcd do stack de referência não são dependências necessárias do Baú. Medir antes de adicionar infraestrutura.             |
 
 No upstream, `packages/sync` e `packages/tap` oferecem consumo/indexação; `packages/bsync` oferece sincronização interna. Redis/etcd e PostgreSQL são usados por serviços de referência. Não há evidência neste clone de que reproduzir essa topologia seja obrigatório. Para o Baú, definir por evento a chave idempotente, ordenação por entidade, retenção, tentativas, fila de falhas e recuperação manual.
 
@@ -147,18 +147,18 @@ No upstream, `packages/sync` e `packages/tap` oferecem consumo/indexação; `pac
 
 ## Matriz de verificação recomendada
 
-| Prioridade | Trabalho de verificação | Evidência de aceite |
-|---|---|---|
-| P0 | Autorização e privacidade em toda rota | Testes positivos e negativos por método, escopo, audiência, papel, proprietário e status de conta. |
-| P0 | Contratos ausentes e classificação de serviços externos | Matriz NSID com decisão, handler, schema e testes de entrada/saída; sem lacunas não justificadas. |
-| P0 | Exclusão e segurança de dados | Falha de R2, revogação, último administrador, provedores sociais e retomada testados. |
-| P1 | Repositório e federação | Vetores upstream, PDS independente, replay, reordenação, queda, reindexação e repositório grande. |
-| P1 | Mensageria e filas | Teste de duplicata, lease expirado, falha terminal, backoff, reprocessamento e alerta. |
-| P1 | Ozone | Fluxo denúncia → triagem → ação → reversão → label/inbox com autorização e auditoria. |
-| P1 | Social e chat | Comparação de respostas com schemas, filtros de bloqueio, paginação sob mutação, eventos e clientes independentes. |
-| P1 | OAuth/PLC/mídia | Integração com serviços de teste reais, renovação, revogação, falhas e rotação de chaves. |
-| P2 | Busca e ranking | Conjunto fixo de relevância, métricas de latência, paginação e custo sob carga. |
-| P2 | Operação | Exercício de recuperação, monitoramento de backlog, orçamento de Worker/D1 e documentação. |
+| Prioridade | Trabalho de verificação                                 | Evidência de aceite                                                                                                |
+| ---------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| P0         | Autorização e privacidade em toda rota                  | Testes positivos e negativos por método, escopo, audiência, papel, proprietário e status de conta.                 |
+| P0         | Contratos ausentes e classificação de serviços externos | Matriz NSID com decisão, handler, schema e testes de entrada/saída; sem lacunas não justificadas.                  |
+| P0         | Exclusão e segurança de dados                           | Falha de R2, revogação, último administrador, provedores sociais e retomada testados.                              |
+| P1         | Repositório e federação                                 | Vetores upstream, PDS independente, replay, reordenação, queda, reindexação e repositório grande.                  |
+| P1         | Mensageria e filas                                      | Teste de duplicata, lease expirado, falha terminal, backoff, reprocessamento e alerta.                             |
+| P1         | Ozone                                                   | Fluxo denúncia → triagem → ação → reversão → label/inbox com autorização e auditoria.                              |
+| P1         | Social e chat                                           | Comparação de respostas com schemas, filtros de bloqueio, paginação sob mutação, eventos e clientes independentes. |
+| P1         | OAuth/PLC/mídia                                         | Integração com serviços de teste reais, renovação, revogação, falhas e rotação de chaves.                          |
+| P2         | Busca e ranking                                         | Conjunto fixo de relevância, métricas de latência, paginação e custo sob carga.                                    |
+| P2         | Operação                                                | Exercício de recuperação, monitoramento de backlog, orçamento de Worker/D1 e documentação.                         |
 
 ## Verificações executadas
 
@@ -175,13 +175,13 @@ O Baú já possui uma base substancial e compartilha conta e dados entre os apli
 
 Em 16/12/2026, o Worker foi reconstruído a partir do Rust atual com `pnpm cf:build` e a suíte `pnpm cf:test:local` terminou com código 0. Ela usa D1 e R2 locais isolados, cobre fluxos de conta, social, Ozone, loja e guardas HTTP. O teste usa as expectativas do próprio Baú em grande parte dos cenários.
 
-| Verificação | Resultado | O que demonstra |
-|---|---|---|
-| `cargo test --manifest-path backend/Cargo.toml --workspace` | 104 passaram, 1 ignorado | Testes Rust existentes, incluindo segurança, dados e protocolo. |
-| `python3 backend/scripts/test_social_protocol_sql.py` | 3 passaram | Contratos SQL selecionados. |
-| `pnpm cf:build` | Passou | Compilação do Worker WASM. |
-| `pnpm cf:test:local` | Passou | Integração local do Worker com os recursos simulados. |
-| MST contra referência upstream | 4 raízes iguais | `roots_match_bluesky_reference_implementation` passou. Conferimos entradas e CIDs com `atproto/packages/repo/tests/mst.test.ts`. |
+| Verificação                                                 | Resultado                | O que demonstra                                                                                                                  |
+| ----------------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo test --manifest-path backend/Cargo.toml --workspace` | 104 passaram, 1 ignorado | Testes Rust existentes, incluindo segurança, dados e protocolo.                                                                  |
+| `python3 backend/scripts/test_social_protocol_sql.py`       | 3 passaram               | Contratos SQL selecionados.                                                                                                      |
+| `pnpm cf:build`                                             | Passou                   | Compilação do Worker WASM.                                                                                                       |
+| `pnpm cf:test:local`                                        | Passou                   | Integração local do Worker com os recursos simulados.                                                                            |
+| MST contra referência upstream                              | 4 raízes iguais          | `roots_match_bluesky_reference_implementation` passou. Conferimos entradas e CIDs com `atproto/packages/repo/tests/mst.test.ts`. |
 
 ### Limites da comprovação
 
@@ -244,19 +244,19 @@ exige política de domínios confiáveis ainda não implementada.
 
 ### Classificação dos 404
 
-| Contratos | Responsabilidade e situação |
-|---|---|
-| `app.bsky.contact.sendNotification` | O AppView upstream recebe chamadas internas e grava no Stash/Rolodex. Falta o fluxo equivalente de notificação interna de contatos no Baú. |
-| `getAtmosphereActivityRecommendations`, `getAtmosphereExploreArticleRecommendations`, `getAtmosphereExploreGalleryRecommendations`, `getAtmosphereExplorePublicationRecommendations` | Contratos de origem de recomendações chamados pelo AppView através do Iris. Não há serviço Iris equivalente configurado. |
-| `getAtmosphereRecommendations`, `getAtmosphereRecommendedActivity` | Endpoints do AppView dependentes do Iris e de suas regras de feedback. A integração e o ranking equivalente ainda faltam. |
-| `getAtmosphereApps`, `getAtmosphereExploreTab` | AppView condicionado a feature gate e configuração externa do Explore. Curadoria e configuração equivalente não foram implementadas. |
-| `getAtmosphereTimelineV2` | Timeline autenticada com hidratação, agrupamento e cursor vinculado ao usuário. Falta implementação equivalente. |
-| `chat.bsky.actor.deleteAccount`, `chat.bsky.actor.exportAccountData` | A implementação local exporta dados por conta e apaga conteúdo de chat preservando a identidade compartilhada. Testes verificam isolamento, idempotência e tombstones. A interoperabilidade do formato de exportação ainda exige validação externa. |
-| `chat.bsky.moderation.getMessageContext`, `updateActorAccess`, `subscribeModEvents` | Moderação de chat. Faltam contexto condicionado a denúncia, controle de acesso e stream autorizado de eventos. |
-| `com.atproto.admin.updateAccountSigningKey` | Rotação administrativa da chave de assinatura. A derivação atual não demonstra rotação por conta com atualização do DID. |
-| `com.atproto.managedspace.checkAccess`, `com.atproto.space.confirmRegistration`, `com.atproto.space.notifySpaceUpdate` | Contratos de autoridade remota de espaços. Há clientes de sincronização no Baú; a interoperabilidade com autoridades independentes ainda precisa ser validada. |
-| `com.atproto.temp.dereferenceScope` | Resolução de referência OAuth. A expansão de permission sets existe no fluxo de autorização, mas a consulta pública específica não está implementada. |
-| `internal.bsky.actor.getProfiles`, `internal.bsky.feed.getPosts` | Contratos internos do upstream. O Baú tem consultas públicas de perfis e posts; a interface interna e seus controles não foram reproduzidos. |
+| Contratos                                                                                                                                                                            | Responsabilidade e situação                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.bsky.contact.sendNotification`                                                                                                                                                  | O AppView upstream recebe chamadas internas e grava no Stash/Rolodex. Falta o fluxo equivalente de notificação interna de contatos no Baú.                                                                                                          |
+| `getAtmosphereActivityRecommendations`, `getAtmosphereExploreArticleRecommendations`, `getAtmosphereExploreGalleryRecommendations`, `getAtmosphereExplorePublicationRecommendations` | Contratos de origem de recomendações chamados pelo AppView através do Iris. Não há serviço Iris equivalente configurado.                                                                                                                            |
+| `getAtmosphereRecommendations`, `getAtmosphereRecommendedActivity`                                                                                                                   | Endpoints do AppView dependentes do Iris e de suas regras de feedback. A integração e o ranking equivalente ainda faltam.                                                                                                                           |
+| `getAtmosphereApps`, `getAtmosphereExploreTab`                                                                                                                                       | AppView condicionado a feature gate e configuração externa do Explore. Curadoria e configuração equivalente não foram implementadas.                                                                                                                |
+| `getAtmosphereTimelineV2`                                                                                                                                                            | Timeline autenticada com hidratação, agrupamento e cursor vinculado ao usuário. Falta implementação equivalente.                                                                                                                                    |
+| `chat.bsky.actor.deleteAccount`, `chat.bsky.actor.exportAccountData`                                                                                                                 | A implementação local exporta dados por conta e apaga conteúdo de chat preservando a identidade compartilhada. Testes verificam isolamento, idempotência e tombstones. A interoperabilidade do formato de exportação ainda exige validação externa. |
+| `chat.bsky.moderation.getMessageContext`, `updateActorAccess`, `subscribeModEvents`                                                                                                  | Moderação de chat. Faltam contexto condicionado a denúncia, controle de acesso e stream autorizado de eventos.                                                                                                                                      |
+| `com.atproto.admin.updateAccountSigningKey`                                                                                                                                          | Rotação administrativa da chave de assinatura. A derivação atual não demonstra rotação por conta com atualização do DID.                                                                                                                            |
+| `com.atproto.managedspace.checkAccess`, `com.atproto.space.confirmRegistration`, `com.atproto.space.notifySpaceUpdate`                                                               | Contratos de autoridade remota de espaços. Há clientes de sincronização no Baú; a interoperabilidade com autoridades independentes ainda precisa ser validada.                                                                                      |
+| `com.atproto.temp.dereferenceScope`                                                                                                                                                  | Resolução de referência OAuth. A expansão de permission sets existe no fluxo de autorização, mas a consulta pública específica não está implementada.                                                                                               |
+| `internal.bsky.actor.getProfiles`, `internal.bsky.feed.getPosts`                                                                                                                     | Contratos internos do upstream. O Baú tem consultas públicas de perfis e posts; a interface interna e seus controles não foram reproduzidos.                                                                                                        |
 
 ### Critério de conclusão
 

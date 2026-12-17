@@ -10,9 +10,18 @@ if (coverage) {
     throw new Error('Worker coverage requires Rust with LLVM 23');
   }
   env.RUSTC_BOOTSTRAP = '1';
-  env.RUSTC_WORKSPACE_WRAPPER = fileURLToPath(new URL('./coverage-rustc-wrapper.py', import.meta.url));
+  env.RUSTC_WORKSPACE_WRAPPER = fileURLToPath(
+    new URL('./coverage-rustc-wrapper.py', import.meta.url),
+  );
   env.CARGO_PROFILE_DEV_DEBUG = '0';
-  args = ['--dev', '--no-opt', 'backend/crates/api', '--', '--features', 'wasm-coverage'];
+  args = [
+    '--dev',
+    '--no-opt',
+    'backend/crates/api',
+    '--',
+    '--features',
+    'wasm-coverage',
+  ];
 }
 const result = spawnSync('worker-build', args, { env, stdio: 'inherit' });
 if (result.error) throw result.error;
