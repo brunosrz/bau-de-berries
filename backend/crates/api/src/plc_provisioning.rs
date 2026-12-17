@@ -590,6 +590,119 @@ mod tests {
     }
 
     #[test]
+    fn migration_requires_current_head_authorized_rotation_and_hosted_keys() {
+        let genesis = SigningKey::from_slice(&[1; 32]).unwrap();
+        let rotation = SigningKey::from_slice(&[2; 32]).unwrap();
+        let master = [3; 32];
+        let job = build_provision(
+            "alice.social.baudeberries.com",
+            &genesis,
+            &rotation,
+            &master,
+        )
+        .unwrap();
+        let repo = derive_repository_signing_key(&master, &job.did).unwrap();
+        let head = plc::operation_cid(&job.genesis).unwrap();
+        let kem = crate::atproto_space_kem::public_did(
+            &crate::atproto_space_kem::derive_kem_key(&master, &job.did)
+                .unwrap()
+                .public_key(),
+        );
+        assert!(permitted_update(
+            &job.update,
+            &job.did,
+            "alice",
+            &repo,
+            &rotation
+        ));
+        assert!(valid_migration(
+            &job.update,
+            &job.genesis,
+            &head,
+            &job.did,
+            "alice",
+            &repo,
+            &rotation,
+            &kem
+        ));
+        assert!(!valid_migration(
+            &job.update,
+            &job.genesis,
+            "wrong",
+            &job.did,
+            "alice",
+            &repo,
+            &rotation,
+            &kem
+        ));
+        assert!(!valid_migration(
+            &job.update,
+            &job.genesis,
+            &head,
+            &job.did,
+            "alice",
+            &repo,
+            &rotation,
+            "wrong"
+        ));
+        assert!(!permitted_update(
+            &job.update,
+            "did:web:example.com",
+            "alice",
+            &repo,
+            &rotation
+        ));
+        assert!(!permitted_update(
+            &job.update,
+            &job.did,
+            "bob",
+            &repo,
+            &rotation
+        ));
+        assert!(!permitted_update(
+            &job.update,
+            &job.did,
+            "alice",
+            &genesis,
+            &rotation
+        ));
+        assert!(!permitted_update(
+            &job.update,
+            &job.did,
+            "alice",
+            &repo,
+            &genesis
+        ));
+        let mut bad = job.update.clone();
+        bad.services.clear();
+        assert!(!permitted_update(&bad, &job.did, "alice", &repo, &rotation));
+        let mut bad_head = job.genesis.clone();
+        bad_head.rotation_keys = vec![format!(
+            "did:key:{}",
+            repository_public_key_multibase(&genesis)
+        )];
+        assert!(!valid_migration(
+            &job.update,
+            &bad_head,
+            &head,
+            &job.did,
+            "alice",
+            &repo,
+            &rotation,
+            &kem
+        ));
+        assert!(
+            build_provision(
+                "alice.social.baudeberries.com",
+                &genesis,
+                &rotation,
+                b"short"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn provision_binds_final_repository_key_to_derived_did() {
         let genesis = SigningKey::from_slice(&[1; 32]).unwrap();
         let rotation = SigningKey::from_slice(&[2; 32]).unwrap();
