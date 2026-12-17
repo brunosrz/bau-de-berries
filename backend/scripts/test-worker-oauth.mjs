@@ -10,6 +10,29 @@ export async function testWorkerOAuth({ coverage, saveProfile }) {
   let challenge;
   let expectedProvider;
   let accountCookie;
+  let dnsRequests = 0;
+  let dnsAvailable = false;
+  let remoteSchemaValid = true;
+  const remoteDid = 'did:plc:abcdefghijklmnopqrstuvwx';
+  const schemaCid =
+    'bafyreidimc3e244igayibemav6sq2h6jeqndd6seqyf6ytz7uix754zqwy';
+  const remoteSchema = {
+    $type: 'com.atproto.lexicon.schema',
+    id: 'app.example.auth',
+    lexicon: 1,
+    defs: {
+      main: {
+        type: 'permission-set',
+        permissions: [
+          {
+            type: 'permission',
+            resource: 'repo',
+            collection: ['app.example.post'],
+          },
+        ],
+      },
+    },
+  };
   const clientKeys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const clientJwk = {
     ...clientKeys.publicKey.export({ format: 'jwk' }),
@@ -40,7 +63,7 @@ export async function testWorkerOAuth({ coverage, saveProfile }) {
         return Response.json({
           client_id: clientId,
           redirect_uris: ['https://client.example.com/callback'],
-          scope: 'atproto',
+          scope: 'atproto include:app.example.auth include:app.example.bad',
           response_types: ['code'],
           grant_types: ['authorization_code', 'refresh_token'],
           token_endpoint_auth_method: 'private_key_jwt',
@@ -53,6 +76,56 @@ export async function testWorkerOAuth({ coverage, saveProfile }) {
       }
       if (url.href === 'https://client.example.com/keys.json') {
         return Response.json({ keys: [clientJwk] });
+      }
+      if (url.hostname === 'cloudflare-dns.com') {
+        dnsRequests++;
+        if (dnsAvailable) {
+          const name = url.searchParams.get('name');
+          assert.equal(name, '_lexicon.example.app');
+          return Response.json({
+            Status: 0,
+            Answer: [
+              {
+                name: name + '.',
+                type: 16,
+                data: '"did=did:plc:abcdefghijklmnopqrstuvwx"',
+              },
+            ],
+          });
+        }
+        return Response.json({}, { status: 503 });
+      }
+      if (url.href === 'https://plc.directory/' + remoteDid) {
+        return Response.json({
+          id: remoteDid,
+          verificationMethod: [
+            {
+              id: '#atproto',
+              controller: remoteDid,
+              type: 'Multikey',
+              publicKeyMultibase:
+                'zQ3shXjHeiBuRCKmM36cuYnm7YEMzhGnCmCyW92sRJ9pribSF',
+            },
+          ],
+          service: [
+            {
+              id: '#atproto_pds',
+              type: 'AtprotoPersonalDataServer',
+              serviceEndpoint: 'https://pds.example.com',
+            },
+          ],
+        });
+      }
+      if (
+        url.hostname === 'pds.example.com' &&
+        url.pathname === '/xrpc/com.atproto.repo.getRecord'
+      ) {
+        assert.equal(url.searchParams.get('repo'), remoteDid);
+        assert.equal(url.searchParams.get('rkey'), remoteSchema.id);
+        return Response.json({
+          cid: remoteSchemaValid ? schemaCid : 'invalid',
+          value: remoteSchema,
+        });
       }
       if (['oauth2.googleapis.com', 'github.com'].includes(url.hostname)) {
         assert.equal(request.method, 'POST');
@@ -140,6 +213,8 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
         'atproto_oauth_challenges',
         'atproto_oauth_requests',
         'atproto_oauth_sessions',
+        'atproto_permission_set_cache',
+        'atproto_repo_records',
       ]) {
         const row = schema
           .prepare(
@@ -348,6 +423,127 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
         'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
       client_assertion: assertion,
     };
+    const permissionAssertion = () => ({
+      ...credentials,
+      client_assertion: jwt(
+        { alg: 'ES256', kid: 'client-key' },
+        {
+          iss: clientId,
+          sub: clientId,
+          aud: 'http://localhost',
+          iat: now,
+          exp: now + 120,
+          jti: randomUUID(),
+        },
+        clientKeys.privateKey,
+      ),
+    });
+    const permissionSchema = {
+      id: 'app.example.auth',
+      lexicon: 1,
+      defs: {
+        main: {
+          type: 'permission-set',
+          permissions: [
+            {
+              type: 'permission',
+              resource: 'repo',
+              collection: ['app.example.post'],
+            },
+          ],
+        },
+      },
+    };
+    await db
+      .prepare(
+        'INSERT INTO atproto_permission_set_cache(nsid,schema_json,resolved_at) VALUES (?1,?2,?3)',
+      )
+      .bind(permissionSchema.id, JSON.stringify(permissionSchema), now)
+      .run();
+    const scoped = () =>
+      push({
+        ...permissionAssertion(),
+        scope: 'atproto include:app.example.auth',
+      });
+    const fresh = await scoped();
+    assert.equal(
+      fresh.status,
+      201,
+      fresh.status === 201 ? '' : await fresh.text(),
+    );
+    assert.equal(dnsRequests, 0);
+    await db
+      .prepare(
+        'UPDATE atproto_permission_set_cache SET resolved_at=?1 WHERE nsid=?2',
+      )
+      .bind(now - 7200, permissionSchema.id)
+      .run();
+    const fallback = await scoped();
+    assert.equal(
+      fallback.status,
+      201,
+      fallback.status === 201 ? '' : await fallback.text(),
+    );
+    assert.equal(dnsRequests, 1);
+    await db
+      .prepare(
+        'UPDATE atproto_permission_set_cache SET resolved_at=?1 WHERE nsid=?2',
+      )
+      .bind(now - 90000, permissionSchema.id)
+      .run();
+    assert.equal((await (await scoped()).json()).error, 'invalid_scope');
+    assert.equal(dnsRequests, 2);
+    // A locally hosted, CID-verified Lexicon refreshes the expired cache.
+    dnsAvailable = true;
+    permissionSchema.$type = 'com.atproto.lexicon.schema';
+    await db
+      .prepare(
+        "INSERT INTO forum_accounts(id,provider,provider_subject,display_name,handle,atproto_did,age_attested_at) VALUES ('lexicon','local','lexicon','Lexicon','lexicon','did:plc:abcdefghijklmnopqrstuvwx',CURRENT_TIMESTAMP)",
+      )
+      .run();
+    await db
+      .prepare(
+        'INSERT INTO atproto_repo_records(account_id,collection,rkey,cid,value_json) VALUES (?1,?2,?3,?4,?5)',
+      )
+      .bind(
+        'lexicon',
+        'com.atproto.lexicon.schema',
+        permissionSchema.id,
+        'bafyreidimc3e244igayibemav6sq2h6jeqndd6seqyf6ytz7uix754zqwy',
+        JSON.stringify(permissionSchema),
+      )
+      .run();
+    const resolved = await scoped();
+    assert.equal(
+      resolved.status,
+      201,
+      resolved.status === 201 ? '' : await resolved.text(),
+    );
+    assert.equal(dnsRequests, 3);
+    assert.equal((await scoped()).status, 201);
+    assert.equal(dnsRequests, 3);
+    await db
+      .prepare(
+        "UPDATE atproto_permission_set_cache SET schema_json='{}' WHERE nsid=?1",
+      )
+      .bind(permissionSchema.id)
+      .run();
+    assert.equal((await (await scoped()).json()).error, 'invalid_scope');
+    await db
+      .prepare(
+        "UPDATE forum_accounts SET status='suspended' WHERE id='lexicon'",
+      )
+      .run();
+    await db.prepare('DELETE FROM atproto_permission_set_cache').run();
+    const remoteResolved = await scoped();
+    assert.equal(
+      remoteResolved.status,
+      201,
+      remoteResolved.status === 201 ? '' : await remoteResolved.text(),
+    );
+    await db.prepare('DELETE FROM atproto_permission_set_cache').run();
+    remoteSchemaValid = false;
+    assert.equal((await (await scoped()).json()).error, 'invalid_scope');
     scenario = 'metadata-error';
     assert.equal(
       (await (await push(credentials)).json()).error,
