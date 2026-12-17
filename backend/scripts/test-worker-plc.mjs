@@ -1,6 +1,6 @@
 import { testScheduledModeration } from './test-worker-ozone-maintenance.mjs';
 import assert from 'node:assert/strict';
-import { createHmac, pbkdf2Sync } from 'node:crypto';
+import { createHash, createHmac, pbkdf2Sync } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
@@ -27,7 +27,9 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
     compatibilityDate: '2026-12-07',
     bindings: {
       APP_ENV: 'production',
-      ALLOWED_ORIGINS: 'http://localhost',
+      ALLOWED_ORIGINS: 'http://localhost,https://www.baudeberries.com',
+      PUBLIC_SITE_URL: 'https://www.baudeberries.com',
+      PUBLIC_API_URL: 'https://api.baudeberries.com',
       ATPROTO_JWT_SECRET: 'test-plc-session-signing-secret-1234567890',
       EMAIL_FROM: 'Baú <contato@example.com>',
       RESEND_API_KEY: 'test-resend-key',
@@ -129,6 +131,16 @@ export default { async fetch(request,env,ctx) {
         'atproto_sessions',
         'atproto_app_passwords',
         'atproto_reserved_handles',
+        'ozone_safelink_rules',
+        'forum_sessions',
+        'forum_email_tokens',
+        'atproto_signup_requests',
+        'site_role_assignment_audit',
+        'site_account_roles',
+        'site_role_inheritance',
+        'site_role_permissions',
+        'site_permissions',
+        'site_roles',
         'atproto_oauth_sessions',
         'atproto_oauth_requests',
         'atproto_push_registrations',
@@ -536,6 +548,159 @@ export default { async fetch(request,env,ctx) {
     );
     assert.equal(existingMigration.body.did, issuer);
     assert.ok(existingMigration.body.accessJwt);
+    // Exercise production cookie authentication and CSRF before any write.
+    await db
+      .prepare(
+        "INSERT INTO site_roles(role_key,description) VALUES ('member','Member')",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO site_permissions(permission_key,description) VALUES ('forum.posts.create','Create posts')",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO site_role_permissions(role_key,permission_key) VALUES ('member','forum.posts.create')",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO site_account_roles(account_id,role_key,grant_source) VALUES ('migration-user','member','system')",
+      )
+      .run();
+    const sessionToken = 'migration-cookie-token';
+    await db
+      .prepare(
+        "INSERT INTO forum_sessions(token_hash,csrf_token,account_id,expires_at) VALUES (?1,'csrf-test','migration-user',datetime('now','+1 hour'))",
+      )
+      .bind(createHash('sha256').update(sessionToken).digest('hex'))
+      .run();
+    const socialWrite = (
+      path,
+      {
+        origin = 'http://localhost',
+        ip = true,
+        cookie = true,
+        csrf = false,
+        type = 'application/json',
+        body = '{}',
+        method = 'POST',
+      } = {},
+    ) =>
+      mf.dispatchFetch('http://localhost' + path, {
+        method,
+        headers: {
+          Origin: origin,
+          ...(ip ? { 'CF-Connecting-IP': '192.0.2.3' } : {}),
+          ...(cookie ? { Cookie: 'forum_session=' + sessionToken } : {}),
+          ...(csrf ? { 'X-CSRF-Token': 'csrf-test' } : {}),
+          'Content-Type': type,
+        },
+        ...(method === 'POST' ? { body } : {}),
+      });
+    for (const [options, status] of [
+      [{ origin: 'https://untrusted.example' }, 403],
+      [{ type: 'text/plain' }, 415],
+      [{ cookie: false }, 401],
+      [{}, 403],
+      [{ csrf: true, body: '{' }, 400],
+      [{ csrf: true, body: 'x'.repeat(65536) }, 413],
+    ]) {
+      const result = await socialWrite('/social/posts', options);
+      assert.equal(result.status, status, JSON.stringify(options));
+    }
+    for (const [path, options, status] of [
+      ['/social/media', { origin: 'https://untrusted.example' }, 403],
+      ['/social/media', { csrf: true, type: 'text/plain' }, 415],
+      ['/social/posts/00000000-0000-4000-8000-000000000001/reaction', {}, 403],
+    ]) {
+      const result = await socialWrite(path, options);
+      assert.equal(result.status, status, path);
+    }
+    const validPost = { title: 'Teste', bodyMarkdown: 'Conteúdo de teste' };
+    for (const [payload, code] of [
+      [{ ...validPost, title: '' }, 'INVALID_CONTENT'],
+      [{ ...validPost, postType: 'unknown' }, 'INVALID_CONTENT'],
+      [
+        { ...validPost, projectUrl: 'http://example.com' },
+        'INVALID_PROJECT_URL',
+      ],
+      [{ ...validPost, quotePostId: 'not-a-uuid' }, 'INVALID_QUOTE'],
+    ]) {
+      const result = await socialWrite('/social/posts', {
+        csrf: true,
+        body: JSON.stringify(payload),
+      });
+      assert.equal(result.status, 400, code);
+      assert.equal((await result.json()).code, code);
+    }
+    await db
+      .prepare("DELETE FROM site_role_permissions WHERE role_key='member'")
+      .run();
+    const forbidden = await socialWrite('/social/posts', {
+      csrf: true,
+      body: JSON.stringify(validPost),
+    });
+    assert.equal(forbidden.status, 403);
+    assert.equal((await forbidden.json()).code, 'FORBIDDEN');
+    await db
+      .prepare(
+        "UPDATE forum_accounts SET status='suspended' WHERE id='migration-user'",
+      )
+      .run();
+    assert.equal(
+      (await socialWrite('/social/posts', { csrf: true })).status,
+      403,
+    );
+    await db
+      .prepare(
+        "UPDATE forum_accounts SET status='active' WHERE id='migration-user'",
+      )
+      .run();
+    const signup = (email, handle) =>
+      mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.server.createAccount',
+        {
+          method: 'POST',
+          headers: {
+            Origin: 'https://www.baudeberries.com',
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '192.0.2.4',
+          },
+          body: JSON.stringify({
+            email,
+            handle,
+            password,
+            ageConfirmed: true,
+            termsAccepted: true,
+            termsVersion: '2026-12-08',
+          }),
+        },
+      );
+    const pendingSignup = await signup(
+      'new-signup@example.com',
+      'new-signup.social.baudeberries.com',
+    );
+    assert.equal(pendingSignup.status, 400, await pendingSignup.clone().text());
+    assert.equal(
+      (await pendingSignup.json()).error,
+      'EmailVerificationRequired',
+    );
+    assert.match(confirmation, /^[a-f0-9]{64}$/);
+    const emailToken = await db
+      .prepare(
+        "SELECT return_origin FROM forum_email_tokens WHERE email='new-signup@example.com'",
+      )
+      .first();
+    assert.equal(emailToken.return_origin, 'https://www.baudeberries.com');
+    mailFails = true;
+    const failedSignup = await signup(
+      'failed-signup@example.com',
+      'failed-signup.social.baudeberries.com',
+    );
+    assert.equal(failedSignup.status, 502, await failedSignup.clone().text());
+    mailFails = false;
     await testScheduledModeration(db, run, issuer);
     if (coverage) {
       const profile = await mf.dispatchFetch(
