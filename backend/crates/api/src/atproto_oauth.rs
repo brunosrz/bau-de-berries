@@ -1049,6 +1049,58 @@ mod permission_tests {
     }
 
     #[test]
+    fn permission_sets_validate_space_rpc_and_repository_grants_independently() {
+        use serde_json::json;
+        let schema = json!({"lexicon":1,"id":"app.example.auth","defs":{"main":{
+        "type":"permission-set","permissions":[
+            null,
+            {"type":"permission","resource":"space","spaceType":"app.example.space",
+             "authority":"self","skey":"main","collection":["app.example.post"],
+             "action":["read","create"],"manage":["update"]},
+            {"type":"permission","resource":"rpc","lxm":["app.example.read"],"inheritAud":true},
+            {"type":"permission","resource":"rpc","lxm":["app.example.public"],"aud":"*"},
+            {"type":"permission","resource":"repo","collection":["app.example.post","app.example.like"]},
+            {"type":"permission","resource":"space","spaceType":"app.other.space"},
+            {"type":"permission","resource":"space","spaceType":"app.example.space","action":["*"]},
+            {"type":"permission","resource":"space","spaceType":"app.example.space","authority":4},
+            {"type":"permission","resource":"space","spaceType":"app.example.space","manage":[]},
+            {"type":"permission","resource":"space","spaceType":"app.example.space","extra":true},
+            {"type":"permission","resource":"rpc","lxm":["app.other.read"],"aud":"*"},
+            {"type":"permission","resource":"rpc","lxm":["app.example.read"],"aud":"did:web:other"},
+            {"type":"permission","resource":"rpc","lxm":[],"aud":"*"},
+            {"type":"permission","resource":"repo","collection":["app.example.post"],"action":["admin"]},
+            {"type":"permission","resource":"repo","collection":["app.example.post"],"action":"create"}
+        ]}}});
+        let scopes =
+            permission_set_scopes("app.example.auth", &schema, Some("did:web:api.example#svc"))
+                .unwrap();
+        assert_eq!(scopes.len(), 5);
+        assert!(space_permission(&scopes[0]).is_some());
+        assert!(permits_rpc(
+            &scopes[1],
+            "app.example.read",
+            "did:web:api.example#svc"
+        ));
+        assert!(permits_rpc(
+            &scopes[2],
+            "app.example.public",
+            "did:web:other#svc"
+        ));
+        assert!(permits_record(&scopes[3], "app.example.post", "delete"));
+        assert!(permits_record(&scopes[4], "app.example.like", "create"));
+        assert_eq!(
+            permission_set_scopes("app.example.auth", &schema, None)
+                .unwrap()
+                .len(),
+            4
+        );
+        assert!(permission_set_scopes("app.other.auth", &schema, None).is_none());
+        let mut invalid = schema.clone();
+        invalid["defs"]["main"]["permissions"] = json!(vec![json!({}); 1025]);
+        assert!(permission_set_scopes("app.example.auth", &invalid, None).is_none());
+    }
+
+    #[test]
     fn account_management_is_distinct_from_record_writes() {
         assert!(permits_account(
             "atproto account:repo?action=manage",
@@ -1113,6 +1165,102 @@ mod permission_tests {
 mod client_attestation_tests {
     use super::*;
     use p256::ecdsa::{SigningKey, signature::Signer};
+
+    #[test]
+    fn confidential_client_assertions_reject_ambiguous_keys_and_claims() {
+        use serde_json::json;
+        let key = SigningKey::from_slice(&[11; 32]).unwrap();
+        let point = key.verifying_key().to_encoded_point(false);
+        let jwk = json!({"kid":"key-1","kty":"EC","crv":"P-256","alg":"ES256","use":"sig",
+            "x":URL_SAFE_NO_PAD.encode(point.x().unwrap()),"y":URL_SAFE_NO_PAD.encode(point.y().unwrap())});
+        let header = json!({"alg":"ES256","kid":"key-1","typ":"JWT"});
+        let claims = json!({"iss":"client","sub":"client","aud":"server","iat":100,"exp":200,"jti":"unique"});
+        let sign = |h: &serde_json::Value, c: &serde_json::Value| {
+            let h = URL_SAFE_NO_PAD.encode(serde_json::to_vec(h).unwrap());
+            let c = URL_SAFE_NO_PAD.encode(serde_json::to_vec(c).unwrap());
+            let input = format!("{h}.{c}");
+            let sig: p256::ecdsa::Signature = key.sign(input.as_bytes());
+            format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()))
+        };
+        let keys = json!({"keys":[jwk.clone()]});
+        let token = sign(&header, &claims);
+        assert_eq!(
+            verify_client_assertion(&token, &keys, "client", "server", 150)
+                .unwrap()
+                .1,
+            "unique"
+        );
+        for bad in ["", "a.b", "a.b.c.d", "!.e30.AA", &"x".repeat(8193)] {
+            assert!(verify_client_assertion(bad, &keys, "client", "server", 150).is_none());
+        }
+        for (field, value) in [
+            ("alg", json!("none")),
+            ("kid", json!("missing")),
+            ("jwk", json!({})),
+            ("crit", json!([])),
+        ] {
+            let mut h = header.clone();
+            h[field] = value;
+            assert!(
+                verify_client_assertion(&sign(&h, &claims), &keys, "client", "server", 150)
+                    .is_none()
+            );
+        }
+        for (field, value) in [
+            ("iss", json!("other")),
+            ("sub", json!("other")),
+            ("aud", json!("other")),
+            ("iat", json!(181)),
+            ("iat", json!(-151)),
+            ("exp", json!(150)),
+            ("exp", json!(401)),
+            ("jti", json!("")),
+            ("jti", json!("x".repeat(257))),
+        ] {
+            let mut c = claims.clone();
+            c[field] = value;
+            assert!(
+                verify_client_assertion(&sign(&header, &c), &keys, "client", "server", 150)
+                    .is_none(),
+                "{field}"
+            );
+        }
+        for (field, value) in [
+            ("kty", json!("RSA")),
+            ("crv", json!("P-384")),
+            ("d", json!("private")),
+            ("alg", json!("ES384")),
+            ("use", json!("enc")),
+            ("x", json!("AA")),
+            ("y", json!("!")),
+        ] {
+            let mut k = jwk.clone();
+            k[field] = value;
+            assert!(
+                verify_client_assertion(&token, &json!({"keys":[k]}), "client", "server", 150)
+                    .is_none(),
+                "{field}"
+            );
+        }
+        assert!(
+            verify_client_assertion(
+                &token,
+                &json!({"keys":[jwk.clone(),jwk]}),
+                "client",
+                "server",
+                150
+            )
+            .is_none()
+        );
+        let invalid_signature = format!(
+            "{}.{}",
+            token.rsplit_once('.').unwrap().0,
+            URL_SAFE_NO_PAD.encode([0; 64])
+        );
+        assert!(
+            verify_client_assertion(&invalid_signature, &keys, "client", "server", 150).is_none()
+        );
+    }
 
     #[test]
     fn attestation_requires_matching_type_audience_and_published_key() {
