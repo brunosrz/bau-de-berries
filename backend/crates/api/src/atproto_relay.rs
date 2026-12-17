@@ -407,4 +407,51 @@ mod tests {
         );
         assert_eq!(decode_hint(&bytes), Some(Hint { seq: 9, did: None }));
     }
+
+    #[test]
+    fn rejects_malformed_relay_headers_and_sequences() {
+        let encode = |header: serde_json::Value, body: serde_json::Value| {
+            let mut bytes = serde_ipld_dagcbor::to_vec(&header).unwrap();
+            bytes.extend(serde_ipld_dagcbor::to_vec(&body).unwrap());
+            bytes
+        };
+        for (header, body) in [
+            (serde_json::json!(null), serde_json::json!({"seq": 1})),
+            (
+                serde_json::json!({"op": 2, "t": "#commit"}),
+                serde_json::json!({"seq": 1}),
+            ),
+            (serde_json::json!({"op": 1}), serde_json::json!({"seq": 1})),
+            (
+                serde_json::json!({"op": 1, "t": "#commit"}),
+                serde_json::json!(null),
+            ),
+            (
+                serde_json::json!({"op": 1, "t": "#commit"}),
+                serde_json::json!({"seq": -1, "did": "did:plc:example"}),
+            ),
+            (
+                serde_json::json!({"op": 1, "t": "#commit"}),
+                serde_json::json!({"seq": 1, "did": "invalid"}),
+            ),
+            (
+                serde_json::json!({"op": 1, "t": "#sync"}),
+                serde_json::json!({"seq": "1", "did": "did:plc:example"}),
+            ),
+        ] {
+            assert_eq!(decode_hint(&encode(header, body)), None);
+        }
+        for kind in ["#commit", "#sync", "#identity", "#account"] {
+            assert_eq!(
+                decode_hint(&encode(
+                    serde_json::json!({"op": 1, "t": kind}),
+                    serde_json::json!({"seq": 0, "did": "did:plc:example"})
+                )),
+                Some(Hint {
+                    seq: 0,
+                    did: Some("did:plc:example".into())
+                })
+            );
+        }
+    }
 }
