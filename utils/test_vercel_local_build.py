@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from vercel_local_build import local_vercel_config, missing_build_tools, vercel_build_cache
+from vercel_local_build import (
+    deployment_failure_message, local_vercel_config, missing_build_tools, vercel_build_cache,
+)
 
 
 class LocalVercelBuildTests(unittest.TestCase):
@@ -42,6 +44,10 @@ class LocalVercelBuildTests(unittest.TestCase):
                 with local_vercel_config(directory) as config:
                     raise RuntimeError("build failed")
             self.assertFalse(config.exists())
+
+    def test_translates_only_daily_deployment_quota(self):
+        self.assertIn("cota diária", deployment_failure_message("code: api-deployments-free-per-day"))
+        self.assertIsNone(deployment_failure_message("Project not found"))
 
     def test_detects_missing_tools_before_deploy(self):
         with tempfile.TemporaryDirectory() as directory:

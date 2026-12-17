@@ -57,3 +57,14 @@ def local_vercel_config(project_directory, cache_root=None):
         yield path
     finally:
         path.unlink(missing_ok=True)
+
+
+def deployment_failure_message(output):
+    """Traduz a recusa por cota sem ocultar a saída original da Vercel."""
+    if "api-deployments-free-per-day" in output:
+        return (
+            "A Vercel atingiu a cota diária de publicações do plano gratuito. "
+            "Aguarde a renovação da cota ou altere o plano da equipe antes de tentar novamente. "
+            "O build foi concluído, mas esta publicação não foi criada."
+        )
+    return None

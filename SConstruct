@@ -29,7 +29,9 @@ sys.path.insert(0, str(ROOT / "backend" / "scripts"))
 sys.path.insert(0, str(ROOT / "utils"))
 from cloudflare_secret_config import atproto_secret_sources, preview_worker_names
 from cloudflare_auth import list_cloudflare_secret_names, merge_environment, resolve_cloudflare_token
-from vercel_local_build import local_vercel_config, missing_build_tools, vercel_build_cache
+from vercel_local_build import (
+    deployment_failure_message, local_vercel_config, missing_build_tools, vercel_build_cache,
+)
 
 CLOUDFLARE_RUNTIME_SECRETS = (
     "GOOGLE_OAUTH_CLIENT_ID",
@@ -72,7 +74,7 @@ VERCEL = shutil.which("vercel") or "vercel"
 UV = shutil.which("uv") or "uv"
 
 
-def _run(command, *, input_text=None, env=None, unset_env=(), cwd=ROOT):
+def _run(command, *, input_text=None, env=None, unset_env=(), cwd=ROOT, vercel_deploy=False):
     """Run a command without logging its input values."""
     merged_env = {**CONFIG, **(env or {})}
     for name in unset_env:
@@ -88,9 +90,15 @@ def _run(command, *, input_text=None, env=None, unset_env=(), cwd=ROOT):
             encoding="utf-8",
             errors="replace",
             check=False,
+            stdout=subprocess.PIPE if vercel_deploy else None,
+            stderr=subprocess.STDOUT if vercel_deploy else None,
         )
     except FileNotFoundError as error:
         raise SystemExit(f"Comando não encontrado: {command[0]}") from error
+    if vercel_deploy:
+        print(result.stdout or "", end="", flush=True)
+        if result.returncode and (message := deployment_failure_message(result.stdout or "")):
+            raise SystemExit(message)
     if result.returncode:
         raise SystemExit(result.returncode)
 
@@ -338,6 +346,7 @@ def _run_vercel(args, *, input_text=None, env=None, cwd=ROOT):
         env=env,
         unset_env=("VERCEL_TOKEN",),
         cwd=cwd,
+        vercel_deploy=bool(args and args[0] == "deploy"),
     )
 
 
@@ -391,14 +400,11 @@ def _selected_vercel_environments():
     return selected
 
 
-def _build_vercel(project_id, app_directory, *, production=False, env=None):
-    # O build local usa node_modules já instalado. Builds Git na Vercel
-    # continuam usando o installCommand do projeto.
-    with local_vercel_config(app_directory, cache_root=ROOT) as config:
-        args = ["build", "--local-config", str(config)]
-        if production:
-            args.append("--prod")
-        _run_vercel_project(args, project_id, env=env)
+def _build_vercel(project_id, config, *, production=False, env=None):
+    args = ["build", "--local-config", str(config)]
+    if production:
+        args.append("--prod")
+    _run_vercel_project(args, project_id, env=env)
 
 
 def _check_local_build_tools():
@@ -416,8 +422,12 @@ def _deploy_vercel_preview(preview_id, project_id, cwd):
     with vercel_build_cache(ROOT):
         _sync_vercel_environment("preview", project_id)
         _run_vercel_project(["pull", "--yes", "--environment=preview"], project_id, env=preview_env)
-        _build_vercel(project_id, cwd, env=preview_env)
-        _run_vercel_project(["deploy", "--prebuilt", "--yes"], project_id, env=preview_env)
+        with local_vercel_config(cwd, cache_root=ROOT) as config:
+            _build_vercel(project_id, config, env=preview_env)
+            _run_vercel_project(
+                ["deploy", "--prebuilt", "--yes", "--local-config", str(config)],
+                project_id, env=preview_env,
+            )
 
 
 def _action_preview(target, source, env):
@@ -438,7 +448,7 @@ def _action_preview(target, source, env):
     _check_local_build_tools()
     _run_vercel(["whoami"])
     _deploy_cloudflare_preview(preview_id)
-    _deploy_vercel_preview(preview_id, CONFIG["VERCEL_PROJECT_ID"], ROOT)
+    _deploy_vercel_preview(preview_id, CONFIG["VERCEL_PROJECT_ID"], ROOT / "apps" / "web")
     _deploy_vercel_preview(
         preview_id,
         CONFIG["VERCEL_SOCIAL_PROJECT_ID"],
@@ -457,8 +467,12 @@ def _deploy_vercel_prod(project_id, cwd):
         _sync_vercel_environment("preview", project_id)
         _sync_vercel_environment("production", project_id)
         _run_vercel_project(["pull", "--yes", "--environment=production"], project_id)
-        _build_vercel(project_id, cwd, production=True)
-        _run_vercel_project(["deploy", "--prebuilt", "--prod", "--yes"], project_id)
+        with local_vercel_config(cwd, cache_root=ROOT) as config:
+            _build_vercel(project_id, config, production=True)
+            _run_vercel_project(
+                ["deploy", "--prebuilt", "--prod", "--yes", "--local-config", str(config)],
+                project_id,
+            )
 
 
 def _action_prod(target, source, env):
@@ -478,7 +492,7 @@ def _action_prod(target, source, env):
     _check_local_build_tools()
     _run_vercel(["whoami"])
     _deploy_cloudflare_prod()
-    _deploy_vercel_prod(CONFIG["VERCEL_PROJECT_ID"], ROOT)
+    _deploy_vercel_prod(CONFIG["VERCEL_PROJECT_ID"], ROOT / "apps" / "web")
     _deploy_vercel_prod(
         CONFIG["VERCEL_SOCIAL_PROJECT_ID"], ROOT / "apps" / "social"
     )
