@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "backend" / "scripts"))
 sys.path.insert(0, str(ROOT / "utils"))
 from cloudflare_secret_config import atproto_secret_sources, preview_worker_names
 from cloudflare_auth import list_cloudflare_secret_names, merge_environment, resolve_cloudflare_token
+from vercel_local_build import local_vercel_config, missing_build_tools
 
 CLOUDFLARE_RUNTIME_SECRETS = (
     "GOOGLE_OAUTH_CLIENT_ID",
@@ -149,6 +150,7 @@ def _action_pitch(target, source, env):
 def _action_tests(target, source, env):
     for command in (
         ["python3", "-m", "unittest", "discover", "-s", "utils", "-p", "test_cloudflare_auth.py"],
+        ["python3", "-m", "unittest", "discover", "-s", "utils", "-p", "test_vercel_local_build.py"],
         ["python3", "-m", "unittest", "discover", "-s", "backend/scripts", "-p", "test_cloudflare_secret_config.py"],
         [PNPM, "graphql:schema:check"],
         [PNPM, "cf:build"],
@@ -395,6 +397,25 @@ def _selected_vercel_environments():
     return selected
 
 
+def _build_vercel(cwd, *, production=False, env=None):
+    # O build local usa node_modules já instalado. Builds Git na Vercel
+    # continuam usando o installCommand do projeto.
+    with local_vercel_config(cwd) as config:
+        args = ["build", "--local-config", str(config)]
+        if production:
+            args.append("--prod")
+        _run_vercel(args, env=env, cwd=cwd)
+
+
+def _check_local_build_tools():
+    missing = missing_build_tools(ROOT)
+    if missing:
+        raise SystemExit(
+            "Dependências locais incompletas: " + ", ".join(missing)
+            + ". Execute pnpm install --frozen-lockfile antes do deploy."
+        )
+
+
 def _deploy_vercel_preview(preview_id, project_id, cwd):
     _check_vercel()
     _sync_vercel_environment("preview", project_id, cwd)
@@ -407,9 +428,7 @@ def _deploy_vercel_preview(preview_id, project_id, cwd):
         env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
         cwd=cwd,
     )
-    _run_vercel(
-        ["build"], env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id}, cwd=cwd
-    )
+    _build_vercel(cwd, env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id})
     _run_vercel(
         ["deploy", "--prebuilt", "--yes"],
         env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
@@ -432,6 +451,7 @@ def _action_preview(target, source, env):
     )
     _check_cloudflare()
     _check_vercel()
+    _check_local_build_tools()
     _run_vercel(["whoami"])
     _deploy_cloudflare_preview(preview_id)
     _deploy_vercel_preview(preview_id, CONFIG["VERCEL_PROJECT_ID"], ROOT)
@@ -460,7 +480,7 @@ def _deploy_vercel_prod(project_id, cwd):
         ],
         cwd=cwd,
     )
-    _run_vercel(["build", "--prod"], cwd=cwd)
+    _build_vercel(cwd, production=True)
     _run_vercel(
         [
             "deploy",
@@ -486,6 +506,7 @@ def _action_prod(target, source, env):
     )
     _check_cloudflare()
     _check_vercel()
+    _check_local_build_tools()
     _run_vercel(["whoami"])
     _deploy_cloudflare_prod()
     _deploy_vercel_prod(CONFIG["VERCEL_PROJECT_ID"], ROOT)
