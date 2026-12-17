@@ -9,7 +9,7 @@ routes = [
 ]
 
 [build]
-command = "worker-build --release --no-opt backend/crates/api"
+command = "node backend/scripts/build-worker.mjs"
 watch_dir = [
   "backend/crates/api/src",
   "backend/crates/identity/src",

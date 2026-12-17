@@ -11,7 +11,7 @@ import {
   sign,
   randomUUID,
 } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -22,6 +22,38 @@ if (!Number.isInteger(testPort) || testPort < 1024 || testPort > 65535) {
   throw new Error('WORKER_TEST_PORT must be a valid TCP port');
 }
 const baseUrl = `http://127.0.0.1:${testPort}`;
+// A Worker isolate can be replaced during a long integration run. Collect
+// profiles throughout the run so coverage from earlier isolates is retained.
+const coverageEnabled = process.env.BAU_WASM_COVERAGE === '1';
+const coverageDirectory = coverageEnabled
+  ? await mkdtemp(join(tmpdir(), 'bau-worker-profiles-'))
+  : undefined;
+const profiles = [];
+const originalFetch = globalThis.fetch;
+let requestCount = 0;
+async function captureWorkerProfile() {
+  const response = await originalFetch(`${baseUrl}/__local/coverage`);
+  if (!response.ok) throw new Error(`Worker coverage returned ${response.status}`);
+  const profile = Buffer.from(await response.arrayBuffer());
+  if (profile.length < 152 || profile.readBigUInt64LE(0) !== 0xff6c70726f665281n) {
+    throw new Error('Invalid Worker coverage profile');
+  }
+  const path = join(coverageDirectory, `${profiles.length}.profraw`);
+  await writeFile(path, profile);
+  profiles.push(path);
+}
+if (coverageEnabled) {
+  globalThis.fetch = async (...args) => {
+    const response = await originalFetch(...args);
+    const address = typeof args[0] === 'string' ? args[0] : args[0]?.url;
+    if (address?.startsWith(baseUrl) &&
+        (++requestCount % 20 === 0 || address.endsWith('/__local/operations') ||
+         address.endsWith('/__local/bindings'))) {
+      await captureWorkerProfile();
+    }
+    return response;
+  };
+}
 const persistDirectory = await mkdtemp(join(tmpdir(), 'bau-social-worker-'));
 const migration = spawnSync(
   process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
@@ -103,7 +135,8 @@ const remoteFixture = spawnSync(
     '--persist-to',
     persistDirectory,
     '--command',
-    `INSERT INTO atproto_federated_repos(did,pds,rev,commit_cid,indexed_at) VALUES ('did:plc:abcdefghijklmnopqrstuvwx','https://pds.example.com','3jzfcijpj2z2a','bafytest','2026-12-01T00:00:00.000Z');
+    `INSERT INTO atproto_video_garbage(object_key,delete_after) VALUES ('test-expired-object',datetime('now','-1 day')),('test-future-object',datetime('now','+1 day'));
+  INSERT INTO atproto_federated_repos(did,pds,rev,commit_cid,indexed_at) VALUES ('did:plc:abcdefghijklmnopqrstuvwx','https://pds.example.com','3jzfcijpj2z2a','bafytest','2026-12-01T00:00:00.000Z');
   INSERT INTO atproto_federated_repos(did,pds,rev,commit_cid,indexed_at) VALUES ('did:plc:bcdefghijklmnopqrstuvwxy','https://pds.example.com','3jzfcijpj2z2b','bafytest2','2026-12-01T00:00:00.000Z');
   INSERT INTO atproto_federated_records(did,collection,rkey,cid,value_json) VALUES
   ('did:plc:abcdefghijklmnopqrstuvwx','site.standard.publication','pub','bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvy','{"$type":"site.standard.publication","url":"https://example.com/blog","name":"Publication"}'),
@@ -127,6 +160,7 @@ const worker = spawn(
     'exec',
     'wrangler',
     'dev',
+    '--test-scheduled',
     '--env',
     'local',
     '--ip',
@@ -142,6 +176,12 @@ const worker = spawn(
     'SITE_ADMIN_EMAIL:admin@example.test',
     '--var',
     'CONTACT_HASH_SECRET:local-contact-test-secret-at-least-32-bytes',
+    // Local-only credentials exercise upload validation and storage. Tests do
+    // not submit valid videos to the external Stream service.
+    '--var',
+    'ATPROTO_STREAM_ACCOUNT_ID:00000000000000000000000000000000',
+    '--var',
+    'ATPROTO_STREAM_API_TOKEN:local-test-token',
     '--var',
     'AUTH_COOKIE_DOMAIN:baudeberries.com',
     '--var',
@@ -954,6 +994,16 @@ async function main() {
   if (!recoveryRegistration.body.localVerifyUrl)
     throw new Error('Recovery fixture failed');
   await fetch(recoveryRegistration.body.localVerifyUrl, { redirect: 'manual' });
+  for (const [method, payload, status] of [
+    ['requestPasswordReset', { email: 'invalid' }, 400],
+    ['requestPasswordReset', { email: 'x'.repeat(2100) }, 413],
+    ['resetPassword', { token: 'short', password: 'Senha de teste longa' }, 400],
+    ['resetPassword', { token: 'x'.repeat(64), password: 'short' }, 400],
+    ['resetPassword', { token: 'x'.repeat(64), password: 'Senha de teste longa' }, 400],
+  ]) {
+    const result = await xrpcRequest('/xrpc/com.atproto.server.' + method, { method: 'POST', payload });
+    if (result.response.status !== status) throw new Error('Password reset guard failed: ' + JSON.stringify([method, result.body]));
+  }
   const recovery = await xrpcRequest(
     '/xrpc/com.atproto.server.requestPasswordReset',
     {
@@ -1653,6 +1703,39 @@ async function main() {
           replacementSession.body.error,
         ]),
     );
+  {
+  // Credential revocation is destructive, so exercise it after the password reset checks have finished.
+  const credentialRegistration = await jsonRequest('/auth/email/register', {
+    email: 'revocation-fixture@example.com', password: 'Revocation fixture password 123!',
+    displayName: 'Revocation fixture', ageConfirmed: true, termsAccepted: true,
+    termsVersion: '2026-12-08', confirmationSubject: 'Confirme', confirmationBody: 'Abra {verificationUrl}',
+  });
+  if (!credentialRegistration.body.localVerifyUrl) throw new Error('Revocation fixture registration failed');
+  await fetch(credentialRegistration.body.localVerifyUrl, { redirect: 'manual' });
+  const credentialSession = await xrpcRequest('/xrpc/com.atproto.server.createSession', {
+    method: 'POST', payload: { identifier: 'revocation-fixture@example.com', password: 'Revocation fixture password 123!' },
+  });
+  if (credentialSession.response.status !== 200) throw new Error('Revocation fixture login failed');
+  const revokePath = '/xrpc/com.atproto.temp.revokeAccountCredentials';
+  const revoke = (token, payload) => xrpcRequest(revokePath, { method: 'POST', token, payload });
+  const revokeMethod = await xrpcRequest(revokePath);
+  const revokeAnonymous = await revoke(undefined, { account: credentialSession.body.did });
+  const revokeDenied = await revoke(memberCredentialSession.body.accessJwt, { account: credentialSession.body.did });
+  const revokeInvalid = await revoke(adminToken, {});
+  const revokeUnknown = await revoke(adminToken, { account: 'did:plc:unknown' });
+  const revokeOversized = await revoke(adminToken, { account: 'x'.repeat(5000) });
+  const revoked = await revoke(adminToken, { account: credentialSession.body.did });
+  const revokedSession = await xrpcRequest('/xrpc/com.atproto.server.getSession', { token: credentialSession.body.accessJwt });
+  if (revokeMethod.response.status !== 405 || revokeAnonymous.response.status !== 401 ||
+      revokeDenied.response.status !== 403 || revokeInvalid.response.status !== 400 ||
+      revokeUnknown.response.status !== 400 || revokeOversized.response.status !== 413 ||
+      revoked.response.status !== 200 || revokedSession.response.status !== 401) {
+    throw new Error('Credential revocation contract failed: ' + JSON.stringify([
+      revokeMethod.response.status, revokeAnonymous.body, revokeDenied.body, revokeInvalid.body,
+      revokeUnknown.body, revokeOversized.body, revoked.response.status, revokedSession.body,
+    ]));
+  }
+  }
   const deletionFixture = await jsonRequest('/auth/email/register', {
     email: 'deletion-fixture@example.com', password: 'Deletion fixture password 123!',
     displayName: 'Deletion fixture', ageConfirmed: true, termsAccepted: true,
@@ -2767,6 +2850,33 @@ async function main() {
     },
   );
   const integrationToken = integrationSession.body.accessJwt;
+  for (const [method, field] of [['reserveSigningKey', 'signingKey'], ['reserveKemKey', 'kemKey']]) {
+    const path = '/xrpc/com.atproto.server.' + method;
+    const valid = await xrpcRequest(path, { method: 'POST', payload: { did: 'did:plc:abcdefghijklmnopqrstuvwx' } });
+    const repeated = await xrpcRequest(path, { method: 'POST', payload: { did: 'did:plc:abcdefghijklmnopqrstuvwx' } });
+    const other = await xrpcRequest(path, { method: 'POST', payload: { did: 'did:plc:bcdefghijklmnopqrstuvwxy' } });
+    const invalid = await xrpcRequest(path, { method: 'POST', payload: { did: 'did:web:example.com' } });
+    const wrongMethod = await xrpcRequest(path);
+    if (valid.response.status !== 200 || !valid.body[field] || valid.body[field] !== repeated.body[field] ||
+        valid.body[field] === other.body[field] || invalid.response.status !== 400 || wrongMethod.response.status !== 405) {
+      throw new Error('DID key reservation failed: ' + JSON.stringify([method, valid.body, invalid.body, wrongMethod.body]));
+    }
+  }
+  const topicSearch = '/xrpc/app.bsky.feed.searchTopics';
+  for (const [query, status] of [
+    ['', 200], ['?q=games&limit=1', 200], ['?limit=0', 400],
+    ['?limit=101', 400], ['?limit=abc', 400], ['?q=' + 'a'.repeat(101), 400],
+  ]) {
+    const result = await xrpcRequest(topicSearch + query);
+    if (result.response.status !== status || (status === 200 && !Array.isArray(result.body.topics))) {
+      throw new Error('Topic search contract failed: ' + JSON.stringify({ query, status: result.response.status, body: result.body }));
+    }
+  }
+  const authenticatedTopics = await xrpcRequest(topicSearch + '?q=games', { token: integrationToken });
+  const invalidTopics = await xrpcRequest(topicSearch, { token: 'invalid-token' });
+  if (authenticatedTopics.response.status !== 200 || invalidTopics.response.status !== 401) {
+    throw new Error('Topic search authorization failed');
+  }
   const recommended = await xrpcRequest(
     '/xrpc/com.atproto.identity.getRecommendedDidCredentials',
     { token: integrationToken },
@@ -3076,10 +3186,84 @@ async function main() {
   const unknownVideo = await xrpcRequest(
     `/xrpc/app.bsky.video.getJobStatus?${new URLSearchParams({ jobId: randomUUID() })}`,
   );
+  const invalidVideoId = await xrpcRequest('/xrpc/app.bsky.video.getJobStatus?jobId=invalid');
+  const videoMethod = await xrpcRequest('/xrpc/app.bsky.video.getJobStatus', { method: 'POST' });
+  const uploadAuth = await xrpcRequest('/xrpc/com.atproto.server.getServiceAuth?' + new URLSearchParams({
+    aud: 'did:web:api.baudeberries.com#video', lxm: 'app.bsky.video.uploadVideo',
+  }), { token: integrationToken });
+  const invalidUpload = await xrpcRequest('/xrpc/app.bsky.video.uploadVideo', {
+    method: 'POST', token: uploadAuth.body.token,
+  });
+  if (invalidVideoId.response.status !== 400 || videoMethod.response.status !== 405 ||
+      uploadAuth.response.status !== 200 || invalidUpload.response.status !== 400) {
+    throw new Error('Video validation failed: ' + JSON.stringify([
+      invalidVideoId.body, videoMethod.body, uploadAuth.body.error, invalidUpload.body,
+    ]));
+  }
+  const videoTokens = {};
+  for (const method of ['startUpload', 'uploadPart', 'finishUpload', 'abortUpload', 'getUploadStatus']) {
+    const auth = await xrpcRequest('/xrpc/com.atproto.server.getServiceAuth?' + new URLSearchParams({
+      aud: 'did:web:api.baudeberries.com#video', lxm: 'app.bsky.video.' + method,
+    }), { token: integrationToken });
+    if (auth.response.status !== 200) throw new Error('Video service authorization failed: ' + method);
+    videoTokens[method] = auth.body.token;
+  }
+  const videoCall = (method, payload) => xrpcRequest('/xrpc/app.bsky.video.' + method, {
+    method: 'POST', token: videoTokens[method], payload,
+  });
+  for (const [payload, status] of [
+    [{ sizeBytes: 0, mimeType: 'video/mp4' }, 400],
+    [{ sizeBytes: 30 * 1024 * 1024, mimeType: 'video/mp4' }, 400],
+    [{ sizeBytes: 16, mimeType: 'video/webm' }, 400],
+    [{ sizeBytes: 16, mimeType: 'video/mp4', durationMs: 180001 }, 400],
+  ]) {
+    const rejected = await videoCall('startUpload', payload);
+    if (rejected.response.status !== status) throw new Error('Invalid video accepted: ' + JSON.stringify(payload));
+  }
+  const startedVideo = await videoCall('startUpload', { sizeBytes: 16, mimeType: 'video/mp4' });
+  const videoId = startedVideo.body.jobId;
+  if (startedVideo.response.status !== 200 || !videoId) throw new Error('Video upload reservation failed');
+  const videoStatus = await xrpcRequest('/xrpc/app.bsky.video.getUploadStatus?' + new URLSearchParams({ jobId: videoId }), {
+    token: videoTokens.getUploadStatus,
+  });
+  const missingParts = await videoCall('finishUpload', { jobId: videoId });
+  const partUrl = '/xrpc/app.bsky.video.uploadPart?' + new URLSearchParams({ jobId: videoId, partNumber: '1' });
+  const invalidPart = await fetch(baseUrl + partUrl, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + videoTokens.uploadPart, 'Content-Type': 'text/plain' }, body: 'invalid',
+  });
+  const invalidNumber = await fetch(baseUrl + partUrl.replace('partNumber=1', 'partNumber=2'), {
+    method: 'POST', headers: { Authorization: 'Bearer ' + videoTokens.uploadPart, 'Content-Type': 'application/octet-stream' }, body: Buffer.alloc(16),
+  });
+  const invalidSize = await fetch(baseUrl + partUrl, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + videoTokens.uploadPart, 'Content-Type': 'application/octet-stream' }, body: Buffer.alloc(15),
+  });
+  const part = await fetch(baseUrl + partUrl, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + videoTokens.uploadPart, 'Content-Type': 'application/octet-stream' },
+    body: Buffer.alloc(16),
+  });
+  const invalidVideo = await videoCall('finishUpload', { jobId: videoId });
+  const failedVideo = await xrpcRequest('/xrpc/app.bsky.video.getUploadStatus?' + new URLSearchParams({ jobId: videoId }), {
+    token: videoTokens.getUploadStatus,
+  });
+  const abort = await videoCall('abortUpload', { jobId: videoId });
+  const secondVideo = await videoCall('startUpload', { sizeBytes: 16, mimeType: 'video/mp4' });
+  const aborted = await videoCall('abortUpload', { jobId: secondVideo.body.jobId });
+  const abortedAgain = await videoCall('abortUpload', { jobId: secondVideo.body.jobId });
+  const finishAborted = await videoCall('finishUpload', { jobId: secondVideo.body.jobId });
+  if (videoStatus.body.state !== 'created' || missingParts.response.status !== 409 ||
+      invalidPart.status !== 400 || invalidNumber.status !== 400 || invalidSize.status !== 400 ||
+      part.status !== 200 || invalidVideo.response.status !== 400 ||
+      failedVideo.body.state !== 'failed' || abort.body.state !== 'failed' ||
+      aborted.body.state !== 'aborted' || abortedAgain.body.state !== 'aborted' || finishAborted.response.status !== 409) {
+    throw new Error('Multipart video contract failed: ' + JSON.stringify({
+      status: videoStatus.body, missing: missingParts.body, part: part.status,
+      invalid: invalidVideo.body, failed: failedVideo.body, abort: abort.body,
+    }));
+  }
   if (
     videoAuth.response.status !== 200 ||
     videoLimits.response.status !== 200 ||
-    videoLimits.body.canUpload !== false ||
+    videoLimits.body.canUpload !== true ||
     wrongVideoMethod.response.status !== 401 ||
     unknownVideo.response.status !== 404
   )
@@ -6495,6 +6679,25 @@ ${workerOutput}`,
       deletedTeam.response.status !== 200 || removedVerifier.response.status !== 403)
     throw new Error('Ozone team failed: ' + JSON.stringify([teamDenied.body, teamAdded.body, teamDuplicate.body, verifierList.body, verifierDenied.body, onlineTeam.body, disabledTeam.body, disabledVerifier.body, updatedTeam.body, moderatorList.body, deletedTeam.body, removedVerifier.body]));
   const ozoneCapabilities = await xrpcRequest('/xrpc/tools.ozone.server.getCapabilities', { token: adminToken });
+  // Risk-signal searches must remain restricted to privileged moderation accounts.
+  for (const [method, params] of [
+    ['findCorrelation', new URLSearchParams([['dids', repoDid], ['dids', memberCredentialSession.body.did]])],
+    ['findRelatedAccounts', new URLSearchParams({ did: repoDid })],
+    ['searchAccounts', new URLSearchParams({ values: 'unknown-test-signature' })],
+  ]) {
+    const path = '/xrpc/tools.ozone.signature.' + method;
+    const allowed = await xrpcRequest(path + '?' + params, { token: adminToken });
+    const denied = await xrpcRequest(path + '?' + params, { token: memberCredentialSession.body.accessJwt });
+    const anonymous = await xrpcRequest(path + '?' + params);
+    const invalid = await xrpcRequest(path + '?limit=0', { token: adminToken });
+    const expectedField = method === 'findCorrelation' ? 'details' : 'accounts';
+    if (allowed.response.status !== 200 || !Array.isArray(allowed.body[expectedField]) ||
+        denied.response.status !== 403 || anonymous.response.status !== 401 ||
+        invalid.response.status !== 400) {
+      throw new Error('Ozone signature search failed: ' + JSON.stringify({ method,
+        allowed: allowed.body, denied: denied.body, anonymous: anonymous.body, invalid: invalid.body }));
+    }
+  }
   const ozoneConfig = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: adminToken });
   const ozoneConfigDenied = await xrpcRequest('/xrpc/tools.ozone.server.getConfig', { token: memberCredentialSession.body.accessJwt });
   const ozonePreferences = await xrpcRequest('/xrpc/tools.ozone.moderation.getAccountPreferences?' + new URLSearchParams({ did: repoDid }), { token: adminToken });
@@ -7181,6 +7384,45 @@ ${workerOutput}`,
       Object.entries(counts).map(([key, values]) => [key, values.length]),
     )) + '\n');
   }
+  // Crawl hints must validate hosts and deduplicate without trusting remote data.
+  for (const endpoint of ['requestCrawl', 'notifyOfUpdate']) {
+    for (const hostname of ['127.0.0.1', 'localhost', 'https://example.com', 'UPPER.example.com']) {
+      const result = await xrpcRequest(`/xrpc/com.atproto.sync.${endpoint}`, {
+        method: 'POST', payload: { hostname },
+      });
+      if (result.response.status !== 400 || result.body.error !== 'InvalidRequest')
+        throw new Error(`Crawl accepted invalid hostname: ${hostname}`);
+    }
+    const result = await xrpcRequest(`/xrpc/com.atproto.sync.${endpoint}`, {
+      method: 'POST', payload: { hostname: 'crawl-test.example.com' },
+    });
+    if (result.response.status !== 200) throw new Error(`Crawl hint failed: ${endpoint}`);
+  }
+  const crawlCleanup = spawnSync(command, [
+    'exec', 'wrangler', 'd1', 'execute', 'DB', '--local', '--env', 'local',
+    '--persist-to', persistDirectory, '--json', '--command',
+    "DELETE FROM atproto_crawl_hosts WHERE hostname='crawl-test.example.com' RETURNING hostname",
+  ], { encoding: 'utf8' });
+  if (crawlCleanup.status !== 0 || JSON.parse(crawlCleanup.stdout)[0]?.results?.length !== 1)
+    throw new Error('Crawl hints were not deduplicated');
+  for (const nsid of ['', 'invalid', '../bad']) {
+    const result = await xrpcRequest('/xrpc/com.atproto.lexicon.resolveLexicon?' + new URLSearchParams({ nsid }));
+    if (result.response.status !== 400 || result.body.error !== 'InvalidRequest')
+      throw new Error(`Invalid lexicon accepted: ${nsid}`);
+  }
+  // Exercise the real cron entry point against local D1 and R2.
+  const scheduledResponse = await fetch(`${baseUrl}/__scheduled?cron=*+*+*+*+*`);
+  if (!scheduledResponse.ok) throw new Error(`Scheduled event failed: ${scheduledResponse.status}`);
+  const garbage = spawnSync(command, [
+    'exec', 'wrangler', 'd1', 'execute', 'DB', '--local', '--env', 'local',
+    '--persist-to', persistDirectory, '--json', '--command',
+    "SELECT object_key FROM atproto_video_garbage WHERE object_key IN ('test-expired-object','test-future-object') ORDER BY object_key",
+  ], { encoding: 'utf8' });
+  if (garbage.status !== 0) throw new Error(`Scheduled cleanup query failed: ${garbage.stderr}`);
+  const remainingGarbage = JSON.parse(garbage.stdout)[0]?.results;
+  if (remainingGarbage?.length !== 1 || remainingGarbage[0].object_key !== 'test-future-object') {
+    throw new Error('Scheduled cleanup did not preserve only the unexpired object');
+  }
   process.stdout.write(
     'Local Worker, store catalog/checkout/RBAC, GraphQL guards, D1 migration/batch/idempotency, and R2 checks passed.\n',
   );
@@ -7188,6 +7430,16 @@ ${workerOutput}`,
 
 try {
   await main();
+  if (coverageEnabled) {
+    await captureWorkerProfile();
+    await mkdir('backend/target/coverage', { recursive: true });
+    const merged = spawnSync('llvm-profdata', [
+      'merge', '-sparse', ...profiles, '-o', 'backend/target/coverage/worker.profdata',
+    ], { stdio: 'inherit' });
+    if (merged.error) throw merged.error;
+    if (merged.status !== 0) throw new Error('Worker profile merge failed');
+    process.stdout.write(`Worker coverage: ${profiles.length} snapshots merged.\n`);
+  }
 } catch (error) {
   process.stderr.write(workerOutput + '\n');
   throw error;
@@ -7203,4 +7455,5 @@ try {
     });
   }
   await rm(persistDirectory, { recursive: true, force: true });
+  if (coverageDirectory) await rm(coverageDirectory, { recursive: true, force: true });
 }

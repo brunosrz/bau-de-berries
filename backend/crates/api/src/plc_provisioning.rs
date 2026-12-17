@@ -286,13 +286,25 @@ pub(super) fn permitted_update(
 /// Validate an imported operation against the current PLC head and our hosted keys.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn valid_migration(
-    op: &Operation, last: &Operation, head: &str, did: &str, handle: &str,
-    repo: &SigningKey, rotation: &SigningKey, kem_public: &str,
+    op: &Operation,
+    last: &Operation,
+    head: &str,
+    did: &str,
+    handle: &str,
+    repo: &SigningKey,
+    rotation: &SigningKey,
+    kem_public: &str,
 ) -> bool {
     permitted_update(op, did, handle, repo, rotation)
-        && op.verification_methods.get("atproto_kem").is_none_or(|key| key == kem_public)
+        && op
+            .verification_methods
+            .get("atproto_kem")
+            .is_none_or(|key| key == kem_public)
         && op.prev.as_deref() == Some(head)
-        && last.rotation_keys.iter().any(|key| plc::verify_operation(op, key).is_ok())
+        && last
+            .rotation_keys
+            .iter()
+            .any(|key| plc::verify_operation(op, key).is_ok())
 }
 
 #[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
@@ -497,27 +509,45 @@ mod tests {
         let rotation = SigningKey::from_slice(&[2; 32]).unwrap();
         let repo = SigningKey::from_slice(&[3; 32]).unwrap();
         let public = |key: &SigningKey| format!("did:key:{}", repository_public_key_multibase(key));
-        let genesis = plc::sign_operation(Operation {
-            kind: "plc_operation".into(), rotation_keys: vec![public(&owner)],
-            verification_methods: BTreeMap::from([("atproto".into(), public(&owner))]),
-            also_known_as: vec!["at://alice.example".into()],
-            services: BTreeMap::from([("atproto_pds".into(), Service {
-                kind: "AtprotoPersonalDataServer".into(), endpoint: "https://old.example".into()
-            })]), prev: None, sig: None,
-        }, &owner).unwrap();
+        let genesis = plc::sign_operation(
+            Operation {
+                kind: "plc_operation".into(),
+                rotation_keys: vec![public(&owner)],
+                verification_methods: BTreeMap::from([("atproto".into(), public(&owner))]),
+                also_known_as: vec!["at://alice.example".into()],
+                services: BTreeMap::from([(
+                    "atproto_pds".into(),
+                    Service {
+                        kind: "AtprotoPersonalDataServer".into(),
+                        endpoint: "https://old.example".into(),
+                    },
+                )]),
+                prev: None,
+                sig: None,
+            },
+            &owner,
+        )
+        .unwrap();
         let did = plc::genesis_did(&genesis).unwrap();
         let head = plc::operation_cid(&genesis).unwrap();
         let mut update = genesis.clone();
         update.prev = Some(head.clone());
         update.sig = None;
         update.rotation_keys = vec![public(&rotation)];
-        update.verification_methods.insert("atproto".into(), public(&repo));
+        update
+            .verification_methods
+            .insert("atproto".into(), public(&repo));
         let kem = public(&rotation);
-        update.verification_methods.insert("atproto_kem".into(), kem.clone());
+        update
+            .verification_methods
+            .insert("atproto_kem".into(), kem.clone());
         update.also_known_as = vec!["at://alice.social.baudeberries.com".into()];
-        update.services.get_mut("atproto_pds").unwrap().endpoint = "https://api.baudeberries.com".into();
+        update.services.get_mut("atproto_pds").unwrap().endpoint =
+            "https://api.baudeberries.com".into();
         let signed = plc::sign_operation(update.clone(), &owner).unwrap();
-        let valid = |op: &Operation, cid: &str, kem: &str| valid_migration(op, &genesis, cid, &did, "alice", &repo, &rotation, kem);
+        let valid = |op: &Operation, cid: &str, kem: &str| {
+            valid_migration(op, &genesis, cid, &did, "alice", &repo, &rotation, kem)
+        };
         assert!(valid(&signed, &head, &kem));
         assert!(!valid(&signed, "wrong-head", &kem));
         assert!(!valid(&signed, &head, "wrong-kem"));
@@ -585,8 +615,13 @@ mod tests {
 }
 
 #[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
-pub(super) fn account_rotation_key(env: &worker::Env, account_id: &str) -> worker::Result<Option<SigningKey>> {
-    let Ok(secret) = env.secret("ATPROTO_PLC_ROTATION_SECRET") else { return Ok(None); };
+pub(super) fn account_rotation_key(
+    env: &worker::Env,
+    account_id: &str,
+) -> worker::Result<Option<SigningKey>> {
+    let Ok(secret) = env.secret("ATPROTO_PLC_ROTATION_SECRET") else {
+        return Ok(None);
+    };
     let secret = secret.to_string();
     let label = format!("did:web:api.baudeberries.com:plc-rotation:{account_id}");
     Ok(derive_repository_signing_key(secret.as_bytes(), &label).ok())

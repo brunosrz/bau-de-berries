@@ -17,12 +17,12 @@ use std::collections::HashSet;
 use worker::{Context, Env, Method, Request, Response, Result};
 #[path = "age_assurance.rs"]
 mod age_assurance;
-#[path = "tagged_suggestions.rs"]
-mod tagged_suggestions;
-#[path = "external_records.rs"]
-mod external_records;
 #[path = "chat_moderation.rs"]
 mod chat_moderation;
+#[path = "external_records.rs"]
+mod external_records;
+#[path = "tagged_suggestions.rs"]
+mod tagged_suggestions;
 
 const GRAPHQL_PATH: &str = "/graphql";
 const SOCIAL_POSTS_PATH: &str = "/social/posts";
@@ -42,70 +42,36 @@ const CURRENT_TERMS_VERSION: &str = "2026-12-08";
 
 #[path = "account_deletion.rs"]
 mod account_deletion;
+#[path = "account_email_challenges.rs"]
+mod account_email_challenges;
+#[path = "account_invites.rs"]
+mod account_invites;
 #[path = "account_lifecycle.rs"]
 mod account_lifecycle;
-#[path = "admin_accounts.rs"]
-mod admin_accounts;
 #[path = "admin_account_deletion.rs"]
 mod admin_account_deletion;
+#[path = "admin_accounts.rs"]
+mod admin_accounts;
+#[path = "admin_credentials.rs"]
+mod admin_credentials;
 #[path = "admin_email.rs"]
 mod admin_email;
 #[path = "admin_handle.rs"]
 mod admin_handle;
-#[path = "social_views.rs"]
-mod social_views;
 #[path = "atproto_blobs.rs"]
 mod atproto_blobs;
-#[path = "social_chat.rs"]
-mod social_chat;
-#[path = "contact_discovery.rs"]
-mod contact_discovery;
-#[path = "account_email_challenges.rs"]
-mod account_email_challenges;
 #[path = "atproto_federation.rs"]
 pub(crate) mod atproto_federation;
-#[path = "social_feeds.rs"]
-mod social_feeds;
-#[path = "social_lists.rs"]
-mod social_lists;
-#[path = "social_handles.rs"]
-mod social_handles;
-#[path = "feed_interactions.rs"]
-mod feed_interactions;
-#[path = "account_invites.rs"]
-mod account_invites;
-#[path = "moderation_labelers.rs"]
-mod moderation_labelers;
-#[path = "moderation_labels.rs"]
-mod moderation_labels;
 #[path = "atproto_lexicons.rs"]
 mod atproto_lexicons;
 #[path = "atproto_migration.rs"]
 mod atproto_migration;
 #[path = "atproto_missing_blobs.rs"]
 mod atproto_missing_blobs;
-#[path = "moderation_reports.rs"]
-mod moderation_reports;
-#[path = "social_notifications.rs"]
-mod social_notifications;
 #[path = "atproto_oauth_worker.rs"]
 mod atproto_oauth_worker;
-#[path = "password_reset.rs"]
-mod password_reset;
-#[path = "plc_provisioning.rs"]
-mod plc_provisioning;
-#[path = "social_drafts.rs"]
-mod social_drafts;
-#[path = "push_notifications.rs"]
-mod push_notifications;
 #[path = "atproto_records_worker.rs"]
 mod atproto_records_worker;
-#[path = "reserved_handles.rs"]
-mod reserved_handles;
-#[path = "admin_credentials.rs"]
-mod admin_credentials;
-#[path = "pds_signup.rs"]
-mod pds_signup;
 #[path = "atproto_space_archive.rs"]
 mod atproto_space_archive;
 #[path = "atproto_space_records.rs"]
@@ -114,16 +80,18 @@ mod atproto_space_records;
 mod atproto_space_sync;
 #[path = "atproto_spaces.rs"]
 mod atproto_spaces;
+#[path = "contact_discovery.rs"]
+mod contact_discovery;
+#[path = "feed_interactions.rs"]
+mod feed_interactions;
+#[path = "moderation_labelers.rs"]
+mod moderation_labelers;
+#[path = "moderation_labels.rs"]
+mod moderation_labels;
+#[path = "moderation_reports.rs"]
+mod moderation_reports;
 #[path = "moderation_subjects.rs"]
 mod moderation_subjects;
-#[path = "social_suggestions.rs"]
-mod social_suggestions;
-#[path = "social_trends.rs"]
-mod social_trends;
-#[path = "social_topic_search.rs"]
-mod social_topic_search;
-#[path = "social_video.rs"]
-mod social_video;
 #[path = "ozone_account_views.rs"]
 mod ozone_account_views;
 #[path = "ozone_appeal.rs"]
@@ -160,14 +128,46 @@ mod ozone_server;
 mod ozone_sets;
 #[path = "ozone_settings.rs"]
 mod ozone_settings;
+#[path = "ozone_signatures.rs"]
+mod ozone_signatures;
 #[path = "ozone_subjects.rs"]
 mod ozone_subjects;
 #[path = "ozone_team.rs"]
 mod ozone_team;
-#[path = "ozone_signatures.rs"]
-mod ozone_signatures;
 #[path = "ozone_verifications.rs"]
 mod ozone_verifications;
+#[path = "password_reset.rs"]
+mod password_reset;
+#[path = "pds_signup.rs"]
+mod pds_signup;
+#[path = "plc_provisioning.rs"]
+mod plc_provisioning;
+#[path = "push_notifications.rs"]
+mod push_notifications;
+#[path = "reserved_handles.rs"]
+mod reserved_handles;
+#[path = "social_chat.rs"]
+mod social_chat;
+#[path = "social_drafts.rs"]
+mod social_drafts;
+#[path = "social_feeds.rs"]
+mod social_feeds;
+#[path = "social_handles.rs"]
+mod social_handles;
+#[path = "social_lists.rs"]
+mod social_lists;
+#[path = "social_notifications.rs"]
+mod social_notifications;
+#[path = "social_suggestions.rs"]
+mod social_suggestions;
+#[path = "social_topic_search.rs"]
+mod social_topic_search;
+#[path = "social_trends.rs"]
+mod social_trends;
+#[path = "social_video.rs"]
+mod social_video;
+#[path = "social_views.rs"]
+mod social_views;
 #[path = "store.rs"]
 mod store;
 
@@ -1008,6 +1008,15 @@ pub async fn scheduled(
 #[worker::event(fetch)]
 pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<Response> {
     let request_path = request.url()?.path().to_owned();
+    #[cfg(feature = "wasm-coverage")]
+    if request_path == "/__local/coverage" {
+        if !is_local(&env) || request.method() != Method::Get {
+            return Ok(Response::error("Not found", 404)?);
+        }
+        let mut response = Response::from_bytes(crate::wasm_coverage::snapshot())?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        return Ok(response);
+    }
     if request_path == "/.well-known/atproto-did"
         && request
             .url()?
@@ -1126,8 +1135,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         | "getOnboardingSuggestedStarterPacksSkeleton"),
     ) = path.strip_prefix("/xrpc/app.bsky.unspecced.")
     {
-        return social_lists::suggested_packs(request, &env, method.ends_with("Skeleton"))
-            .await;
+        return social_lists::suggested_packs(request, &env, method.ends_with("Skeleton")).await;
     }
     if let Some(method @ ("getSuggestedFeeds" | "getSuggestedFeedsSkeleton")) =
         path.strip_prefix("/xrpc/app.bsky.unspecced.")
@@ -1175,8 +1183,15 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/chat.bsky.actor.deleteAccount" {
         return social_chat::delete_account(request, &env).await;
     }
-    if path == "/xrpc/chat.bsky.notification.getPreferences" || path == "/xrpc/chat.bsky.notification.putPreferences" {
-        return social_chat::notification_preferences(request, &env, path.ends_with(".putPreferences")).await;
+    if path == "/xrpc/chat.bsky.notification.getPreferences"
+        || path == "/xrpc/chat.bsky.notification.putPreferences"
+    {
+        return social_chat::notification_preferences(
+            request,
+            &env,
+            path.ends_with(".putPreferences"),
+        )
+        .await;
     }
     if let Some(method) = path.strip_prefix("/xrpc/chat.bsky.group.") {
         return social_chat::handle_group(request, &env, method).await;
@@ -1279,8 +1294,10 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return social_video::handle(request, &env, method).await;
     }
-    if let Some(method @ ("startUpload" | "uploadPart" | "finishUpload" | "abortUpload" | "getUploadStatus")) =
-        path.strip_prefix("/xrpc/app.bsky.video.")
+    if let Some(
+        method
+        @ ("startUpload" | "uploadPart" | "finishUpload" | "abortUpload" | "getUploadStatus"),
+    ) = path.strip_prefix("/xrpc/app.bsky.video.")
     {
         return social_video::multipart(request, &env, method).await;
     }
@@ -1469,8 +1486,10 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return age_assurance::handle(request, &env, method).await;
     }
-    if let Some(method @ ("getActorMetadata" | "getConvo" | "getConvos" | "getConvoMembers" | "getMessageContext" | "updateActorAccess")) =
-        path.strip_prefix("/xrpc/chat.bsky.moderation.")
+    if let Some(
+        method @ ("getActorMetadata" | "getConvo" | "getConvos" | "getConvoMembers"
+        | "getMessageContext" | "updateActorAccess"),
+    ) = path.strip_prefix("/xrpc/chat.bsky.moderation.")
     {
         return chat_moderation::handle(request, &env, method).await;
     }
@@ -1504,18 +1523,13 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.server.requestAccountDelete"
         || path == "/xrpc/com.atproto.server.deleteAccount"
     {
-        return account_deletion::handle(request, &env, path.ends_with("deleteAccount"))
-            .await;
+        return account_deletion::handle(request, &env, path.ends_with("deleteAccount")).await;
     }
     if path == "/xrpc/com.atproto.admin.getSubjectStatus"
         || path == "/xrpc/com.atproto.admin.updateSubjectStatus"
     {
-        return moderation_subjects::handle(
-            request,
-            &env,
-            path.ends_with("updateSubjectStatus"),
-        )
-        .await;
+        return moderation_subjects::handle(request, &env, path.ends_with("updateSubjectStatus"))
+            .await;
     }
     if let Some(method @ ("getAccountPreferences" | "getAccountTimeline" | "getReporterStats")) =
         path.strip_prefix("/xrpc/tools.ozone.moderation.")
@@ -1551,7 +1565,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return Ok(response);
     }
-    if let Some(method @ ("findCorrelation" | "findRelatedAccounts" | "searchAccounts")) = path.strip_prefix("/xrpc/tools.ozone.signature.") {
+    if let Some(method @ ("findCorrelation" | "findRelatedAccounts" | "searchAccounts")) =
+        path.strip_prefix("/xrpc/tools.ozone.signature.")
+    {
         return ozone_signatures::handle(request, &env, method).await;
     }
     if let Some(method @ ("listOptions" | "upsertOption" | "removeOptions")) =
@@ -1571,8 +1587,10 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     {
         return ozone_verifications::handle(request, &env, method).await;
     }
-    if let Some(method @ ("addRule" | "updateRule" | "removeRule" | "queryRules" | "queryEvents" | "syncSource")) =
-        path.strip_prefix("/xrpc/tools.ozone.safelink.")
+    if let Some(
+        method @ ("addRule" | "updateRule" | "removeRule" | "queryRules" | "queryEvents"
+        | "syncSource"),
+    ) = path.strip_prefix("/xrpc/tools.ozone.safelink.")
     {
         return ozone_safelink::handle(request, &env, method).await;
     }
@@ -1588,8 +1606,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return ozone_communication::handle(request, &env, method).await;
     }
     if let Some(
-        method @ ("createQueue" | "updateQueue" | "deleteQueue" | "listQueues" | "getAssignments" | "assignModerator"
-        | "unassignModerator" | "routeReports"),
+        method @ ("createQueue" | "updateQueue" | "deleteQueue" | "listQueues" | "getAssignments"
+        | "assignModerator" | "unassignModerator" | "routeReports"),
     ) = path.strip_prefix("/xrpc/tools.ozone.queue.")
     {
         return ozone_queues::handle(request, &env, method).await;
@@ -1602,8 +1620,8 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         return ozone_sets::handle(request, &env, method).await;
     }
     if let Some(
-        method @ ("getRepo" | "getRepos" | "getRecord" | "getRecords" | "searchRepos" | "getSubjects"
-        | "queryStatuses"),
+        method @ ("getRepo" | "getRepos" | "getRecord" | "getRecords" | "searchRepos"
+        | "getSubjects" | "queryStatuses"),
     ) = path.strip_prefix("/xrpc/tools.ozone.moderation.")
     {
         return ozone_subjects::handle(request, &env, method).await;
@@ -1747,8 +1765,7 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     if path == "/xrpc/com.atproto.server.requestPasswordReset"
         || path == "/xrpc/com.atproto.server.resetPassword"
     {
-        return password_reset::handle(request, &env, path.ends_with("resetPassword"))
-            .await;
+        return password_reset::handle(request, &env, path.ends_with("resetPassword")).await;
     }
     if path == "/xrpc/app.bsky.notification.registerPush"
         || path == "/xrpc/app.bsky.notification.unregisterPush"
@@ -4791,19 +4808,25 @@ async fn handle_atproto_get_profile(request: Request, env: &Env) -> Result<Respo
         }
     };
     let viewer = if let Some(token) = bearer_token(&request)? {
-        let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
             return api_error(origin.as_deref(), 401, "InvalidToken", "sessão inválida");
         };
         Some(session.account_id)
-    } else { None };
+    } else {
+        None
+    };
     let Some(profile) = load_atproto_profile(env, &query.actor).await? else {
         if let Some(mut profile) = atproto_federation::profile_view(env, &query.actor).await? {
             ozone_verifications::attach(env, &mut profile).await?;
             if let Some(viewer) = viewer.as_deref() {
                 social_lists::attach_profile_viewer(env, viewer, &mut profile).await?;
             }
-            let mut response = api_cors_response(Response::from_json(&profile)?, origin.as_deref())?;
-            response.headers_mut().set("Cache-Control", "private, no-store")?;
+            let mut response =
+                api_cors_response(Response::from_json(&profile)?, origin.as_deref())?;
+            response
+                .headers_mut()
+                .set("Cache-Control", "private, no-store")?;
             return Ok(response);
         }
         return api_error(
@@ -4820,9 +4843,14 @@ async fn handle_atproto_get_profile(request: Request, env: &Env) -> Result<Respo
     }
     let mut response = Response::from_json(&view)?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response
-        .headers_mut()
-        .set("Cache-Control", if viewer.is_some() { "private, no-store" } else { "public, max-age=60" })?;
+    response.headers_mut().set(
+        "Cache-Control",
+        if viewer.is_some() {
+            "private, no-store"
+        } else {
+            "public, max-age=60"
+        },
+    )?;
     Ok(response)
 }
 
@@ -4870,11 +4898,14 @@ async fn handle_atproto_get_profiles(request: Request, env: &Env) -> Result<Resp
         );
     }
     let viewer = if let Some(token) = bearer_token(&request)? {
-        let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
+        let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
             return api_error(origin.as_deref(), 401, "InvalidToken", "sessão inválida");
         };
         Some(session.account_id)
-    } else { None };
+    } else {
+        None
+    };
     let mut profiles = Vec::with_capacity(actors.len());
     for actor in actors {
         if let Some(profile) = load_atproto_profile(env, &actor).await? {
@@ -4891,9 +4922,14 @@ async fn handle_atproto_get_profiles(request: Request, env: &Env) -> Result<Resp
     }
     let mut response = Response::from_json(&serde_json::json!({ "profiles": profiles }))?;
     api_cors_headers(&mut response, origin.as_deref())?;
-    response
-        .headers_mut()
-        .set("Cache-Control", if viewer.is_some() { "private, no-store" } else { "public, max-age=60" })?;
+    response.headers_mut().set(
+        "Cache-Control",
+        if viewer.is_some() {
+            "private, no-store"
+        } else {
+            "public, max-age=60"
+        },
+    )?;
     Ok(response)
 }
 
@@ -5577,9 +5613,11 @@ async fn handle_atproto_relationship_list(
             .unwrap_or(""),
     );
     let limit_param = worker::D1Type::Integer(limit + 1);
-    let sql = if blocks { format!(
-        "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, r.created_at AS relationship_created_at, 0 AS rank FROM forum_blocks r JOIN forum_accounts a ON a.id = r.target_account_id WHERE r.actor_account_id = ?1 AND a.status = 'active' AND (?2 = 0 OR r.created_at < ?3 OR (r.created_at = ?3 AND a.id < ?4)) ORDER BY r.created_at DESC, a.id DESC LIMIT ?5"
-    ) } else {
+    let sql = if blocks {
+        format!(
+            "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, r.created_at AS relationship_created_at, 0 AS rank FROM forum_blocks r JOIN forum_accounts a ON a.id = r.target_account_id WHERE r.actor_account_id = ?1 AND a.status = 'active' AND (?2 = 0 OR r.created_at < ?3 OR (r.created_at = ?3 AND a.id < ?4)) ORDER BY r.created_at DESC, a.id DESC LIMIT ?5"
+        )
+    } else {
         "SELECT a.did AS id,a.did AS atproto_did,replace(a.handle,'.social.baudeberries.com','') AS handle,a.display_name,a.avatar_url,a.bio,a.created_at,r.created_at AS relationship_created_at,0 AS rank
          FROM atproto_actor_mutes r JOIN atproto_public_actors a ON a.did=r.target_did
          WHERE r.account_id=?1 AND (?2=0 OR r.created_at<?3 OR (r.created_at=?3 AND a.did<?4))
@@ -9632,13 +9670,26 @@ async fn handle_social_relationship(
     let actor_id = worker::D1Type::Text(&user.account.id);
     let method = request.method();
     if relationship == "mute" {
-        let did = database.prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1")
-            .bind_refs([&target])?.first::<String>(Some("atproto_did")).await?;
+        let did = database
+            .prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1")
+            .bind_refs([&target])?
+            .first::<String>(Some("atproto_did"))
+            .await?;
         let Some(did) = did else {
-            return api_error(origin.as_deref(), 404, "ACCOUNT_NOT_FOUND", "conta não encontrada");
+            return api_error(
+                origin.as_deref(),
+                404,
+                "ACCOUNT_NOT_FOUND",
+                "conta não encontrada",
+            );
         };
-        social_lists::set_actor_mute(&database, &user.account.id, &did,
-            (method == Method::Post).then_some((false, false))).await?;
+        social_lists::set_actor_mute(
+            &database,
+            &user.account.id,
+            &did,
+            (method == Method::Post).then_some((false, false)),
+        )
+        .await?;
         let mut response = Response::from_json(&serde_json::json!({"ok":true}))?;
         api_cors_headers(&mut response, origin.as_deref())?;
         response.headers_mut().set("Cache-Control", "no-store")?;

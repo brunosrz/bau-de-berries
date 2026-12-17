@@ -504,3 +504,46 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod resource_context_tests {
+    use super::*;
+
+    #[test]
+    fn account_actions_require_matching_ownership_and_permissions() {
+        let mut subject = SubjectAttributes {
+            account_id: "alice".into(),
+            active: true,
+            roles: HashSet::new(),
+            permissions: HashSet::from([Permission::SocialProfileUpdateOwn]),
+        };
+        let own = Some(AccountAttributes {
+            account_id: "alice",
+            is_last_site_admin: false,
+        });
+        let other = Some(AccountAttributes {
+            account_id: "bob",
+            is_last_site_admin: false,
+        });
+        for action in [Action::UpdateOwnAccount, Action::UpdateOwnProfile] {
+            assert_eq!(
+                authorize(&subject, action, None, None).reason,
+                DecisionReason::UnsupportedContext
+            );
+            assert!(authorize(&subject, action, None, own).allowed);
+            assert_eq!(
+                authorize(&subject, action, None, other).reason,
+                DecisionReason::MissingPermission
+            );
+        }
+        subject.permissions.clear();
+        assert!(!authorize(&subject, Action::UpdateOwnProfile, None, own).allowed);
+        subject.active = false;
+        assert_eq!(
+            authorize(&subject, Action::UpdateOwnAccount, None, own).reason,
+            DecisionReason::AccountInactive
+        );
+        assert_eq!(SiteRole::from_database("unknown"), None);
+        assert_eq!(Permission::from_database("unknown"), None);
+    }
+}

@@ -534,3 +534,85 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     };
     super::api_cors_response(response, origin.as_deref())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{download_url, job, uid, upload_url};
+    use serde_json::json;
+
+    #[test]
+    fn provider_identifiers_and_upload_destinations_are_restricted() {
+        assert!(uid("0123456789abcdef0123456789ABCDEF"));
+        for value in ["", "0123456789abcdef0123456789abcdeg", "123"] {
+            assert!(!uid(value));
+        }
+        assert!(upload_url("https://upload.videodelivery.net/upload/abc"));
+        for value in [
+            "not a url",
+            "http://upload.videodelivery.net/upload",
+            "https://user@upload.videodelivery.net/upload",
+            "https://upload.videodelivery.net:8443/upload",
+            "https://upload.videodelivery.net.example.org/upload",
+        ] {
+            assert!(!upload_url(value), "{value}");
+        }
+    }
+
+    #[test]
+    fn signed_downloads_reject_untrusted_destinations_and_tokens() {
+        let url = "https://customer-abc.cloudflarestream.com/abc/downloads/default.mp4";
+        assert_eq!(
+            download_url(url, "abc", "a.b_c-1").as_deref(),
+            Some("https://customer-abc.cloudflarestream.com/a.b_c-1/downloads/default.mp4")
+        );
+        for (url, token) in [
+            ("invalid", "token"),
+            (
+                "http://customer-abc.cloudflarestream.com/abc/downloads/default.mp4",
+                "token",
+            ),
+            (
+                "https://user@customer-abc.cloudflarestream.com/abc/downloads/default.mp4",
+                "token",
+            ),
+            (
+                "https://customer-abc.cloudflarestream.com:8443/abc/downloads/default.mp4",
+                "token",
+            ),
+            (
+                "https://customer-abc.cloudflarestream.com/other/downloads/default.mp4",
+                "token",
+            ),
+            (
+                "https://customer-abc.cloudflarestream.com/abc/downloads/default.mp4?q=x",
+                "token",
+            ),
+            ("https://evil.example/abc/downloads/default.mp4", "token"),
+            (url, ""),
+            (url, "../bad?token"),
+        ] {
+            assert!(download_url(url, "abc", token).is_none(), "{url}");
+        }
+    }
+
+    #[test]
+    fn job_status_contains_only_applicable_fields() {
+        assert_eq!(
+            job("id", "did", "JOB_STATE_CREATED", None),
+            json!({"jobId":"id","did":"did","state":"JOB_STATE_CREATED"})
+        );
+        assert_eq!(
+            job(
+                "id",
+                "did",
+                "JOB_STATE_COMPLETED",
+                Some(json!({"ref":"cid"}))
+            )["blob"],
+            json!({"ref":"cid"})
+        );
+        assert_eq!(
+            job("id", "did", "JOB_STATE_FAILED", None)["error"],
+            "VideoProcessingFailed"
+        );
+    }
+}

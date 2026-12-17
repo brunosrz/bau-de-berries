@@ -18,3 +18,19 @@ impl Default for EditionId {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_unique_and_defaults_are_generated() {
+        let first = EditionId::new();
+        let second = EditionId::default();
+        assert_ne!(first, second);
+        assert_eq!(
+            serde_json::from_str::<EditionId>(&serde_json::to_string(&first).unwrap()).unwrap(),
+            first
+        );
+    }
+}

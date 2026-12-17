@@ -22,3 +22,20 @@ impl Default for AccountId {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_unique_and_defaults_are_generated() {
+        let first = AccountId::new();
+        let second = AccountId::default();
+        assert_ne!(first, second);
+        assert_eq!(
+            serde_json::from_str::<AccountId>(&serde_json::to_string(&first).unwrap()).unwrap(),
+            first
+        );
+        assert_eq!(first.as_uuid().get_version_num(), 4);
+    }
+}

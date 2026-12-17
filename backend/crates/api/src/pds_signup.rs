@@ -85,20 +85,26 @@ pub(super) async fn create(
         let (Some(did), Some(op)) = (input.did.as_deref(), input.plc_op.as_ref()) else {
             return reply(json!({"error":"InvalidOperation"}), 400);
         };
-        let response = super::atproto_migration::enqueue(env, &email, password, label, did, op).await?;
+        let response =
+            super::atproto_migration::enqueue(env, &email, password, label, did, op).await?;
         if response.status_code() != 200 {
             return Ok(response);
         }
         let headers = worker::Headers::new();
         headers.set("Content-Type", "application/json")?;
-        if let Some(origin) = origin.as_deref() { headers.set("Origin", origin)?; }
+        if let Some(origin) = origin.as_deref() {
+            headers.set("Origin", origin)?;
+        }
         let mut init = worker::RequestInit::new();
-        init.with_method(Method::Post).with_headers(headers)
+        init.with_method(Method::Post)
+            .with_headers(headers)
             .with_body(Some(worker::wasm_bindgen::JsValue::from_str(
-                &json!({"identifier":email,"password":password}).to_string()
+                &json!({"identifier":email,"password":password}).to_string(),
             )));
         let login = worker::Request::new_with_init(
-            "https://api.baudeberries.com/xrpc/com.atproto.server.createSession", &init)?;
+            "https://api.baudeberries.com/xrpc/com.atproto.server.createSession",
+            &init,
+        )?;
         return super::handle_atproto_create_session(login, env).await;
     }
     if input

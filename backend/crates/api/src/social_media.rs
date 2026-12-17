@@ -69,7 +69,9 @@ pub fn media_ids_in_markdown(value: &str) -> Result<Vec<String>, MediaMarkdownEr
         if after_marker.len() < 36 {
             return Err(MediaMarkdownError::InvalidMediaId);
         }
-        let id = &after_marker[..36];
+        let Some(id) = after_marker.get(..36) else {
+            return Err(MediaMarkdownError::InvalidMediaId);
+        };
         if uuid::Uuid::parse_str(id).is_err() {
             return Err(MediaMarkdownError::InvalidMediaId);
         }
@@ -157,5 +159,24 @@ mod tests {
             media_ids_in_markdown(&format!("![old](/forum/media/{id})")),
             Ok(vec![])
         );
+    }
+}
+
+#[cfg(test)]
+mod malformed_media_tests {
+    use super::{MediaMarkdownError, media_ids_in_markdown};
+
+    #[test]
+    fn invalid_or_multibyte_media_ids_return_errors_without_panicking() {
+        for value in [
+            "![x](/social/media/short)".to_owned(),
+            format!("/social/media/{}", "x".repeat(36)),
+            format!("/social/media/{}é", "a".repeat(35)),
+        ] {
+            assert_eq!(
+                media_ids_in_markdown(&value),
+                Err(MediaMarkdownError::InvalidMediaId)
+            );
+        }
     }
 }

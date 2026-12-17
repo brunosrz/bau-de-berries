@@ -995,7 +995,9 @@ async fn federated_search(
         "AND NOT EXISTS (SELECT 1 FROM atproto_actor_mutes m WHERE m.account_id=?1 AND m.target_did=c.did
           AND ((m.only_reposts=0 AND m.only_quoteposts=0) OR (m.only_quoteposts=1 AND
           (json_extract(c.value_json,'$.embed.record.uri') IS NOT NULL OR json_extract(c.value_json,'$.embed.record.record.uri') IS NOT NULL))))"
-    } else { "" };
+    } else {
+        ""
+    };
     let sql = format!("WITH candidates AS (
       SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,
         r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url AS avatar,

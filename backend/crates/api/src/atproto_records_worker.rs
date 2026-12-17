@@ -1302,3 +1302,63 @@ pub(super) async fn import_repo(mut request: Request, env: &Env) -> Result<Respo
     }
     response(&json!({}), origin.as_deref())
 }
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::{tid, valid_interaction_gate};
+    use serde_json::json;
+
+    #[test]
+    fn tids_reject_overflow_and_advance_past_previous() {
+        assert!(tid(u64::MAX, "", 0).is_none());
+        assert!(tid(1, "222222222222!", 0).is_none());
+        assert!(tid(1, "zzzzzzzzzzzzz", 0).is_none());
+        let a = tid(100, "", 0).unwrap();
+        let b = tid(1, &a, 0).unwrap();
+        assert!(b > a);
+    }
+
+    #[test]
+    fn post_gates_validate_limits_and_post_references() {
+        let did = "did:plc:abcdefghijklmnopqrstuvwx";
+        let post = format!("at://{did}/app.bsky.feed.post/key");
+        let gate = json!({"post":post,"createdAt":"2026-01-01T00:00:00Z"});
+        assert!(valid_interaction_gate(
+            "app.bsky.feed.post",
+            "key",
+            did,
+            &json!({})
+        ));
+        assert!(valid_interaction_gate(
+            "app.bsky.feed.postgate",
+            "key",
+            did,
+            &gate
+        ));
+        let mut invalid = gate.clone();
+        invalid["embeddingRules"] = json!(vec![json!({}); 6]);
+        assert!(!valid_interaction_gate(
+            "app.bsky.feed.postgate",
+            "key",
+            did,
+            &invalid
+        ));
+        invalid = gate.clone();
+        invalid["hiddenReplies"] =
+            json!(["at://did:plc:abcdefghijklmnopqrstuvwx/app.bsky.feed.like/key"]);
+        assert!(!valid_interaction_gate(
+            "app.bsky.feed.threadgate",
+            "key",
+            did,
+            &invalid
+        ));
+        invalid = gate;
+        invalid["hiddenReplies"] = json!([format!("at://{did}/app.bsky.feed.post/reply")]);
+        assert!(valid_interaction_gate(
+            "app.bsky.feed.threadgate",
+            "key",
+            did,
+            &invalid
+        ));
+    }
+}

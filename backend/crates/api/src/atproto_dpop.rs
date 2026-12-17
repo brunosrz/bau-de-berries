@@ -190,4 +190,52 @@ mod tests {
             Err(DpopError::Invalid)
         );
     }
+
+    #[test]
+    fn rejects_invalid_proof_structure_urls_and_claims() {
+        let claims = serde_json::json!({"htm":"GET","htu":"https://api.example/x",
+            "iat":1000,"jti":"id","nonce":"nonce"});
+        let valid = proof(claims.clone());
+        assert!(verify(&valid, "GET", "https://api.example/x", "nonce", None, 1000).is_ok());
+        for invalid in ["a.b", "a.b.c.d", "!.e30.AA", "e30.e30.AA"] {
+            assert_eq!(
+                verify(invalid, "GET", "https://api.example/x", "nonce", None, 1000),
+                Err(DpopError::Invalid)
+            );
+        }
+        assert_eq!(
+            verify(&valid, "GET", "not a url", "nonce", None, 1000),
+            Err(DpopError::Invalid)
+        );
+        assert_eq!(
+            verify(
+                &valid,
+                "GET",
+                "https://user@api.example/x",
+                "nonce",
+                None,
+                1000
+            ),
+            Err(DpopError::Invalid)
+        );
+        for (field, value) in [
+            ("jti", serde_json::json!("")),
+            ("htu", serde_json::json!("https://other.example/x")),
+            ("htm", serde_json::json!("POST")),
+        ] {
+            let mut changed = claims.clone();
+            changed[field] = value;
+            assert_eq!(
+                verify(
+                    &proof(changed),
+                    "GET",
+                    "https://api.example/x",
+                    "nonce",
+                    None,
+                    1000
+                ),
+                Err(DpopError::Invalid)
+            );
+        }
+    }
 }

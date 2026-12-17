@@ -617,14 +617,29 @@ pub fn permits_space(
 }
 
 /// A listing must be covered in its entirety by a grant, including its filters.
-pub fn permits_space_listing(scope: &str, actor: &str, kind: Option<&str>, authority: Option<&str>) -> bool {
-    scope.split_whitespace().filter_map(space_permission).any(|p| {
-        let granted_authority = if p.authority == "self" { actor } else { &p.authority };
-        (p.space_type == "*" || kind.is_some_and(|k| k == p.space_type))
-            && (granted_authority == "*" || authority.is_some_and(|a| a == granted_authority))
-            && p.skey == "*"
-            && (p.actions.is_empty() || p.actions.iter().any(|a| matches!(a.as_str(), "read" | "read_self")))
-    })
+pub fn permits_space_listing(
+    scope: &str,
+    actor: &str,
+    kind: Option<&str>,
+    authority: Option<&str>,
+) -> bool {
+    scope
+        .split_whitespace()
+        .filter_map(space_permission)
+        .any(|p| {
+            let granted_authority = if p.authority == "self" {
+                actor
+            } else {
+                &p.authority
+            };
+            (p.space_type == "*" || kind.is_some_and(|k| k == p.space_type))
+                && (granted_authority == "*" || authority.is_some_and(|a| a == granted_authority))
+                && p.skey == "*"
+                && (p.actions.is_empty()
+                    || p.actions
+                        .iter()
+                        .any(|a| matches!(a.as_str(), "read" | "read_self")))
+        })
 }
 
 /// Identity permissions cannot be bundled in permission sets.
@@ -878,10 +893,30 @@ mod permission_tests {
 
     #[test]
     fn space_listing_requires_coverage_of_filters() {
-        assert!(!permits_space_listing("space:app.example.forum", "did:plc:alice", None, None));
-        assert!(permits_space_listing("space:app.example.forum", "did:plc:alice", Some("app.example.forum"), Some("did:plc:alice")));
-        assert!(permits_space_listing("space:*?authority=*&action=read_self", "did:plc:alice", None, None));
-        assert!(!permits_space_listing("space:*?authority=*&skey=one", "did:plc:alice", None, None));
+        assert!(!permits_space_listing(
+            "space:app.example.forum",
+            "did:plc:alice",
+            None,
+            None
+        ));
+        assert!(permits_space_listing(
+            "space:app.example.forum",
+            "did:plc:alice",
+            Some("app.example.forum"),
+            Some("did:plc:alice")
+        ));
+        assert!(permits_space_listing(
+            "space:*?authority=*&action=read_self",
+            "did:plc:alice",
+            None,
+            None
+        ));
+        assert!(!permits_space_listing(
+            "space:*?authority=*&skey=one",
+            "did:plc:alice",
+            None,
+            None
+        ));
     }
 
     #[test]

@@ -147,6 +147,19 @@ mod tests {
         }
     }
     const NOW: i64 = 1_700_000_000_000;
+    #[test]
+    fn gravity_uses_each_age_window_and_handles_future_timestamps() {
+        use super::{HOUR, MINUTE, zone};
+        for (age, expected) in [
+            (-1, (3.0, 30 * MINUTE)),
+            (30 * MINUTE, (3.0, 30 * MINUTE)),
+            (30 * MINUTE + 1, (2.2, HOUR)),
+            (HOUR + 1, (1.0, 12 * HOUR)),
+            (8 * HOUR + 1, (0.5, 24 * HOUR)),
+        ] {
+            assert_eq!(zone(NOW - age, NOW), expected);
+        }
+    }
     fn item(key: &str, minutes: i64) -> Item {
         Item {
             key: key.into(),

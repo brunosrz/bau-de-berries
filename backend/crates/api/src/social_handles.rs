@@ -318,8 +318,7 @@ pub(super) async fn change(
         else {
             return Ok(Change::Pending);
         };
-        let Some(rotation) = super::plc_provisioning::account_rotation_key(env, account_id)?
-        else {
+        let Some(rotation) = super::plc_provisioning::account_rotation_key(env, account_id)? else {
             return Ok(Change::Pending);
         };
         let repo = super::atproto_repository_signing_key(env, &account.atproto_did)?;

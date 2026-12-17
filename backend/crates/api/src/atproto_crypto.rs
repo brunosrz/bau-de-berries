@@ -40,14 +40,22 @@ pub fn derive_repository_signing_key(
         return Err(AtprotoCryptoError::InvalidDid);
     }
 
-    for counter in 0_u8..=u8::MAX {
+    derive_key_with(|counter| {
         let mut mac = HmacSha256::new_from_slice(master_secret)
             .map_err(|_| AtprotoCryptoError::KeyDerivation)?;
         mac.update(REPOSITORY_KEY_DOMAIN);
         mac.update(did.as_bytes());
         mac.update(&[counter]);
         let seed = mac.finalize().into_bytes();
-        if let Ok(key) = SigningKey::from_slice(&seed) {
+        Ok(SigningKey::from_slice(&seed).ok())
+    })
+}
+
+fn derive_key_with(
+    mut derive: impl FnMut(u8) -> Result<Option<SigningKey>, AtprotoCryptoError>,
+) -> Result<SigningKey, AtprotoCryptoError> {
+    for counter in 0_u8..=u8::MAX {
+        if let Some(key) = derive(counter)? {
             return Ok(key);
         }
     }
@@ -105,6 +113,34 @@ pub fn repository_public_key_multibase(key: &SigningKey) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn key_derivation_retries_and_reports_exhaustion_or_provider_failure() {
+        use super::{AtprotoCryptoError, SigningKey, derive_key_with, verify_p256_signature};
+        let mut attempts = 0;
+        let key = derive_key_with(|counter| {
+            attempts += 1;
+            Ok((counter == 2).then(|| SigningKey::from_slice(&[1; 32]).unwrap()))
+        });
+        assert!(key.is_ok());
+        assert_eq!(attempts, 3);
+        let mut attempts = 0;
+        assert!(matches!(
+            derive_key_with(|_| {
+                attempts += 1;
+                Ok(None)
+            }),
+            Err(AtprotoCryptoError::KeyDerivation)
+        ));
+        assert_eq!(attempts, 256);
+        assert!(matches!(
+            derive_key_with(|_| Err(AtprotoCryptoError::KeyDerivation)),
+            Err(AtprotoCryptoError::KeyDerivation)
+        ));
+        assert_eq!(
+            verify_p256_signature(&[0; 33], b"message", &[0; 64]),
+            Err(AtprotoCryptoError::InvalidPublicKey)
+        );
+    }
     use super::{
         AtprotoCryptoError, derive_repository_signing_key, repository_public_key_multibase,
         sign_commit, verify_commit_signature,

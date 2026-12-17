@@ -143,25 +143,45 @@ pub(super) async fn resolve_schema(
         .ok()?;
         (record["cid"].as_str()?.to_owned(), record["value"].clone())
     };
-    if value["$type"] != "com.atproto.lexicon.schema"
-        || value["id"] != nsid
-        || value["lexicon"] != 1
-        || !value["defs"]
+    valid_schema(nsid, &cid, &value).then_some((did, cid, value))
+}
+
+fn valid_schema(nsid: &str, cid: &str, value: &serde_json::Value) -> bool {
+    value["$type"] == "com.atproto.lexicon.schema"
+        && value["id"] == nsid
+        && value["lexicon"] == 1
+        && value["defs"]
             .as_object()
             .is_some_and(|defs| !defs.is_empty())
-        || crate::atproto_data::record_cid(&value, "com.atproto.lexicon.schema")
-            .ok()?
-            .to_string()
-            != cid
-    {
-        return None;
-    }
-    Some((did, cid, value))
+        && crate::atproto_data::record_cid(value, "com.atproto.lexicon.schema")
+            .is_ok_and(|actual| actual.to_string() == cid)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn schema_identity_version_definitions_and_cid_are_verified() {
+        let nsid = "com.example.test";
+        let schema = serde_json::json!({"$type":"com.atproto.lexicon.schema", "id":nsid,
+            "lexicon":1, "defs":{"main":{"type":"string"}}});
+        let cid = crate::atproto_data::record_cid(&schema, "com.atproto.lexicon.schema")
+            .unwrap()
+            .to_string();
+        assert!(valid_schema(nsid, &cid, &schema));
+        assert!(!valid_schema("com.example.other", &cid, &schema));
+        assert!(!valid_schema(nsid, "invalid", &schema));
+        for (field, value) in [
+            ("$type", serde_json::json!("other")),
+            ("lexicon", serde_json::json!(2)),
+            ("defs", serde_json::json!({})),
+            ("defs", serde_json::json!(null)),
+        ] {
+            let mut changed = schema.clone();
+            changed[field] = value;
+            assert!(!valid_schema(nsid, &cid, &changed));
+        }
+    }
     #[test]
     fn resolves_exact_authority_only() {
         assert_eq!(

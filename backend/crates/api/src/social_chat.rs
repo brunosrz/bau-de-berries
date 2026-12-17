@@ -1,8 +1,8 @@
 //! Private conversation API. Every read and mutation is scoped to the authenticated member.
-#[path = "social_chat_groups.rs"]
-mod groups;
 #[path = "social_chat_export.rs"]
 mod export;
+#[path = "social_chat_groups.rs"]
+mod groups;
 pub(super) use export::{delete_account, export_account_data};
 pub(super) use groups::handle_group;
 use serde::Deserialize;
@@ -135,8 +135,10 @@ async fn message_base(env: &Env, convo: &str, id: &str, viewer: &str) -> Result<
         .bind_refs([&D1Type::Text(convo),&D1Type::Text(id),&D1Type::Text(viewer)])?.first::<Message>(None).await?;
     let Some(row) = row else { return Ok(None) };
     if row.deleted_at.is_some() {
-        return Ok(Some(json!({"$type":"chat.bsky.convo.defs#deletedMessageView","id":row.id,
-            "rev":format!("{:016x}",row.seq),"sender":{"did":row.did},"sentAt":row.sent_at})));
+        return Ok(Some(
+            json!({"$type":"chat.bsky.convo.defs#deletedMessageView","id":row.id,
+            "rev":format!("{:016x}",row.seq),"sender":{"did":row.did},"sentAt":row.sent_at}),
+        ));
     }
     let input: Value = serde_json::from_str(&row.input_json)
         .map_err(|e| worker::Error::RustError(e.to_string()))?;
@@ -712,4 +714,28 @@ pub(super) async fn actor_status(request: Request, env: &Env) -> Result<Response
         .headers_mut()
         .set("Cache-Control", "private, no-store")?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::{pair_key, valid_message};
+    use serde_json::json;
+
+    #[test]
+    fn direct_conversation_keys_are_order_independent() {
+        assert_eq!(pair_key("alice", "bob"), pair_key("bob", "alice"));
+        assert_ne!(pair_key("alice", "bob"), pair_key("alice", "carol"));
+    }
+
+    #[test]
+    fn message_limits_apply_to_unicode_and_facets() {
+        assert!(valid_message(&json!({"text":"Olá","facets":[]})));
+        assert!(valid_message(&json!({"text":"é".repeat(1000)})));
+        assert!(!valid_message(&json!({"text":"é".repeat(1001)})));
+        assert!(!valid_message(&json!({"text":"hello","facets":{}})));
+        assert!(!valid_message(&json!({"text":42})));
+        assert!(!valid_message(
+            &json!({"text":"hello","extra":"x".repeat(65536)})
+        ));
+    }
 }
