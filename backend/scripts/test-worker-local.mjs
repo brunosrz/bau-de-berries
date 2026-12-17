@@ -6505,6 +6505,63 @@ ${workerOutput}`,
   const unauthenticatedAtprotoKnownFollowers = await xrpcRequest(
     `/xrpc/app.bsky.graph.getKnownFollowers?actor=${encodeURIComponent(bobHandle)}`,
   );
+  const knownFollowersPath = '/xrpc/app.bsky.graph.getKnownFollowers';
+  for (const [query, token, status, error] of [
+    ['', undefined, 400, 'InvalidRequest'],
+    [
+      '?actor=' + encodeURIComponent(bobHandle) + '&limit=0',
+      undefined,
+      400,
+      'InvalidRequest',
+    ],
+    [
+      '?actor=' + encodeURIComponent(bobHandle) + '&cursor=invalid',
+      undefined,
+      400,
+      'InvalidRequest',
+    ],
+    [
+      '?actor=' +
+        encodeURIComponent(bobHandle) +
+        '&cursor=' +
+        Buffer.from(
+          JSON.stringify({ rank: 1, createdAt: 'x', accountId: 'x' }),
+        ).toString('base64url'),
+      undefined,
+      400,
+      'InvalidRequest',
+    ],
+    ['?actor=' + encodeURIComponent(bobHandle), 'invalid', 401, 'InvalidToken'],
+    [
+      '?actor=missing.example',
+      graphReadSession.body.accessJwt,
+      404,
+      'ActorNotFound',
+    ],
+  ]) {
+    const result = await xrpcRequest(knownFollowersPath + query, { token });
+    if (result.response.status !== status || result.body.code !== error)
+      throw new Error(
+        'Known followers validation failed: ' + JSON.stringify(result.body),
+      );
+  }
+  const knownOptions = await fetch(baseUrl + knownFollowersPath, {
+    method: 'OPTIONS',
+    headers: { Origin: 'http://localhost:5173' },
+  });
+  const knownPost = await xrpcRequest(knownFollowersPath, {
+    method: 'POST',
+    payload: {},
+  });
+  const knownOrigin = await fetch(baseUrl + knownFollowersPath, {
+    headers: { Origin: 'https://untrusted.example' },
+  });
+  if (
+    knownOptions.status !== 204 ||
+    knownPost.response.status !== 405 ||
+    knownOrigin.status !== 403
+  )
+    throw new Error('Known followers method or origin guard failed');
   const revokeGraphReadAppPassword = await accountRequest(
     '/xrpc/com.atproto.server.revokeAppPassword',
     {
