@@ -840,23 +840,42 @@ pub(super) async fn resource(request: &Request, env: &Env, path: &str) -> Result
         .scope
         .split_whitespace()
         .any(|s| s == "transition:chat.bsky");
-    let space_grant = row.scope.split_whitespace().any(|s| atproto_oauth::space_permission(s).is_some());
-    let allowed = (space_grant && matches!(endpoint,
-        "com.atproto.space.createSpace" | "com.atproto.space.getSpace" |
-        "com.atproto.space.updateSpace" | "com.atproto.space.deleteSpace" |
-        "com.atproto.space.listSpaces" | "com.atproto.space.getDelegationToken" |
-        "com.atproto.space.removeWriter" | "com.atproto.memberspace.putMembers" |
-        "com.atproto.memberspace.removeMembers" | "com.atproto.memberspace.listMembers" |
-        "com.atproto.space.createRecord" | "com.atproto.space.putRecord" |
-        "com.atproto.space.deleteRecord" | "com.atproto.space.getRecord" |
-        "com.atproto.space.listRecords" | "com.atproto.space.applyWrites" |
-        "com.atproto.space.clearRecords" | "com.atproto.space.getRepo" |
-        "com.atproto.space.listRepoOps" | "com.atproto.space.getLatestCommit" |
-        "com.atproto.space.getBlob" | "com.atproto.space.listBlobs" |
-        "com.atproto.space.exportSpaceMeta" | "com.atproto.space.importSpaceMeta" |
-        "com.atproto.space.importRepo" | "com.atproto.space.listWriters"
-    )) || (atproto_oauth::permits_identity(&row.scope, "handle")
-        && endpoint == "com.atproto.identity.updateHandle")
+    let space_grant = row
+        .scope
+        .split_whitespace()
+        .any(|s| atproto_oauth::space_permission(s).is_some());
+    let allowed = (space_grant
+        && matches!(
+            endpoint,
+            "com.atproto.space.createSpace"
+                | "com.atproto.space.getSpace"
+                | "com.atproto.space.updateSpace"
+                | "com.atproto.space.deleteSpace"
+                | "com.atproto.space.listSpaces"
+                | "com.atproto.space.getDelegationToken"
+                | "com.atproto.space.removeWriter"
+                | "com.atproto.memberspace.putMembers"
+                | "com.atproto.memberspace.removeMembers"
+                | "com.atproto.memberspace.listMembers"
+                | "com.atproto.space.createRecord"
+                | "com.atproto.space.putRecord"
+                | "com.atproto.space.deleteRecord"
+                | "com.atproto.space.getRecord"
+                | "com.atproto.space.listRecords"
+                | "com.atproto.space.applyWrites"
+                | "com.atproto.space.clearRecords"
+                | "com.atproto.space.getRepo"
+                | "com.atproto.space.listRepoOps"
+                | "com.atproto.space.getLatestCommit"
+                | "com.atproto.space.getBlob"
+                | "com.atproto.space.listBlobs"
+                | "com.atproto.space.exportSpaceMeta"
+                | "com.atproto.space.importSpaceMeta"
+                | "com.atproto.space.importRepo"
+                | "com.atproto.space.listWriters"
+        ))
+        || (atproto_oauth::permits_identity(&row.scope, "handle")
+            && endpoint == "com.atproto.identity.updateHandle")
         || (chat && endpoint.starts_with("chat.bsky."))
         || (rpc_grant && endpoint == "com.atproto.server.getServiceAuth")
         || (email_grant
@@ -938,4 +957,18 @@ pub(super) fn metadata(request: &Request, resource: bool) -> Result<Response> {
     res.headers_mut()
         .set("Cache-Control", "public, max-age=300")?;
     Ok(res)
+}
+
+#[cfg(test)]
+mod html_tests {
+    use super::escape_html;
+
+    #[test]
+    fn authorization_page_escapes_all_html_delimiters() {
+        assert_eq!(
+            escape_html("<a href=\"x&y\">'</a>"),
+            "&lt;a href=&quot;x&amp;y&quot;&gt;&#39;&lt;/a&gt;"
+        );
+        assert_eq!(escape_html("Conta Baú"), "Conta Baú");
+    }
 }

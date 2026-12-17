@@ -295,17 +295,41 @@ pub(super) async fn hydrate(env: &Env, output: &mut Value, accepted: Option<&str
 /// Historical labeler feed, ordered by the durable label sequence.
 pub(super) async fn fetch_labels(request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
-    if !super::request_origin_allowed(origin.as_deref(), env) { return error("OriginNotAllowed", 403); }
-    if request.method() == Method::Options { return super::api_preflight(origin.as_deref(), "GET, OPTIONS"); }
-    if request.method() != Method::Get { return error("MethodNotAllowed", 405); }
-    let p: BTreeMap<_,_> = request.url()?.query_pairs().into_owned().collect();
-    let Some(limit) = p.get("limit").map_or(Some(50), |v| v.parse::<i32>().ok()).filter(|v| (1..=250).contains(v)) else { return error("InvalidRequest", 400); };
-    let Some(since) = p.get("since").map_or(Some(0), |v| v.parse::<i64>().ok()).filter(|v| *v >= 0) else { return error("InvalidRequest", 400); };
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
+    }
+    if request.method() != Method::Get {
+        return error("MethodNotAllowed", 405);
+    }
+    let p: BTreeMap<_, _> = request.url()?.query_pairs().into_owned().collect();
+    let Some(limit) = p
+        .get("limit")
+        .map_or(Some(50), |v| v.parse::<i32>().ok())
+        .filter(|v| (1..=250).contains(v))
+    else {
+        return error("InvalidRequest", 400);
+    };
+    let Some(since) = p
+        .get("since")
+        .map_or(Some(0), |v| v.parse::<i64>().ok())
+        .filter(|v| *v >= 0)
+    else {
+        return error("InvalidRequest", 400);
+    };
     let rows = env.d1("DB")?.prepare("SELECT seq,label_json FROM atproto_label_events WHERE seq>CAST(?1 AS INTEGER) ORDER BY seq LIMIT ?2")
         .bind_refs([&D1Type::Text(&since.to_string()),&D1Type::Integer(limit)])?.all().await?.results::<Row>()?;
-    let labels = rows.into_iter().map(|r| serde_json::from_str::<Value>(&r.label_json))
-        .collect::<std::result::Result<Vec<_>,_>>().map_err(|e| worker::Error::RustError(e.to_string()))?;
-    super::api_cors_response(Response::from_json(&json!({"labels":labels}))?, origin.as_deref())
+    let labels = rows
+        .into_iter()
+        .map(|r| serde_json::from_str::<Value>(&r.label_json))
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| worker::Error::RustError(e.to_string()))?;
+    super::api_cors_response(
+        Response::from_json(&json!({"labels":labels}))?,
+        origin.as_deref(),
+    )
 }
 
 #[cfg(test)]

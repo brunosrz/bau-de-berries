@@ -655,3 +655,42 @@ mod handle_tests {
         assert_eq!(dns_handle_did(&json!({"Status":3})), None);
     }
 }
+
+#[cfg(test)]
+mod identity_tests {
+    use super::identity;
+    use serde_json::json;
+
+    fn document(prefix: [u8; 2]) -> serde_json::Value {
+        let did = "did:plc:abcdefghijklmnopqrstuvwx";
+        let mut key = prefix.to_vec();
+        key.extend([7; 33]);
+        let encoded = multibase::encode(multibase::Base::Base58Btc, key);
+        json!({
+            "id": did,
+            "verificationMethod": [{"id":"#atproto","controller":did,"type":"Multikey","publicKeyMultibase":encoded}],
+            "service": [{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"https://pds.example.com"}]
+        })
+    }
+
+    #[test]
+    fn validates_did_key_type_and_pds_origin() {
+        let did = "did:plc:abcdefghijklmnopqrstuvwx";
+        for (prefix, p256) in [([0xe7, 0x01], false), ([0x80, 0x24], true)] {
+            let doc = document(prefix);
+            assert_eq!(
+                identity(&doc, did),
+                Some(("https://pds.example.com".into(), vec![7; 33], p256))
+            );
+            assert!(identity(&doc, "did:plc:other").is_none());
+        }
+        assert!(identity(&document([0, 0]), did).is_none());
+        let mut doc = document([0xe7, 0x01]);
+        doc["service"][0]["serviceEndpoint"] = json!("https://pds.example.com/path");
+        assert!(identity(&doc, did).is_none());
+        doc["service"][0]["serviceEndpoint"] = json!("http://127.0.0.1");
+        assert!(identity(&doc, did).is_none());
+        doc["verificationMethod"] = json!([]);
+        assert!(identity(&doc, did).is_none());
+    }
+}

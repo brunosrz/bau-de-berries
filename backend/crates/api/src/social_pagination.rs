@@ -88,3 +88,24 @@ mod tests {
         assert!(validate_page_size(Some(11)).is_err());
     }
 }
+
+#[cfg(test)]
+mod invalid_timestamp_tests {
+    use super::{SocialCursor, decode_cursor, encode_cursor};
+
+    #[test]
+    fn cursor_rejects_invalid_timestamp_formats() {
+        for timestamp in [
+            "",
+            "2026-12-08T11:30:00",
+            "2026-12-08 11:30:0x",
+            "2026-12-08",
+        ] {
+            let cursor = SocialCursor {
+                published_at: timestamp.into(),
+                post_id: "id".into(),
+            };
+            assert!(decode_cursor(&encode_cursor(&cursor)).is_none());
+        }
+    }
+}

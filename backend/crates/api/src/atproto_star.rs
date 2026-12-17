@@ -11,7 +11,10 @@ fn decode(bytes: &[u8]) -> Option<Value> {
 }
 fn frame(out: &mut Vec<u8>, bytes: &[u8]) {
     let mut n = bytes.len();
-    while n >= 128 { out.push((n as u8 & 127) | 128); n >>= 7; }
+    while n >= 128 {
+        out.push((n as u8 & 127) | 128);
+        n >>= 7;
+    }
     out.push(n as u8);
     out.extend_from_slice(bytes);
 }
@@ -22,7 +25,9 @@ fn take<'a>(input: &mut &'a [u8], max: usize) -> Option<&'a [u8]> {
         *input = rest;
         size = size.checked_add(usize::from(b & 127).checked_shl(7 * i)?)?;
         if b < 128 {
-            if (i > 0 && b == 0) || size > max || size > input.len() { return None; }
+            if (i > 0 && b == 0) || size > max || size > input.len() {
+                return None;
+            }
             let (frame, rest) = input.split_at(size);
             *input = rest;
             return Some(frame);
@@ -48,9 +53,15 @@ pub(crate) fn read(bytes: &[u8]) -> Option<(Value, Vec<(String, Value)>)> {
     loop {
         let (&control, rest) = input.split_first()?;
         input = rest;
-        if control == 0 { return input.is_empty().then_some((meta, pairs)); }
-        if control != 1 || pairs.len() >= 100000 { return None; }
-        let key = std::str::from_utf8(take(&mut input, 4096)?).ok()?.to_owned();
+        if control == 0 {
+            return input.is_empty().then_some((meta, pairs));
+        }
+        if control != 1 || pairs.len() >= 100000 {
+            return None;
+        }
+        let key = std::str::from_utf8(take(&mut input, 4096)?)
+            .ok()?
+            .to_owned();
         let value = decode(take(&mut input, 1048576)?)?;
         pairs.push((key, value));
     }
@@ -58,17 +69,36 @@ pub(crate) fn read(bytes: &[u8]) -> Option<(Value, Vec<(String, Value)>)> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
     use super::*;
+    use serde_json::json;
+    #[test]
+    fn rejects_overlong_lengths_invalid_controls_and_non_utf8_keys() {
+        let mut overlong = &[0x80; 9][..];
+        assert!(take(&mut overlong, 100).is_none());
+        let valid = write(&json!({}), &[]).unwrap();
+        let mut bad_control = valid.clone();
+        *bad_control.last_mut().unwrap() = 2;
+        assert!(read(&bad_control).is_none());
+        let mut invalid_key = valid[..valid.len() - 1].to_vec();
+        invalid_key.extend([1, 1, 0xff, 0]);
+        assert!(read(&invalid_key).is_none());
+        let long = "a".repeat(300);
+        let encoded = write(&json!({"key":long}), &[("x".repeat(200), json!({"a":1}))]).unwrap();
+        assert!(read(&encoded).is_some());
+    }
     #[test]
     fn star_roundtrip_and_reject_malformed_frames() {
-        let meta=json!({"$type":"atproto-space-meta","ver":1,"space":"at:space/did:web:example.com/com.example.test/a"});
-        let pairs=vec![("policy".into(),json!({"$type":"com.atproto.personalspace.policy"}))];
-        let bytes=write(&meta,&pairs).unwrap();
-        assert_eq!(read(&bytes).unwrap(),(meta,pairs));
-        let mut trailing=bytes.clone(); trailing.push(0);
+        let meta = json!({"$type":"atproto-space-meta","ver":1,"space":"at:space/did:web:example.com/com.example.test/a"});
+        let pairs = vec![(
+            "policy".into(),
+            json!({"$type":"com.atproto.personalspace.policy"}),
+        )];
+        let bytes = write(&meta, &pairs).unwrap();
+        assert_eq!(read(&bytes).unwrap(), (meta, pairs));
+        let mut trailing = bytes.clone();
+        trailing.push(0);
         assert!(read(&trailing).is_none());
-        assert!(read(&bytes[..bytes.len()-1]).is_none());
-        assert!(read(&[0x2a,0x6c,1,0,0x80,0]).is_none());
+        assert!(read(&bytes[..bytes.len() - 1]).is_none());
+        assert!(read(&[0x2a, 0x6c, 1, 0, 0x80, 0]).is_none());
     }
 }

@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 worker-coverage = []
+wasm-coverage = []
 
 [dependencies]
 async-graphql.workspace = true

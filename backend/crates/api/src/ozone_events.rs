@@ -350,8 +350,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         }
         let mut seen = std::collections::HashSet::new();
         for entry in subjects {
-            let Some((key, _)) = super::moderation_subjects::subject_key(&entry["subject"])
-            else {
+            let Some((key, _)) = super::moderation_subjects::subject_key(&entry["subject"]) else {
                 return reply(o, json!({"error":"InvalidRequest"}), 400);
             };
             if !seen.insert(key) {
@@ -444,14 +443,15 @@ pub(super) async fn emit(
     if !blobs.is_empty() {
         let parsed = crate::atproto_data::parse_at_uri(&key).unwrap();
         for cid in &blobs {
-            if cid.parse::<cid::Cid>().map_or(true, |c| c.codec() != 0x55)
-            {
+            if cid.parse::<cid::Cid>().map_or(true, |c| c.codec() != 0x55) {
                 return Ok(Err(("InvalidRequest", 400)));
             }
             let found = db.prepare("SELECT 1 AS found FROM atproto_record_blobs b JOIN forum_accounts a ON a.id=b.account_id WHERE a.atproto_did=?1 AND b.collection=?2 AND b.rkey=?3 AND b.cid=?4")
                 .bind_refs([&D1Type::Text(&parsed.authority), &D1Type::Text(&parsed.collection), &D1Type::Text(&parsed.rkey), &D1Type::Text(cid)])?
                 .first::<i32>(Some("found")).await?.is_some();
-            if !found { return Ok(Err(("BlobNotFound", 400))); }
+            if !found {
+                return Ok(Err(("BlobNotFound", 400)));
+            }
         }
     }
     let event = &input["event"];
@@ -587,8 +587,12 @@ async fn apply(
         statements.push(db.prepare("INSERT OR IGNORE INTO ozone_record_blob_takedowns(event_id,record_uri,blob_key,subject_json) SELECT e.id,e.subject_key,?2 || '#' || j.value,json_object('$type','com.atproto.admin.defs#repoBlobRef','did',?2,'cid',j.value) FROM ozone_moderation_events e,json_each(e.subject_blob_cids) j WHERE e.id=?1")
             .bind_refs([&D1Type::Integer(id), &D1Type::Text(&did)])?);
     } else if typ == "modEventReverseTakedown" && subject.get("uri").is_some() {
-        statements.push(db.prepare("UPDATE ozone_record_blob_takedowns SET active=0 WHERE record_uri=?1 AND active=1")
-            .bind_refs([&D1Type::Text(key)])?);
+        statements.push(
+            db.prepare(
+                "UPDATE ozone_record_blob_takedowns SET active=0 WHERE record_uri=?1 AND active=1",
+            )
+            .bind_refs([&D1Type::Text(key)])?,
+        );
     }
     match typ {
         "revokeAccountCredentialsEvent" => {

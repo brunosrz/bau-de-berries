@@ -31,7 +31,12 @@ pub fn verify(
 }
 
 pub fn verify_with_key(
-    token: &str, audience: &str, method: &str, now: u64, public_key: &[u8], p256: bool,
+    token: &str,
+    audience: &str,
+    method: &str,
+    now: u64,
+    public_key: &[u8],
+    p256: bool,
 ) -> Option<Claims> {
     if token.len() > 4096 {
         return None;
@@ -51,8 +56,10 @@ pub fn verify_with_key(
     let input = format!("{header}.{payload}");
     if p256 {
         use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
-        VerifyingKey::from_sec1_bytes(public_key).ok()?
-            .verify(input.as_bytes(), &Signature::from_slice(&sig).ok()?).ok()?;
+        VerifyingKey::from_sec1_bytes(public_key)
+            .ok()?
+            .verify(input.as_bytes(), &Signature::from_slice(&sig).ok()?)
+            .ok()?;
     } else {
         crate::atproto_crypto::verify_commit_signature(public_key, input.as_bytes(), &sig).ok()?;
     }
@@ -89,6 +96,62 @@ pub fn untrusted_issuer(token: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn verifies_p256_and_rejects_malformed_tokens_and_claims() {
+        use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+        let key = SigningKey::from_slice(&[9; 32]).unwrap();
+        let public = key.verifying_key().to_encoded_point(true);
+        let header = URL_SAFE_NO_PAD.encode(br##"{"alg":"ES256","typ":"JWT","kid":"#atproto"}"##);
+        let sign = |payload: serde_json::Value| {
+            let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap());
+            let input = format!("{header}.{payload}");
+            let sig: Signature = key.sign(input.as_bytes());
+            format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()))
+        };
+        let claims = serde_json::json!({"iss":"did:plc:example","aud":"aud","lxm":"method","iat":100,"exp":200,"jti":"id"});
+        let token = sign(claims.clone());
+        assert!(
+            verify_with_key(
+                &format!("{token}.extra"),
+                "aud",
+                "method",
+                150,
+                public.as_bytes(),
+                true
+            )
+            .is_none()
+        );
+        assert!(verify_with_key(&token, "aud", "method", 150, public.as_bytes(), false).is_none());
+        assert!(verify_with_key(&token, "aud", "method", 150, public.as_bytes(), true).is_some());
+        assert_eq!(untrusted_issuer(&token).as_deref(), Some("did:plc:example"));
+        for invalid in ["", "a.b", "a.b.c.d", "!.e30.AA"] {
+            assert!(
+                verify_with_key(invalid, "aud", "method", 150, public.as_bytes(), true).is_none()
+            );
+            assert!(untrusted_issuer(invalid).is_none());
+        }
+        for (field, value) in [
+            ("iat", serde_json::json!(200)),
+            ("exp", serde_json::json!(4000)),
+            ("jti", serde_json::json!("")),
+            ("iss", serde_json::json!("invalid")),
+        ] {
+            let mut changed = claims.clone();
+            changed[field] = value;
+            assert!(
+                verify_with_key(
+                    &sign(changed),
+                    "aud",
+                    "method",
+                    150,
+                    public.as_bytes(),
+                    true
+                )
+                .is_none()
+            );
+        }
+        assert!(verify_with_key(&token, "aud", "method", 150, &[0; 33], true).is_none());
+    }
     #[test]
     fn validates_signature_audience_method_and_expiration() {
         let key = k256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();

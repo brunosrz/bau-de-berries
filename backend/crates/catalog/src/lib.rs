@@ -26,3 +26,19 @@ pub enum ListingState {
     Published,
     Removed,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_unique_and_defaults_are_generated() {
+        let first = ListingId::new();
+        let second = ListingId::default();
+        assert_ne!(first, second);
+        assert_eq!(
+            serde_json::from_str::<ListingId>(&serde_json::to_string(&first).unwrap()).unwrap(),
+            first
+        );
+    }
+}

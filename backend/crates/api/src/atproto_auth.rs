@@ -221,3 +221,38 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod malformed_token_tests {
+    use super::*;
+    fn signed(header: &str, payload: &str) -> String {
+        let input = format!("{header}.{payload}");
+        let mut mac = HmacSha256::new_from_slice(&[7; 32]).unwrap();
+        mac.update(input.as_bytes());
+        format!(
+            "{input}.{}",
+            URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+        )
+    }
+
+    #[test]
+    fn rejects_invalid_jwt_encoding_headers_and_signed_payloads() {
+        let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
+        let wrong_header = URL_SAFE_NO_PAD.encode(br#"{"alg":"none","typ":"JWT"}"#);
+        for token in [
+            "a.b".into(),
+            "!.e30.AA".into(),
+            "eA.e30.AA".into(),
+            format!("{wrong_header}.e30.AA"),
+            format!("{header}.e30.!"),
+            signed(&header, "!"),
+            signed(&header, &URL_SAFE_NO_PAD.encode(b"{}")),
+        ] {
+            assert_eq!(
+                verify_session_token(&token, &[7; 32], 150, "aud", "scope"),
+                Err(TokenError::InvalidFormat),
+                "{token}"
+            );
+        }
+    }
+}

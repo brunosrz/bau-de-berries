@@ -54,8 +54,14 @@ fn error(name: &str, status: u16) -> Result<Response> {
 }
 
 /// Hydrate private relationships only for the authenticated viewer.
-pub(super) async fn attach_profile_viewer(env: &Env, viewer: &str, profile: &mut Value) -> Result<()> {
-    let Some(did) = profile["did"].as_str() else { return Ok(()) };
+pub(super) async fn attach_profile_viewer(
+    env: &Env,
+    viewer: &str,
+    profile: &mut Value,
+) -> Result<()> {
+    let Some(did) = profile["did"].as_str() else {
+        return Ok(());
+    };
     let state = env.d1("DB")?.prepare("SELECT
       EXISTS(SELECT 1 FROM atproto_actor_mutes m WHERE m.account_id=?1 AND m.target_did=?2 AND m.only_reposts=0 AND m.only_quoteposts=0)
        OR EXISTS(SELECT 1 FROM atproto_effective_mutes m JOIN forum_accounts a ON a.id=m.target_account_id WHERE m.actor_account_id=?1 AND a.atproto_did=?2) AS muted,
@@ -71,8 +77,14 @@ pub(super) async fn attach_profile_viewer(env: &Env, viewer: &str, profile: &mut
         let muted = s["muted"].as_i64() == Some(1);
         let mut state = json!({"muted":muted,"mutedOnlyReposts":!muted && s["reposts"].as_i64()==Some(1),
           "mutedOnlyQuoteposts":!muted && s["quotes"].as_i64()==Some(1),"blockedBy":s["blocked_by"].as_i64()==Some(1)});
-        for (source, target) in [("blocking","blocking"),("following","following"),("followed_by","followedBy")] {
-            if let Some(value) = s[source].as_str() { state[target] = json!(value); }
+        for (source, target) in [
+            ("blocking", "blocking"),
+            ("following", "following"),
+            ("followed_by", "followedBy"),
+        ] {
+            if let Some(value) = s[source].as_str() {
+                state[target] = json!(value);
+            }
         }
         profile["viewer"] = state;
     }
@@ -95,7 +107,9 @@ pub(super) async fn set_actor_mute(
         }
         None => {
             db.prepare("DELETE FROM atproto_actor_mutes WHERE account_id=?1 AND target_did=?2")
-                .bind_refs([&D1Type::Text(account), &D1Type::Text(did)])?.run().await?;
+                .bind_refs([&D1Type::Text(account), &D1Type::Text(did)])?
+                .run()
+                .await?;
         }
     }
     Ok(())
@@ -109,27 +123,45 @@ pub(super) async fn mute_actor(mut request: Request, env: &Env, enabled: bool) -
     if request.method() == Method::Options {
         return super::api_preflight(origin.as_deref(), "POST, OPTIONS");
     }
-    if request.method() != Method::Post { return error("MethodNotAllowed", 405); }
+    if request.method() != Method::Post {
+        return error("MethodNotAllowed", 405);
+    }
     if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
         return error("RateLimitExceeded", 429);
     }
-    let Some(token) = bearer_token(&request)? else { return error("AuthenticationRequired", 401) };
+    let Some(token) = bearer_token(&request)? else {
+        return error("AuthenticationRequired", 401);
+    };
     let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
         return error("InvalidToken", 401);
     };
-    if actor.status != "active" { return error("AccountTakedown", 403); }
+    if actor.status != "active" {
+        return error("AccountTakedown", 403);
+    }
     let bytes = request.bytes().await?;
-    if bytes.len() > 4096 { return error("InvalidRequest", 400); }
-    let Ok(input) = serde_json::from_slice::<Value>(&bytes) else { return error("InvalidRequest", 400) };
-    let Some(identifier) = input["actor"].as_str().filter(|s| !s.is_empty() && s.len() <= 2048) else {
+    if bytes.len() > 4096 {
+        return error("InvalidRequest", 400);
+    }
+    let Ok(input) = serde_json::from_slice::<Value>(&bytes) else {
+        return error("InvalidRequest", 400);
+    };
+    let Some(identifier) = input["actor"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 2048)
+    else {
         return error("InvalidRequest", 400);
     };
     let mut reposts = false;
     let mut quotes = false;
     if enabled {
-        for (key, value) in [("onlyReposts", &mut reposts), ("onlyQuoteposts", &mut quotes)] {
+        for (key, value) in [
+            ("onlyReposts", &mut reposts),
+            ("onlyQuoteposts", &mut quotes),
+        ] {
             if let Some(v) = input.get(key) {
-                let Some(b) = v.as_bool() else { return error("InvalidRequest", 400) };
+                let Some(b) = v.as_bool() else {
+                    return error("InvalidRequest", 400);
+                };
                 *value = b;
             }
         }
@@ -137,11 +169,23 @@ pub(super) async fn mute_actor(mut request: Request, env: &Env, enabled: bool) -
     let db = env.d1("DB")?;
     let did = db.prepare("SELECT did FROM atproto_public_actors WHERE did=?1 OR handle=?1 OR id=?1 OR id IN (SELECT id FROM forum_accounts WHERE handle=?1) LIMIT 1")
         .bind_refs([&D1Type::Text(identifier)])?.first::<String>(Some("did")).await?;
-    let Some(did) = did else { return error("ActorNotFound", 400) };
-    if did == actor.atproto_did { return error("CannotMuteSelf", 400); }
-    set_actor_mute(&db, &actor.account_id, &did, enabled.then_some((reposts, quotes))).await?;
+    let Some(did) = did else {
+        return error("ActorNotFound", 400);
+    };
+    if did == actor.atproto_did {
+        return error("CannotMuteSelf", 400);
+    }
+    set_actor_mute(
+        &db,
+        &actor.account_id,
+        &did,
+        enabled.then_some((reposts, quotes)),
+    )
+    .await?;
     let mut response = super::api_cors_response(Response::empty()?, origin.as_deref())?;
-    response.headers_mut().set("Cache-Control", "private, no-store")?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
     Ok(response)
 }
 
@@ -345,9 +389,16 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             let more = rows.len() > limit as usize;
             rows.truncate(limit as usize);
             let cursor = more.then(|| rows.last().map(|r| r.uri.clone())).flatten();
-            let packs: Vec<_> = rows.iter().map(|r| {
-                if method == "searchStarterPacksSkeleton" { json!({"uri":r.uri}) } else { view(r, false) }
-            }).collect();
+            let packs: Vec<_> = rows
+                .iter()
+                .map(|r| {
+                    if method == "searchStarterPacksSkeleton" {
+                        json!({"uri":r.uri})
+                    } else {
+                        view(r, false)
+                    }
+                })
+                .collect();
             json!({"starterPacks":packs,"cursor":cursor})
         }
         "getListsWithMembership" | "getStarterPacksWithMembership" => {

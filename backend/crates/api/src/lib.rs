@@ -4,6 +4,10 @@ use async_graphql::{EmptySubscription, ErrorExtensions, Object, Schema};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 
+#[cfg(all(target_arch = "wasm32", feature = "wasm-coverage"))]
+#[path = "../../../scripts/wasm-coverage.rs"]
+mod wasm_coverage;
+
 pub mod account_auth;
 pub mod atproto_auth;
 pub mod atproto_crypto;
@@ -12,19 +16,10 @@ pub mod atproto_dpop;
 #[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub mod atproto_firehose;
 #[cfg(all(test, not(feature = "worker-coverage")))]
-#[path = "social_handles.rs"]
-mod social_handles;
-#[cfg(all(test, not(feature = "worker-coverage")))]
-#[path = "feed_interactions.rs"]
-mod feed_interactions;
-#[cfg(all(test, not(feature = "worker-coverage")))]
 #[path = "atproto_lexicons.rs"]
 mod atproto_lexicons;
 pub mod atproto_oauth;
 pub mod atproto_plc;
-#[cfg(all(test, not(target_arch = "wasm32"), not(feature = "worker-coverage")))]
-#[path = "plc_provisioning.rs"]
-mod plc_provisioning;
 #[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 pub mod atproto_relay;
 pub mod atproto_repo;
@@ -32,13 +27,22 @@ pub mod atproto_service_auth;
 pub mod atproto_space_kem;
 #[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 pub(crate) mod atproto_star;
-#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
-pub(crate) mod ozone_fingerprint;
 pub mod authorization;
 pub mod d1_operations;
+#[cfg(all(test, not(feature = "worker-coverage")))]
+#[path = "feed_interactions.rs"]
+mod feed_interactions;
 #[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 mod notification_grouping;
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
+pub(crate) mod ozone_fingerprint;
+#[cfg(all(test, not(target_arch = "wasm32"), not(feature = "worker-coverage")))]
+#[path = "plc_provisioning.rs"]
+mod plc_provisioning;
 pub mod social_domain;
+#[cfg(all(test, not(feature = "worker-coverage")))]
+#[path = "social_handles.rs"]
+mod social_handles;
 pub mod social_media;
 pub mod social_pagination;
 

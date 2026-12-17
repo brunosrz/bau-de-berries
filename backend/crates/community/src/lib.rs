@@ -26,3 +26,19 @@ pub enum PostVisibility {
     Unlisted,
     Private,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_unique_and_defaults_are_generated() {
+        let first = PostId::new();
+        let second = PostId::default();
+        assert_ne!(first, second);
+        assert_eq!(
+            serde_json::from_str::<PostId>(&serde_json::to_string(&first).unwrap()).unwrap(),
+            first
+        );
+    }
+}

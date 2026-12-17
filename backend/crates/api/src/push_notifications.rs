@@ -292,3 +292,17 @@ pub(super) async fn deliver(env: &Env) -> Result<()> {
         .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod field_tests {
+    use super::valid_field;
+
+    #[test]
+    fn push_fields_are_bounded_and_reject_control_characters() {
+        assert!(valid_field("device", 6));
+        assert!(!valid_field("device", 5));
+        assert!(!valid_field("", 6));
+        assert!(!valid_field("a\nb", 6));
+        assert!(!valid_field("a\0b", 6));
+    }
+}
