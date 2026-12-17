@@ -1,6 +1,6 @@
 import { testScheduledModeration } from './test-worker-ozone-maintenance.mjs';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, pbkdf2Sync } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
@@ -128,6 +128,7 @@ export default { async fetch(request,env,ctx) {
         'atproto_plc_challenges',
         'atproto_sessions',
         'atproto_app_passwords',
+        'atproto_reserved_handles',
         'atproto_oauth_sessions',
         'atproto_oauth_requests',
         'atproto_push_registrations',
@@ -454,6 +455,87 @@ export default { async fetch(request,env,ctx) {
           .first()
       ).revoked_at,
     );
+    // Importing a PLC identity must authenticate the shared account and verify
+    // the directory head before accepting any operation.
+    const password = 'Migration fixture password 123!';
+    const salt = Buffer.alloc(32, 7);
+    const hash = [
+      'pbkdf2-sha256',
+      '210000',
+      salt.toString('base64url'),
+      pbkdf2Sync(password, salt, 210000, 32, 'sha256').toString('base64url'),
+    ].join('$');
+    await db
+      .prepare(
+        "INSERT INTO forum_accounts(id,provider,provider_subject,email,email_verified_at,password_hash,display_name,handle,atproto_did,age_attested_at) VALUES ('migration-user','email','migration@example.com','migration@example.com',CURRENT_TIMESTAMP,?1,'Migration','migration',?2,CURRENT_TIMESTAMP)",
+      )
+      .bind(hash, 'did:web:api.baudeberries.com:users:migration-user')
+      .run();
+    await db
+      .prepare("UPDATE forum_accounts SET password_hash=?1 WHERE id='plc-user'")
+      .bind(hash)
+      .run();
+    const migrate = async (changes) => {
+      const response = await mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.server.createAccount',
+        {
+          method: 'POST',
+          headers: {
+            Origin: 'http://localhost',
+            'CF-Connecting-IP': '192.0.2.2',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            handle: 'migration.social.baudeberries.com',
+            email: 'migration@example.com',
+            password,
+            did: issuer,
+            plcOp: audit[0].operation,
+            ...changes,
+          }),
+        },
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    for (const [changes, status, error] of [
+      [{ did: 'did:web:example.com' }, 400, 'InvalidDid'],
+      [{ email: 'missing@example.com' }, 401, 'AuthenticationRequired'],
+      [{ password: 'Incorrect password 123!' }, 401, 'AuthenticationRequired'],
+      [
+        { email: 'plc@example.com', did: 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb' },
+        409,
+        'IdentityNotEligible',
+      ],
+      [{ plcOp: {} }, 400, 'InvalidOperation'],
+    ]) {
+      const result = await migrate(changes);
+      assert.equal(result.status, status, JSON.stringify(result));
+      assert.equal(result.body.error, error);
+    }
+    directoryFails = true;
+    const unavailableMigration = await migrate({});
+    assert.equal(
+      unavailableMigration.status,
+      502,
+      JSON.stringify(unavailableMigration),
+    );
+    assert.equal(unavailableMigration.body.error, 'DirectoryUnavailable');
+    directoryFails = false;
+    const invalidMigration = await migrate({});
+    assert.equal(
+      invalidMigration.status,
+      400,
+      JSON.stringify(invalidMigration),
+    );
+    assert.equal(invalidMigration.body.error, 'InvalidOperation');
+    const existingMigration = await migrate({ email: 'plc@example.com' });
+    assert.equal(
+      existingMigration.status,
+      200,
+      JSON.stringify(existingMigration),
+    );
+    assert.equal(existingMigration.body.did, issuer);
+    assert.ok(existingMigration.body.accessJwt);
     await testScheduledModeration(db, run, issuer);
     if (coverage) {
       const profile = await mf.dispatchFetch(
