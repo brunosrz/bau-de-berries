@@ -40,6 +40,7 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
         contents: `import Worker from './index.js';
 export default { async fetch(request,env,ctx) {
  const worker=new Worker(ctx,env);
+ if (new URL(request.url).pathname !== '/run') return worker.fetch(request);
  await worker.scheduled({cron:'* * * * *',scheduledTime:Date.now()});
  return new Response('ok');
 } }`,
