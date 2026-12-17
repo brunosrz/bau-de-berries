@@ -257,7 +257,7 @@ export default { async fetch(request,env,ctx) {
         scope: 'com.atproto.access',
         privileged: true,
       });
-    const token =
+    let token =
       unsigned +
       '.' +
       createHmac('sha256', 'test-plc-session-signing-secret-1234567890')
@@ -799,6 +799,125 @@ export default { async fetch(request,env,ctx) {
       )
       .run();
     await testScheduledModeration(db, run, issuer);
+    const emailAction = (method, body, bearer = token, verb = 'POST') =>
+      mf.dispatchFetch('http://localhost/xrpc/com.atproto.server.' + method, {
+        method: verb,
+        headers: {
+          Origin: 'http://localhost',
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '192.0.2.10',
+          ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+        },
+        ...(verb === 'POST' ? { body: JSON.stringify(body) } : {}),
+      });
+    assert.equal(
+      (await emailAction('requestEmailUpdate', {}, '', 'GET')).status,
+      405,
+    );
+    assert.equal((await emailAction('requestEmailUpdate', {}, '')).status, 401);
+    assert.equal(
+      (await emailAction('requestEmailUpdate', {}, 'invalid')).status,
+      401,
+    );
+    mailFails = true;
+    const failedEmail = await emailAction('requestEmailUpdate', {});
+    assert.equal(failedEmail.status, 502);
+    assert.equal((await failedEmail.json()).error, 'EmailDeliveryFailed');
+    mailFails = false;
+    const updateChallenge = await emailAction('requestEmailUpdate', {});
+    assert.equal(
+      updateChallenge.status,
+      200,
+      await updateChallenge.clone().text(),
+    );
+    const oldEmailToken = confirmation;
+    assert.match(oldEmailToken, /^[a-f0-9]{64}$/);
+    for (const [method, body, error] of [
+      ['updateEmail', { emailAuthFactor: true }, 'UnsupportedEmailAuthFactor'],
+      ['updateEmail', { email: 'invalid' }, 'InvalidEmail'],
+      ['updateEmail', { email: 'new@example.com' }, 'TokenRequired'],
+      [
+        'updateEmail',
+        { email: 'new@example.com', token: 'x'.repeat(64) },
+        'InvalidToken',
+      ],
+      ['confirmEmail', { email: 'invalid' }, 'InvalidEmail'],
+      ['confirmEmail', { email: 'new@example.com' }, 'InvalidToken'],
+    ]) {
+      const response = await emailAction(method, body);
+      assert.equal(response.status, 400, method + ' ' + error);
+      assert.equal((await response.json()).error, error);
+    }
+    const newEmailChallenge = await emailAction('updateEmail', {
+      email: 'new-plc@example.com',
+      token: oldEmailToken,
+    });
+    assert.equal(
+      newEmailChallenge.status,
+      200,
+      await newEmailChallenge.clone().text(),
+    );
+    assert.match(confirmation, /^[a-f0-9]{64}$/);
+    assert.notEqual(confirmation, oldEmailToken);
+    assert.equal(
+      (
+        await emailAction('updateEmail', {
+          email: 'new-plc@example.com',
+          token: oldEmailToken,
+        })
+      ).status,
+      400,
+    );
+    const newEmailToken = confirmation;
+    assert.equal(
+      (
+        await emailAction('confirmEmail', {
+          email: 'other@example.com',
+          token: newEmailToken,
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await emailAction('confirmEmail', {
+          email: 'new-plc@example.com',
+          token: newEmailToken,
+        })
+      ).status,
+      200,
+    );
+    assert.equal((await emailAction('requestEmailUpdate', {})).status, 401);
+    const updatedAccount = await db
+      .prepare("SELECT email FROM forum_accounts WHERE id='plc-user'")
+      .first();
+    assert.equal(updatedAccount.email, 'new-plc@example.com');
+    await db
+      .prepare(
+        "INSERT INTO atproto_sessions(id,account_id,refresh_token_hash,expires_at) VALUES ('plc-new-session','plc-user',?1,datetime('now','+1 hour'))",
+      )
+      .bind('c'.repeat(64))
+      .run();
+    const renewed =
+      encode({ alg: 'HS256', typ: 'JWT' }) +
+      '.' +
+      encode({
+        iss: issuer,
+        sub: issuer,
+        aud: 'did:web:api.baudeberries.com',
+        iat: now,
+        exp: now + 3600,
+        jti: 'plc-new-session',
+        sessionId: 'plc-new-session',
+        scope: 'com.atproto.access',
+        privileged: true,
+      });
+    token =
+      renewed +
+      '.' +
+      createHmac('sha256', 'test-plc-session-signing-secret-1234567890')
+        .update(renewed)
+        .digest('base64url');
     // Production deletion requires a privileged session and email confirmation.
     const deletionRequest = (method, bearer, origin = 'http://localhost') =>
       mf.dispatchFetch(
