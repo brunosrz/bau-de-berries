@@ -2119,6 +2119,49 @@ export default { async fetch(request,env,ctx) {
           ...(verb === 'POST' ? { body: JSON.stringify(payload) } : {}),
         },
       );
+    const ownerSpace = await spaceCall('createSpace', {
+      spaceType: 'com.example.group',
+      skey: 'coverage',
+      policy: {
+        $type: 'com.atproto.memberspace.policy',
+        publishPolicy: true,
+        publishMembers: true,
+      },
+    });
+    assert.equal(ownerSpace.status, 200, await ownerSpace.clone().text());
+    const ownerUri = (await ownerSpace.json()).space;
+    const ownerRecord = await spaceCall('createRecord', {
+      space: ownerUri,
+      repo: issuer,
+      collection: 'com.example.note',
+      rkey: 'archive',
+      record: { $type: 'com.example.note', text: 'archive' },
+    });
+    assert.equal(ownerRecord.status, 200, await ownerRecord.clone().text());
+    const archive = await spaceCall(
+      'getRepo',
+      { space: ownerUri, repo: issuer },
+      'GET',
+    );
+    assert.equal(archive.status, 200, await archive.clone().text());
+    const archiveBytes = Buffer.from(await archive.arrayBuffer());
+    assert.deepEqual([...archiveBytes.subarray(0, 4)], [0x2a, 0x6c, 1, 0]);
+    const importArchive = (body) =>
+      mf.dispatchFetch('http://localhost/xrpc/com.atproto.space.importRepo', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/vnd.dasl.star',
+          'CF-Connecting-IP': '192.0.2.13',
+        },
+        body,
+      });
+    assert.equal((await importArchive(archiveBytes)).status, 200);
+    for (const invalid of [
+      Buffer.concat([archiveBytes, Buffer.from([0])]),
+      Buffer.from(archiveBytes).fill(0, 0, 1),
+    ])
+      assert.equal((await importArchive(invalid)).status, 400);
     const spaceRecord = {
       space,
       repo: issuer,
