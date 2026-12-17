@@ -270,6 +270,16 @@ pub fn document_url(did: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn json_ipld_preserves_unsigned_numbers_and_finite_floats() {
+        let value = serde_json::json!({"large": u64::MAX, "float": 1.25, "negative": -42});
+        let encoded = super::json_to_ipld(&value).unwrap();
+        assert_eq!(super::ipld_to_json(encoded).unwrap(), value);
+        assert!(super::valid_authority("alice.example.com"));
+        for authority in ["single", "a..example", "a!.example", "did::invalid"] {
+            assert!(!super::valid_authority(authority), "{authority}");
+        }
+    }
     use super::{AtprotoDataError, encode_record, parse_at_uri, record_cid};
     use ipld_core::ipld::Ipld;
 

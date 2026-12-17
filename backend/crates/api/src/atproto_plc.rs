@@ -406,6 +406,62 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn verifies_p256_rotation_signatures_and_rejects_malleability() {
+        use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+        let key = SigningKey::from_slice(&[7; 32]).unwrap();
+        let point = key.verifying_key().to_encoded_point(true);
+        let encoded = [vec![0x80, 0x24], point.as_bytes().to_vec()].concat();
+        let did = format!(
+            "did:key:{}",
+            multibase::encode(multibase::Base::Base58Btc, encoded)
+        );
+        assert!(valid_key(&did));
+        let mut high = None;
+        for i in 0u32..100 {
+            let message = i.to_be_bytes();
+            let signature: Signature = key.sign(&message);
+            if let Some(low) = signature.normalize_s() {
+                assert_eq!(
+                    verify_encoded(
+                        &message,
+                        Some(&URL_SAFE_NO_PAD.encode(signature.to_bytes())),
+                        &did
+                    ),
+                    Err(PlcError::Signature)
+                );
+                assert_eq!(
+                    verify_encoded(
+                        &message,
+                        Some(&URL_SAFE_NO_PAD.encode(low.to_bytes())),
+                        &did
+                    ),
+                    Ok(())
+                );
+                high = Some(message);
+                break;
+            }
+        }
+        let message = high.expect("a high-S signature in the deterministic sample");
+        assert_eq!(
+            verify_encoded(&message, Some("AA"), &did),
+            Err(PlcError::Signature)
+        );
+        assert_eq!(
+            verify_encoded(&message, None, &did),
+            Err(PlcError::Signature)
+        );
+        let invalid = format!(
+            "did:key:{}",
+            multibase::encode(multibase::Base::Base58Btc, [0u8; 35])
+        );
+        assert!(!valid_key(&invalid));
+        assert_eq!(
+            verify_encoded(&message, Some("AA"), &invalid),
+            Err(PlcError::Invalid)
+        );
+    }
+
+    #[test]
     fn rejects_invalid_rotation_documents_and_signatures() {
         let key = SigningKey::from_slice(&[4; 32]).unwrap();
         let other = SigningKey::from_slice(&[5; 32]).unwrap();
