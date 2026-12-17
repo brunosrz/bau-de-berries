@@ -1,7 +1,8 @@
 // Exercise the real scheduled push delivery code against isolated D1 and FCM mocks.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
 
 export async function testWorkerPush({ coverage, saveProfile }) {
@@ -99,15 +100,53 @@ export default { async fetch(request, env, ctx) {
     await db.exec(`CREATE TABLE atproto_push_delivery_failures(registration_id TEXT,notification_id TEXT,attempts INTEGER,reason TEXT,failed_at TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(registration_id,notification_id));
 CREATE TABLE atproto_push_outbox(registration_id TEXT,notification_id TEXT,attempts INTEGER DEFAULT 0,available_at TEXT DEFAULT CURRENT_TIMESTAMP,lease_until TEXT,lease_id TEXT,PRIMARY KEY(registration_id,notification_id));
 CREATE TABLE atproto_push_registrations(id TEXT PRIMARY KEY,account_id TEXT,token TEXT,platform TEXT);
-CREATE TABLE forum_accounts(id TEXT PRIMARY KEY,status TEXT);
+CREATE TABLE forum_accounts(id TEXT PRIMARY KEY,status TEXT,atproto_did TEXT);
 CREATE TABLE atproto_visible_notifications(id TEXT,recipient_account_id TEXT,actor_account_id TEXT,kind TEXT);
 CREATE TABLE atproto_effective_blocks(actor_account_id TEXT,target_account_id TEXT);
 CREATE TABLE ozone_inbox_notifications(id INTEGER,account_id TEXT,category TEXT,reason TEXT,push_state TEXT);
 CREATE TABLE ozone_inbox_preferences(account_id TEXT,reports INTEGER,labels INTEGER,account INTEGER);
 CREATE TABLE atproto_chat_push_eligible(message_id TEXT,account_id TEXT);
-INSERT INTO forum_accounts VALUES('recipient','active');
+INSERT INTO forum_accounts(id,status) VALUES('recipient','active');
 INSERT INTO atproto_push_registrations VALUES('registration','recipient','device','web');
 INSERT INTO atproto_visible_notifications VALUES('notification','recipient','actor','like');`);
+    // Scheduled delivery also runs maintenance jobs. Give those jobs their
+    // real, empty tables from the migrations, keeping the push fixtures isolated.
+    const schema = new DatabaseSync(':memory:');
+    try {
+      for (const name of (await readdir('backend/migrations'))
+        .filter((n) => n.endsWith('.sql'))
+        .sort()) {
+        schema.exec(await readFile('backend/migrations/' + name, 'utf8'));
+      }
+      for (const name of [
+        'atproto_space_notify',
+        'atproto_space_writers',
+        'atproto_video_parts',
+        'atproto_video_garbage',
+        'ozone_scheduled_actions',
+        'atproto_video_jobs',
+        'atproto_space_notify_queue',
+        'ozone_threat_signatures',
+        'ozone_scheduled_moderation',
+        'ozone_moderation_events',
+        'atproto_handle_updates',
+        'atproto_plc_jobs',
+        'atproto_crawl_hosts',
+        'atproto_discovery_queue',
+        'atproto_federated_repos',
+        'atproto_feed_interactions',
+        'atproto_video_uploads',
+      ]) {
+        const row = schema
+          .prepare(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+          )
+          .get(name);
+        if (row) await db.prepare(row.sql).run();
+      }
+    } finally {
+      schema.close();
+    }
     const run = async () => {
       const response = await mf.dispatchFetch('http://localhost/run');
       assert.equal(response.status, 200, await response.text());
