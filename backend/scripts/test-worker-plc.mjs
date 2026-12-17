@@ -864,6 +864,79 @@ export default { async fetch(request,env,ctx) {
       )
       .run();
     await testScheduledModeration(db, run, issuer);
+    // Published media is public; drafts require the owning account and missing
+    // objects must never reveal whether a private record exists.
+    const objects = await mf.getR2Bucket('OBJECTS');
+    await db
+      .prepare(
+        "INSERT INTO site_permissions(permission_key,description) VALUES ('forum.media.read.own','Read own media')",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO site_role_permissions(role_key,permission_key) VALUES ('member','forum.media.read.own')",
+      )
+      .run();
+    const mediaIds = [
+      '00000000-0000-4000-8000-000000000101',
+      '00000000-0000-4000-8000-000000000102',
+      '00000000-0000-4000-8000-000000000103',
+    ];
+    const mediaBytes = Buffer.from('fixture image');
+    const digest = createHash('sha256').update(mediaBytes).digest('hex');
+    for (const [index, id] of mediaIds.entries()) {
+      const key = 'fixture/' + id;
+      if (index !== 2) await objects.put(key, mediaBytes);
+      await db
+        .prepare(
+          "INSERT INTO forum_media(id,owner_account_id,object_key,original_name,content_type,byte_size,sha256,published_at) VALUES (?1,'migration-user',?2,'fixture.png','image/png',?3,?4,?5)",
+        )
+        .bind(
+          id,
+          key,
+          mediaBytes.length,
+          digest,
+          index === 1 ? null : '2026-01-01',
+        )
+        .run();
+    }
+    const media = (
+      id,
+      method = 'GET',
+      origin = 'http://localhost',
+      cookie = '',
+    ) =>
+      mf.dispatchFetch('http://localhost/social/media/' + id, {
+        method,
+        headers: {
+          Origin: origin,
+          ...(cookie ? { Cookie: 'forum_session=' + cookie } : {}),
+        },
+      });
+    assert.equal((await media(mediaIds[0], 'OPTIONS')).status, 204);
+    assert.equal(
+      (await media(mediaIds[0], 'OPTIONS', 'https://untrusted.example')).status,
+      403,
+    );
+    assert.equal(
+      (await media(mediaIds[0], 'GET', 'https://untrusted.example')).status,
+      403,
+    );
+    assert.equal((await media('invalid')).status, 404);
+    const publicMedia = await media(mediaIds[0]);
+    assert.equal(publicMedia.status, 200);
+    assert.equal(await publicMedia.text(), mediaBytes.toString());
+    assert.match(publicMedia.headers.get('cache-control'), /public/);
+    assert.equal((await media(mediaIds[1])).status, 404);
+    const privateMedia = await media(
+      mediaIds[1],
+      'GET',
+      'http://localhost',
+      sessionToken,
+    );
+    assert.equal(privateMedia.status, 200);
+    assert.match(privateMedia.headers.get('cache-control'), /private/);
+    assert.equal((await media(mediaIds[2])).status, 404);
     const relayNamespace = await mf.getDurableObjectNamespace('ATPROTO_RELAY');
     const relay = relayNamespace.get(
       relayNamespace.idFromName('coverage-relay'),
