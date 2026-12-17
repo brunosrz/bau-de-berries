@@ -3526,6 +3526,93 @@ async function main() {
         ]),
     );
   }
+  // Identity routes must reject unsupported methods and malformed inputs before mutation.
+  const handleRoute = '/xrpc/com.atproto.identity.updateHandle';
+  const availabilityRoute = '/xrpc/com.atproto.temp.checkHandleAvailability';
+  const credentialsRoute =
+    '/xrpc/com.atproto.identity.getRecommendedDidCredentials';
+  for (const [path, options, status, error] of [
+    [handleRoute, {}, 405, 'MethodNotAllowed'],
+    [handleRoute, { method: 'POST' }, 401, 'AuthenticationRequired'],
+    [
+      handleRoute,
+      { method: 'POST', token: 'invalid' },
+      401,
+      'AuthenticationRequired',
+    ],
+    [
+      handleRoute,
+      { method: 'POST', token: renamedSession.body.accessJwt, payload: {} },
+      400,
+      'InvalidHandle',
+    ],
+    [availabilityRoute, { method: 'POST' }, 405, 'MethodNotAllowed'],
+    [availabilityRoute, {}, 400, 'InvalidRequest'],
+    [
+      availabilityRoute + '?handle=admin.social.baudeberries.com',
+      {},
+      400,
+      'InvalidHandle',
+    ],
+    [credentialsRoute, { method: 'POST' }, 405, 'MethodNotAllowed'],
+    [credentialsRoute, {}, 401, 'AuthenticationRequired'],
+  ]) {
+    const result = await xrpcRequest(path, options);
+    if (result.response.status !== status || result.body?.error !== error)
+      throw new Error(
+        'Identity guard failed: ' +
+          JSON.stringify({
+            path,
+            status: result.response.status,
+            body: result.body,
+          }),
+      );
+  }
+  for (const [body, status, error] of [
+    ['{', 400, 'InvalidRequest'],
+    ['x'.repeat(1025), 413, 'PayloadTooLarge'],
+  ]) {
+    const response = await fetch(baseUrl + handleRoute, {
+      method: 'POST',
+      headers: {
+        Origin: 'http://localhost:5173',
+        Authorization: 'Bearer ' + renamedSession.body.accessJwt,
+      },
+      body,
+    });
+    const result = await response.json();
+    if (response.status !== status || result.error !== error)
+      throw new Error('Handle payload guard failed: ' + JSON.stringify(result));
+  }
+  for (const path of [handleRoute, availabilityRoute, credentialsRoute]) {
+    const response = await fetch(baseUrl + path, {
+      method: 'OPTIONS',
+      headers: { Origin: 'http://localhost:5173' },
+    });
+    if (response.status !== 204)
+      throw new Error('Identity preflight failed: ' + path);
+  }
+  const repeatedHandle = await xrpcRequest(handleRoute, {
+    method: 'POST',
+    token: renamedSession.body.accessJwt,
+    payload: { handle: 'recovery-tester.social.baudeberries.com' },
+  });
+  if (repeatedHandle.response.status !== 200)
+    throw new Error(
+      'Repeated handle update failed: ' + JSON.stringify(repeatedHandle.body),
+    );
+  const handleCredentials = await xrpcRequest(credentialsRoute, {
+    token: renamedSession.body.accessJwt,
+  });
+  if (
+    handleCredentials.response.status !== 200 ||
+    !handleCredentials.body.verificationMethods?.atproto ||
+    !handleCredentials.body.verificationMethods?.atproto_kem
+  )
+    throw new Error(
+      'Recommended DID credentials failed: ' +
+        JSON.stringify(handleCredentials.body),
+    );
   const restoreDid = renamedSession.body.did;
   const restoreToken = renamedSession.body.accessJwt;
   const restorePost = await xrpcRequest('/xrpc/com.atproto.repo.createRecord', {
