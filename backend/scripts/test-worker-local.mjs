@@ -4681,6 +4681,34 @@ ${workerOutput}`,
   const skeletonTrends = await xrpcRequest(
     '/xrpc/app.bsky.unspecced.getTrendsSkeleton?limit=25',
   );
+  const trendingTopics = await xrpcRequest(
+    '/xrpc/app.bsky.unspecced.getTrendingTopics?limit=25',
+    { token: integrationToken },
+  );
+  if (
+    trendingTopics.response.status !== 200 ||
+    !trendingTopics.body.topics?.some(
+      (t) => t.topic === 'tendenciateste' && t.link.includes('tendenciateste'),
+    ) ||
+    !Array.isArray(trendingTopics.body.suggested)
+  )
+    throw new Error('Trending topics projection failed');
+  for (const endpoint of [
+    '/xrpc/app.bsky.feed.searchTopics',
+    '/xrpc/app.bsky.unspecced.getTrends',
+  ]) {
+    for (const [options, expected] of [
+      [{ method: 'POST' }, 405],
+      [{ headers: { Origin: 'https://untrusted.example' } }, 403],
+      [{ headers: { Authorization: 'Bearer invalid' } }, 401],
+    ]) {
+      const response = await fetch(baseUrl + endpoint, options);
+      if (response.status !== expected)
+        throw new Error(
+          `${endpoint} expected ${expected}, got ${response.status}`,
+        );
+    }
+  }
   if (
     trends.response.status !== 200 ||
     !trends.body.trends?.some(
