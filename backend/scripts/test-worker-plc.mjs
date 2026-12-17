@@ -1294,6 +1294,144 @@ export default { async fetch(request,env,ctx) {
         "DELETE FROM site_role_permissions WHERE permission_key='site.accounts.delete'",
       )
       .run();
+    // Exercise conversation projections, cursor boundaries and per-account read state.
+    const chat = (method, input = {}, write = false, bearer = token) => {
+      const query = write ? '' : '?' + new URLSearchParams(input);
+      return mf.dispatchFetch(
+        'http://localhost/xrpc/chat.bsky.convo.' + method + query,
+        {
+          method: write ? 'POST' : 'GET',
+          headers: {
+            Origin: 'http://localhost',
+            'CF-Connecting-IP': '192.0.2.14',
+            ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+            ...(write ? { 'Content-Type': 'application/json' } : {}),
+          },
+          ...(write ? { body: JSON.stringify(input) } : {}),
+        },
+      );
+    };
+    const members = new URLSearchParams([
+      ['members', issuer],
+      ['members', 'did:web:api.baudeberries.com:users:migration-user'],
+    ]);
+    const chatCreate = await chat('getConvoForMembers', members);
+    assert.equal(chatCreate.status, 200, await chatCreate.clone().text());
+    const convoId = (await chatCreate.json()).convo.id;
+    const send = (text) =>
+      chat('sendMessage', { convoId, message: { text } }, true);
+    const firstMessage = await send('first');
+    assert.equal(firstMessage.status, 200);
+    const messageId = (await firstMessage.json()).id;
+    assert.equal((await send('second')).status, 200);
+    assert.equal(
+      (await chat('addReaction', { convoId, messageId, value: '👍' }, true))
+        .status,
+      200,
+    );
+    assert.equal(
+      (await chat('removeReaction', { convoId, messageId, value: '👍' }, true))
+        .status,
+      200,
+    );
+    assert.equal(
+      (await chat('addReaction', { convoId, messageId }, true)).status,
+      400,
+    );
+    assert.equal(
+      (
+        await chat(
+          'deleteMessageForSelf',
+          { convoId, messageId: 'missing' },
+          true,
+        )
+      ).status,
+      404,
+    );
+    assert.equal(
+      (await chat('sendMessageBatch', { items: [] }, true)).status,
+      400,
+    );
+    const batch = await chat(
+      'sendMessageBatch',
+      {
+        items: [{ convoId, message: { text: 'batch' } }],
+      },
+      true,
+    );
+    assert.equal(batch.status, 200);
+    assert.equal((await batch.json()).items.length, 1);
+    const localDid = (
+      await db
+        .prepare("SELECT atproto_did FROM forum_accounts WHERE id='local'")
+        .first()
+    ).atproto_did;
+    await db
+      .prepare("UPDATE forum_accounts SET handle='local-test' WHERE id='local'")
+      .run();
+    const secondConvo = await chat(
+      'getConvoForMembers',
+      new URLSearchParams([
+        ['members', issuer],
+        ['members', localDid],
+      ]),
+    );
+    assert.equal(secondConvo.status, 200, await secondConvo.clone().text());
+    const convoPage = await chat('listConvos', { limit: '1' });
+    const convos = await convoPage.json();
+    assert.ok(convos.cursor && convos.convos.length === 1);
+    const convoNext = await chat('listConvos', {
+      limit: '1',
+      cursor: convos.cursor,
+    });
+    assert.equal((await convoNext.json()).convos.length, 1);
+    const page = await chat('getMessages', { convoId, limit: '1' });
+    assert.equal(page.status, 200);
+    const messages = await page.json();
+    assert.ok(messages.cursor && messages.messages.length === 1);
+    const next = await chat('getMessages', {
+      convoId,
+      limit: '1',
+      cursor: messages.cursor,
+    });
+    assert.equal((await next.json()).messages.length, 1);
+    assert.equal(
+      (await chat('getMessages', { convoId, cursor: '-1' })).status,
+      400,
+    );
+    assert.equal(
+      (await chat('getMessages', { convoId, limit: '0' })).status,
+      400,
+    );
+    assert.equal((await chat('listConvos', { status: 'left' })).status, 400);
+    assert.equal((await chat('listConvoRequests')).status, 200);
+    assert.equal((await chat('getUnreadCounts')).status, 200);
+    assert.equal(
+      (await chat('updateAllRead', { status: 'bad' }, true)).status,
+      400,
+    );
+    assert.equal(
+      (await chat('updateAllRead', { status: 'accepted' }, true)).status,
+      200,
+    );
+    assert.equal((await chat('getLog', { cursor: '-1' })).status, 400);
+    const log = await chat('getLog');
+    assert.ok((await log.json()).logs.length > 0);
+    assert.equal((await chat('getConvo', { convoId }, false, '')).status, 401);
+    assert.equal((await chat('getConvo', { convoId: 'missing' })).status, 404);
+    assert.equal((await chat('lockConvo', { convoId }, true)).status, 403);
+    assert.equal(
+      (
+        await chat(
+          'getConvoAvailability',
+          new URLSearchParams([
+            ['members', issuer],
+            ['members', 'did:plc:missing'],
+          ]),
+        )
+      ).status,
+      200,
+    );
     const readEndpoint = (
       path,
       method = 'GET',
