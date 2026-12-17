@@ -354,6 +354,35 @@ async function main() {
     );
   }
   const remoteDid = 'did:plc:abcdefghijklmnopqrstuvwx';
+  const crawlPath = '/xrpc/com.atproto.sync.requestCrawl';
+  const crawlMethod = await xrpcRequest(crawlPath);
+  const crawlInvalid = await Promise.all(
+    ['localhost', '127.0.0.1', 'https://example.com', 'EXAMPLE.com'].map(
+      (hostname) =>
+        xrpcRequest(crawlPath, { method: 'POST', payload: { hostname } }),
+    ),
+  );
+  const crawlAccepted = await xrpcRequest(crawlPath, {
+    method: 'POST',
+    payload: { hostname: 'pds.example.com' },
+  });
+  const crawlRepeated = await xrpcRequest(crawlPath, {
+    method: 'POST',
+    payload: { hostname: 'pds.example.com' },
+  });
+  const crawlOversized = await xrpcRequest(crawlPath, {
+    method: 'POST',
+    payload: { hostname: 'pds.example.com', padding: 'x'.repeat(4096) },
+  });
+  if (
+    crawlMethod.response.status !== 405 ||
+    crawlInvalid.some((result) => result.response.status !== 400) ||
+    !crawlAccepted.response.ok ||
+    !crawlRepeated.response.ok ||
+    crawlOversized.response.status !== 400
+  ) {
+    throw new Error('Relay crawl validation failed');
+  }
   const upstreamHosts = await xrpcRequest(
     '/xrpc/com.atproto.sync.listHosts?limit=1',
   );
