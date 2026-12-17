@@ -5020,6 +5020,97 @@ ${workerOutput}`,
       record: { ...versionRecord, text: 'Versão editada' },
     },
   });
+  // Synchronization and repository endpoints enforce method, origin and query contracts.
+  for (const name of [
+    'com.atproto.sync.getHead',
+    'com.atproto.sync.getBlocks',
+    'com.atproto.sync.getLatestCommit',
+    'com.atproto.sync.getRepoStatus',
+    'com.atproto.sync.listHosts',
+    'com.atproto.sync.getHostStatus',
+    'com.atproto.sync.listRepos',
+    'com.atproto.sync.listReposByCollection',
+    'com.atproto.sync.getRepo',
+    'com.atproto.sync.getRecord',
+    'com.atproto.repo.describeRepo',
+    'com.atproto.repo.getRecord',
+    'com.atproto.repo.listRecords',
+  ]) {
+    const url = baseUrl + '/xrpc/' + name;
+    assert.equal((await fetch(url, { method: 'OPTIONS' })).status, 204, name);
+    assert.equal((await fetch(url, { method: 'PUT' })).status, 405, name);
+    assert.equal(
+      (await fetch(url, { headers: { Origin: 'https://untrusted.example' } }))
+        .status,
+      403,
+      name,
+    );
+  }
+  for (const suffix of [
+    'com.atproto.sync.getHead',
+    'com.atproto.sync.getBlocks',
+    'com.atproto.sync.getLatestCommit',
+    'com.atproto.sync.getRepoStatus',
+    'com.atproto.sync.getHostStatus',
+    'com.atproto.sync.listReposByCollection',
+    'com.atproto.sync.getRepo',
+    'com.atproto.sync.getRecord',
+    'com.atproto.repo.describeRepo',
+    'com.atproto.repo.getRecord',
+    'com.atproto.repo.listRecords',
+    'com.atproto.sync.listHosts?limit=0',
+    'com.atproto.sync.listRepos?limit=0',
+    'com.atproto.sync.getHostStatus?hostname=not-present.example',
+    'com.atproto.sync.listReposByCollection?collection=app.bsky.feed.post&limit=0',
+    'com.atproto.sync.getBlocks?did=' + encodeURIComponent(repoDid),
+    'com.atproto.repo.listRecords?' +
+      new URLSearchParams({
+        repo: repoDid,
+        collection: 'app.bsky.feed.post',
+        limit: '0',
+      }),
+  ]) {
+    const result = await xrpcRequest('/xrpc/' + suffix);
+    assert.equal(
+      result.response.status,
+      400,
+      suffix + ' ' + JSON.stringify(result.body),
+    );
+  }
+  for (const name of [
+    'createRecord',
+    'putRecord',
+    'deleteRecord',
+    'applyWrites',
+  ]) {
+    const path = '/xrpc/com.atproto.repo.' + name;
+    assert.equal((await xrpcRequest(path)).response.status, 405);
+    assert.equal(
+      (await xrpcRequest(path, { method: 'POST', payload: {} })).response
+        .status,
+      401,
+    );
+    assert.equal(
+      (
+        await xrpcRequest(path, {
+          method: 'POST',
+          token: integrationToken,
+          payload: {},
+        })
+      ).response.status,
+      400,
+    );
+    assert.equal(
+      (
+        await xrpcRequest(path, {
+          method: 'POST',
+          token: integrationToken,
+          payload: { repo: 'did:plc:abcdefghijklmnopqrstuvwx' },
+        })
+      ).response.status,
+      403,
+    );
+  }
   const trends = await xrpcRequest(
     '/xrpc/app.bsky.unspecced.getTrends?limit=25',
   );
