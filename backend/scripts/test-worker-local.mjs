@@ -10868,12 +10868,59 @@ ${workerOutput}`,
     )
       throw new Error(`Invalid lexicon accepted: ${nsid}`);
   }
+  // Due jobs must recheck authorization at execution time.
+  const runLocalSql = (sql) => {
+    const result = spawnSync(
+      command,
+      [
+        'exec',
+        'wrangler',
+        'd1',
+        'execute',
+        'DB',
+        '--local',
+        '--env',
+        'local',
+        '--persist-to',
+        persistDirectory,
+        '--json',
+        '--command',
+        sql,
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout)[0].results;
+  };
+  const quoteSql = (value) => "'" + String(value).replaceAll("'", "''") + "'";
+  const actorIdSql = quoteSql(adminSession.account.id);
+  const target = runLocalSql(
+    "SELECT atproto_did FROM forum_accounts WHERE status='active' AND atproto_did IS NOT NULL AND id<>" +
+      actorIdSql +
+      ' LIMIT 1',
+  )[0];
+  assert(target?.atproto_did);
+  const targetDidSql = quoteSql(target.atproto_did);
+  runLocalSql(`INSERT INTO ozone_scheduled_moderation(id,did,actor_id,actor_did,action_json,due_at)
+    SELECT 'test-due-authorized', ${targetDidSql}, id, atproto_did,
+      '{"$type":"tools.ozone.moderation.scheduleAction#takedown","comment":"Teste de execução"}',
+      datetime('now','-1 minute') FROM forum_accounts WHERE id=${actorIdSql};
+    INSERT INTO ozone_scheduled_moderation(id,did,actor_id,actor_did,action_json,due_at)
+    VALUES ('test-due-forbidden',${targetDidSql},'missing','did:plc:missing',
+      '{"$type":"tools.ozone.moderation.scheduleAction#takedown"}',datetime('now','-1 minute'));`);
   // Exercise the real cron entry point against local D1 and R2.
   const scheduledResponse = await fetch(
     `${baseUrl}/__scheduled?cron=*+*+*+*+*`,
   );
   if (!scheduledResponse.ok)
     throw new Error(`Scheduled event failed: ${scheduledResponse.status}`);
+  const dueJobs = runLocalSql(
+    "SELECT id,status,failure FROM ozone_scheduled_moderation WHERE id IN ('test-due-authorized','test-due-forbidden') ORDER BY id",
+  );
+  assert.equal(dueJobs.length, 2);
+  assert.equal(dueJobs[0].status, 'executed', JSON.stringify(dueJobs));
+  assert.equal(dueJobs[1].status, 'failed');
+  assert.equal(dueJobs[1].failure, 'Forbidden');
   const garbage = spawnSync(
     command,
     [
