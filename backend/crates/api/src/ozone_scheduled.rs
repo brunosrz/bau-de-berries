@@ -225,7 +225,15 @@ pub(super) async fn maintain(env: &Env) -> Result<()> {
         }
         let active=db.prepare("SELECT 1 AS found FROM forum_accounts WHERE id=?1 AND atproto_did=?2 AND status='active'")
           .bind_refs([&D1Type::Text(&j.actor_id),&D1Type::Text(&j.actor_did)])?.first::<Value>(None).await?.is_some();
-        let (roles, permissions) = super::ozone_team::permissions(&db, &j.actor_id).await?;
+        // A deleted account or a revoked last role must fail this job without
+        // aborting the rest of the queue.
+        let has_role = active && db.prepare("SELECT 1 AS found FROM site_account_roles WHERE account_id=?1 AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) LIMIT 1")
+            .bind_refs([&D1Type::Text(&j.actor_id)])?.first::<Value>(None).await?.is_some();
+        let (roles, permissions) = if has_role {
+            super::ozone_team::permissions(&db, &j.actor_id).await?
+        } else {
+            (Vec::new(), Default::default())
+        };
         let principal = crate::authorization::SubjectAttributes {
             account_id: j.actor_id.clone(),
             active,
