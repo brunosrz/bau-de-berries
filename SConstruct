@@ -26,7 +26,9 @@ from pathlib import Path
 ROOT = Path(Dir(".").abspath)
 DOTENV = ROOT / ".env"
 sys.path.insert(0, str(ROOT / "backend" / "scripts"))
+sys.path.insert(0, str(ROOT / "utils"))
 from cloudflare_secret_config import atproto_secret_sources, preview_worker_names
+from cloudflare_auth import merge_environment, resolve_cloudflare_token
 
 CLOUDFLARE_RUNTIME_SECRETS = (
     "GOOGLE_OAUTH_CLIENT_ID",
@@ -61,7 +63,7 @@ def _dotenv_values(path):
 
 
 DOTENV_VALUES = _dotenv_values(DOTENV)
-CONFIG = {**DOTENV_VALUES, **os.environ, **ARGUMENTS}
+CONFIG = merge_environment(DOTENV_VALUES, os.environ, ARGUMENTS)
 PNPM = shutil.which("pnpm") or "pnpm"
 VERCEL = shutil.which("vercel") or "vercel"
 UV = shutil.which("uv") or "uv"
@@ -91,6 +93,12 @@ def _run(command, *, input_text=None, env=None, unset_env=(), cwd=ROOT):
 
 
 def _require(names, provider):
+    if "CLOUDFLARE_API_TOKEN" in names and not CONFIG.get("CLOUDFLARE_API_TOKEN", "").strip():
+        local_wrangler = ROOT / "node_modules" / ".bin" / "wrangler"
+        wrangler = str(local_wrangler) if local_wrangler.is_file() else (shutil.which("wrangler") or "wrangler")
+        token = resolve_cloudflare_token(CONFIG, wrangler, ROOT)
+        if token:
+            CONFIG["CLOUDFLARE_API_TOKEN"] = token
     missing = [name for name in names if not CONFIG.get(name, "").strip()]
     if missing:
         joined = ", ".join(missing)
@@ -140,6 +148,7 @@ def _action_pitch(target, source, env):
 
 def _action_tests(target, source, env):
     for command in (
+        ["python3", "-m", "unittest", "discover", "-s", "utils", "-p", "test_cloudflare_auth.py"],
         ["python3", "-m", "unittest", "discover", "-s", "backend/scripts", "-p", "test_cloudflare_secret_config.py"],
         [PNPM, "graphql:schema:check"],
         [PNPM, "cf:build"],
