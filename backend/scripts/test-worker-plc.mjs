@@ -131,69 +131,19 @@ export default { async fetch(request,env,ctx) {
         .filter((n) => n.endsWith('.sql'))
         .sort())
         schema.exec(await readFile('backend/migrations/' + name, 'utf8'));
-      // Scheduled maintenance uses these tables even when no jobs are pending.
-      for (const name of [
-        'forum_accounts',
-        'atproto_plc_jobs',
-        'atproto_plc_challenges',
-        'atproto_sessions',
-        'atproto_account_deletion_tokens',
-        'forum_media',
-        'forum_posts',
-        'atproto_app_passwords',
-        'atproto_reserved_handles',
-        'ozone_safelink_rules',
-        'forum_sessions',
-        'forum_email_tokens',
-        'atproto_signup_requests',
-        'site_role_assignment_audit',
-        'site_account_roles',
-        'site_role_inheritance',
-        'site_role_permissions',
-        'site_permissions',
-        'site_roles',
-        'atproto_oauth_sessions',
-        'atproto_oauth_requests',
-        'atproto_push_registrations',
-        'atproto_push_delivery_failures',
-        'atproto_push_outbox',
-        'atproto_spaces',
-        'atproto_space_writers',
-        'atproto_space_records',
-        'atproto_space_notify',
-        'atproto_space_notify_queue',
-        'atproto_video_parts',
-        'atproto_video_garbage',
-        'atproto_video_jobs',
-        'atproto_blobs',
-        'atproto_repo_events',
-        'atproto_repo_records',
-        'ozone_scheduled_actions',
-        'ozone_threat_signatures',
-        'ozone_scheduled_moderation',
-        'ozone_moderation_events',
-        'ozone_subject_state',
-        'ozone_subject_tags',
-        'ozone_event_reports',
-        'forum_reports',
-        'moderation_report_assignments',
-        'atproto_label_events',
-        'atproto_subject_status',
-        'ozone_record_blob_takedowns',
-        'atproto_handle_updates',
-        'atproto_crawl_hosts',
-        'atproto_discovery_queue',
-        'atproto_federated_repos',
-        'atproto_feed_interactions',
-        'atproto_video_uploads',
-      ]) {
-        const table = schema
-          .prepare(
-            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-          )
-          .get(name);
-        if (table) await db.prepare(table.sql).run();
-      }
+      // Account deletion follows foreign keys across the complete schema.
+      const tables = schema
+        .prepare(
+          "SELECT sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
+        )
+        .all();
+      for (const table of tables) await db.prepare(table.sql).run();
+      const objects = schema
+        .prepare(
+          "SELECT sql FROM sqlite_master WHERE type IN ('index','view','trigger') AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
+        )
+        .all();
+      for (const object of objects) await db.prepare(object.sql).run();
     } finally {
       schema.close();
     }
@@ -923,6 +873,51 @@ export default { async fetch(request,env,ctx) {
     const deleted = await deleteAccount(deletionBody);
     assert.equal(deleted.status, 200, await deleted.clone().text());
     assert.equal((await deleteAccount(deletionBody)).status, 400);
+    // Both thread variants validate parameters before reading repository data.
+    const anchor =
+      'at://did:web:api.baudeberries.com:users:missing/app.bsky.feed.post/example';
+    for (const method of ['getPostThreadV2', 'getPostThreadOtherV2']) {
+      const thread = (params, verb = 'GET', bearer) =>
+        mf.dispatchFetch(
+          'http://localhost/xrpc/app.bsky.unspecced.' +
+            method +
+            '?' +
+            new URLSearchParams(params),
+          {
+            method: verb,
+            headers: {
+              Origin: 'http://localhost',
+              'CF-Connecting-IP': '192.0.2.9',
+              ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+            },
+          },
+        );
+      assert.equal((await thread({}, 'OPTIONS')).status, 204);
+      assert.equal((await thread({}, 'POST')).status, 405);
+      for (const params of [
+        {},
+        { anchor: 'invalid' },
+        { anchor, below: '21' },
+        { anchor, below: '-1' },
+        { anchor, branchingFactor: '101' },
+        { anchor, above: 'yes' },
+        { anchor, sort: 'random' },
+      ]) {
+        const response = await thread(params);
+        assert.equal(
+          response.status,
+          400,
+          method + ' ' + JSON.stringify(params),
+        );
+        assert.equal((await response.json()).error, 'InvalidRequest');
+      }
+      const invalidToken = await thread({ anchor }, 'GET', 'invalid');
+      assert.equal(invalidToken.status, 401);
+      assert.equal((await invalidToken.json()).error, 'InvalidToken');
+      const missingThread = await thread({ anchor });
+      assert.equal(missingThread.status, 400);
+      assert.equal((await missingThread.json()).error, 'NotFound');
+    }
     if (coverage) {
       const profile = await mf.dispatchFetch(
         'http://localhost/__local/coverage',
