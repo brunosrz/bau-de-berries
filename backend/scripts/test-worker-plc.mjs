@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
@@ -8,20 +9,52 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
   const did = 'did:plc:abcdefghijklmnopqrstuvwx';
   let fail = true;
   let posts = [];
+  let mailFails = false;
+  let confirmation;
+  let directoryFails = true;
+  const audit = JSON.parse(
+    await readFile(
+      'backend/crates/api/tests/fixtures/atproto-public-plc-audit.json',
+      'utf8',
+    ),
+  );
   const options = convertV4MiniflareOptions({
     modules: true,
     script: 'export default {}',
     compatibilityDate: '2026-12-07',
     bindings: {
       APP_ENV: 'production',
+      ALLOWED_ORIGINS: 'http://localhost',
+      ATPROTO_JWT_SECRET: 'test-plc-session-signing-secret-1234567890',
+      EMAIL_FROM: 'Baú <contato@example.com>',
+      RESEND_API_KEY: 'test-resend-key',
       ATPROTO_PLC_ROTATION_SECRET: 'rotation-secret-for-local-test-1234567890',
       ATPROTO_REPO_SIGNING_SECRET:
         'repository-secret-for-local-test-1234567890',
     },
     d1Databases: { DB: 'plc-test' },
+    ratelimits: {
+      GRAPHQL_RATE_LIMITER: {
+        namespace_id: '1001',
+        simple: { limit: 1000, period: 60 },
+      },
+    },
     outboundService: async (request) => {
       const url = new URL(request.url);
+      if (url.hostname === 'api.resend.com') {
+        const body = await request.json();
+        confirmation = body.text.match(/[a-f0-9]{64}/)?.[0];
+        return Response.json({}, { status: mailFails ? 503 : 200 });
+      }
       if (url.hostname === 'plc.directory') {
+        if (
+          request.method === 'GET' &&
+          url.pathname === '/' + audit[0].did + '/log/audit'
+        ) {
+          return Response.json(directoryFails ? {} : audit, {
+            status: directoryFails ? 503 : 200,
+          });
+        }
         if (request.method === 'POST') {
           assert.equal(url.pathname, '/' + did);
           posts.push(await request.text());
@@ -71,7 +104,9 @@ export default { async fetch(request,env,ctx) {
       for (const name of [
         'forum_accounts',
         'atproto_plc_jobs',
+        'atproto_plc_challenges',
         'atproto_sessions',
+        'atproto_app_passwords',
         'atproto_oauth_sessions',
         'atproto_oauth_requests',
         'atproto_push_registrations',
@@ -149,6 +184,99 @@ export default { async fetch(request,env,ctx) {
     assert.deepEqual(posts, ['{}', '{}', '[]']);
     await run();
     assert.equal(posts.length, 3);
+    // Exercise the production identity endpoint with a real signed session.
+    const issuer = audit[0].did;
+    await db
+      .prepare(
+        "INSERT INTO forum_accounts(id,provider,provider_subject,email,email_verified_at,display_name,handle,atproto_did,age_attested_at) VALUES ('plc-user','email','plc@example.com','plc@example.com',CURRENT_TIMESTAMP,'PLC','plc-user',?1,CURRENT_TIMESTAMP)",
+      )
+      .bind(issuer)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO atproto_sessions(id,account_id,refresh_token_hash,expires_at) VALUES ('plc-session','plc-user',?1,datetime('now','+1 hour'))",
+      )
+      .bind('a'.repeat(64))
+      .run();
+    const encode = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const now = Math.floor(Date.now() / 1000);
+    const unsigned =
+      encode({ alg: 'HS256', typ: 'JWT' }) +
+      '.' +
+      encode({
+        iss: issuer,
+        sub: issuer,
+        aud: 'did:web:api.baudeberries.com',
+        iat: now,
+        exp: now + 3600,
+        jti: 'plc-session',
+        sessionId: 'plc-session',
+        scope: 'com.atproto.access',
+        privileged: true,
+      });
+    const token =
+      unsigned +
+      '.' +
+      createHmac('sha256', 'test-plc-session-signing-secret-1234567890')
+        .update(unsigned)
+        .digest('base64url');
+    const identity = (method, body, authorized = true) =>
+      mf.dispatchFetch('http://localhost/xrpc/com.atproto.identity.' + method, {
+        method: 'POST',
+        headers: {
+          Origin: 'http://localhost',
+          'CF-Connecting-IP': '192.0.2.1',
+          'Content-Type': 'application/json',
+          ...(authorized ? { Authorization: 'Bearer ' + token } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    assert.equal(
+      (await identity('requestPlcOperationSignature', {}, false)).status,
+      401,
+    );
+    assert.equal(
+      (await identity('requestPlcOperationSignature', {})).status,
+      200,
+    );
+    assert.match(confirmation, /^[a-f0-9]{64}$/);
+    mailFails = true;
+    const failedMail = await identity('requestPlcOperationSignature', {});
+    assert.equal(failedMail.status, 502);
+    assert.equal(
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM atproto_plc_challenges WHERE account_id='plc-user'",
+          )
+          .first()
+      ).n,
+      0,
+    );
+    const unavailable = await identity('signPlcOperation', {});
+    assert.equal(unavailable.status, 502);
+    assert.equal((await unavailable.json()).error, 'DirectoryUnavailable');
+    directoryFails = false;
+    mailFails = false;
+    assert.equal(
+      (await identity('requestPlcOperationSignature', {})).status,
+      200,
+    );
+    for (const [method, payload, error] of [
+      ['signPlcOperation', {}, 'TokenRequired'],
+      ['signPlcOperation', { token: confirmation }, 'InvalidOperation'],
+      ['submitPlcOperation', {}, 'InvalidRequest'],
+      ['submitPlcOperation', { operation: {} }, 'InvalidOperation'],
+      [
+        'submitPlcOperation',
+        { operation: audit[0].operation },
+        'InvalidOperation',
+      ],
+    ]) {
+      const result = await identity(method, payload);
+      assert.equal(result.status, 400);
+      assert.equal((await result.json()).error, error);
+    }
     if (coverage) {
       const profile = await mf.dispatchFetch(
         'http://localhost/__local/coverage',
