@@ -394,8 +394,12 @@ function App() {
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [feed, setFeed] = useState('all');
-  const [search, setSearch] = useState('');
-  const [term, setTerm] = useState('');
+  const [search, setSearch] = useState(
+    () => new URLSearchParams(window.location.search).get('q') || '',
+  );
+  const [term, setTerm] = useState(
+    () => new URLSearchParams(window.location.search).get('q') || '',
+  );
   const [privacy, setPrivacy] = useState(() => {
     try {
       return (
@@ -410,7 +414,12 @@ function App() {
   const refresh = useCallback(() => setRevision((n) => n + 1), []);
   const section = path.replace(/^\/en(?=\/|$)/, '').split('/')[1] || 'home';
   useEffect(() => {
-    const pop = () => setPath(window.location.pathname);
+    const pop = () => {
+      setPath(window.location.pathname);
+      const query = new URLSearchParams(window.location.search).get('q') || '';
+      setSearch(query);
+      setTerm(query);
+    };
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, []);
@@ -478,7 +487,7 @@ function App() {
         )
           return;
         const data = await graphql<{ socialPosts: Page }>(feedQuery, {
-          first: 20,
+          first: 10,
           feed: selected === 'all' ? null : selected,
         });
         if (live) setPage(data.socialPosts);
@@ -499,7 +508,7 @@ function App() {
     if (!page?.pageInfo.endCursor) return;
     try {
       const data = await graphql<{ socialPosts: Page }>(feedQuery, {
-        first: 20,
+        first: 10,
         after: page.pageInfo.endCursor,
         feed: section === 'saved' ? 'bookmarks' : feed === 'all' ? null : feed,
       });
@@ -609,8 +618,11 @@ function App() {
             className="search"
             onSubmit={(e) => {
               e.preventDefault();
-              setTerm(search.trim());
-              navigate('/search');
+              const query = search.trim();
+              setTerm(query);
+              navigate(
+                '/search?' + new URLSearchParams({ q: query }).toString(),
+              );
             }}
           >
             <Icon name="MagnifyingGlass" />

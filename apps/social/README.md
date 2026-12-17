@@ -21,6 +21,12 @@ A sessão pertence ao Baú de Berries. O Social redireciona ao login central qua
 
 Execute `pnpm --filter @baudeberries/social typecheck`, `test`, `lint` e `build` pelo mesmo filtro. A compilação gera páginas estáticas, robots e cartões sociais. O índice de sitemap consulta as publicações públicas na API e distribui os links em páginas. Perfis e publicações recebem metadados na função da Vercel.
 
+Para testar a interface no Firefox com a API Rust, D1 e R2 locais isolados, execute
+`pnpm --filter @baudeberries/social test:e2e`. É necessário ter Firefox, Node com
+WebSocket global e `worker-build` instalados. A variável `FIREFOX_BIN` permite
+indicar outro executável do Firefox. O teste compila o Worker, usa contas de teste
+locais e encerra os processos e remove os dados temporários ao terminar.
+
 O GA4 usa `VITE_GA_MEASUREMENT_ID` do ambiente compartilhado. A medição só é carregada após consentimento no centro de privacidade.
 
 ## Código importado

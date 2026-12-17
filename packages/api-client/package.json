@@ -8,7 +8,8 @@
       "default": "./src/deployment.mjs"
     },
     "./graphql": "./src/graphql/operations.ts",
-    "./social/*": "./src/graphql/social/*"
+    "./social/*": "./src/graphql/social/*",
+    "./select-operation": "./src/graphql/select-operation.ts"
   },
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json",

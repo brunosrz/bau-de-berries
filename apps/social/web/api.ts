@@ -54,11 +54,13 @@ export async function graphql<T>(
 import feedDocument from '@baudeberries/api-client/social/feed.graphql?raw';
 import communityDocument from '@baudeberries/api-client/social/community.graphql?raw';
 
-// The shared documents are validated by GraphQL Code Generator.
+import { selectGraphqlOperation } from '@baudeberries/api-client/select-operation';
+
+// O Worker valida a complexidade do documento completo.
 const documents = feedDocument + '\n' + communityDocument;
 type SocialOperation = { document: string; name: string };
 function operation(name: string): SocialOperation {
-  return { document: documents, name };
+  return { document: selectGraphqlOperation(documents, name), name };
 }
 export const feedQuery = operation('SocialFeed');
 export const sessionQuery = operation('SocialSession');

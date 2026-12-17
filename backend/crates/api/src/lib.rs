@@ -263,7 +263,7 @@ impl QueryRoot {
         ctx: &async_graphql::Context<'_>,
         query: String,
     ) -> async_graphql::Result<social_graphql::SocialSearchPage> {
-        social_graphql::typed(ctx, "search", serde_json::json!({"q": query, "first": 20})).await
+        social_graphql::typed(ctx, "search", serde_json::json!({"q": query, "first": 10})).await
     }
 
     async fn social_comments(
