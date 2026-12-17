@@ -749,6 +749,46 @@ export default { async fetch(request,env,ctx) {
         path + ': ' + (await result.clone().text()),
       );
     }
+    for (const path of [
+      '/xrpc/tools.ozone.server.getConfig',
+      '/xrpc/tools.ozone.server.getCapabilities',
+      '/xrpc/app.bsky.ageassurance.getState?countryCode=BR',
+      '/xrpc/app.bsky.feed.searchTopics',
+      '/xrpc/app.bsky.unspecced.getTrends',
+    ]) {
+      for (const [method, headers, status] of [
+        ['GET', { Origin: 'https://untrusted.example' }, 403],
+        ['POST', { Origin: 'http://localhost' }, 405],
+        [
+          'GET',
+          { Origin: 'http://localhost', Authorization: 'Bearer invalid' },
+          401,
+        ],
+      ]) {
+        const result = await mf.dispatchFetch('http://localhost' + path, {
+          method,
+          headers,
+        });
+        if (method === 'POST') {
+          assert.ok(
+            [401, 403, status].includes(result.status),
+            path + ' rejected method',
+          );
+        } else {
+          assert.equal(
+            result.status,
+            status,
+            path +
+              ' ' +
+              method +
+              ' ' +
+              JSON.stringify(headers) +
+              ': ' +
+              (await result.clone().text()),
+          );
+        }
+      }
+    }
     await testScheduledModeration(db, run, issuer);
     if (coverage) {
       const profile = await mf.dispatchFetch(
