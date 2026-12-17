@@ -892,6 +892,65 @@ mod permission_tests {
     use super::*;
 
     #[test]
+    fn scope_parsers_reject_ambiguous_or_malformed_parameters() {
+        for scope in [
+            "repo",
+            "repo:bad",
+            "repo:app.example.post?collection=app.example.other",
+            "repo:app.example.post?action=admin",
+            "repo:app.example.post?unknown=x",
+        ] {
+            assert!(repo_permission(scope).is_none(), "{scope}");
+        }
+        for scope in [
+            "account:email?action=manage&action=read",
+            "account:email?unknown=x",
+            "account:repo?action=delete",
+            "account:other",
+        ] {
+            assert!(account_permission(scope).is_none(), "{scope}");
+        }
+        for scope in [
+            "blob",
+            "blob:image",
+            "blob:IMAGE/png",
+            "blob:*/png",
+            "blob?accept=image/png&unknown=x",
+            "blob?accept=application/json&accept=",
+        ] {
+            assert!(blob_permission(scope).is_none(), "{scope}");
+        }
+        for scope in [
+            "include:bad",
+            "include:app.example.auth?aud=not-a-did",
+            "include:app.example.auth?aud=did:web:a%23x&aud=did:web:b%23x",
+            "include:app.example.auth?other=x",
+        ] {
+            assert!(include_scope(scope).is_none(), "{scope}");
+        }
+        for scope in [
+            "space",
+            "space:bad",
+            "space:app.example.space?authority=bad",
+            "space:app.example.space?skey=..",
+            "space:app.example.space?action=admin",
+            "space:app.example.space?manage=read",
+            "space:app.example.space?unknown=x",
+            "space:app.example.space?authority=self&authority=self",
+        ] {
+            assert!(space_permission(scope).is_none(), "{scope}");
+        }
+        assert!(permits_blob("blob:image/*", "image/png"));
+        assert!(!permits_blob("blob:image/*", "video/mp4"));
+        assert!(permits_account(
+            "account:email?action=manage",
+            "email",
+            "read"
+        ));
+        assert!(!permits_account("account:email", "email", "manage"));
+    }
+
+    #[test]
     fn space_listing_requires_coverage_of_filters() {
         assert!(!permits_space_listing(
             "space:app.example.forum",

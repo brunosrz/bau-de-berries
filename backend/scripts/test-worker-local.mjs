@@ -6280,6 +6280,78 @@ ${workerOutput}`,
     senderMessages.body.messages?.[0]?.id !== sent.body.id
   )
     throw new Error('Chat deletion leaked across accounts');
+  {
+    const chatPost = (method, payload, token = chatToken) =>
+      xrpcRequest(chat + method, { method: 'POST', token, payload });
+    const batch = await chatPost('sendMessageBatch', {
+      items: [
+        { convoId, message: { text: 'Primeira mensagem em lote' } },
+        { convoId, message: { text: 'Segunda mensagem em lote' } },
+      ],
+    });
+    const invalidBatch = await chatPost('sendMessageBatch', { items: [] });
+    const invalidMessage = await chatPost('sendMessage', {
+      convoId,
+      message: { text: 'x'.repeat(1001) },
+    });
+    if (
+      batch.response.status !== 200 ||
+      batch.body.items?.length !== 2 ||
+      invalidBatch.response.status !== 400 ||
+      invalidMessage.response.status !== 400
+    )
+      throw new Error('Chat batch validation failed');
+    const messageId = batch.body.items[0].id;
+    const reaction = await chatPost(
+      'addReaction',
+      { convoId, messageId, value: '👍' },
+      bobAtprotoSession.body.accessJwt,
+    );
+    const badReaction = await chatPost(
+      'addReaction',
+      { convoId, messageId, value: '' },
+      bobAtprotoSession.body.accessJwt,
+    );
+    const removedReaction = await chatPost(
+      'removeReaction',
+      { convoId, messageId, value: '👍' },
+      bobAtprotoSession.body.accessJwt,
+    );
+    if (
+      reaction.body.message?.reactions?.[0]?.value !== '👍' ||
+      badReaction.response.status !== 400 ||
+      removedReaction.body.message?.reactions?.length
+    )
+      throw new Error('Chat reaction lifecycle failed');
+    const read = await chatPost(
+      'updateRead',
+      { convoId, messageId },
+      bobAtprotoSession.body.accessJwt,
+    );
+    const muted = await chatPost('muteConvo', { convoId });
+    const unmuted = await chatPost('unmuteConvo', { convoId });
+    const allRead = await chatPost('updateAllRead', { status: 'accepted' });
+    const badRead = await chatPost('updateAllRead', { status: 'unknown' });
+    const logs = await xrpcRequest(chat + 'getLog?cursor=0', {
+      token: chatToken,
+    });
+    const badLog = await xrpcRequest(chat + 'getLog?cursor=-1', {
+      token: chatToken,
+    });
+    const badList = await xrpcRequest(chat + 'listConvos?limit=101', {
+      token: chatToken,
+    });
+    if (
+      [read, muted, unmuted, allRead, logs].some(
+        (r) => r.response.status !== 200,
+      ) ||
+      !Array.isArray(logs.body.logs) ||
+      badRead.response.status !== 400 ||
+      badLog.response.status !== 400 ||
+      badList.response.status !== 400
+    )
+      throw new Error('Chat read state and log validation failed');
+  }
   // Seed verified challenges locally; the real SMS provider is exercised separately.
   const contactKey = 'local-contact-test-secret-at-least-32-bytes';
   const phoneA = '+15550101001';

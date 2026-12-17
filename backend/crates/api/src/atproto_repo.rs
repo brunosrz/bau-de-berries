@@ -708,6 +708,65 @@ mod tests {
     use crate::atproto_crypto::derive_repository_signing_key;
 
     #[test]
+    fn car_varints_reject_truncation_overflow_and_noncanonical_encodings() {
+        for value in [0, 1, 127, 128, 255, 16383, 16384, usize::MAX] {
+            let mut encoded = Vec::new();
+            write_varint(value, &mut encoded);
+            let mut offset = 0;
+            assert_eq!(read_varint(&encoded, &mut offset), Ok(value));
+            assert_eq!(offset, encoded.len());
+            if encoded.len() > 1 {
+                assert_eq!(
+                    read_varint(&encoded[..encoded.len() - 1], &mut 0),
+                    Err(RepoError::InvalidCar)
+                );
+            }
+        }
+        for bytes in [vec![], vec![0x80, 0], vec![0xff; 11], vec![0x80, 0x80, 0]] {
+            assert_eq!(read_varint(&bytes, &mut 0), Err(RepoError::InvalidCar));
+        }
+    }
+
+    #[test]
+    fn malformed_car_headers_and_tree_nodes_are_rejected() {
+        let headers = [
+            Ipld::Null,
+            Ipld::Map(BTreeMap::from([("version".into(), Ipld::Integer(2))])),
+            Ipld::Map(BTreeMap::from([("version".into(), Ipld::Integer(1))])),
+            Ipld::Map(BTreeMap::from([
+                ("version".into(), Ipld::Integer(1)),
+                ("roots".into(), Ipld::List(vec![Ipld::Null])),
+            ])),
+        ];
+        for header in headers {
+            let bytes = encode(&header).unwrap();
+            let mut car = Vec::new();
+            write_varint(bytes.len(), &mut car);
+            car.extend(bytes);
+            assert_eq!(read_car(&car), Err(RepoError::InvalidCar));
+        }
+        let nodes = [
+            Ipld::Null,
+            Ipld::Map(BTreeMap::new()),
+            Ipld::Map(BTreeMap::from([
+                ("l".into(), Ipld::Null),
+                ("e".into(), Ipld::List(vec![Ipld::Null])),
+            ])),
+            Ipld::Map(BTreeMap::from([
+                ("l".into(), Ipld::Bool(true)),
+                ("e".into(), Ipld::List(vec![])),
+            ])),
+        ];
+        for node in nodes {
+            let bytes = encode(&node).unwrap();
+            let cid = cid_for(&bytes).unwrap();
+            let blocks = Blocks::from([(cid, bytes)]);
+            assert!(read_mst(cid, &blocks, &mut BTreeSet::new(), &mut BTreeMap::new(), 0).is_err());
+            assert!(mst_proof(cid, &blocks, "app.example.post/key").is_err());
+        }
+    }
+
+    #[test]
     fn mst_commit_roots_match_bluesky_multi_operation_fixtures() {
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
