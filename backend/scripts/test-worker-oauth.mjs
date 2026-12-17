@@ -9,6 +9,7 @@ export async function testWorkerOAuth({ coverage, saveProfile }) {
   let scenario = 'ok';
   let challenge;
   let expectedProvider;
+  let accountCookie;
   const clientKeys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const clientJwk = {
     ...clientKeys.publicKey.export({ format: 'jwk' }),
@@ -130,11 +131,15 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
         'forum_oauth_states',
         'forum_mobile_auth_codes',
         'site_roles',
+        'site_permissions',
+        'site_role_permissions',
+        'site_role_inheritance',
         'site_account_roles',
         'site_role_assignment_audit',
         'atproto_oauth_proofs',
         'atproto_oauth_challenges',
         'atproto_oauth_requests',
+        'atproto_oauth_sessions',
       ]) {
         const row = schema
           .prepare(
@@ -219,6 +224,7 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
       assert.equal(result.status, 302);
       assert.match(result.headers.get('location'), /\/dashboard\?auth=success/);
       assert.match(result.headers.get('set-cookie'), /HttpOnly/);
+      accountCookie = result.headers.get('set-cookie').split(';')[0];
       failed(await callback(provider, session.state, session.cookie));
       session = await start(provider);
       result = await callback(provider, session.state, session.cookie);
@@ -303,18 +309,20 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
       },
       clientKeys.privateKey,
     );
-    const push = async (extra) => {
-      const proof = jwt(
+    const proofFor = (path) =>
+      jwt(
         { typ: 'dpop+jwt', alg: 'ES256', jwk: dpopJwk },
         {
           htm: 'POST',
-          htu: parUrl,
+          htu: 'http://localhost' + path,
           iat: Math.floor(Date.now() / 1000),
           jti: randomUUID(),
           nonce,
         },
         dpopKeys.privateKey,
       );
+    const push = async (extra, verifier = randomUUID().repeat(2)) => {
+      const proof = proofFor('/oauth/par');
       return mf.dispatchFetch(parUrl, {
         method: 'POST',
         headers: {
@@ -329,7 +337,7 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
           response_type: 'code',
           code_challenge_method: 'S256',
           code_challenge: createHash('sha256')
-            .update(randomUUID())
+            .update(verifier)
             .digest('base64url'),
           ...extra,
         }).toString(),
@@ -374,11 +382,134 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
       },
       clientKeys.privateKey,
     );
-    const remote = await push({
+    const remote = await push(
+      {
+        ...credentials,
+        client_assertion: remoteAssertion,
+      },
+      'a'.repeat(43),
+    );
+    assert.equal(
+      remote.status,
+      201,
+      remote.status === 201 ? '' : await remote.text(),
+    );
+    const { request_uri } = await remote.json();
+    const query = new URLSearchParams({ request_uri, client_id: clientId });
+    const consentPage = await mf.dispatchFetch(
+      'http://localhost/oauth/authorize?' + query,
+      {
+        headers: { Cookie: accountCookie },
+      },
+    );
+    const csrf = /name="csrf" value="([^"]+)"/.exec(
+      await consentPage.text(),
+    )?.[1];
+    assert(csrf);
+    const approval = await mf.dispatchFetch(
+      'http://localhost/oauth/authorize',
+      {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          Cookie: accountCookie,
+          Origin: 'http://localhost',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          ...Object.fromEntries(query),
+          csrf,
+          action: 'approve',
+        }).toString(),
+      },
+    );
+    assert.equal(approval.status, 303);
+    const code = new URL(approval.headers.get('location')).searchParams.get(
+      'code',
+    );
+    assert(code);
+    const freshAssertion = () =>
+      jwt(
+        { alg: 'ES256', kid: 'client-key' },
+        {
+          iss: clientId,
+          sub: clientId,
+          aud: 'http://localhost',
+          iat: now,
+          exp: now + 120,
+          jti: randomUUID(),
+        },
+        clientKeys.privateKey,
+      );
+    const exchange = (form) =>
+      mf.dispatchFetch('http://localhost/oauth/token', {
+        method: 'POST',
+        headers: {
+          DPoP: proofFor('/oauth/token'),
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ client_id: clientId, ...form }).toString(),
+      });
+    const grant = {
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: 'a'.repeat(43),
+      redirect_uri: 'https://client.example.com/callback',
+    };
+    assert.equal(
+      (await (await exchange(grant)).json()).error,
+      'invalid_client',
+    );
+    const unprovisioned = await exchange({
+      ...grant,
       ...credentials,
-      client_assertion: remoteAssertion,
+      client_assertion: freshAssertion(),
     });
-    assert.equal(remote.status, 201, await remote.text());
+    assert.equal((await unprovisioned.json()).error, 'invalid_grant');
+    await db
+      .prepare(
+        "UPDATE forum_accounts SET atproto_did='did:plc:abcdefghijklmnopqrstuvwx' WHERE status='active'",
+      )
+      .run();
+    const wrongVerifier = await exchange({
+      ...grant,
+      ...credentials,
+      client_assertion: freshAssertion(),
+      code_verifier: 'b'.repeat(43),
+    });
+    assert.equal((await wrongVerifier.json()).error, 'invalid_grant');
+    const exchanged = await exchange({
+      ...grant,
+      ...credentials,
+      client_assertion: freshAssertion(),
+    });
+    assert.equal(
+      exchanged.status,
+      200,
+      exchanged.status === 200 ? '' : await exchanged.text(),
+    );
+    const tokens = await exchanged.json();
+    assert.equal(tokens.token_type, 'DPoP');
+    const refresh = {
+      grant_type: 'refresh_token',
+      refresh_token: tokens.refresh_token,
+    };
+    const refreshed = await exchange({
+      ...refresh,
+      ...credentials,
+      client_assertion: freshAssertion(),
+    });
+    assert.equal(
+      refreshed.status,
+      200,
+      refreshed.status === 200 ? '' : await refreshed.text(),
+    );
+    const replay = await exchange({
+      ...refresh,
+      ...credentials,
+      client_assertion: freshAssertion(),
+    });
+    assert.equal((await replay.json()).error, 'invalid_grant');
     if (coverage) {
       const profile = await mf.dispatchFetch(
         'http://localhost/__local/coverage',
