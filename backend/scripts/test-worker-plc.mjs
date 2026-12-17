@@ -749,6 +749,22 @@ export default { async fetch(request,env,ctx) {
         path + ': ' + (await result.clone().text()),
       );
     }
+    const lexicon =
+      '/xrpc/com.atproto.lexicon.resolveLexicon?nsid=com.example.test';
+    for (const [prefix, method, origin, status] of [
+      ['', 'GET', 'https://untrusted.example', 403],
+      ['', 'POST', 'http://localhost', 405],
+      ['/__unbound', 'GET', 'http://localhost', 429],
+    ]) {
+      const response = await mf.dispatchFetch(
+        'http://localhost' + prefix + lexicon,
+        {
+          method,
+          headers: { Origin: origin },
+        },
+      );
+      assert.equal(response.status, status);
+    }
     for (const path of [
       '/xrpc/tools.ozone.server.getConfig',
       '/xrpc/tools.ozone.server.getCapabilities',
@@ -789,6 +805,45 @@ export default { async fetch(request,env,ctx) {
         }
       }
     }
+    const requestCrawl = (body, method = 'POST') =>
+      mf.dispatchFetch('http://localhost/xrpc/com.atproto.sync.requestCrawl', {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '192.0.2.5',
+        },
+        ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
+      });
+    assert.equal((await requestCrawl({}, 'GET')).status, 405);
+    for (const body of [
+      {},
+      { hostname: '127.0.0.1' },
+      { hostname: 'UPPER.example.com' },
+      { hostname: 'x'.repeat(5000) },
+    ]) {
+      assert.equal((await requestCrawl(body)).status, 400);
+    }
+    assert.equal(
+      (await requestCrawl({ hostname: 'crawl.example.com' })).status,
+      200,
+    );
+    await db
+      .prepare(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1000) INSERT INTO atproto_crawl_hosts(hostname) SELECT 'fixture-' || i || '.example.com' FROM n",
+      )
+      .run();
+    const capacity = await requestCrawl({ hostname: 'overflow.example.com' });
+    assert.equal(capacity.status, 503);
+    assert.equal((await capacity.json()).error, 'RelayCapacityExceeded');
+    assert.equal(
+      (await requestCrawl({ hostname: 'crawl.example.com' })).status,
+      200,
+    );
+    await db
+      .prepare(
+        "DELETE FROM atproto_crawl_hosts WHERE hostname LIKE 'fixture-%' OR hostname='crawl.example.com'",
+      )
+      .run();
     await testScheduledModeration(db, run, issuer);
     if (coverage) {
       const profile = await mf.dispatchFetch(
