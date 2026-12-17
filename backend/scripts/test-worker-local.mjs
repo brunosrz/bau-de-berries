@@ -597,6 +597,68 @@ async function main() {
     termsAccepted: true,
     termsVersion: '2026-12-08',
   };
+  // Reject malformed registration before creating accounts or reserving handles.
+  for (const [changes, status, error] of [
+    [{ handle: 'admin.social.baudeberries.com' }, 400, 'InvalidHandle'],
+    [{ handle: 'Bad.social.baudeberries.com' }, 400, 'InvalidHandle'],
+    [{ email: 'invalid' }, 400, 'InvalidEmail'],
+    [{ password: 'short' }, 400, 'InvalidPassword'],
+    [{ password: 'long-password-with-\n-control' }, 400, 'InvalidPassword'],
+    [{ did: 'did:plc:abcdefghijklmnopqrstuvwx' }, 400, 'InvalidOperation'],
+    [{ recoveryKey: 'did:key:invalid' }, 400, 'InvalidOperation'],
+    [{ inviteCode: '' }, 400, 'InvalidInviteCode'],
+    [{ inviteCode: 'x'.repeat(257) }, 400, 'InvalidInviteCode'],
+    [{ inviteCode: 'unknown-invite' }, 400, 'InvalidInviteCode'],
+    [{ ageConfirmed: false }, 400, 'TermsAndAgeConfirmationRequired'],
+    [{ termsAccepted: false }, 400, 'TermsAndAgeConfirmationRequired'],
+    [{ termsVersion: 'old' }, 400, 'TermsAndAgeConfirmationRequired'],
+  ]) {
+    const result = await xrpcRequest('/xrpc/com.atproto.server.createAccount', {
+      method: 'POST',
+      payload: { ...pdsSignup, ...changes },
+    });
+    if (result.response.status !== status || result.body.error !== error)
+      throw new Error(
+        'PDS signup guard: ' +
+          JSON.stringify({
+            changes,
+            status: result.response.status,
+            body: result.body,
+          }),
+      );
+  }
+  const malformedSignup = await fetch(
+    baseUrl + '/xrpc/com.atproto.server.createAccount',
+    {
+      method: 'POST',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Content-Type': 'application/json',
+      },
+      body: '{',
+    },
+  );
+  if (malformedSignup.status !== 400)
+    throw new Error('Malformed PDS signup accepted');
+  const largeSignup = await xrpcRequest(
+    '/xrpc/com.atproto.server.createAccount',
+    {
+      method: 'POST',
+      payload: { ...pdsSignup, displayName: 'x'.repeat(4096) },
+    },
+  );
+  if (largeSignup.response.status !== 413)
+    throw new Error('Oversized PDS signup accepted');
+  const forbiddenSignup = await fetch(
+    baseUrl + '/xrpc/com.atproto.server.createAccount',
+    {
+      method: 'POST',
+      headers: { Origin: 'https://attacker.example' },
+      body: '{}',
+    },
+  );
+  if (forbiddenSignup.status !== 403)
+    throw new Error('Untrusted PDS origin accepted');
   const signupStart = await xrpcRequest(
     '/xrpc/com.atproto.server.createAccount',
     {
@@ -612,6 +674,29 @@ async function main() {
       'PDS signup did not request email verification: ' +
         JSON.stringify(signupStart.body),
     );
+  }
+  for (const [changes, status, error] of [
+    [
+      { password: 'A-different-strong-password-2026' },
+      401,
+      'AuthenticationRequired',
+    ],
+    [
+      { handle: 'other-pds.social.baudeberries.com' },
+      409,
+      'AccountAlreadyExists',
+    ],
+    [{}, 400, 'EmailVerificationRequired'],
+  ]) {
+    const retry = await xrpcRequest('/xrpc/com.atproto.server.createAccount', {
+      method: 'POST',
+      payload: { ...pdsSignup, ...changes },
+    });
+    if (retry.response.status !== status || retry.body.error !== error)
+      throw new Error(
+        'Pending PDS signup retry: ' +
+          JSON.stringify([retry.response.status, retry.body]),
+      );
   }
   const pendingLogin = await xrpcRequest(
     '/xrpc/com.atproto.server.createSession',
