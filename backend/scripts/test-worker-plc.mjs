@@ -39,6 +39,9 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
     },
     d1Databases: { DB: 'plc-test' },
     r2Buckets: { OBJECTS: 'plc-test-objects' },
+    durableObjects: {
+      ATPROTO_RELAY: { className: 'RelayTestWrapper', useSQLite: true },
+    },
     ratelimits: {
       GRAPHQL_RATE_LIMITER: {
         namespace_id: '1001',
@@ -94,7 +97,23 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
     modules: {
       'test.js': {
         type: 'esm',
-        contents: `import Worker from './index.js';
+        contents: `import Worker, { AtprotoRelayConsumer } from './index.js';
+export class RelayTestWrapper {
+ constructor(ctx,env) { this.ctx=ctx; this.env=env; this.relay=new AtprotoRelayConsumer(ctx,env); }
+ async fetch(request) {
+   const path=new URL(request.url).pathname;
+   if (path === '/__coverage')
+     return new Worker(this.ctx,{...this.env,APP_ENV:'local'}).fetch(new Request('http://localhost/__local/coverage'));
+   if (path === '/__alarm-disabled') return this.relay.alarm();
+   if (path === '/__alarm-import') {
+     const relay=new AtprotoRelayConsumer(this.ctx,{...this.env,ATPROTO_DISCOVERY_RELAY_URL:'https://relay.example.com'});
+     await relay.fetch(new Request('https://relay.internal/import'));
+     return relay.alarm();
+   }
+   return this.relay.fetch(request);
+ }
+ async alarm() { return this.relay.alarm(); }
+}
 export default { async fetch(request,env,ctx) {
  const worker=new Worker(ctx,env);
  const url=new URL(request.url);
@@ -799,6 +818,36 @@ export default { async fetch(request,env,ctx) {
       )
       .run();
     await testScheduledModeration(db, run, issuer);
+    const relayNamespace = await mf.getDurableObjectNamespace('ATPROTO_RELAY');
+    const relay = relayNamespace.get(
+      relayNamespace.idFromName('coverage-relay'),
+    );
+    const relayFetch = (path) => relay.fetch('https://relay.internal' + path);
+    assert.equal(
+      await (await relayFetch('/probe')).text(),
+      'AtprotoRelayConsumer',
+    );
+    assert.equal(
+      await (await relayFetch('/start')).text(),
+      'Relay consumer scheduled',
+    );
+    assert.equal(
+      await (await relayFetch('/import')).text(),
+      'Relay consumer scheduled',
+    );
+    assert.equal(
+      await (await relayFetch('/__alarm-disabled')).text(),
+      'Relay consumer disabled',
+    );
+    assert.equal(
+      await (await relayFetch('/__alarm-import')).text(),
+      'Relay window completed',
+    );
+    if (coverage) {
+      const profile = await relayFetch('/__coverage');
+      assert.equal(profile.status, 200);
+      await saveProfile(Buffer.from(await profile.arrayBuffer()));
+    }
     const emailAction = (method, body, bearer = token, verb = 'POST') =>
       mf.dispatchFetch('http://localhost/xrpc/com.atproto.server.' + method, {
         method: verb,
