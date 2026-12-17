@@ -1282,3 +1282,80 @@ fn error_response(
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::{
+        GenreInput, decimal_minor, is_checkout_conflict_error, is_duplicate_title_error, route,
+        valid_image_url,
+    };
+    use serde_json::json;
+
+    #[test]
+    fn routes_accept_only_valid_resource_identifiers() {
+        assert_eq!(route("/games/all"), Some(("games", None, None)));
+        assert_eq!(route("/games/find/42"), Some(("game", Some(42), None)));
+        assert_eq!(route("/games/42"), Some(("game", Some(42), None)));
+        assert_eq!(
+            route("/wishlist/42"),
+            Some(("wishlist-game", Some(42), None))
+        );
+        assert_eq!(
+            route("/orders/order-1"),
+            Some(("order", None, Some("order-1".into())))
+        );
+        for path in [
+            "/games/0",
+            "/games/-1",
+            "/games/2147483648",
+            "/orders/a/b",
+            "/orders/",
+            "/unknown",
+        ] {
+            assert!(route(path).is_none(), "{path}");
+        }
+    }
+
+    #[test]
+    fn money_conversion_preserves_cents_and_enforces_limits() {
+        for (value, expected) in [
+            (json!(0), Some(0)),
+            (json!(12), Some(1200)),
+            (json!(1.2), Some(120)),
+            (json!(1.29), Some(129)),
+            (json!(-1), None),
+            (json!(1.234), None),
+            (json!(100), None),
+        ] {
+            assert_eq!(
+                decimal_minor(value.as_number().unwrap(), 9999),
+                expected,
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn catalog_input_normalizes_genres_and_rejects_unsafe_urls() {
+        assert_eq!(
+            GenreInput::Text(" Indie, RPG, indie, ,RPG ".into()).normalize(),
+            "Indie, RPG"
+        );
+        assert_eq!(
+            GenreInput::List(vec!["Action".into(), " action ".into()]).normalize(),
+            "Action"
+        );
+        assert!(valid_image_url("https://example.com/cover.png"));
+        for url in [
+            "http://example.com/a",
+            "javascript:alert(1)",
+            "https://example.com/\nunsafe",
+        ] {
+            assert!(!valid_image_url(url), "{url}");
+        }
+        assert!(is_duplicate_title_error("UNIQUE constraint failed"));
+        assert!(!is_duplicate_title_error("connection failed"));
+        assert!(is_checkout_conflict_error("store_reward_balance_check"));
+        assert!(!is_checkout_conflict_error("connection failed"));
+    }
+}

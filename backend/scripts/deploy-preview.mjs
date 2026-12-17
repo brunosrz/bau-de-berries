@@ -128,6 +128,16 @@ const config = {
     },
   ],
   r2_buckets: [{ binding: 'OBJECTS', bucket_name: bucket.name }],
+  durable_objects: {
+    bindings: [
+      { name: 'ATPROTO_FIREHOSE', class_name: 'AtprotoFirehose' },
+      { name: 'ATPROTO_RELAY', class_name: 'AtprotoRelayConsumer' },
+    ],
+  },
+  migrations: [
+    { tag: 'atproto-firehose-v1', new_sqlite_classes: ['AtprotoFirehose'] },
+    { tag: 'atproto-relay-v1', new_sqlite_classes: ['AtprotoRelayConsumer'] },
+  ],
   ratelimits: [
     {
       name: 'GRAPHQL_RATE_LIMITER',

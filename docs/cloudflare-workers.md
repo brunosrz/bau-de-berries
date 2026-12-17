@@ -91,3 +91,94 @@ Wrangler usa `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN` para autenticar op
 Traces persistidos podem contar para o uso de observabilidade da conta; a Cloudflare começou a contabilizar esse armazenamento em 1º de dezembro de 2026. A amostragem de 10% limita o volume coletado.
 
 Outros bindings Cloudflare devem ser adicionados quando uma funcionalidade do produto realmente os usar, com configuração separada por ambiente e testes de integração correspondentes.
+
+# Processamento de vídeo AT Protocol
+
+Os endpoints `app.bsky.video` usam Cloudflare Stream para codificação e
+armazenam o MP4 resultante no R2 como blob endereçado por conteúdo. O Worker
+valida o JWT de serviço emitido por `com.atproto.server.getServiceAuth`, com
+audiência `did:web:api.baudeberries.com#video` e `lxm` igual ao método chamado.
+
+Para habilitar, configure no `.env` os valores `ATPROTO_STREAM_ACCOUNT_ID` e
+`ATPROTO_STREAM_API_TOKEN`, além de `ATPROTO_PREVIEW_STREAM_ACCOUNT_ID` e
+`ATPROTO_PREVIEW_STREAM_API_TOKEN` para previews. O token precisa de acesso
+Stream Write à conta correspondente. Execute `scons env` para sincronizar os
+segredos. O serviço Stream tem cobrança própria e precisa estar habilitado na
+conta. Sem configuração, `getUploadLimits` informa que uploads estão
+indisponíveis.
+
+O limite local é de 20 MiB por entrada, 180 segundos e 10 vídeos por conta por
+dia UTC. O Worker remove os vídeos temporários do Stream após copiar o MP4.
+A tarefa agendada tenta recuperar jobs e limpar recursos abandonados.
+
+### Notificações push
+
+O Worker registra dispositivos em `app.bsky.notification.registerPush` e remove
+registros em `unregisterPush`. Eventos visíveis são enfileirados no D1 e a tarefa
+agendada entrega notificações genéricas pelo FCM HTTP v1, com novas tentativas
+limitadas. O token do dispositivo fica restrito ao backend.
+
+Configure uma conta de serviço com acesso ao Firebase Cloud Messaging no projeto
+correspondente. Informe o JSON completo em uma linha em
+`FCM_SERVICE_ACCOUNT_JSON` e use `FCM_PREVIEW_SERVICE_ACCOUNT_JSON` para previews.
+Execute `scons env` para sincronizar os segredos. Os clientes precisam registrar
+tokens FCM do projeto correspondente. O envio real requer validação com um
+dispositivo e credenciais válidos.
+
+### Descoberta de repositórios públicos
+
+Configure `ATPROTO_DISCOVERY_RELAY_URL` e
+`ATPROTO_PREVIEW_DISCOVERY_RELAY_URL` com a origem HTTPS de um relay confiável
+que ofereça `com.atproto.sync.listReposByCollection`. Execute `scons env`.
+A tarefa agendada consulta páginas de 25 DIDs com a coleção de perfil e
+persiste o cursor. Um Durable Object mantém a conexão com
+`com.atproto.sync.subscribeRepos` em janelas de até 45 segundos e 2.000 eventos,
+reconectando com o cursor persistido. Outro objeto processa até quatro
+importações simultâneas com leases no D1. O cron restaura os alarmes após
+interrupções. A remoção do secret encerra os consumidores na próxima execução.
+
+Os eventos são sinais para buscar snapshots assinados e verificados. Falhas
+recebem novas tentativas com espera crescente. A remoção exige confirmação de
+inatividade pelo PDS. A atualização de repositórios já indexados continua pela
+rotação agendada. A capacidade e os custos dependem do volume do relay e dos
+limites de Workers e D1. Monitore o atraso da fila antes de habilitar em produção.
+
+### Handles sociais
+
+O endpoint autenticado `com.atproto.identity.updateHandle` aceita nomes no
+espaço `<nome>.social.baudeberries.com`. A troca mantém o DID e a conta
+compartilhada. A resolução HTTP ocorre em
+`https://<nome>.social.baudeberries.com/.well-known/atproto-did`.
+Para disponibilizar essa resolução publicamente, configure DNS wildcard com
+proxy e certificado TLS que cubra `*.social.baudeberries.com` na Cloudflare.
+A rota do Worker está declarada em `wrangler.toml`. Verifique a cobertura
+do certificado antes de habilitar o serviço.
+
+### Identidades PLC
+
+O provisionamento explícito está disponível apenas em produção. Configure
+`ATPROTO_PLC_ROTATION_SECRET` via `scons env` com uma chave distinta de
+`ATPROTO_REPO_SIGNING_SECRET`. Guarde um backup seguro das duas chaves.
+A rota `POST /internal/atproto/plc/provision` exige uma sessão AT privilegiada
+do próprio usuário. Só contas sem histórico de repositório podem trocar o DID
+web pelo DID PLC. O cron publica as operações assinadas em ordem e revoga
+sessões AT e OAuth após a troca. A fila retenta falhas sem armazenar chaves
+privadas no D1. A publicação externa é permanente. Valide o processo em ambiente
+de integração antes de usar com contas reais.
+
+Para identidades PLC provisionadas, os contratos XRPC
+`requestPlcOperationSignature`, `signPlcOperation` e `submitPlcOperation`
+permitem adicionar chaves de recuperação mediante código enviado ao e-mail
+verificado. O serviço mantém sua chave de rotação, o handle e a chave de
+assinatura enquanto hospeda a conta. A publicação valida a cadeia e a autorização
+da operação. A migração para outro PDS exige um fluxo separado.
+
+### Cadastro pelo PDS
+
+`com.atproto.server.createAccount` cria uma conta compartilhada do Baú. O
+cliente deve enviar `ageConfirmed`, `termsAccepted` e `termsVersion` com o
+aceite explícito dos termos vigentes. A primeira resposta solicita confirmação
+de e-mail. Após confirmar pelo link, o cliente repete a solicitação com as
+mesmas credenciais e recebe a sessão AT. O handle deve pertencer a
+`social.baudeberries.com`. Importação de um DID existente exige um fluxo de
+migração separado.

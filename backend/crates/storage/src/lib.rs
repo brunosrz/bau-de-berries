@@ -275,6 +275,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn signatures_match_only_the_declared_allowed_format() {
+        for (content_type, bytes) in [
+            ("application/zip", &b"PK\x03\x04archive"[..]),
+            ("image/jpeg", &b"\xff\xd8\xffimage"[..]),
+            ("image/png", &b"\x89PNG\r\n\x1a\nimage"[..]),
+            ("image/webp", &b"RIFFxxxxWEBPimage"[..]),
+        ] {
+            let mut object = metadata(bytes);
+            object.content_type = content_type.to_owned();
+            assert_eq!(object.validate(bytes), Ok(()));
+            assert!(!super::content_signature_matches(content_type, b"bad"));
+        }
+        assert!(!super::content_signature_matches("text/plain", b"text"));
+        assert!(!super::content_signature_matches(
+            "image/webp",
+            b"RIFFxxxxWXYZ"
+        ));
+    }
+
     #[tokio::test]
     async fn memory_store_enforces_visibility_and_owner_deletion() {
         let store = MemoryObjectStore::new();

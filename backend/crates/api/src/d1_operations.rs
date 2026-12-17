@@ -210,3 +210,18 @@ pub async fn verify_local_storage(env: &worker::Env) -> Result<(), D1OperationEr
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{OperationState, parse_state};
+
+    #[test]
+    fn persisted_states_are_explicit_and_unknown_states_are_rejected() {
+        assert_eq!(parse_state("pending"), Some(OperationState::Pending));
+        assert_eq!(parse_state("completed"), Some(OperationState::Completed));
+        assert_eq!(parse_state("failed"), Some(OperationState::Failed));
+        for invalid in ["", "Pending", "success", "unknown"] {
+            assert_eq!(parse_state(invalid), None);
+        }
+    }
+}

@@ -50,6 +50,12 @@ jobs:
         run: cargo clippy --manifest-path backend/Cargo.toml --workspace --all-targets -- -D warnings
       - name: Rust tests
         run: cargo test --manifest-path backend/Cargo.toml --workspace
+      - name: Test Worker domain logic on the native target
+        run: cargo test --manifest-path backend/Cargo.toml --workspace --features api/worker-coverage
+      - name: Test coverage gate
+        run: python3 -m unittest discover -s backend/scripts -p test_check_rust_coverage.py
+      - name: Test social protocol database contracts
+        run: python3 backend/scripts/test_social_protocol_sql.py
       - name: Verify generated GraphQL schema
         run: pnpm graphql:schema:check
       - name: Install worker-build

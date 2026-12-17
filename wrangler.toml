@@ -3,10 +3,13 @@ main = "backend/crates/api/build/index.js"
 compatibility_date = "2026-12-07"
 workers_dev = true
 upload_source_maps = true
-routes = [{ pattern = "api.baudeberries.com/*", zone_name = "baudeberries.com" }]
+routes = [
+  { pattern = "api.baudeberries.com/*", zone_name = "baudeberries.com" },
+  { pattern = "*.social.baudeberries.com/.well-known/atproto-did", zone_name = "baudeberries.com" },
+]
 
 [build]
-command = "worker-build --release --no-opt backend/crates/api"
+command = "node backend/scripts/build-worker.mjs"
 watch_dir = [
   "backend/crates/api/src",
   "backend/crates/identity/src",
@@ -40,6 +43,22 @@ binding = "OBJECTS"
 bucket_name = "bau-de-berries-objects"
 preview_bucket_name = "bau-de-berries-preview"
 
+[[durable_objects.bindings]]
+name = "ATPROTO_FIREHOSE"
+class_name = "AtprotoFirehose"
+
+[[durable_objects.bindings]]
+name = "ATPROTO_RELAY"
+class_name = "AtprotoRelayConsumer"
+
+[[migrations]]
+tag = "atproto-firehose-v1"
+new_sqlite_classes = ["AtprotoFirehose"]
+
+[[migrations]]
+tag = "atproto-relay-v1"
+new_sqlite_classes = ["AtprotoRelayConsumer"]
+
 [[ratelimits]]
 name = "GRAPHQL_RATE_LIMITER"
 namespace_id = "1001"
@@ -47,6 +66,9 @@ namespace_id = "1001"
 [ratelimits.simple]
 limit = 60
 period = 60
+
+[triggers]
+crons = ["*/10 * * * *"]
 
 [observability]
 enabled = true
@@ -82,6 +104,14 @@ migrations_dir = "backend/migrations"
 [[env.local.r2_buckets]]
 binding = "OBJECTS"
 bucket_name = "bau-de-berries-local"
+
+[[env.local.durable_objects.bindings]]
+name = "ATPROTO_FIREHOSE"
+class_name = "AtprotoFirehose"
+
+[[env.local.durable_objects.bindings]]
+name = "ATPROTO_RELAY"
+class_name = "AtprotoRelayConsumer"
 
 [[env.local.ratelimits]]
 name = "GRAPHQL_RATE_LIMITER"

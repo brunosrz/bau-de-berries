@@ -4,14 +4,49 @@ use async_graphql::{EmptySubscription, ErrorExtensions, Object, Schema};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 
+#[cfg(all(target_arch = "wasm32", feature = "wasm-coverage"))]
+#[path = "../../../scripts/wasm-coverage.rs"]
+mod wasm_coverage;
+
 pub mod account_auth;
+pub mod atproto_auth;
+pub mod atproto_crypto;
+pub mod atproto_data;
+pub mod atproto_dpop;
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
+pub mod atproto_firehose;
+#[cfg(all(test, not(feature = "worker-coverage")))]
+#[path = "atproto_lexicons.rs"]
+mod atproto_lexicons;
+pub mod atproto_oauth;
+pub mod atproto_plc;
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
+pub mod atproto_relay;
+pub mod atproto_repo;
+pub mod atproto_service_auth;
+pub mod atproto_space_kem;
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
+pub(crate) mod atproto_star;
 pub mod authorization;
 pub mod d1_operations;
+#[cfg(all(test, not(feature = "worker-coverage")))]
+#[path = "feed_interactions.rs"]
+mod feed_interactions;
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
+mod notification_grouping;
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
+pub(crate) mod ozone_fingerprint;
+#[cfg(all(test, not(target_arch = "wasm32"), not(feature = "worker-coverage")))]
+#[path = "plc_provisioning.rs"]
+mod plc_provisioning;
 pub mod social_domain;
+#[cfg(all(test, not(feature = "worker-coverage")))]
+#[path = "social_handles.rs"]
+mod social_handles;
 pub mod social_media;
 pub mod social_pagination;
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 pub(crate) fn resend_confirmation_payload(
     from: &str,
     recipient: &str,
@@ -28,7 +63,7 @@ pub(crate) fn resend_confirmation_payload(
     })
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 pub(crate) fn confirmation_email_html(body_template: &str, verify_url: &str) -> String {
     let body = escape_email_html(body_template);
     let url = escape_email_html(verify_url);
@@ -42,7 +77,7 @@ pub(crate) fn confirmation_email_html(body_template: &str, verify_url: &str) -> 
     )
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 fn escape_email_html(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -52,7 +87,7 @@ fn escape_email_html(value: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 pub(crate) fn resend_request_succeeded(status: u16) -> bool {
     (200..300).contains(&status)
 }
@@ -117,7 +152,7 @@ pub fn normalize_preview_path<'a>(path: &'a str, prefix: &str) -> Option<&'a str
     Some(if suffix.is_empty() { "/" } else { suffix })
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 pub(crate) fn is_valid_oauth_return_path(path: &str) -> bool {
     path.starts_with('/')
         && !path.starts_with("//")
@@ -170,7 +205,7 @@ mod preview_path_tests {
 
 pub type ApiSchema = Schema<QueryRoot, MutationRoot, EmptySubscription>;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 mod worker_entry;
 
 pub struct QueryRoot;
@@ -241,7 +276,7 @@ fn encode_cursor(index: usize) -> String {
     URL_SAFE_NO_PAD.encode(format!("v1:{index}"))
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 pub(crate) fn origin_is_allowed(origin: Option<&str>, allowed_origins: &str) -> bool {
     origin.is_none_or(|origin| {
         allowed_origins
@@ -251,7 +286,7 @@ pub(crate) fn origin_is_allowed(origin: Option<&str>, allowed_origins: &str) -> 
     })
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 pub(crate) fn validate_site_return_origin(
     raw_origin: &str,
     allowed_origins: &str,
@@ -295,7 +330,7 @@ pub(crate) fn validate_site_return_origin(
     }
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 pub(crate) fn scoped_cookie_path(
     app_environment: &str,
     preview_prefix: &str,
@@ -311,7 +346,7 @@ pub(crate) fn scoped_cookie_path(
     }
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(target_arch = "wasm32", test, feature = "worker-coverage"))]
 fn origin_matches(origin: &str, allowed: &str) -> bool {
     if origin == allowed {
         return true;
@@ -390,6 +425,7 @@ impl MutationRoot {
 pub struct LocalBindingProbe {
     d1_migration: bool,
     r2_round_trip: bool,
+    relay_binding: bool,
 }
 
 pub fn build_schema() -> ApiSchema {
@@ -399,7 +435,7 @@ pub fn build_schema() -> ApiSchema {
         .finish()
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 async fn verify_local_bindings(env: &worker::Env) -> Result<LocalBindingProbe, &'static str> {
     use worker::D1Type;
 
@@ -452,9 +488,25 @@ async fn verify_local_bindings(env: &worker::Env) -> Result<LocalBindingProbe, &
         return Err("verificação R2 falhou");
     }
 
+    let relay = env
+        .durable_object("ATPROTO_RELAY")
+        .map_err(|_| "binding do relay indisponível")?
+        .get_by_name("local-probe")
+        .map_err(|_| "objeto do relay indisponível")?;
+    let probe = relay
+        .fetch_with_request(
+            worker::Request::new("https://relay.internal/probe", worker::Method::Get)
+                .map_err(|_| "requisição do relay falhou")?,
+        )
+        .await
+        .map_err(|_| "verificação do relay falhou")?;
+    if probe.status_code() != 200 {
+        return Err("verificação do relay falhou");
+    }
     Ok(LocalBindingProbe {
         d1_migration,
         r2_round_trip: true,
+        relay_binding: true,
     })
 }
 
@@ -462,6 +514,43 @@ async fn verify_local_bindings(env: &worker::Env) -> Result<LocalBindingProbe, &
 mod tests {
     use super::{build_schema, origin_is_allowed, scoped_cookie_path, validate_site_return_origin};
     use async_graphql::Request;
+
+    #[test]
+    fn origin_pattern_rejects_non_https_and_non_wildcard_mismatches() {
+        assert!(!super::origin_matches(
+            "https://other.example",
+            "http://example"
+        ));
+        assert!(!super::origin_matches(
+            "https://other.example",
+            "https://example.com"
+        ));
+        assert!(!super::origin_matches(
+            "http://app.example.com",
+            "https://*.example.com"
+        ));
+    }
+
+    #[tokio::test]
+    async fn pagination_rejects_well_formed_cursors_past_the_last_module() {
+        let cursor = super::encode_cursor(8);
+        let response = build_schema()
+            .execute(Request::new(format!(
+                "{{ backendModules(after: \"{cursor}\") {{ nodes {{ name }} }} }}"
+            )))
+            .await;
+        assert_eq!(response.errors.len(), 1);
+        assert_eq!(
+            response.errors[0]
+                .extensions
+                .as_ref()
+                .unwrap()
+                .get("code")
+                .unwrap()
+                .to_string(),
+            "\"INVALID_PAGINATION\""
+        );
+    }
 
     #[test]
     fn preview_return_origin_accepts_allowed_vercel_preview_only() {

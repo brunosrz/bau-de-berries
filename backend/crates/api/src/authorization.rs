@@ -33,6 +33,7 @@ impl SiteRole {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Permission {
     SocialPostCreate,
+    SocialPostUpdateOwn,
     SocialPostDeleteOwn,
     SocialPostDeleteAny,
     SocialCommentCreate,
@@ -58,6 +59,7 @@ impl Permission {
     pub fn from_database(value: &str) -> Option<Self> {
         match value {
             "forum.posts.create" => Some(Self::SocialPostCreate),
+            "forum.posts.update.own" => Some(Self::SocialPostUpdateOwn),
             "forum.posts.delete.own" => Some(Self::SocialPostDeleteOwn),
             "forum.posts.delete.any" => Some(Self::SocialPostDeleteAny),
             "forum.comments.create" => Some(Self::SocialCommentCreate),
@@ -111,12 +113,15 @@ pub struct MediaAttributes<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {
     CreatePost,
+    UpdatePost,
     DeletePost,
     CreateComment,
     CreateReport,
+    ManageReports,
     UploadMedia,
     UpdateOwnAccount,
     ReadAccounts,
+    ManageAccountCredentials,
     DeleteAccount,
     ManageRoles,
     ReadMedia,
@@ -222,13 +227,33 @@ pub fn authorize(
         Action::CreatePost if has(Permission::SocialPostCreate) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
+        Action::UpdatePost => {
+            let Some(post) = post else {
+                return Decision::deny(DecisionReason::UnsupportedContext);
+            };
+            if post.status != "published" {
+                return Decision::deny(DecisionReason::ResourceUnavailable);
+            }
+            if has(Permission::SocialPostUpdateOwn)
+                && post.owner_account_id == Some(subject.account_id.as_str())
+            {
+                return Decision::allow(DecisionReason::AllowedByOwnership);
+            }
+            Decision::deny(DecisionReason::MissingPermission)
+        }
         Action::CreateComment if has(Permission::SocialCommentCreate) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
         Action::CreateReport if has(Permission::SocialReportCreate) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
+        Action::ManageReports if has(Permission::SocialReportManage) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
         Action::UploadMedia if has(Permission::SocialMediaUpload) => {
+            Decision::allow(DecisionReason::AllowedByPermission)
+        }
+        Action::ManageAccountCredentials if has(Permission::SiteAccountsDelete) => {
             Decision::allow(DecisionReason::AllowedByPermission)
         }
         Action::ReadAccounts if has(Permission::SiteAccountsRead) => {
@@ -315,6 +340,26 @@ mod tests {
     }
 
     #[test]
+    fn resource_actions_require_explicit_attributes() {
+        let admin = subject(
+            "admin",
+            &[
+                Permission::SocialPostDeleteAny,
+                Permission::SiteAccountsDelete,
+            ],
+        );
+        for action in [
+            Action::UpdatePost,
+            Action::DeletePost,
+            Action::DeleteAccount,
+        ] {
+            let decision = authorize(&admin, action, None, None);
+            assert!(!decision.allowed);
+            assert_eq!(decision.reason, DecisionReason::UnsupportedContext);
+        }
+    }
+
+    #[test]
     fn permits_own_published_post_and_denies_other_owner() {
         let owner = subject("account-a", &[Permission::SocialPostDeleteOwn]);
         let own = authorize(
@@ -339,6 +384,42 @@ mod tests {
         assert_eq!(own.reason, DecisionReason::AllowedByOwnership);
         assert!(!other.allowed);
         assert_eq!(other.reason, DecisionReason::MissingPermission);
+    }
+
+    #[test]
+    fn permits_editing_only_own_published_posts() {
+        let owner = subject("account-a", &[Permission::SocialPostUpdateOwn]);
+        let own = authorize(
+            &owner,
+            Action::UpdatePost,
+            Some(PostAttributes {
+                owner_account_id: Some("account-a"),
+                status: "published",
+            }),
+            None,
+        );
+        let other = authorize(
+            &owner,
+            Action::UpdatePost,
+            Some(PostAttributes {
+                owner_account_id: Some("account-b"),
+                status: "published",
+            }),
+            None,
+        );
+        let deleted = authorize(
+            &owner,
+            Action::UpdatePost,
+            Some(PostAttributes {
+                owner_account_id: Some("account-a"),
+                status: "deleted",
+            }),
+            None,
+        );
+        assert!(own.allowed);
+        assert_eq!(own.reason, DecisionReason::AllowedByOwnership);
+        assert_eq!(other.reason, DecisionReason::MissingPermission);
+        assert_eq!(deleted.reason, DecisionReason::ResourceUnavailable);
     }
 
     #[test]
@@ -441,5 +522,48 @@ mod tests {
             .reason,
             DecisionReason::AccountInactive
         );
+    }
+}
+
+#[cfg(test)]
+mod resource_context_tests {
+    use super::*;
+
+    #[test]
+    fn account_actions_require_matching_ownership_and_permissions() {
+        let mut subject = SubjectAttributes {
+            account_id: "alice".into(),
+            active: true,
+            roles: HashSet::new(),
+            permissions: HashSet::from([Permission::SocialProfileUpdateOwn]),
+        };
+        let own = Some(AccountAttributes {
+            account_id: "alice",
+            is_last_site_admin: false,
+        });
+        let other = Some(AccountAttributes {
+            account_id: "bob",
+            is_last_site_admin: false,
+        });
+        for action in [Action::UpdateOwnAccount, Action::UpdateOwnProfile] {
+            assert_eq!(
+                authorize(&subject, action, None, None).reason,
+                DecisionReason::UnsupportedContext
+            );
+            assert!(authorize(&subject, action, None, own).allowed);
+            assert_eq!(
+                authorize(&subject, action, None, other).reason,
+                DecisionReason::MissingPermission
+            );
+        }
+        subject.permissions.clear();
+        assert!(!authorize(&subject, Action::UpdateOwnProfile, None, own).allowed);
+        subject.active = false;
+        assert_eq!(
+            authorize(&subject, Action::UpdateOwnAccount, None, own).reason,
+            DecisionReason::AccountInactive
+        );
+        assert_eq!(SiteRole::from_database("unknown"), None);
+        assert_eq!(Permission::from_database("unknown"), None);
     }
 }

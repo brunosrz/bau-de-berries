@@ -36,6 +36,7 @@
     "graphql:generate": "pnpm --filter @baudeberries/types codegen",
     "graphql:check": "pnpm --filter @baudeberries/types graphql:check",
     "cf:test:local": "pnpm test:preview-resources && node backend/scripts/test-worker-local.mjs",
+    "test:backend:coverage": "node backend/scripts/coverage-worker.mjs",
     "test:frontend": "turbo run test",
     "mobile:assets": "pnpm --filter @baudeberries/mobile assets:generate",
     "mobile:sync": "pnpm --filter @baudeberries/mobile capacitor:build",
@@ -46,6 +47,7 @@
     "test:preview-resources": "node --test backend/scripts/preview-resources.test.mjs"
   },
   "devDependencies": {
+    "miniflare": "5.20261208.1",
     "oxlint": "^1.97.0",
     "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",

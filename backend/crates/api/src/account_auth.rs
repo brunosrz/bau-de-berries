@@ -151,3 +151,33 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod malformed_hash_tests {
+    use super::{constant_time_eq, verify_password};
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+
+    #[test]
+    fn malformed_hash_components_are_rejected_before_derivation() {
+        let salt = URL_SAFE_NO_PAD.encode([1; 32]);
+        let hash = URL_SAFE_NO_PAD.encode([2; 32]);
+        for encoded in [
+            "pbkdf2-sha256".to_owned(),
+            "pbkdf2-sha256$210000".to_owned(),
+            "pbkdf2-sha256$210000$salt".to_owned(),
+            "other$210000$c2FsdA$aGFzaA".to_owned(),
+            "pbkdf2-sha256$not-a-number$c2FsdA$aGFzaA".to_owned(),
+            format!("pbkdf2-sha256$99999${salt}${hash}"),
+            format!("pbkdf2-sha256$500001${salt}${hash}"),
+            format!("pbkdf2-sha256$210000$!!!${hash}"),
+            format!("pbkdf2-sha256$210000${salt}$!!!"),
+            format!("pbkdf2-sha256$210000${salt}$YQ"),
+            format!("pbkdf2-sha256$210000$YQ${hash}"),
+        ] {
+            assert!(!verify_password("password", &encoded), "{encoded}");
+        }
+        assert!(!constant_time_eq(b"a", b"aa"));
+        assert!(!constant_time_eq(b"ab", b"ac"));
+        assert!(constant_time_eq(b"ab", b"ab"));
+    }
+}
