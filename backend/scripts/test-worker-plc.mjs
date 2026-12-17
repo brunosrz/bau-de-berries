@@ -864,6 +864,134 @@ export default { async fetch(request,env,ctx) {
       )
       .run();
     await testScheduledModeration(db, run, issuer);
+    for (const id of ['graph-a', 'graph-b']) {
+      await db
+        .prepare(
+          "INSERT INTO forum_accounts(id,provider,provider_subject,display_name,handle,atproto_did,age_attested_at) VALUES (?1,'local',?1,?1,?1,?2,CURRENT_TIMESTAMP)",
+        )
+        .bind(id, 'did:web:api.baudeberries.com:users:' + id)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO forum_follows(follower_account_id,followed_account_id) VALUES (?1,'migration-user')",
+        )
+        .bind(id)
+        .run();
+    }
+    for (const method of ['getFollowers', 'getFollows']) {
+      const graph = (params, verb = 'GET', bearer) =>
+        mf.dispatchFetch(
+          'http://localhost/xrpc/app.bsky.graph.' +
+            method +
+            '?' +
+            new URLSearchParams(params),
+          {
+            method: verb,
+            headers: {
+              Origin: 'http://localhost',
+              ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+            },
+          },
+        );
+      assert.equal((await graph({}, 'OPTIONS')).status, 204);
+      assert.equal((await graph({}, 'POST')).status, 405);
+      for (const params of [
+        {},
+        { actor: 'migration', limit: '0' },
+        { actor: 'migration', limit: '101' },
+        { actor: 'migration', sort: 'random' },
+        { actor: 'migration', cursor: '!!!' },
+        {
+          actor: 'migration',
+          cursor: Buffer.from(
+            JSON.stringify({ rank: -1, createdAt: 'x', accountId: 'x' }),
+          ).toString('base64url'),
+        },
+      ]) {
+        assert.equal(
+          (await graph(params)).status,
+          400,
+          method + JSON.stringify(params),
+        );
+      }
+      assert.equal(
+        (await graph({ actor: 'migration' }, 'GET', 'invalid')).status,
+        401,
+      );
+    }
+    const followers = (params) =>
+      mf.dispatchFetch(
+        'http://localhost/xrpc/app.bsky.graph.getFollowers?' +
+          new URLSearchParams(params),
+        { headers: { Origin: 'http://localhost' } },
+      );
+    for (const sort of ['latest', 'top']) {
+      const first = await (
+        await followers({ actor: 'migration', limit: '1', sort })
+      ).json();
+      assert.equal(first.followers.length, 1);
+      assert.ok(first.cursor);
+      const second = await (
+        await followers({
+          actor: 'migration',
+          limit: '1',
+          sort,
+          cursor: first.cursor,
+        })
+      ).json();
+      assert.equal(second.followers.length, 1);
+      assert.notEqual(second.followers[0].did, first.followers[0].did);
+    }
+    for (const id of ['graph-a', 'graph-b']) {
+      await db
+        .prepare(
+          "INSERT INTO forum_blocks(actor_account_id,target_account_id) VALUES ('plc-user',?1)",
+        )
+        .bind(id)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO atproto_actor_mutes(account_id,target_did) VALUES ('plc-user',?1)",
+        )
+        .bind('did:web:api.baudeberries.com:users:' + id)
+        .run();
+    }
+    for (const [method, field] of [
+      ['getBlocks', 'blocks'],
+      ['getMutes', 'mutes'],
+    ]) {
+      const list = (params, bearer) =>
+        mf.dispatchFetch(
+          'http://localhost/xrpc/app.bsky.graph.' +
+            method +
+            '?' +
+            new URLSearchParams(params),
+          {
+            headers: {
+              Origin: 'http://localhost',
+              ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+            },
+          },
+        );
+      assert.equal((await list({ limit: '0' })).status, 400);
+      assert.equal((await list({ cursor: 'invalid' })).status, 400);
+      assert.equal((await list({})).status, 401);
+      assert.equal((await list({}, 'invalid')).status, 401);
+      const firstResponse = await list({ limit: '1' }, token);
+      assert.equal(
+        firstResponse.status,
+        200,
+        await firstResponse.clone().text(),
+      );
+      const first = await firstResponse.json();
+      assert.equal(first[field].length, 1);
+      assert.ok(first.cursor);
+      const second = await (
+        await list({ limit: '1', cursor: first.cursor }, token)
+      ).json();
+      assert.equal(second[field].length, 1);
+      assert.notEqual(second[field][0].did, first[field][0].did);
+    }
     // Published media is public; drafts require the owning account and missing
     // objects must never reveal whether a private record exists.
     const objects = await mf.getR2Bucket('OBJECTS');
