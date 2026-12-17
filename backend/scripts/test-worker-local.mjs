@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   createHash,
@@ -9892,6 +9893,132 @@ ${workerOutput}`,
       `Store admin edit/archive catalog operations failed: ${JSON.stringify({ edited: { status: editedStoreGame.response.status, body: editedStoreGame.body }, duplicate: { status: duplicateStoreGame.response.status, body: duplicateStoreGame.body }, archived: archivedStoreGame.response.status, details: archivedStoreGameDetails.response.status })}`,
     );
   }
+  // Exercise store error contracts with the same authenticated sessions as checkout.
+  const member = { cookie: aliceCookie, csrfToken: aliceSession.csrfToken };
+  const admin = { cookie: adminCookie, csrfToken: adminSession.csrfToken };
+  for (const [path, options, status, code] of [
+    ['/wishlist/999999', { ...member, method: 'POST' }, 404, 'GAME_NOT_FOUND'],
+    [
+      '/wishlist/99001',
+      { ...member, method: 'DELETE', csrf: false },
+      403,
+      'CSRF_INVALID',
+    ],
+    ['/wishlist/99001', { ...member, method: 'DELETE' }, 200, null],
+    ['/wishlist/99001', { ...member, method: 'DELETE' }, 200, null],
+    ['/wishlist/99001', { method: 'DELETE' }, 401, 'AUTH_REQUIRED'],
+    ['/orders/checkout', { ...member, method: 'POST' }, 415, 'JSON_REQUIRED'],
+    [
+      '/orders/checkout',
+      { ...member, method: 'POST', csrf: false, payload: {} },
+      403,
+      'CSRF_INVALID',
+    ],
+    [
+      '/orders/checkout',
+      { ...member, method: 'POST', payload: {} },
+      400,
+      'INVALID_CHECKOUT',
+    ],
+    ...[[], [0], [-1], Array(101).fill(99001), [999999]].map((gameIds) => [
+      '/orders/checkout',
+      {
+        ...member,
+        method: 'POST',
+        payload: { gameIds, paymentMethod: 'CARD', redeemPoints: false },
+      },
+      gameIds[0] === 999999 ? 404 : 400,
+      gameIds[0] === 999999 ? 'GAME_NOT_FOUND' : 'INVALID_CHECKOUT',
+    ]),
+    [
+      '/orders/checkout',
+      {
+        ...member,
+        method: 'POST',
+        payload: {
+          gameIds: [99001],
+          paymentMethod: 'INVALID',
+          redeemPoints: false,
+        },
+      },
+      400,
+      'INVALID_CHECKOUT',
+    ],
+    ['/orders/missing-order', member, 404, 'ORDER_NOT_FOUND'],
+    ['/games/add', { method: 'POST', payload: {} }, 401, 'AUTH_REQUIRED'],
+    ['/games/add', { ...admin, method: 'POST' }, 415, 'JSON_REQUIRED'],
+    [
+      '/games/add',
+      { ...admin, method: 'POST', payload: {} },
+      400,
+      'INVALID_GAME',
+    ],
+    [
+      '/games/add',
+      { ...admin, method: 'POST', payload: { ...newStoreGame, price: -1 } },
+      400,
+      'INVALID_PRICE',
+    ],
+    [
+      '/games/add',
+      { ...admin, method: 'POST', payload: { ...newStoreGame, rating: 6 } },
+      400,
+      'INVALID_RATING',
+    ],
+    [
+      '/games/add',
+      {
+        ...admin,
+        method: 'POST',
+        payload: { ...newStoreGame, imageUrl: 'http://unsafe.test/image' },
+      },
+      400,
+      'INVALID_GAME',
+    ],
+    [
+      '/games/999999',
+      { ...admin, method: 'PUT', payload: newStoreGame },
+      404,
+      'GAME_NOT_FOUND',
+    ],
+    ['/games/999999', { ...admin, method: 'DELETE' }, 404, 'GAME_NOT_FOUND'],
+    [
+      '/games/999999',
+      { ...admin, method: 'DELETE', csrf: false },
+      403,
+      'CSRF_INVALID',
+    ],
+    ['/games/999999', { ...member, method: 'DELETE' }, 403, 'FORBIDDEN'],
+    ['/games/999999', { method: 'DELETE' }, 401, 'AUTH_REQUIRED'],
+    ['/games/all?size=0', {}, 400, 'INVALID_PAGINATION'],
+    ['/games/all?sort=unknown', {}, 400, 'INVALID_PAGINATION'],
+    ['/games/all?page=invalid', {}, 400, 'INVALID_QUERY'],
+  ]) {
+    const result = await storeRequest(path, options);
+    assert.equal(
+      result.response.status,
+      status,
+      path + ' ' + JSON.stringify(result.body),
+    );
+    if (code) assert.equal(result.body.code, code, path);
+  }
+  for (const sort of ['title,asc', 'title,desc', 'id,asc', 'id,desc']) {
+    const result = await storeRequest(
+      '/games/all?' + new URLSearchParams({ sort, q: 'jogo', genre: 'Indie' }),
+    );
+    assert.equal(result.response.status, 200);
+  }
+  for (const path of ['/games/all', '/wishlist/me']) {
+    const response = await fetch(baseUrl + path, {
+      method: 'OPTIONS',
+      headers: { Origin: 'http://localhost:5176' },
+    });
+    assert.equal(response.status, 204);
+  }
+  const forbiddenStore = await fetch(baseUrl + '/games/all', {
+    headers: { Origin: 'https://untrusted.example' },
+  });
+  assert.equal(forbiddenStore.status, 403);
   const primaryAdminCleanup = await accountRequest(
     `/site/admin/accounts/${primaryAdminLogin.body.account.id}`,
     {
