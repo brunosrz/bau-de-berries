@@ -38,6 +38,7 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
         'repository-secret-for-local-test-1234567890',
     },
     d1Databases: { DB: 'plc-test' },
+    r2Buckets: { OBJECTS: 'plc-test-objects' },
     ratelimits: {
       GRAPHQL_RATE_LIMITER: {
         namespace_id: '1001',
@@ -136,6 +137,9 @@ export default { async fetch(request,env,ctx) {
         'atproto_plc_jobs',
         'atproto_plc_challenges',
         'atproto_sessions',
+        'atproto_account_deletion_tokens',
+        'forum_media',
+        'forum_posts',
         'atproto_app_passwords',
         'atproto_reserved_handles',
         'ozone_safelink_rules',
@@ -845,6 +849,80 @@ export default { async fetch(request,env,ctx) {
       )
       .run();
     await testScheduledModeration(db, run, issuer);
+    // Production deletion requires a privileged session and email confirmation.
+    const deletionRequest = (method, bearer, origin = 'http://localhost') =>
+      mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.server.requestAccountDelete',
+        {
+          method,
+          headers: {
+            Origin: origin,
+            'CF-Connecting-IP': '192.0.2.8',
+            ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+          },
+        },
+      );
+    assert.equal(
+      (await deletionRequest('POST', token, 'https://untrusted.example'))
+        .status,
+      403,
+    );
+    assert.equal((await deletionRequest('OPTIONS')).status, 204);
+    assert.equal((await deletionRequest('GET')).status, 405);
+    assert.equal((await deletionRequest('POST')).status, 401);
+    mailFails = true;
+    const failedDeletion = await deletionRequest('POST', token);
+    assert.equal(
+      failedDeletion.status,
+      503,
+      await failedDeletion.clone().text(),
+    );
+    assert.equal((await failedDeletion.json()).error, 'EmailSendFailed');
+    assert.equal(
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM atproto_account_deletion_tokens WHERE account_id='plc-user'",
+          )
+          .first()
+      ).n,
+      0,
+    );
+    mailFails = false;
+    const requestedDeletion = await deletionRequest('POST', token);
+    assert.equal(
+      requestedDeletion.status,
+      200,
+      await requestedDeletion.clone().text(),
+    );
+    const deletionToken = confirmation;
+    assert.match(deletionToken, /^[a-f0-9]{64}$/);
+    const deleteAccount = (body) =>
+      mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.server.deleteAccount',
+        {
+          method: 'POST',
+          headers: {
+            Origin: 'http://localhost',
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '192.0.2.8',
+          },
+          body: JSON.stringify(body),
+        },
+      );
+    const deletionBody = { did: issuer, token: deletionToken, password };
+    for (const [body, error] of [
+      [{}, 'InvalidRequest'],
+      [{ ...deletionBody, token: 'short' }, 'InvalidToken'],
+      [{ ...deletionBody, password: 'wrong' }, 'InvalidPassword'],
+    ]) {
+      const response = await deleteAccount(body);
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).error, error);
+    }
+    const deleted = await deleteAccount(deletionBody);
+    assert.equal(deleted.status, 200, await deleted.clone().text());
+    assert.equal((await deleteAccount(deletionBody)).status, 400);
     if (coverage) {
       const profile = await mf.dispatchFetch(
         'http://localhost/__local/coverage',
