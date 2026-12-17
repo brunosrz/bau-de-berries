@@ -3170,6 +3170,64 @@ async function main() {
       import.meta.url,
     ),
   );
+  const mediaHeaders = {
+    Origin: 'http://localhost:5173',
+    Cookie: aliceCookie,
+    'X-CSRF-Token': aliceSession.csrfToken,
+  };
+  const mediaCases = [
+    { form: new FormData(), status: 400, code: 'MISSING_FILE' },
+    {
+      form: (() => {
+        const f = new FormData();
+        f.set('file', 'text');
+        return f;
+      })(),
+      status: 400,
+      code: 'MISSING_FILE',
+    },
+    {
+      form: (() => {
+        const f = new FormData();
+        f.set('file', new Blob([], { type: 'image/png' }), 'empty.png');
+        return f;
+      })(),
+      status: 413,
+      code: 'MEDIA_TOO_LARGE',
+    },
+    {
+      form: (() => {
+        const f = new FormData();
+        f.set(
+          'file',
+          new Blob([imageBytes], { type: 'image/jpeg' }),
+          'wrong.jpg',
+        );
+        return f;
+      })(),
+      status: 415,
+      code: 'IMAGE_TYPE_MISMATCH',
+    },
+  ];
+  for (const { form, status, code } of mediaCases) {
+    const response = await fetch(`${baseUrl}/social/media`, {
+      method: 'POST',
+      headers: mediaHeaders,
+      body: form,
+    });
+    const body = await response.json();
+    if (response.status !== status || body.code !== code)
+      throw new Error(
+        `Media validation failed: ${code}: ${JSON.stringify(body)}`,
+      );
+  }
+  const invalidMediaType = await fetch(`${baseUrl}/social/media`, {
+    method: 'POST',
+    headers: { ...mediaHeaders, 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (invalidMediaType.status !== 415)
+    throw new Error('Media accepted a non-multipart body');
   const validImageForm = new FormData();
   validImageForm.set(
     'file',
