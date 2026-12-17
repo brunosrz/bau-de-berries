@@ -406,6 +406,80 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn rejects_invalid_rotation_documents_and_signatures() {
+        let key = SigningKey::from_slice(&[4; 32]).unwrap();
+        let other = SigningKey::from_slice(&[5; 32]).unwrap();
+        let did_key = format!("did:key:{}", repository_public_key_multibase(&key));
+        let op = Operation {
+            kind: "plc_operation".into(),
+            rotation_keys: vec![did_key.clone()],
+            verification_methods: BTreeMap::from([("atproto".into(), did_key.clone())]),
+            also_known_as: vec![],
+            services: BTreeMap::from([(
+                "atproto_pds".into(),
+                Service {
+                    kind: "AtprotoPersonalDataServer".into(),
+                    endpoint: "https://pds.example.com".into(),
+                },
+            )]),
+            prev: None,
+            sig: None,
+        };
+        let mut invalid = Vec::new();
+        let mut v = op.clone();
+        v.kind = "other".into();
+        invalid.push(v);
+        let mut v = op.clone();
+        v.rotation_keys.clear();
+        invalid.push(v);
+        let mut v = op.clone();
+        v.rotation_keys.push(did_key.clone());
+        invalid.push(v);
+        let mut v = op.clone();
+        v.rotation_keys = vec!["did:key:zbad".into()];
+        invalid.push(v);
+        let mut v = op.clone();
+        v.verification_methods.clear();
+        invalid.push(v);
+        let mut v = op.clone();
+        v.services.get_mut("atproto_pds").unwrap().endpoint = "http://pds.example.com".into();
+        invalid.push(v);
+        let mut v = op.clone();
+        v.prev = Some("bad-cid".into());
+        invalid.push(v);
+        for v in invalid {
+            assert!(!valid_operation(&v));
+            assert!(matches!(sign_operation(v, &key), Err(PlcError::Invalid)));
+        }
+        assert!(matches!(
+            sign_operation(op.clone(), &other),
+            Err(PlcError::Invalid)
+        ));
+        let signed = sign_operation(op.clone(), &key).unwrap();
+        assert!(matches!(
+            sign_operation(signed.clone(), &key),
+            Err(PlcError::Invalid)
+        ));
+        assert_eq!(
+            verify_operation(&signed, "did:key:bad"),
+            Err(PlcError::Invalid)
+        );
+        let mut bad = signed.clone();
+        bad.sig = None;
+        assert_eq!(verify_operation(&bad, &did_key), Err(PlcError::Signature));
+        bad.sig = Some("!".into());
+        assert_eq!(verify_operation(&bad, &did_key), Err(PlcError::Signature));
+        bad.sig = Some(URL_SAFE_NO_PAD.encode([0; 64]));
+        assert_eq!(verify_operation(&bad, &did_key), Err(PlcError::Signature));
+        let mut oversized = op;
+        oversized.also_known_as = vec!["x".repeat(8000)];
+        assert!(matches!(
+            sign_operation(oversized, &key),
+            Err(PlcError::Invalid)
+        ));
+    }
+
+    #[test]
     fn public_audit_fixture() {
         let bytes = include_bytes!("../tests/fixtures/atproto-public-plc-audit.json");
         let audit: Vec<AuditEntry> = serde_json::from_slice(bytes).unwrap();
