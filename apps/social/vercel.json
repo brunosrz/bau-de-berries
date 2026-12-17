@@ -64,6 +64,8 @@
     "api/render.mjs": {
       "includeFiles": "dist/index.html"
     },
-    "api/sitemap.mjs": {}
+    "api/sitemap.mjs": {
+      "maxDuration": 30
+    }
   }
 }
