@@ -112,6 +112,7 @@ export type QueryRoot = {
   socialPosts: SocialPostPage;
   socialProfile: SocialProfilePage;
   socialSearch: SocialSearchPage;
+  socialSitemap: SocialSitemapPage;
 };
 
 export type QueryRootBackendModulesArgs = {
@@ -145,6 +146,10 @@ export type QueryRootSocialProfileArgs = {
 
 export type QueryRootSocialSearchArgs = {
   query: Scalars['String']['input'];
+};
+
+export type QueryRootSocialSitemapArgs = {
+  page: Scalars['Int']['input'];
 };
 
 export type SocialCommentView = {
@@ -240,4 +245,16 @@ export type SocialSearchPage = {
   __typename?: 'SocialSearchPage';
   people: Array<SocialPersonView>;
   posts: SocialPostPage;
+};
+
+export type SocialSitemapEntry = {
+  __typename?: 'SocialSitemapEntry';
+  id: Scalars['String']['output'];
+  publishedAt: Scalars['String']['output'];
+};
+
+export type SocialSitemapPage = {
+  __typename?: 'SocialSitemapPage';
+  entries: Array<SocialSitemapEntry>;
+  total: Scalars['Int']['output'];
 };
