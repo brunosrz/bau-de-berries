@@ -873,6 +873,122 @@ export default { async fetch(request,env,ctx) {
       )
       .run();
     await testScheduledModeration(db, run, issuer);
+    const adminRevoke = (body, bearer = token, method = 'POST') =>
+      mf.dispatchFetch(
+        'http://localhost/xrpc/com.atproto.temp.revokeAccountCredentials',
+        {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '192.0.2.12',
+            ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+          },
+          ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
+        },
+      );
+    assert.equal((await adminRevoke({}, token, 'GET')).status, 405);
+    assert.equal((await adminRevoke({}, '')).status, 401);
+    assert.equal((await adminRevoke({}, 'invalid')).status, 401);
+    await db
+      .prepare(
+        "INSERT INTO site_account_roles(account_id,role_key,grant_source) VALUES ('plc-user','member','system')",
+      )
+      .run();
+    assert.equal((await adminRevoke({ account: 'graph-a' })).status, 403);
+    await db
+      .prepare(
+        "INSERT INTO site_permissions(permission_key,description) VALUES ('site.accounts.delete','Delete accounts')",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO site_role_permissions(role_key,permission_key) VALUES ('member','site.accounts.delete')",
+      )
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO forum_accounts(id,provider,provider_subject,display_name,handle,atproto_did,age_attested_at) VALUES ('revoke-target','local','revoke-target','Target','revoke-target','did:web:api.baudeberries.com:users:revoke-target',CURRENT_TIMESTAMP)",
+      )
+      .run();
+    assert.equal(
+      (await adminRevoke({ padding: 'x'.repeat(4096) })).status,
+      413,
+    );
+    assert.equal((await adminRevoke({})).status, 400);
+    assert.equal((await adminRevoke({ account: 'missing' })).status, 400);
+    const revoked = await adminRevoke({
+      account: 'did:web:api.baudeberries.com:users:revoke-target',
+    });
+    assert.equal(revoked.status, 200, await revoked.clone().text());
+    assert.equal(
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM atproto_admin_audit WHERE action='revokeAccountCredentials'",
+          )
+          .first()
+      ).n,
+      1,
+    );
+    await db
+      .prepare("DELETE FROM site_account_roles WHERE account_id='plc-user'")
+      .run();
+    await db
+      .prepare(
+        "DELETE FROM site_role_permissions WHERE permission_key='site.accounts.delete'",
+      )
+      .run();
+    const readEndpoint = (
+      path,
+      method = 'GET',
+      bearer,
+      origin = 'http://localhost',
+    ) =>
+      mf.dispatchFetch('http://localhost/xrpc/' + path, {
+        method,
+        headers: {
+          Origin: origin,
+          ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}),
+        },
+      });
+    for (const path of [
+      'app.bsky.feed.searchTopics',
+      'app.bsky.unspecced.getTrends',
+    ]) {
+      assert.equal((await readEndpoint(path, 'OPTIONS')).status, 204);
+      assert.equal((await readEndpoint(path, 'POST')).status, 405);
+      assert.equal(
+        (
+          await readEndpoint(
+            path,
+            'GET',
+            undefined,
+            'https://untrusted.example',
+          )
+        ).status,
+        403,
+      );
+      assert.equal((await readEndpoint(path, 'GET', 'invalid')).status, 401);
+      assert.equal((await readEndpoint(path, 'GET', token)).status, 200);
+    }
+    assert.equal(
+      (await readEndpoint('app.bsky.feed.searchTopics?limit=0')).status,
+      400,
+    );
+    for (const [path, method, bearer, status] of [
+      ['app.bsky.ageassurance.getConfig', 'GET', undefined, 200],
+      ['app.bsky.ageassurance.getState', 'GET', undefined, 401],
+      ['app.bsky.ageassurance.getState', 'GET', token, 400],
+      ['app.bsky.ageassurance.getState?countryCode=BR', 'GET', token, 200],
+      ['app.bsky.ageassurance.begin', 'POST', token, 501],
+      ['app.bsky.unspecced.getAgeAssuranceState', 'GET', token, 200],
+      ['app.bsky.unspecced.initAgeAssurance', 'POST', token, 501],
+    ])
+      assert.equal(
+        (await readEndpoint(path, method, bearer)).status,
+        status,
+        path,
+      );
     assert.equal(
       (await mf.dispatchFetch('http://localhost/__local/bindings')).status,
       404,

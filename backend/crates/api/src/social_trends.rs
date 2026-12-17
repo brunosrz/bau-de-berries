@@ -5,10 +5,20 @@ use worker::{D1Type, Env, Method, Request, Response, Result};
 pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     let fail = |name: &str, status| -> Result<Response> {
-        Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
+        let mut response = super::api_cors_response(
+            Response::from_json(&json!({"error":name,"message":name}))?.with_status(status),
+            origin.as_deref(),
+        )?;
+        response
+            .headers_mut()
+            .set("Cache-Control", "private, no-store")?;
+        Ok(response)
     };
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return fail("OriginNotAllowed", 403);
+    }
+    if request.method() == Method::Options {
+        return super::api_preflight(origin.as_deref(), "GET, OPTIONS");
     }
     if request.method() != Method::Get {
         return fail("MethodNotAllowed", 405);
