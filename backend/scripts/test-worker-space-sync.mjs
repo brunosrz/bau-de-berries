@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
@@ -31,6 +31,10 @@ export async function testWorkerSpaceSync({ coverage, saveProfile }) {
   const space = 'at:space/' + local + '/com.example.space/test';
   const remoteSpace = 'at:space/' + remote + '/com.example.space/test';
   let badDocument = false;
+  let remoteJwks = false;
+  let confirmRegistration = true;
+  let managedResponse = { read: true, write: false };
+  const clientId = 'https://client.example.com/metadata';
   const options = convertV4MiniflareOptions({
     modules: true,
     script: 'export default {}',
@@ -38,6 +42,35 @@ export async function testWorkerSpaceSync({ coverage, saveProfile }) {
     bindings: { APP_ENV: 'local', PUBLIC_API_URL: 'http://localhost:8787' },
     d1Databases: { DB: 'space-sync-test' },
     outboundService: async (request) => {
+      const url = new URL(request.url);
+      if (url.href === clientId) {
+        return Response.json({
+          client_id: clientId,
+          ...(remoteJwks
+            ? { jwks_uri: 'https://client.example.com/keys' }
+            : { jwks: { keys: [{ ...jwk, kid: 'client' }] } }),
+        });
+      }
+      if (url.href === 'https://client.example.com/keys') {
+        return Response.json({ keys: [{ ...jwk, kid: 'client' }] });
+      }
+      if (url.hostname === 'notify.example.com') {
+        const body = await request.json();
+        return Response.json({
+          challenge: confirmRegistration ? body.challenge : 'wrong',
+        });
+      }
+      if (url.hostname === 'manager.example.com') {
+        assert.equal(
+          url.pathname,
+          '/xrpc/com.atproto.managedspace.checkAccess',
+        );
+        assert.match(request.headers.get('Authorization'), /^Bearer /);
+        assert.equal(url.searchParams.get('space'), space);
+        return Response.json(managedResponse ?? {}, {
+          status: managedResponse ? 200 : 503,
+        });
+      }
       assert.equal(
         request.url,
         'https://remote.example.com/.well-known/did.json',
@@ -58,6 +91,11 @@ export async function testWorkerSpaceSync({ coverage, saveProfile }) {
             id: '#atproto_pds',
             type: 'AtprotoPersonalDataServer',
             serviceEndpoint: 'https://pds.example.com',
+          },
+          {
+            id: '#manager',
+            type: 'ManagedSpace',
+            serviceEndpoint: 'https://manager.example.com',
           },
         ],
       });
@@ -98,6 +136,9 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
         'atproto_space_members',
         'atproto_space_writers',
         'atproto_revoked_space_credentials',
+        'atproto_oauth_proofs',
+        'atproto_space_delegations_used',
+        'atproto_space_notify',
       ]) {
         const row = schema
           .prepare(
@@ -159,6 +200,132 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
         },
         ...(verb === 'POST' ? { body: JSON.stringify(body) } : {}),
       });
+    const authorize = 'com.atproto.space.authorizeSpaceSync';
+    const credentialKey =
+      'did:key:zDnaepsL7AXenJkVYdkh5KuKsSU7Ykh7kyXaLLU7auN9FWSiZ';
+    const signed = (header, claims) => {
+      const encode = (v) =>
+        Buffer.from(JSON.stringify(v)).toString('base64url');
+      const input = encode(header) + '.' + encode(claims);
+      return (
+        input +
+        '.' +
+        sign('sha256', Buffer.from(input), {
+          key: privateKey,
+          dsaEncoding: 'ieee-p1363',
+        }).toString('base64url')
+      );
+    };
+    const attestation = () => {
+      const now = Math.floor(Date.now() / 1000);
+      return signed(
+        { alg: 'ES256', typ: 'atproto-client-attestation+jwt', kid: 'client' },
+        {
+          iss: clientId,
+          sub: clientId,
+          aud: local + '#atproto_pds',
+          iat: now,
+          exp: now + 120,
+          jti: randomUUID(),
+        },
+      );
+    };
+    const sync = (extra) => post(authorize, { space, credentialKey, ...extra });
+    await db
+      .prepare('UPDATE atproto_spaces SET policy_json=?1 WHERE uri=?2')
+      .bind(
+        JSON.stringify({ publicRead: true, allowedApps: [clientId] }),
+        space,
+      )
+      .run();
+    assert.equal((await (await sync({})).json()).error, 'AppNotAuthorized');
+    const firstAttestation = attestation();
+    assert.equal(
+      (await sync({ clientAttestation: firstAttestation })).status,
+      200,
+    );
+    assert.equal(
+      (await (await sync({ clientAttestation: firstAttestation })).json())
+        .error,
+      'InvalidClientAttestation',
+    );
+    remoteJwks = true;
+    assert.equal(
+      (await sync({ clientAttestation: attestation() })).status,
+      200,
+    );
+    const notifyRegistration = {
+      endpoint: 'https://notify.example.com',
+      token: 'registration',
+    };
+    confirmRegistration = false;
+    assert.equal(
+      (
+        await (
+          await sync({
+            clientAttestation: attestation(),
+            notify: notifyRegistration,
+          })
+        ).json()
+      ).error,
+      'RegistrationNotConfirmed',
+    );
+    confirmRegistration = true;
+    assert.equal(
+      (
+        await sync({
+          clientAttestation: attestation(),
+          notify: notifyRegistration,
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await db
+          .prepare('SELECT count(*) AS n FROM atproto_space_notify')
+          .first()
+      ).n,
+      1,
+    );
+    await db
+      .prepare('UPDATE atproto_spaces SET policy_json=?1 WHERE uri=?2')
+      .bind(JSON.stringify({ publicRead: true, publicWrite: true }), space)
+      .run();
+    const now = Math.floor(Date.now() / 1000);
+    const delegation = signed(
+      { alg: 'ES256', typ: 'atproto-space-delegation+jwt', kid: '#atproto' },
+      {
+        iss: remote,
+        sub: space,
+        aud: local + '#atproto_pds',
+        iat: now,
+        exp: now + 60,
+        jti: randomUUID(),
+      },
+    );
+    assert.equal((await sync({ delegationToken: delegation })).status, 200);
+    assert.equal(
+      (await (await sync({ delegationToken: delegation })).json()).error,
+      'InvalidDelegationToken',
+    );
+    await db
+      .prepare(
+        "UPDATE atproto_spaces SET policy_type='managed',policy_json=?1 WHERE uri=?2",
+      )
+      .bind(JSON.stringify({ managingApp: remote + '#manager' }), space)
+      .run();
+    assert.equal((await sync({})).status, 200);
+    managedResponse = null;
+    assert.equal((await (await sync({})).json()).error, 'UpstreamFailure');
+    managedResponse = { read: false, write: false };
+    assert.equal((await (await sync({})).json()).error, 'SpaceNotFound');
+    await db
+      .prepare(
+        "UPDATE atproto_spaces SET policy_type='members',policy_json=?1 WHERE uri=?2",
+      )
+      .bind(JSON.stringify({ publicRead: true, publicWrite: true }), space)
+      .run();
     const update = {
       space,
       repo: remote,
