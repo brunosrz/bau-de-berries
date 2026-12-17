@@ -43,7 +43,7 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
       ATPROTO_REPO_SIGNING_SECRET:
         'repository-secret-for-local-test-1234567890',
     },
-    d1Databases: { DB: 'plc-test' },
+    d1Databases: { DB: 'plc-test', EMPTY_DB: 'plc-empty' },
     r2Buckets: { OBJECTS: 'plc-test-objects' },
     durableObjects: {
       ATPROTO_RELAY: { className: 'RelayTestWrapper', useSQLite: true },
@@ -163,6 +163,15 @@ export class RelayTestWrapper {
 export default { async fetch(request,env,ctx) {
  const worker=new Worker(ctx,env);
  const url=new URL(request.url);
+ if (url.pathname.startsWith('/__probe/')) {
+   const bindings={...env,APP_ENV:'local'};
+   const variant=url.pathname.slice('/__probe/'.length);
+   if (variant === 'no-db') delete bindings.DB;
+   if (variant === 'empty-db') bindings.DB=env.EMPTY_DB;
+   if (variant === 'no-r2') delete bindings.OBJECTS;
+   if (variant === 'no-relay') delete bindings.ATPROTO_RELAY;
+   return new Worker(ctx,bindings).fetch(new Request('http://localhost/__local/bindings'));
+ }
  if (url.pathname.startsWith('/__unbound/')) {
    url.pathname=url.pathname.slice('/__unbound'.length);
    const bindings={...env};
@@ -864,6 +873,26 @@ export default { async fetch(request,env,ctx) {
       )
       .run();
     await testScheduledModeration(db, run, issuer);
+    assert.equal(
+      (await mf.dispatchFetch('http://localhost/__local/bindings')).status,
+      404,
+    );
+    for (const [variant, expected] of [
+      ['ok', 200],
+      ['no-db', 500],
+      ['empty-db', 500],
+      ['no-r2', 500],
+      ['no-relay', 500],
+    ]) {
+      const probe = await mf.dispatchFetch(
+        'http://localhost/__probe/' + variant,
+      );
+      assert.equal(
+        probe.status,
+        expected,
+        variant + ' ' + (await probe.clone().text()),
+      );
+    }
     const recordAction = (method, body, bearer = token) =>
       mf.dispatchFetch('http://localhost/xrpc/com.atproto.repo.' + method, {
         method: 'POST',
