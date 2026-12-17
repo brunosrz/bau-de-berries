@@ -38,10 +38,11 @@ fn main() {
     public.extend_from_slice(key.verifying_key().to_encoded_point(true).as_bytes());
     println!(
         "{}",
-        serde_json::json!({
+        serde_json::to_string_pretty(&serde_json::json!({
             "did": did,
             "publicKeyMultibase": multibase::encode(multibase::Base::Base58Btc, public),
             "carBase64": STANDARD.encode(car),
-        })
+        }))
+        .unwrap()
     );
 }
