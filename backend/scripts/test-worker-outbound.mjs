@@ -265,6 +265,43 @@ export async function testWorkerOutbound({ coverage, saveProfile }) {
         },
         body: JSON.stringify({ did }),
       });
+    for (const [options, status] of [
+      [{ method: 'GET' }, 405],
+      [{ method: 'POST', body: '{}' }, 401],
+      [
+        {
+          method: 'POST',
+          headers: { Cookie: 'forum_session=test-session' },
+          body: '{}',
+        },
+        403,
+      ],
+      [
+        {
+          method: 'POST',
+          headers: {
+            Cookie: 'forum_session=test-session',
+            'X-CSRF-Token': 'test-csrf',
+          },
+          body: '{',
+        },
+        400,
+      ],
+      [
+        {
+          method: 'POST',
+          headers: { Origin: 'https://untrusted.example' },
+          body: '{}',
+        },
+        403,
+      ],
+    ]) {
+      const guard = await mf.dispatchFetch(
+        'http://localhost/site/admin/federation/sync',
+        options,
+      );
+      assert.equal(guard.status, status);
+    }
     for (const [mode, status, error] of [
       ['bad-did', 400, 'InvalidDidDocument'],
       ['repo-offline', 502, 'RepositoryFetchFailed'],
@@ -302,6 +339,28 @@ export async function testWorkerOutbound({ coverage, saveProfile }) {
     assert.equal(profileBody.displayName, 'Alice');
     assert.equal(profileBody.postsCount, 1);
     assert.equal(profileBody.handle, 'alice.example.com');
+    await db
+      .prepare(
+        "UPDATE atproto_federated_records SET value_json=?1 WHERE did=?2 AND collection='app.bsky.actor.profile'",
+      )
+      .bind(
+        JSON.stringify({
+          displayName: 'Alice',
+          avatar: { ref: { $link: 'bafy-test' } },
+        }),
+        did,
+      )
+      .run();
+    const avatarProfile = await mf.dispatchFetch(
+      'http://localhost/xrpc/app.bsky.actor.getProfile?actor=' + did,
+    );
+    const avatarBody = await avatarProfile.json();
+    assert.equal(
+      avatarBody.avatar,
+      'https://pds.example.com/xrpc/com.atproto.sync.getBlob?did=' +
+        encodeURIComponent(did) +
+        '&cid=bafy-test',
+    );
     const posts = await mf.dispatchFetch(
       'http://localhost/xrpc/app.bsky.feed.getPosts?uris=' +
         encodeURIComponent('at://' + did + '/app.bsky.feed.post/3jzfcijpj2z2a'),
