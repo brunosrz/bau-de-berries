@@ -67,13 +67,43 @@ export default { async fetch(request,env,ctx) {
         .filter((n) => n.endsWith('.sql'))
         .sort())
         schema.exec(await readFile('backend/migrations/' + name, 'utf8'));
-      // Scheduled maintenance uses the full set of ordinary application tables.
-      const tables = schema
-        .prepare(
-          "SELECT m.sql FROM sqlite_master m JOIN pragma_table_list t ON t.name=m.name WHERE m.type='table' AND t.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.sql IS NOT NULL",
-        )
-        .all();
-      for (const table of tables) await db.prepare(table.sql).run();
+      // Scheduled maintenance uses these tables even when no jobs are pending.
+      for (const name of [
+        'forum_accounts',
+        'atproto_plc_jobs',
+        'atproto_sessions',
+        'atproto_oauth_sessions',
+        'atproto_oauth_requests',
+        'atproto_push_registrations',
+        'atproto_push_delivery_failures',
+        'atproto_push_outbox',
+        'atproto_spaces',
+        'atproto_space_writers',
+        'atproto_space_records',
+        'atproto_space_notify',
+        'atproto_space_notify_queue',
+        'atproto_video_parts',
+        'atproto_video_garbage',
+        'atproto_video_jobs',
+        'atproto_blobs',
+        'ozone_scheduled_actions',
+        'ozone_threat_signatures',
+        'ozone_scheduled_moderation',
+        'ozone_moderation_events',
+        'atproto_handle_updates',
+        'atproto_crawl_hosts',
+        'atproto_discovery_queue',
+        'atproto_federated_repos',
+        'atproto_feed_interactions',
+        'atproto_video_uploads',
+      ]) {
+        const table = schema
+          .prepare(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+          )
+          .get(name);
+        if (table) await db.prepare(table.sql).run();
+      }
     } finally {
       schema.close();
     }
