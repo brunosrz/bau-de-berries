@@ -25,6 +25,9 @@ pub(super) async fn create(
     use serde_json::{Value, json};
     use worker::{D1Type, Method, Response};
     let origin = request.headers().get("Origin")?;
+    // Internal requests must retain the edge-provided client address for
+    // the shared authentication rate limiter.
+    let client_ip = request.headers().get("CF-Connecting-IP")?;
     let reply = |body, status| {
         let mut response = super::api_cors_response(
             Response::from_json(&body)?.with_status(status),
@@ -92,6 +95,9 @@ pub(super) async fn create(
         }
         let headers = worker::Headers::new();
         headers.set("Content-Type", "application/json")?;
+        if let Some(ip) = client_ip.as_deref() {
+            headers.set("CF-Connecting-IP", ip)?;
+        }
         if let Some(origin) = origin.as_deref() {
             headers.set("Origin", origin)?;
         }
@@ -180,6 +186,9 @@ pub(super) async fn create(
             .await?;
         let headers = worker::Headers::new();
         headers.set("Content-Type", "application/json")?;
+        if let Some(ip) = client_ip.as_deref() {
+            headers.set("CF-Connecting-IP", ip)?;
+        }
         if let Some(origin) = origin.as_deref() {
             headers.set("Origin", origin)?;
         }
@@ -216,6 +225,9 @@ pub(super) async fn create(
     });
     let headers = worker::Headers::new();
     headers.set("Content-Type", "application/json")?;
+    if let Some(ip) = client_ip.as_deref() {
+        headers.set("CF-Connecting-IP", ip)?;
+    }
     headers.set("Origin", &base)?;
     let mut init = worker::RequestInit::new();
     init.with_method(Method::Post)
