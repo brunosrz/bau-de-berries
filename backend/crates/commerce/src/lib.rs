@@ -113,6 +113,15 @@ mod tests {
     };
 
     #[test]
+    fn operation_ids_are_unique_and_expose_their_uuid() {
+        let first = OperationId::new();
+        let second = OperationId::default();
+        assert_ne!(first, second);
+        assert_eq!(first.as_uuid().get_version_num(), 4);
+        assert_eq!(second.as_uuid().get_version_num(), 4);
+    }
+
+    #[test]
     fn pending_state_has_only_terminal_forward_transitions() {
         assert_eq!(
             transition(OperationState::Pending, OperationState::Completed),

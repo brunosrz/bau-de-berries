@@ -516,6 +516,43 @@ mod tests {
     use async_graphql::Request;
 
     #[test]
+    fn origin_pattern_rejects_non_https_and_non_wildcard_mismatches() {
+        assert!(!super::origin_matches(
+            "https://other.example",
+            "http://example"
+        ));
+        assert!(!super::origin_matches(
+            "https://other.example",
+            "https://example.com"
+        ));
+        assert!(!super::origin_matches(
+            "http://app.example.com",
+            "https://*.example.com"
+        ));
+    }
+
+    #[tokio::test]
+    async fn pagination_rejects_well_formed_cursors_past_the_last_module() {
+        let cursor = super::encode_cursor(8);
+        let response = build_schema()
+            .execute(Request::new(format!(
+                "{{ backendModules(after: \"{cursor}\") {{ nodes {{ name }} }} }}"
+            )))
+            .await;
+        assert_eq!(response.errors.len(), 1);
+        assert_eq!(
+            response.errors[0]
+                .extensions
+                .as_ref()
+                .unwrap()
+                .get("code")
+                .unwrap()
+                .to_string(),
+            "\"INVALID_PAGINATION\""
+        );
+    }
+
+    #[test]
     fn preview_return_origin_accepts_allowed_vercel_preview_only() {
         let allowlist = "https://www.baudeberries.com,https://bau-de-berries-*-brunos-projects-3974b54d.vercel.app,https://bau-de-berries-social-*-brunos-projects-3974b54d.vercel.app";
         assert_eq!(
