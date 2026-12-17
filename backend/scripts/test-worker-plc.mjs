@@ -23,6 +23,8 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
   let relayConnections = 0;
   let managedAccess = { read: true, write: true };
   let managedChecks = 0;
+  let notifyFails = false;
+  const notifications = [];
   const audit = JSON.parse(
     await readFile(
       'backend/crates/api/tests/fixtures/atproto-public-plc-audit.json',
@@ -58,6 +60,14 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
     },
     outboundService: async (request) => {
       const url = new URL(request.url);
+      if (url.hostname === 'notify.example.com') {
+        const body = await request.json();
+        if (url.pathname === '/xrpc/com.atproto.space.confirmRegistration')
+          return Response.json({ challenge: body.challenge });
+        assert.equal(url.pathname, '/xrpc/com.atproto.space.notifySpaceUpdate');
+        notifications.push(body);
+        return Response.json({}, { status: notifyFails ? 503 : 200 });
+      }
       if (url.hostname === 'manager.example.com') {
         if (url.pathname === '/.well-known/did.json') {
           return Response.json({
@@ -1424,6 +1434,43 @@ export default { async fetch(request,env,ctx) {
     assert.equal(spaceRead.status, 200, await spaceRead.clone().text());
     assert.equal((await spaceRead.json()).value.text, 'private');
     assert.ok(managedChecks >= 2);
+    const writeBase = {
+      $type: 'com.atproto.space.applyWrites#create',
+      collection: 'com.example.note',
+      rkey: 'second',
+      value: spaceRecord.record,
+    };
+    const spaceWrite = (writes) =>
+      spaceCall('applyWrites', { space, repo: issuer, writes });
+    for (const writes of [
+      [],
+      [{}],
+      [{ ...writeBase, collection: 'invalid' }],
+      [writeBase, writeBase],
+    ]) {
+      const invalid = await spaceWrite(writes);
+      assert.equal(invalid.status, 400);
+    }
+    const batchCreated = await spaceWrite([writeBase]);
+    assert.equal(batchCreated.status, 200, await batchCreated.clone().text());
+    assert.equal(
+      (await batchCreated.json()).results[0].$type,
+      'com.atproto.space.applyWrites#createResult',
+    );
+    const batchUpdated = await spaceWrite([
+      {
+        ...writeBase,
+        $type: 'com.atproto.space.applyWrites#update',
+        value: { ...spaceRecord.record, text: 'updated' },
+      },
+    ]);
+    assert.equal(batchUpdated.status, 200);
+    const batchDeleted = await spaceWrite([
+      { ...writeBase, $type: 'com.atproto.space.applyWrites#delete' },
+    ]);
+    assert.equal(batchDeleted.status, 200);
+    const cleared = await spaceCall('clearRecords', { space, repo: issuer });
+    assert.equal(cleared.status, 200, await cleared.clone().text());
     managedAccess = { read: false, write: false };
     assert.equal(
       (await spaceCall('getRecord', spaceRecord, 'GET')).status,
@@ -1477,6 +1524,91 @@ export default { async fetch(request,env,ctx) {
     managedAccess = null;
     assert.equal((await authorizeSpace(syncInput)).status, 502);
     managedAccess = { read: true, write: true };
+    const registration = await authorizeSpace({
+      ...syncInput,
+      notify: {
+        endpoint: 'https://notify.example.com',
+        token: 'fixture-token',
+      },
+    });
+    assert.equal(registration.status, 200, await registration.clone().text());
+    assert.equal(
+      (await spaceWrite([{ ...writeBase, rkey: 'notify' }])).status,
+      200,
+    );
+    notifyFails = true;
+    await run();
+    const notifyQueued = await db
+      .prepare(
+        'SELECT attempts,next_attempt FROM atproto_space_notify_queue WHERE space_uri=?1',
+      )
+      .bind(space)
+      .first();
+    assert.equal(notifyQueued.attempts, 1);
+    assert.ok(notifyQueued.next_attempt > Math.floor(Date.now() / 1000));
+    notifyFails = false;
+    await db
+      .prepare(
+        'UPDATE atproto_space_notify_queue SET next_attempt=0 WHERE space_uri=?1',
+      )
+      .bind(space)
+      .run();
+    await run();
+    assert.equal(
+      (
+        await db
+          .prepare(
+            'SELECT COUNT(*) AS n FROM atproto_space_notify_queue WHERE space_uri=?1',
+          )
+          .bind(space)
+          .first()
+      ).n,
+      0,
+    );
+    assert.ok(
+      notifications.some(
+        (n) => n.update?.$type === 'com.atproto.space.defs#repoWrite',
+      ),
+    );
+    await db
+      .prepare('UPDATE atproto_space_writers SET removed=1 WHERE space_uri=?1')
+      .bind(space)
+      .run();
+    await run();
+    assert.ok(
+      notifications.some(
+        (n) => n.update?.$type === 'com.atproto.space.defs#repoRemoved',
+      ),
+    );
+    await db
+      .prepare(
+        'UPDATE atproto_space_notify SET expires_at=0 WHERE space_uri=?1',
+      )
+      .bind(space)
+      .run();
+    await db
+      .prepare('UPDATE atproto_space_writers SET removed=0 WHERE space_uri=?1')
+      .bind(space)
+      .run();
+    await run();
+    assert.ok(
+      notifications.some(
+        (n) =>
+          n.update?.$type ===
+          'com.atproto.space.notifySpaceUpdate#registrationExpired',
+      ),
+    );
+    assert.equal(
+      (
+        await db
+          .prepare(
+            'SELECT COUNT(*) AS n FROM atproto_space_notify WHERE space_uri=?1',
+          )
+          .bind(space)
+          .first()
+      ).n,
+      0,
+    );
     for (const id of ['graph-a', 'graph-b']) {
       await db
         .prepare(
