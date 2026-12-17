@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac, pbkdf2Sync } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
+import {
+  Miniflare,
+  Response,
+  WebSocketPair,
+  convertV4MiniflareOptions,
+} from 'miniflare';
 
 // Verify the durable PLC job transitions without contacting the public directory.
 export async function testWorkerPlc({ coverage, saveProfile }) {
@@ -15,6 +20,7 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
   let directoryFails = true;
   let replayLog;
   let crawlPage;
+  let relayConnections = 0;
   const audit = JSON.parse(
     await readFile(
       'backend/crates/api/tests/fixtures/atproto-public-plc-audit.json',
@@ -50,6 +56,36 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
     },
     outboundService: async (request) => {
       const url = new URL(request.url);
+      if (url.hostname === 'relay.example.com') {
+        relayConnections++;
+        assert.equal(request.headers.get('upgrade'), 'websocket');
+        assert.equal(url.pathname, '/xrpc/com.atproto.sync.subscribeRepos');
+        const pair = new WebSocketPair();
+        pair[1].accept();
+        const cborText = (value) => {
+          const bytes = Buffer.from(value);
+          return Buffer.concat([
+            bytes.length < 24
+              ? Buffer.from([0x60 + bytes.length])
+              : Buffer.from([0x78, bytes.length]),
+            bytes,
+          ]);
+        };
+        const frame = Buffer.concat([
+          Buffer.from('a2617467', 'hex'),
+          Buffer.from('#commit'),
+          Buffer.from('626f7001', 'hex'),
+          Buffer.from('a263646964', 'hex'),
+          cborText('did:web:example.com'),
+          Buffer.from('63736571182a', 'hex'),
+        ]);
+        setTimeout(() => {
+          pair[1].send(Uint8Array.from([0xff]).buffer);
+          pair[1].send(Uint8Array.from(frame).buffer);
+          setTimeout(() => pair[1].close(1000, 'fixture completed'), 100);
+        }, 200);
+        return new Response(null, { status: 101, webSocket: pair[0] });
+      }
       if (
         url.hostname === 'pds.example.com' &&
         url.pathname === '/xrpc/com.atproto.sync.listRepos'
@@ -108,6 +144,10 @@ export class RelayTestWrapper {
    if (path === '/__alarm-import') {
      const relay=new AtprotoRelayConsumer(this.ctx,{...this.env,ATPROTO_DISCOVERY_RELAY_URL:'https://relay.example.com'});
      await relay.fetch(new Request('https://relay.internal/import'));
+     return relay.alarm();
+   }
+   if (path === '/__alarm-replay') {
+     const relay=new AtprotoRelayConsumer(this.ctx,{...this.env,ATPROTO_DISCOVERY_RELAY_URL:'https://relay.example.com'});
      return relay.alarm();
    }
    return this.relay.fetch(request);
@@ -842,6 +882,23 @@ export default { async fetch(request,env,ctx) {
     assert.equal(
       await (await relayFetch('/__alarm-import')).text(),
       'Relay window completed',
+    );
+    const replay = relayNamespace.get(
+      relayNamespace.idFromName('coverage-replay'),
+    );
+    const replayed = await replay.fetch(
+      'https://relay.internal/__alarm-replay',
+    );
+    assert.equal(replayed.status, 200, await replayed.clone().text());
+    assert.equal(await replayed.text(), 'Relay window completed');
+    assert.equal(relayConnections, 1, 'Relay websocket was not opened');
+    const cursors = await db
+      .prepare('SELECT * FROM atproto_relay_cursors')
+      .all();
+    assert.equal(
+      cursors.results.find((r) => r.relay === 'https://relay.example.com')?.seq,
+      42,
+      JSON.stringify(cursors.results),
     );
     if (coverage) {
       const profile = await relayFetch('/__coverage');

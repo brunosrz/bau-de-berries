@@ -191,6 +191,10 @@ pub(super) async fn replay(env: &worker::Env) -> worker::Result<()> {
             .append_pair("cursor", &seq.to_string());
     }
     let socket = WebSocket::connect(url).await?;
+    // Workers can deliver binary frames as Blobs. The worker crate's bytes()
+    // accessor expects an ArrayBuffer or typed array.
+    let raw_socket: &web_sys::WebSocket = socket.as_ref();
+    raw_socket.set_binary_type(web_sys::BinaryType::Arraybuffer);
     socket.accept()?;
     let mut events = socket.events()?;
     let deadline = Box::pin(Delay::from(std::time::Duration::from_secs(45)));

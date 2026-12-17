@@ -36,6 +36,7 @@ pbkdf2.workspace = true
 commerce = { path = "../commerce" }
 wasm-bindgen = "0.2.130"
 js-sys = "0.3.87"
+web-sys = { version = "0.3.87", features = ["WebSocket", "BinaryType"] }
 wasm-bindgen-futures = "0.4"
 futures-util = "0.3"
 
