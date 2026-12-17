@@ -7729,6 +7729,59 @@ ${workerOutput}`,
     (await metaDuplicate.json()).error !== 'SpaceAlreadyExists'
   )
     throw new Error('Space metadata export/import authorization failed');
+  // A metadata archive can restore a new space owned by the same account.
+  const restoredSpaceUri = spaceUri.replace(/\/test$/, '/best');
+  if (
+    restoredSpaceUri === spaceUri ||
+    !metaBytes.includes(Buffer.from(spaceUri))
+  )
+    throw new Error('Space metadata fixture does not contain the expected URI');
+  const restoredMeta = Buffer.from(metaBytes);
+  restoredMeta.write(
+    restoredSpaceUri,
+    restoredMeta.indexOf(Buffer.from(spaceUri)),
+    'utf8',
+  );
+  const importMeta = (body) =>
+    fetch(baseUrl + '/xrpc/com.atproto.space.importSpaceMeta', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + adminToken,
+        'Content-Type': 'application/vnd.dasl.star',
+      },
+      body,
+    });
+  const restoredMetaResponse = await importMeta(restoredMeta);
+  if (restoredMetaResponse.status !== 200)
+    throw new Error(
+      'Space metadata restore failed: ' + (await restoredMetaResponse.text()),
+    );
+  const restoredMetaDuplicate = await importMeta(restoredMeta);
+  if ((await restoredMetaDuplicate.json()).error !== 'SpaceAlreadyExists')
+    throw new Error('Space metadata duplicate was accepted');
+  const restoredMembers = await xrpcRequest(
+    '/xrpc/com.atproto.memberspace.listMembers?' +
+      new URLSearchParams({ space: restoredSpaceUri }),
+    { token: adminToken },
+  );
+  if (
+    restoredMembers.response.status !== 200 ||
+    !JSON.stringify(restoredMembers.body).includes(
+      memberCredentialSession.body.did,
+    )
+  )
+    throw new Error(
+      'Restored space members missing: ' + JSON.stringify(restoredMembers.body),
+    );
+  const malformedMeta = Buffer.from(metaBytes);
+  malformedMeta[0] ^= 1;
+  const malformedMetaResponse = await importMeta(malformedMeta);
+  if (
+    malformedMetaResponse.status !== 400 ||
+    (await malformedMetaResponse.json()).error !== 'InvalidSpaceMeta'
+  )
+    throw new Error('Malformed space metadata accepted');
+
   const members = await xrpcRequest(
     '/xrpc/com.atproto.memberspace.listMembers?' +
       new URLSearchParams({ space: spaceUri }),
