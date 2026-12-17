@@ -857,10 +857,9 @@ export default { async fetch(request,env,ctx) {
       refresh_token: issued.refresh_token,
     });
     assert.equal(refreshed.status, 200, await refreshed.clone().text());
-    assert.notEqual(
-      (await refreshed.json()).refresh_token,
-      issued.refresh_token,
-    );
+    const refreshedTokens = await refreshed.json();
+    assert.notEqual(refreshedTokens.refresh_token, issued.refresh_token);
+    const scopedToken = refreshedTokens.access_token;
     const socialWrite = (
       path,
       {
@@ -2169,6 +2168,144 @@ export default { async fetch(request,env,ctx) {
       rkey: 'first',
       record: { $type: 'com.example.note', text: 'private' },
     };
+    // Verify individual space grants using a DPoP-bound OAuth token.
+    const setSpaceScope = (scope) =>
+      db
+        .prepare(
+          'UPDATE atproto_oauth_sessions SET effective_scope=?1 WHERE access_hash=?2',
+        )
+        .bind(scope, createHash('sha256').update(scopedToken).digest('hex'))
+        .run();
+    const spaceGrant =
+      'space:com.example.group?collection=*&action=read&action=create&action=update&action=delete&manage=create&manage=update&manage=delete';
+    const scopedSpace = (method, input, verb = 'POST') => {
+      const path = '/xrpc/com.atproto.space.' + method;
+      return mf.dispatchFetch(
+        'http://localhost' +
+          path +
+          (verb === 'GET' ? '?' + new URLSearchParams(input) : ''),
+        {
+          method: verb,
+          headers: {
+            Origin: 'http://localhost',
+            'CF-Connecting-IP': '192.0.2.13',
+            'Content-Type': Buffer.isBuffer(input)
+              ? 'application/vnd.dasl.star'
+              : 'application/json',
+            Authorization: 'DPoP ' + scopedToken,
+            DPoP: signedJwt(
+              { typ: 'dpop+jwt', alg: 'ES256', jwk: oauthJwk },
+              {
+                htm: verb,
+                htu: 'http://localhost' + path,
+                iat: Math.floor(Date.now() / 1000),
+                jti: randomUUID(),
+                nonce,
+                ath: createHash('sha256')
+                  .update(scopedToken)
+                  .digest('base64url'),
+              },
+            ),
+          },
+          ...(verb === 'POST'
+            ? { body: Buffer.isBuffer(input) ? input : JSON.stringify(input) }
+            : {}),
+        },
+      );
+    };
+    await setSpaceScope('atproto ' + spaceGrant);
+    const scopedCreated = await scopedSpace('createSpace', {
+      spaceType: 'com.example.group',
+      skey: 'scoped',
+      policy: {
+        $type: 'com.atproto.memberspace.policy',
+        publishPolicy: true,
+        publishMembers: true,
+      },
+    });
+    assert.equal(scopedCreated.status, 200, await scopedCreated.clone().text());
+    const scopedUri = (await scopedCreated.json()).space;
+    const scopedRecord = {
+      space: scopedUri,
+      repo: 'did:web:api.baudeberries.com:users:migration-user',
+      collection: 'com.example.note',
+      rkey: 'one',
+      record: { $type: 'com.example.note', text: 'scoped' },
+    };
+    const scopedWrite = await scopedSpace('createRecord', scopedRecord);
+    assert.equal(scopedWrite.status, 200, await scopedWrite.clone().text());
+    assert.equal(
+      (
+        await scopedSpace(
+          'getRecord',
+          { ...scopedRecord, record: undefined },
+          'GET',
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await scopedSpace(
+          'listSpaces',
+          {
+            spaceType: 'com.example.group',
+            spaceDid: scopedRecord.repo,
+          },
+          'GET',
+        )
+      ).status,
+      200,
+    );
+    const scopedArchive = await scopedSpace(
+      'getRepo',
+      { space: scopedUri, repo: scopedRecord.repo },
+      'GET',
+    );
+    assert.equal(scopedArchive.status, 200, await scopedArchive.clone().text());
+    const scopedBytes = Buffer.from(await scopedArchive.arrayBuffer());
+    assert.equal((await scopedSpace('importRepo', scopedBytes)).status, 200);
+    const scopedBatch = await scopedSpace('applyWrites', {
+      space: scopedUri,
+      repo: scopedRecord.repo,
+      writes: [
+        {
+          $type: 'com.atproto.space.applyWrites#create',
+          collection: 'com.example.note',
+          rkey: 'two',
+          value: scopedRecord.record,
+        },
+      ],
+    });
+    assert.equal(scopedBatch.status, 200, await scopedBatch.clone().text());
+    assert.equal(
+      (
+        await scopedSpace('clearRecords', {
+          space: scopedUri,
+          repo: scopedRecord.repo,
+        })
+      ).status,
+      200,
+    );
+    await setSpaceScope(
+      'atproto space:com.example.group?collection=com.example.note&action=read',
+    );
+    assert.equal(
+      (await scopedSpace('createRecord', { ...scopedRecord, rkey: 'two' }))
+        .status,
+      403,
+    );
+    assert.equal(
+      (
+        await scopedSpace('clearRecords', {
+          space: scopedUri,
+          repo: scopedRecord.repo,
+        })
+      ).status,
+      403,
+    );
+    assert.equal((await scopedSpace('importRepo', scopedBytes)).status, 403);
+    assert.equal((await scopedSpace('listSpaces', {}, 'GET')).status, 403);
     const spaceCreated = await spaceCall('createRecord', spaceRecord);
     assert.equal(spaceCreated.status, 200, await spaceCreated.clone().text());
     const spaceRead = await spaceCall('getRecord', spaceRecord, 'GET');
