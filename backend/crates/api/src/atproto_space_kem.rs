@@ -80,6 +80,39 @@ pub fn decapsulate(recipient: &SecretKey, key_share: &str) -> Option<[u8; 32]> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rejects_tampered_tokens_and_malformed_mac_parameters() {
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        let authority = k256::ecdsa::SigningKey::from_slice(&[3; 32]).unwrap();
+        let recipient = SecretKey::from_slice(&[4; 32]).unwrap();
+        let kid = public_did(&recipient.public_key());
+        let token = space_credential(&authority, "did:example:a", "space", &kid, 10, "id").unwrap();
+        let (head, _) = token.rsplit_once('.').unwrap();
+        let invalid = format!("{head}.{}", URL_SAFE_NO_PAD.encode([0; 64]));
+        assert!(
+            verify_token(
+                &invalid,
+                authority.verifying_key().to_encoded_point(true).as_bytes(),
+                false,
+                "atproto-space-credential+jwt",
+                20
+            )
+            .is_none()
+        );
+        let (share, _) = encapsulate(&recipient, &recipient.public_key());
+        let params =
+            format!("(\"atproto-space-record\";sf);keyid=\"{share}\";tag=\"atproto-space-record\"");
+        assert!(record_mac(&format!("sig={params}"), &recipient, "uri", "cid").is_some());
+        for accept in [
+            format!("BAD={params}"),
+            format!("={params}"),
+            format!("sig={}", params.replace("tag=", "wrong=")),
+        ] {
+            assert!(record_mac(&accept, &recipient, "uri", "cid").is_none());
+        }
+        assert!(derive_kem_key(&[0; 31], "did:example:a").is_none());
+        assert!(derive_kem_key(&[0; 32], "not-a-did").is_none());
+    }
     use super::*;
     #[test]
     fn rejects_invalid_delegations_credentials_and_signature_parameters() {
