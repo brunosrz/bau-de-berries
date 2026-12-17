@@ -97,6 +97,26 @@ pub fn untrusted_issuer(token: &str) -> Option<String> {
 mod tests {
     use super::*;
     #[test]
+    fn rejects_oversized_tokens_and_invalid_p256_signatures() {
+        let oversized = "x".repeat(4097);
+        assert!(untrusted_issuer(&oversized).is_none());
+        assert!(verify_with_key(&oversized, "aud", "method", 150, &[0; 33], true).is_none());
+        let key = p256::ecdsa::SigningKey::from_slice(&[9; 32]).unwrap();
+        let public = key.verifying_key().to_encoded_point(true);
+        let header = URL_SAFE_NO_PAD.encode(br##"{"alg":"ES256","typ":"JWT","kid":"#atproto"}"##);
+        let payload = URL_SAFE_NO_PAD.encode(br#"{"iss":"did:plc:example"}"#);
+        let token = format!("{header}.{payload}.{}", URL_SAFE_NO_PAD.encode([0; 64]));
+        assert!(verify_with_key(&token, "aud", "method", 150, public.as_bytes(), true).is_none());
+        assert_eq!(untrusted_issuer(&token).as_deref(), Some("did:plc:example"));
+        for payload in [
+            br#"{"iss":"other"}"#.as_slice(),
+            br#"{"iss":42}"#.as_slice(),
+        ] {
+            let token = format!("h.{}", URL_SAFE_NO_PAD.encode(payload));
+            assert!(untrusted_issuer(&token).is_none());
+        }
+    }
+    #[test]
     fn verifies_p256_and_rejects_malformed_tokens_and_claims() {
         use p256::ecdsa::{Signature, SigningKey, signature::Signer};
         let key = SigningKey::from_slice(&[9; 32]).unwrap();
