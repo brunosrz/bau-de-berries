@@ -21,6 +21,7 @@ import { testWorkerOutbound } from './test-worker-outbound.mjs';
 import { testWorkerDelivery } from './test-worker-delivery.mjs';
 import { testWorkerOAuth } from './test-worker-oauth.mjs';
 import { testWorkerSpaceSync } from './test-worker-space-sync.mjs';
+import { testWorkerPlc } from './test-worker-plc.mjs';
 
 const testPort = Number(process.env.WORKER_TEST_PORT ?? 8787);
 if (!Number.isInteger(testPort) || testPort < 1024 || testPort > 65535) {
@@ -10837,6 +10838,10 @@ ${workerOutput}`,
 
 try {
   await main();
+  await testWorkerPlc({
+    coverage: coverageEnabled,
+    saveProfile: saveWorkerProfile,
+  });
   await testWorkerSpaceSync({
     coverage: coverageEnabled,
     saveProfile: saveWorkerProfile,
