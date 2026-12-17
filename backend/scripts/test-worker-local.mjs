@@ -8625,6 +8625,18 @@ ${workerOutput}`,
       },
       body,
     });
+  for (const body of [
+    Buffer.alloc(0),
+    Buffer.from('invalid STAR'),
+    Buffer.concat([metaBytes, Buffer.from([0])]),
+  ]) {
+    const invalid = await importMeta(body);
+    if (
+      invalid.status !== 400 ||
+      (await invalid.json()).error !== 'InvalidSpaceMeta'
+    )
+      throw new Error('Malformed space metadata accepted');
+  }
   const restoredMetaResponse = await importMeta(restoredMeta);
   if (restoredMetaResponse.status !== 200)
     throw new Error(
@@ -9077,6 +9089,41 @@ ${workerOutput}`,
       baseUrl + '/xrpc/com.atproto.space.getBlob?' + privateQuery,
       { headers: { Authorization: 'Bearer ' + adminToken } },
     );
+    const invalidCidQuery = new URLSearchParams(privateQuery);
+    invalidCidQuery.set('cid', 'invalid-cid');
+    const invalidCid = await fetch(
+      baseUrl + '/xrpc/com.atproto.space.getBlob?' + invalidCidQuery,
+      {
+        headers: {
+          Authorization: 'Bearer ' + memberCredentialSession.body.accessJwt,
+        },
+      },
+    );
+    const blobListQuery = new URLSearchParams({
+      space: spaceUri,
+      repo: spaceRecordInput.repo,
+      limit: '1',
+    });
+    const blobList = await xrpcRequest(
+      '/xrpc/com.atproto.space.listBlobs?' + blobListQuery,
+      {
+        token: memberCredentialSession.body.accessJwt,
+      },
+    );
+    blobListQuery.set('limit', '0');
+    const invalidBlobList = await xrpcRequest(
+      '/xrpc/com.atproto.space.listBlobs?' + blobListQuery,
+      {
+        token: memberCredentialSession.body.accessJwt,
+      },
+    );
+    if (
+      invalidCid.status !== 400 ||
+      (await invalidCid.json()).error !== 'InvalidRequest' ||
+      !blobList.body.cids?.includes(privateBlob.ref.$link) ||
+      invalidBlobList.response.status !== 400
+    )
+      throw new Error('Space blob validation or listing failed');
     if (
       privateRecord.response.status !== 200 ||
       privateRead.status !== 200 ||
