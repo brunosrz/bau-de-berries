@@ -2319,7 +2319,7 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
     let state_record = match database
-        .prepare("SELECT provider, code_verifier, terms_version, return_origin, return_path, client_type, mobile_app FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
+        .prepare("SELECT provider, code_verifier, coalesce(terms_version, '') AS terms_version, return_origin, return_path, client_type, mobile_app FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash, &provider_name])?
         .first::<OAuthStateRecord>(None)
         .await
@@ -2346,7 +2346,8 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     if state_record.provider != provider.name() {
         return oauth_failure_redirect(env, Some(&state_record.return_origin));
     }
-    if state_record.terms_version != CURRENT_TERMS_VERSION {
+    if !state_record.terms_version.is_empty() && state_record.terms_version != CURRENT_TERMS_VERSION
+    {
         return oauth_failure_redirect(env, Some(&state_record.return_origin));
     }
     if database
@@ -2364,13 +2365,27 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         Ok(profile) => profile,
         Err(_) => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
     };
-    let account_id =
+    let account_id = if state_record.terms_version.is_empty() {
+        // A login without consent may only use an already registered account.
+        let provider_name = worker::D1Type::Text(provider.name());
+        let subject = worker::D1Type::Text(&profile.0);
+        match database
+            .prepare("SELECT id FROM forum_accounts WHERE provider = ?1 AND provider_subject = ?2 AND status = 'active'")
+            .bind_refs([&provider_name, &subject])?
+            .first::<String>(Some("id"))
+            .await
+        {
+            Ok(Some(id)) => id,
+            _ => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
+        }
+    } else {
         match persist_provider_account(&database, provider, profile, &state_record.terms_version)
             .await
         {
             Ok(id) => id,
             Err(_) => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
-        };
+        }
+    };
     let mut response = if state_record.client_type == "mobile" {
         let code = new_token();
         let code_hash = hash_token(&code);
@@ -2633,12 +2648,12 @@ async fn persist_provider_account(
     let avatar = worker::D1Type::Text(avatar_url.as_deref().unwrap_or(""));
     let terms_version = worker::D1Type::Text(terms_version);
     database
-        .prepare("INSERT INTO forum_accounts (id, provider, provider_subject, display_name, avatar_url, age_attested_at, terms_version, terms_accepted_at, handle) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), CURRENT_TIMESTAMP, ?6, CURRENT_TIMESTAMP, 'member-' || substr(replace(?1, '-', ''), -12)) ON CONFLICT(provider, provider_subject) DO UPDATE SET display_name = excluded.display_name, avatar_url = excluded.avatar_url, terms_version = excluded.terms_version, terms_accepted_at = CURRENT_TIMESTAMP")
+        .prepare("INSERT INTO forum_accounts (id, provider, provider_subject, display_name, avatar_url, age_attested_at, terms_version, terms_accepted_at, handle) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), CURRENT_TIMESTAMP, ?6, CURRENT_TIMESTAMP, 'member-' || substr(replace(?1, '-', ''), -12)) ON CONFLICT(provider, provider_subject) DO UPDATE SET display_name = excluded.display_name, avatar_url = excluded.avatar_url, terms_version = excluded.terms_version, terms_accepted_at = CURRENT_TIMESTAMP WHERE forum_accounts.status = 'active'")
         .bind_refs([&id, &provider_name, &provider_subject, &name, &avatar, &terms_version])?
         .run()
         .await?;
     let account = database
-        .prepare("SELECT id FROM forum_accounts WHERE provider = ?1 AND provider_subject = ?2")
+        .prepare("SELECT id FROM forum_accounts WHERE provider = ?1 AND provider_subject = ?2 AND status = 'active'")
         .bind_refs([&provider_name, &provider_subject])?
         .first::<String>(Some("id"))
         .await?
