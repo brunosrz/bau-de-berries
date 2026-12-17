@@ -28,7 +28,7 @@ DOTENV = ROOT / ".env"
 sys.path.insert(0, str(ROOT / "backend" / "scripts"))
 sys.path.insert(0, str(ROOT / "utils"))
 from cloudflare_secret_config import atproto_secret_sources, preview_worker_names
-from cloudflare_auth import merge_environment, resolve_cloudflare_token
+from cloudflare_auth import list_cloudflare_secret_names, merge_environment, resolve_cloudflare_token
 
 CLOUDFLARE_RUNTIME_SECRETS = (
     "GOOGLE_OAUTH_CLIENT_ID",
@@ -176,10 +176,11 @@ def _check_cloudflare():
     _run([WRANGLER, "whoami"])
 
 
-def _require_resend_key():
+def _require_resend_key(remote_names=()):
     if not (
         CONFIG.get("RESEND_SENDING_API_KEY", "").strip()
         or CONFIG.get("RESEND_API_KEY", "").strip()
+        or "RESEND_API_KEY" in remote_names
     ):
         raise SystemExit(
             "Resend: configure RESEND_SENDING_API_KEY in .env or the shell."
@@ -209,12 +210,16 @@ def _sync_cloudflare_secrets(worker_name=None):
     print(f">> secrets de runtime enviados ao Worker: {', '.join(sorted(secrets))}")
 
 
-def _require_atproto_keys(*names):
-    _require(names, "Sessões e identidade AT Protocol")
-    for name in names:
+def _require_atproto_keys(*names, remote_names=()):
+    local_names = [name for name in names if CONFIG.get(name, "").strip()]
+    _require(
+        [name for name in names if name not in remote_names],
+        "Sessões e identidade AT Protocol",
+    )
+    for name in local_names:
         if len(CONFIG[name].encode("utf-8")) < 32:
             raise SystemExit(f"{name} precisa conter pelo menos 32 bytes.")
-    if len({CONFIG[name] for name in names}) != len(names):
+    if len({CONFIG[name] for name in local_names}) != len(local_names):
         raise SystemExit("As chaves AT Protocol de sessão, repositório, produção e preview devem ser distintas.")
 
 
@@ -256,9 +261,15 @@ def _existing_cloudflare_preview_workers():
 
 
 def _deploy_cloudflare_prod():
-    _require_resend_key()
+    try:
+        remote_names = list_cloudflare_secret_names(CONFIG, WRANGLER, ROOT)
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from error
+    _require_resend_key(remote_names)
     _require(("SITE_ADMIN_EMAIL",), "Administrador global do site")
-    _require_atproto_keys("ATPROTO_JWT_SECRET", "ATPROTO_REPO_SIGNING_SECRET")
+    _require_atproto_keys(
+        "ATPROTO_JWT_SECRET", "ATPROTO_REPO_SIGNING_SECRET", remote_names=remote_names
+    )
     _check_cloudflare()
     _run([PNPM, "cf:build"])
     _run([PNPM, "cf:d1:migrate:remote"])
