@@ -884,6 +884,112 @@ export default { async fetch(request,env,ctx) {
         },
         ...(method === 'POST' ? { body } : {}),
       });
+    const authRequest = (
+      path,
+      {
+        method = 'POST',
+        origin = 'http://localhost',
+        cookie = true,
+        csrf = true,
+        type = 'application/json',
+        body = '{}',
+      } = {},
+    ) =>
+      mf.dispatchFetch('http://localhost' + path, {
+        method,
+        headers: {
+          Origin: origin,
+          'CF-Connecting-IP': '192.0.2.13',
+          'Content-Type': type,
+          ...(cookie ? { Cookie: 'forum_session=' + sessionToken } : {}),
+          ...(csrf ? { 'X-CSRF-Token': 'csrf-test' } : {}),
+        },
+        ...(method === 'POST' ? { body } : {}),
+      });
+    const passwordRoutes = [
+      '/xrpc/com.atproto.server.createAppPassword',
+      '/xrpc/com.atproto.server.revokeAppPassword',
+      '/xrpc/com.atproto.server.listAppPasswords',
+    ];
+    for (const path of passwordRoutes) {
+      assert.equal(
+        (await authRequest(path, { origin: 'https://untrusted.example' }))
+          .status,
+        403,
+      );
+      assert.equal(
+        (await authRequest(path, { method: 'OPTIONS' })).status,
+        204,
+      );
+      assert.equal(
+        (
+          await authRequest(path, {
+            method: path.includes('list') ? 'POST' : 'GET',
+          })
+        ).status,
+        405,
+      );
+      assert.equal(
+        (
+          await authRequest(path, {
+            method: path.includes('list') ? 'GET' : 'POST',
+            cookie: false,
+          })
+        ).status,
+        401,
+      );
+    }
+    for (const path of passwordRoutes.slice(0, 2)) {
+      for (const [options, status] of [
+        [{ csrf: false }, 403],
+        [{ type: 'text/plain' }, 415],
+        [{ body: 'x'.repeat(2050) }, 413],
+        [{ body: '{' }, 400],
+      ])
+        assert.equal((await authRequest(path, options)).status, status);
+    }
+    const createPassword = (name) =>
+      authRequest(passwordRoutes[0], { body: JSON.stringify({ name }) });
+    const revokePassword = (name) =>
+      authRequest(passwordRoutes[1], { body: JSON.stringify({ name }) });
+    assert.equal((await createPassword(' ')).status, 400);
+    assert.equal((await createPassword('x'.repeat(101))).status, 400);
+    assert.equal((await createPassword('coverage')).status, 200);
+    assert.equal((await createPassword('coverage')).status, 409);
+    const listedPasswords = await authRequest(passwordRoutes[2], {
+      method: 'GET',
+    });
+    assert.ok(
+      (await listedPasswords.json()).passwords.some(
+        (p) => p.name === 'coverage',
+      ),
+    );
+    assert.equal((await revokePassword('coverage')).status, 200);
+    assert.equal((await revokePassword('coverage')).status, 404);
+    const mobile = '/auth/mobile/exchange';
+    assert.equal(
+      (await authRequest(mobile, { origin: 'https://untrusted.example' }))
+        .status,
+      403,
+    );
+    assert.equal(
+      (await authRequest(mobile, { method: 'OPTIONS' })).status,
+      204,
+    );
+    assert.equal((await authRequest(mobile, { method: 'GET' })).status, 405);
+    assert.equal(
+      (await authRequest(mobile, { body: 'x'.repeat(1025) })).status,
+      400,
+    );
+    assert.equal((await authRequest(mobile, { body: '{}' })).status, 400);
+    assert.equal(
+      (
+        await authRequest(mobile, {
+          body: JSON.stringify({ code: 'x'.repeat(64) }),
+        })
+      ).status,
+      401,
+    );
     for (const [options, status] of [
       [{ origin: 'https://untrusted.example' }, 403],
       [{ type: 'text/plain' }, 415],
