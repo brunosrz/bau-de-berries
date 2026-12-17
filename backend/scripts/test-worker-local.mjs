@@ -9924,6 +9924,78 @@ ${workerOutput}`,
   if (memberDeleteAccount.response.status !== 403) {
     throw new Error('A member could delete an account');
   }
+  for (const [target, cookie, csrfToken, payload, status, code] of [
+    [
+      aliceSession.account.id,
+      aliceCookie,
+      aliceSession.csrfToken,
+      { roles: ['site_admin'] },
+      403,
+      'FORBIDDEN',
+    ],
+    [
+      aliceSession.account.id,
+      adminCookie,
+      'invalid',
+      { roles: ['member'] },
+      403,
+      'CSRF_INVALID',
+    ],
+    [
+      aliceSession.account.id,
+      adminCookie,
+      adminSession.csrfToken,
+      { roles: ['unknown'] },
+      400,
+      'INVALID_ROLE',
+    ],
+    [
+      aliceSession.account.id,
+      adminCookie,
+      adminSession.csrfToken,
+      {},
+      400,
+      'INVALID_INPUT',
+    ],
+    [
+      aliceSession.account.id,
+      adminCookie,
+      adminSession.csrfToken,
+      { roles: ['x'.repeat(2100)] },
+      413,
+      'PAYLOAD_TOO_LARGE',
+    ],
+    [
+      '00000000-0000-4000-8000-000000000099',
+      adminCookie,
+      adminSession.csrfToken,
+      { roles: ['member'] },
+      404,
+      'ACCOUNT_NOT_FOUND',
+    ],
+    [
+      adminSession.account.id,
+      adminCookie,
+      adminSession.csrfToken,
+      { roles: ['member'] },
+      409,
+      'LAST_SITE_ADMIN',
+    ],
+  ]) {
+    const result = await accountRequest(
+      `/site/admin/accounts/${target}/roles`,
+      {
+        method: 'PATCH',
+        cookie,
+        csrfToken,
+        payload,
+      },
+    );
+    if (result.response.status !== status || result.body.code !== code)
+      throw new Error(
+        `Role management guard failed: ${code}: ${JSON.stringify(result.body)}`,
+      );
+  }
   const moderationTarget = await jsonRequest(
     '/social/posts',
     {
