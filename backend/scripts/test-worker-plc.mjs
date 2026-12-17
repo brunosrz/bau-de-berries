@@ -1,6 +1,13 @@
 import { testScheduledModeration } from './test-worker-ozone-maintenance.mjs';
 import assert from 'node:assert/strict';
-import { createHash, createHmac, pbkdf2Sync } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  generateKeyPairSync,
+  pbkdf2Sync,
+  randomUUID,
+  sign,
+} from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -25,6 +32,12 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
   let managedChecks = 0;
   let notifyFails = false;
   const notifications = [];
+  const oauthKeys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const oauthJwk = oauthKeys.publicKey.export({ format: 'jwk' });
+  const clientId = 'https://client.example.com/oauth.json';
+  const clientJwks = {
+    keys: [{ ...oauthJwk, kid: 'client-key', alg: 'ES256' }],
+  };
   const audit = JSON.parse(
     await readFile(
       'backend/crates/api/tests/fixtures/atproto-public-plc-audit.json',
@@ -60,6 +73,21 @@ export async function testWorkerPlc({ coverage, saveProfile }) {
     },
     outboundService: async (request) => {
       const url = new URL(request.url);
+      if (url.hostname === 'client.example.com') {
+        if (url.pathname === '/keys.json') return Response.json(clientJwks);
+        assert.equal(url.pathname, '/oauth.json');
+        return Response.json({
+          client_id: clientId,
+          redirect_uris: ['https://client.example.com/callback'],
+          scope: 'atproto transition:generic',
+          response_types: ['code'],
+          grant_types: ['authorization_code', 'refresh_token'],
+          token_endpoint_auth_method: 'private_key_jwt',
+          token_endpoint_auth_signing_alg: 'ES256',
+          dpop_bound_access_tokens: true,
+          jwks_uri: 'https://client.example.com/keys.json',
+        });
+      }
       if (url.hostname === 'notify.example.com') {
         const body = await request.json();
         if (url.pathname === '/xrpc/com.atproto.space.confirmRegistration')
@@ -375,6 +403,87 @@ export default { async fetch(request,env,ctx) {
       createHmac('sha256', 'test-plc-session-signing-secret-1234567890')
         .update(unsigned)
         .digest('base64url');
+    // Production client metadata, remote JWKS, assertion replay and PKCE.
+    const oauthOptions = await mf.dispatchFetch('http://localhost/oauth/par', {
+      method: 'OPTIONS',
+    });
+    const nonce = oauthOptions.headers.get('DPoP-Nonce');
+    assert.ok(nonce);
+    const signedJwt = (header, claims) => {
+      const input = encode(header) + '.' + encode(claims);
+      return (
+        input +
+        '.' +
+        sign('sha256', Buffer.from(input), {
+          key: oauthKeys.privateKey,
+          dsaEncoding: 'ieee-p1363',
+        }).toString('base64url')
+      );
+    };
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const assertion = signedJwt(
+      { alg: 'ES256', kid: 'client-key' },
+      {
+        iss: clientId,
+        sub: clientId,
+        aud: 'http://localhost',
+        iat: nowSeconds,
+        exp: nowSeconds + 120,
+        jti: randomUUID(),
+      },
+    );
+    const oauthForm = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: 'https://client.example.com/callback',
+      scope: 'atproto transition:generic',
+      state: randomUUID(),
+      response_type: 'code',
+      code_challenge_method: 'S256',
+      code_challenge: createHash('sha256')
+        .update('a'.repeat(43))
+        .digest('base64url'),
+      client_assertion_type:
+        'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+      client_assertion: assertion,
+    });
+    const push = (form, proofNonce = nonce) =>
+      mf.dispatchFetch('http://localhost/oauth/par', {
+        method: 'POST',
+        headers: {
+          DPoP: signedJwt(
+            { typ: 'dpop+jwt', alg: 'ES256', jwk: oauthJwk },
+            {
+              htm: 'POST',
+              htu: 'http://localhost/oauth/par',
+              iat: nowSeconds,
+              jti: randomUUID(),
+              nonce: proofNonce,
+            },
+          ),
+        },
+        body: form,
+      });
+    const wrongNonce = await push(oauthForm, 'invalid');
+    assert.equal((await wrongNonce.json()).error, 'use_dpop_nonce');
+    const noAssertion = new URLSearchParams(oauthForm);
+    noAssertion.delete('client_assertion');
+    assert.equal(
+      (await (await push(noAssertion)).json()).error,
+      'invalid_client',
+    );
+    const wrongType = new URLSearchParams(oauthForm);
+    wrongType.set('client_assertion_type', 'invalid');
+    assert.equal(
+      (await (await push(wrongType)).json()).error,
+      'invalid_client',
+    );
+    const pushed = await push(oauthForm);
+    assert.equal(pushed.status, 201, await pushed.clone().text());
+    assert.ok((await pushed.json()).request_uri);
+    assert.equal(
+      (await (await push(oauthForm)).json()).error,
+      'invalid_client',
+    );
     const identity = (method, body, authorized = true) =>
       mf.dispatchFetch('http://localhost/xrpc/com.atproto.identity.' + method, {
         method: 'POST',
@@ -649,6 +758,109 @@ export default { async fetch(request,env,ctx) {
       )
       .bind(createHash('sha256').update(sessionToken).digest('hex'))
       .run();
+    const requestUri = (
+      await db
+        .prepare(
+          'SELECT request_hash FROM atproto_oauth_requests ORDER BY rowid DESC LIMIT 1',
+        )
+        .first()
+    ).request_hash;
+    // A fresh request is needed because only the hash is stored.
+    const freshAssertion = () =>
+      signedJwt(
+        { alg: 'ES256', kid: 'client-key' },
+        {
+          iss: clientId,
+          sub: clientId,
+          aud: 'http://localhost',
+          iat: nowSeconds,
+          exp: nowSeconds + 120,
+          jti: randomUUID(),
+        },
+      );
+    const freshForm = new URLSearchParams(oauthForm);
+    freshForm.set('client_assertion', freshAssertion());
+    freshForm.set(
+      'code_challenge',
+      createHash('sha256').update('b'.repeat(43)).digest('base64url'),
+    );
+    const freshPush = await push(freshForm);
+    assert.equal(freshPush.status, 201);
+    const freshUri = (await freshPush.json()).request_uri;
+    assert.equal(requestUri?.length, 64);
+    const authorizeQuery = new URLSearchParams({
+      request_uri: freshUri,
+      client_id: clientId,
+    });
+    const authorizePage = await mf.dispatchFetch(
+      'http://localhost/oauth/authorize?' + authorizeQuery,
+      {
+        headers: { Cookie: 'forum_session=' + sessionToken },
+      },
+    );
+    const csrf = /name="csrf" value="([^"]+)"/.exec(
+      await authorizePage.text(),
+    )?.[1];
+    assert.ok(csrf);
+    const consent = await mf.dispatchFetch('http://localhost/oauth/authorize', {
+      method: 'POST',
+      redirect: 'manual',
+      headers: {
+        Origin: 'http://localhost',
+        Cookie: 'forum_session=' + sessionToken,
+      },
+      body: new URLSearchParams({
+        ...Object.fromEntries(authorizeQuery),
+        csrf,
+        action: 'approve',
+      }),
+    });
+    assert.equal(consent.status, 303, await consent.clone().text());
+    const code = new URL(consent.headers.get('location')).searchParams.get(
+      'code',
+    );
+    assert.ok(code);
+    const exchange = (fields) =>
+      mf.dispatchFetch('http://localhost/oauth/token', {
+        method: 'POST',
+        headers: {
+          DPoP: signedJwt(
+            { typ: 'dpop+jwt', alg: 'ES256', jwk: oauthJwk },
+            {
+              htm: 'POST',
+              htu: 'http://localhost/oauth/token',
+              iat: nowSeconds,
+              jti: randomUUID(),
+              nonce,
+            },
+          ),
+        },
+        body: new URLSearchParams({
+          ...fields,
+          client_id: clientId,
+          client_assertion_type:
+            'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+          client_assertion: freshAssertion(),
+        }),
+      });
+    const exchanged = await exchange({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: 'https://client.example.com/callback',
+      code_verifier: 'b'.repeat(43),
+    });
+    assert.equal(exchanged.status, 200, await exchanged.clone().text());
+    const issued = await exchanged.json();
+    assert.ok(issued.access_token && issued.refresh_token);
+    const refreshed = await exchange({
+      grant_type: 'refresh_token',
+      refresh_token: issued.refresh_token,
+    });
+    assert.equal(refreshed.status, 200, await refreshed.clone().text());
+    assert.notEqual(
+      (await refreshed.json()).refresh_token,
+      issued.refresh_token,
+    );
     const socialWrite = (
       path,
       {
