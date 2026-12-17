@@ -1439,6 +1439,79 @@ async function main() {
     !metadata.scopes_supported.includes('atproto')
   )
     throw new Error('OAuth discovery metadata missing');
+  // Reject malformed OAuth requests before creating grants, and exercise denial.
+  for (const path of ['/oauth/par', '/oauth/token']) {
+    const preflight = await fetch(baseUrl + path, { method: 'OPTIONS' });
+    assert.equal(preflight.status, 204);
+    assert(preflight.headers.get('DPoP-Nonce'));
+    assert.equal((await fetch(baseUrl + path)).status, 400);
+    const malformed = await fetch(baseUrl + path, {
+      method: 'POST',
+      headers: { DPoP: 'invalid-proof' },
+      body: '',
+    });
+    assert.equal(malformed.status, 400);
+    assert.equal((await malformed.json()).error, 'invalid_dpop_proof');
+  }
+  const invalidPar = await fetch(oauthUrl, {
+    method: 'POST',
+    headers: { DPoP: oauthProof(oauthNonce) },
+    body: new URLSearchParams({ client_id: 'http://invalid.example/' }),
+  });
+  assert.equal(invalidPar.status, 400);
+  assert.equal((await invalidPar.json()).error, 'invalid_client');
+  assert.equal(
+    (await fetch(baseUrl + '/oauth/authorize?request_uri=bad')).status,
+    400,
+  );
+  assert.equal(
+    (await fetch(baseUrl + '/oauth/authorize', { method: 'POST' })).status,
+    403,
+  );
+  const denyForm = new URLSearchParams(oauthForm);
+  denyForm.set(
+    'code_challenge',
+    createHash('sha256').update('c'.repeat(43)).digest('base64url'),
+  );
+  const denyPush = await fetch(oauthUrl, {
+    method: 'POST',
+    headers: { DPoP: oauthProof(oauthNonce) },
+    body: denyForm,
+  });
+  assert.equal(denyPush.status, 201);
+  const denyRequest = await denyPush.json();
+  const denyQuery = new URLSearchParams({
+    request_uri: denyRequest.request_uri,
+    client_id: denyForm.get('client_id'),
+  });
+  const denyPage = await fetch(baseUrl + '/oauth/authorize?' + denyQuery, {
+    headers: { Cookie: aliceCookie },
+  });
+  const denyCsrf = /name="csrf" value="([^"]+)"/.exec(
+    await denyPage.text(),
+  )?.[1];
+  assert(denyCsrf);
+  const denySubmit = (csrf) =>
+    fetch(baseUrl + '/oauth/authorize', {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { Origin: 'http://api.baudeberries.com', Cookie: aliceCookie },
+      body: new URLSearchParams({
+        ...Object.fromEntries(denyQuery),
+        csrf,
+        action: 'deny',
+      }),
+    });
+  assert.equal((await denySubmit('wrong')).status, 403);
+  const denied = await denySubmit(denyCsrf);
+  assert.equal(denied.status, 303);
+  assert.equal(
+    new URL(denied.headers.get('location')).searchParams.get('error'),
+    'access_denied',
+  );
+  assert.equal((await denySubmit(denyCsrf)).status, 400);
+  const missingProof = await resourceRequest();
+  assert.equal(missingProof.status, 401);
   const anonymousPreferences = await accountRequest('/social/preferences');
   const emptySocialPreferences = await accountRequest('/social/preferences', {
     cookie: aliceCookie,
