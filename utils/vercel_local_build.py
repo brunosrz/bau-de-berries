@@ -68,3 +68,26 @@ def deployment_failure_message(output):
             "O build foi concluído, mas esta publicação não foi criada."
         )
     return None
+
+
+def validate_prebuilt_sources(root):
+    """Verifica os arquivos que a CLI enviará para as funções prebuilt."""
+    root = Path(root).resolve()
+    output = root / ".vercel" / "output"
+    if not (output / "config.json").is_file():
+        raise SystemExit("Saída prebuilt da Vercel ausente. Execute o build antes do deploy.")
+    for config in (output / "functions").rglob(".vc-config.json"):
+        data = json.loads(config.read_text(encoding="utf-8"))
+        for source in data.get("filePathMap", {}).values():
+            path = root / source
+            if (
+                Path(source).is_absolute()
+                or ".." in Path(source).parts
+                or not path.resolve().is_relative_to(root)
+                or not path.is_file()
+                or "node_modules" in Path(source).parts
+            ):
+                raise SystemExit(
+                    f"Arquivo prebuilt inválido: {source}. "
+                    "A função deve incluir arquivos reais do monorepo, sem links de node_modules."
+                )

@@ -31,6 +31,7 @@ from cloudflare_secret_config import atproto_secret_sources, preview_worker_name
 from cloudflare_auth import list_cloudflare_secret_names, merge_environment, resolve_cloudflare_token
 from vercel_local_build import (
     deployment_failure_message, local_vercel_config, missing_build_tools, vercel_build_cache,
+    validate_prebuilt_sources,
 )
 
 CLOUDFLARE_RUNTIME_SECRETS = (
@@ -405,6 +406,7 @@ def _build_vercel(project_id, config, *, production=False, env=None):
     if production:
         args.append("--prod")
     _run_vercel_project(args, project_id, env=env)
+    validate_prebuilt_sources(ROOT)
 
 
 def _check_local_build_tools():
