@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "backend" / "scripts"))
 sys.path.insert(0, str(ROOT / "utils"))
 from cloudflare_secret_config import atproto_secret_sources, preview_worker_names
 from cloudflare_auth import list_cloudflare_secret_names, merge_environment, resolve_cloudflare_token
+from oauth_configuration import incomplete_oauth_pairs
 from vercel_local_build import (
     deployment_failure_message, local_vercel_config, missing_build_tools, vercel_build_cache,
     validate_prebuilt_sources,
@@ -199,6 +200,10 @@ def _require_resend_key(remote_names=()):
 
 
 def _sync_cloudflare_secrets(worker_name=None):
+    if incomplete := incomplete_oauth_pairs(CONFIG):
+        raise SystemExit(
+            "Configure o ID e o segredo OAuth juntos para: " + ", ".join(incomplete)
+        )
     secrets = {}
     for name in CLOUDFLARE_RUNTIME_SECRETS:
         value = CONFIG.get(name, "")
