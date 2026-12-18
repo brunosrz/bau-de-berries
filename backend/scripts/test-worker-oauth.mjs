@@ -132,6 +132,10 @@ export async function testWorkerOAuth({ coverage, saveProfile }) {
         const form = new URLSearchParams(await request.text());
         assert.equal(form.get('client_secret'), expectedProvider + '-secret');
         assert.equal(
+          form.get('redirect_uri'),
+          `http://localhost:8787/auth/${expectedProvider}/callback`,
+        );
+        assert.equal(
           createHash('sha256')
             .update(form.get('code_verifier'))
             .digest('base64url'),
@@ -247,6 +251,15 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
       );
       assert.equal(response.status, 302);
       const target = new URL(response.headers.get('location'));
+      assert.equal(target.searchParams.get('client_id'), provider + '-client');
+      assert.equal(
+        target.searchParams.get('redirect_uri'),
+        `http://localhost:8787/auth/${provider}/callback`,
+      );
+      if (provider === 'google') {
+        assert.equal(target.searchParams.get('scope'), 'openid profile');
+        assert.equal(target.searchParams.get('prompt'), 'select_account');
+      }
       challenge = target.searchParams.get('code_challenge');
       assert(challenge);
       assert.equal(target.searchParams.get('code_challenge_method'), 'S256');
