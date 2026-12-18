@@ -189,6 +189,29 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
       },
     },
   };
+  // Uma configuração parcial deve falhar antes de enviar o usuário ao provedor.
+  const incompleteEnv = { ...options.workers[0].config.env };
+  delete incompleteEnv.GOOGLE_OAUTH_CLIENT_SECRET;
+  delete incompleteEnv.GITHUB_OAUTH_CLIENT_SECRET;
+  const incomplete = new Miniflare({
+    ...options,
+    workers: [{
+      ...options.workers[0],
+      config: { ...options.workers[0].config, env: incompleteEnv },
+    }],
+  });
+  try {
+    for (const provider of ['google', 'github']) {
+      const response = await incomplete.dispatchFetch(
+        `http://localhost/auth/${provider}/start?returnTo=http://localhost:5173`,
+        { redirect: 'manual' },
+      );
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get('location'), null);
+    }
+  } finally {
+    await incomplete.dispose();
+  }
   const mf = new Miniflare(options);
   try {
     const db = await mf.getD1Database('DB');
