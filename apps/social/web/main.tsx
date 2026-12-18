@@ -742,7 +742,7 @@ function App() {
     <div className="layout">
       <aside className="sidebar">
         <Link to="/" className="brand">
-          <img src="/bau-tesouro-frutas-moedas.png" alt="" />
+          <img src="/brand-logo.png" alt="" />
           <strong>Baú de Berries</strong>
         </Link>
         <nav>

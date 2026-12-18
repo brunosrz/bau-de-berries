@@ -1,3 +1,4 @@
+import { storeCardMeta } from "../lib/seo";
 import { createFileRoute } from "@tanstack/react-router";
 import AppLayout from "../components/layout/AppLayout";
 import HomePage from "../pages/user/HomePage";
@@ -7,6 +8,12 @@ import { getLocale } from "../paraglide/runtime.js";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
+      ...storeCardMeta(
+        "home",
+        getLocale(),
+        `${m.site_name()} — Loja Baú de Berries`,
+        m.store_description()
+      ),
       { title: `${m.site_name()} — Loja Baú de Berries` },
       { name: "description", content: m.store_description() },
       { name: "robots", content: "index, follow, max-image-preview:large" },

@@ -66,11 +66,15 @@ for (const locale of ['pt', 'en']) {
       '<meta property="og:description" content="' + escape(description) + '"/>',
       '<meta property="og:url" content="' + canonical + '"/>',
       '<meta property="og:image" content="' + image + '"/>',
+      '<meta property="og:image:width" content="1200"/>',
+      '<meta property="og:image:height" content="630"/>',
+      '<meta property="og:image:alt" content="' + escape(title) + '"/>',
       '<meta property="og:locale" content="' +
         (locale === 'pt' ? 'pt_BR' : 'en_US') +
         '"/>',
       '<meta name="twitter:card" content="summary_large_image"/>',
       '<meta name="twitter:image" content="' + image + '"/>',
+      '<meta name="twitter:image:alt" content="' + escape(title) + '"/>',
       ...(page.noindex
         ? ['<meta name="robots" content="noindex,follow"/>']
         : []),

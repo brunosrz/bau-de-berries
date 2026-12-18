@@ -10,6 +10,12 @@ Os comandos públicos de deploy ficam consolidados no `SConstruct`:
 
 Instale SCons e as ferramentas (`pnpm`, Rust/`worker-build`, Wrangler, GitHub CLI e Vercel CLI). O SCons combina `.env` ignorado pelo Git, ambiente do shell e argumentos `NOME=valor`, com precedência para shell e argumentos.
 
+Copie `.env.example` para `.env` e preencha os IDs e segredos necessários para produção. Valores vazios do shell não ocultam valores preenchidos no arquivo. Sem `CLOUDFLARE_API_TOKEN`, o SCons tenta usar a sessão local de `wrangler login` em memória. Um token explícito tem prioridade e é recomendado para automação. As chaves de assinatura existentes devem ser preservadas ao configurar produção.
+
+Instale as dependências explicitamente com `pnpm install --frozen-lockfile` antes do deploy. O workspace desativa a instalação automática ao executar comandos. Se algum binário estiver ausente após uma instalação interrompida, conclua a instalação antes de repetir o comando.
+
+Nos builds locais do SCons, a configuração temporária da Vercel pula a instalação e reutiliza `node_modules`. O SCons verifica os binários dos apps antes de iniciar o deploy. Os builds da integração Git da Vercel mantêm sua configuração normal de instalação.
+
 ## Preview automático por PR
 
 O GitHub Actions publica um Worker Cloudflare isolado por PR interno, depois da qualidade. O número da PR é o ID estável: todo commit atualiza o mesmo Worker e a mesma rota `https://api-preview.baudeberries.com/pr-<n>`. Todos os Workers de preview compartilham o D1 `bau-de-berries-preview`, o bucket R2 `bau-de-berries-preview` e o namespace de rate limit `2001`; não são criados D1s ou buckets por PR. Como migrations de preview atualizam esse D1 compartilhado, a etapa de deploy é serializada entre PRs; mantenha as migrations aditivas e compatíveis com as versões em revisão. As permissões e os dados de contas também são compartilhados entre previews. PRs de forks não recebem credenciais.

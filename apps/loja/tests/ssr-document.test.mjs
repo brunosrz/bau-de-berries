@@ -28,6 +28,10 @@ test("serves the TanStack Start document with hydration bootstrap data", async (
 
   const html = await response.text();
   assert.match(html, /Baú de Berries — Loja Baú de Berries/);
+  assert.match(html, /https:\/\/loja\.baudeberries\.com\/banners\/home-pt\.png/);
+  const browse = await fetch(`http://127.0.0.1:${address.port}/browse`);
+  assert.equal(browse.status, 200);
+  assert.match(await browse.text(), /https:\/\/loja\.baudeberries\.com\/banners\/browse-pt\.png/);
   assert.match(html, /\$_TSR\.router=/);
   assert.match(html, /virtual:tanstack-start-dev-client-entry/);
 

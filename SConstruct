@@ -26,7 +26,13 @@ from pathlib import Path
 ROOT = Path(Dir(".").abspath)
 DOTENV = ROOT / ".env"
 sys.path.insert(0, str(ROOT / "backend" / "scripts"))
+sys.path.insert(0, str(ROOT / "utils"))
 from cloudflare_secret_config import atproto_secret_sources, preview_worker_names
+from cloudflare_auth import list_cloudflare_secret_names, merge_environment, resolve_cloudflare_token
+from vercel_local_build import (
+    deployment_failure_message, local_vercel_config, missing_build_tools, vercel_build_cache,
+    validate_prebuilt_sources,
+)
 
 CLOUDFLARE_RUNTIME_SECRETS = (
     "GOOGLE_OAUTH_CLIENT_ID",
@@ -61,13 +67,15 @@ def _dotenv_values(path):
 
 
 DOTENV_VALUES = _dotenv_values(DOTENV)
-CONFIG = {**DOTENV_VALUES, **os.environ, **ARGUMENTS}
+CONFIG = merge_environment(DOTENV_VALUES, os.environ, ARGUMENTS)
 PNPM = shutil.which("pnpm") or "pnpm"
+LOCAL_WRANGLER = ROOT / "node_modules" / ".bin" / "wrangler"
+WRANGLER = str(LOCAL_WRANGLER) if LOCAL_WRANGLER.is_file() else (shutil.which("wrangler") or "wrangler")
 VERCEL = shutil.which("vercel") or "vercel"
 UV = shutil.which("uv") or "uv"
 
 
-def _run(command, *, input_text=None, env=None, unset_env=(), cwd=ROOT):
+def _run(command, *, input_text=None, env=None, unset_env=(), cwd=ROOT, vercel_deploy=False):
     """Run a command without logging its input values."""
     merged_env = {**CONFIG, **(env or {})}
     for name in unset_env:
@@ -83,14 +91,24 @@ def _run(command, *, input_text=None, env=None, unset_env=(), cwd=ROOT):
             encoding="utf-8",
             errors="replace",
             check=False,
+            stdout=subprocess.PIPE if vercel_deploy else None,
+            stderr=subprocess.STDOUT if vercel_deploy else None,
         )
     except FileNotFoundError as error:
         raise SystemExit(f"Comando não encontrado: {command[0]}") from error
+    if vercel_deploy:
+        print(result.stdout or "", end="", flush=True)
+        if result.returncode and (message := deployment_failure_message(result.stdout or "")):
+            raise SystemExit(message)
     if result.returncode:
         raise SystemExit(result.returncode)
 
 
 def _require(names, provider):
+    if "CLOUDFLARE_API_TOKEN" in names and not CONFIG.get("CLOUDFLARE_API_TOKEN", "").strip():
+        token = resolve_cloudflare_token(CONFIG, WRANGLER, ROOT)
+        if token:
+            CONFIG["CLOUDFLARE_API_TOKEN"] = token
     missing = [name for name in names if not CONFIG.get(name, "").strip()]
     if missing:
         joined = ", ".join(missing)
@@ -140,6 +158,8 @@ def _action_pitch(target, source, env):
 
 def _action_tests(target, source, env):
     for command in (
+        ["python3", "-m", "unittest", "discover", "-s", "utils", "-p", "test_cloudflare_auth.py"],
+        ["python3", "-m", "unittest", "discover", "-s", "utils", "-p", "test_vercel_local_build.py"],
         ["python3", "-m", "unittest", "discover", "-s", "backend/scripts", "-p", "test_cloudflare_secret_config.py"],
         [PNPM, "graphql:schema:check"],
         [PNPM, "cf:build"],
@@ -164,13 +184,14 @@ def _action_lint(target, source, env):
 
 def _check_cloudflare():
     _require(("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"), "Cloudflare")
-    _run([PNPM, "exec", "wrangler", "whoami"])
+    _run([WRANGLER, "whoami"])
 
 
-def _require_resend_key():
+def _require_resend_key(remote_names=()):
     if not (
         CONFIG.get("RESEND_SENDING_API_KEY", "").strip()
         or CONFIG.get("RESEND_API_KEY", "").strip()
+        or "RESEND_API_KEY" in remote_names
     ):
         raise SystemExit(
             "Resend: configure RESEND_SENDING_API_KEY in .env or the shell."
@@ -191,7 +212,7 @@ def _sync_cloudflare_secrets(worker_name=None):
     if not secrets:
         print(">> nenhum secret OAuth foi definido; os existentes serão preservados")
         return
-    command = [PNPM, "exec", "wrangler", "secret", "bulk"]
+    command = [WRANGLER, "secret", "bulk"]
     if worker_name:
         command.extend(["--name", worker_name])
     else:
@@ -200,12 +221,16 @@ def _sync_cloudflare_secrets(worker_name=None):
     print(f">> secrets de runtime enviados ao Worker: {', '.join(sorted(secrets))}")
 
 
-def _require_atproto_keys(*names):
-    _require(names, "Sessões e identidade AT Protocol")
-    for name in names:
+def _require_atproto_keys(*names, remote_names=()):
+    local_names = [name for name in names if CONFIG.get(name, "").strip()]
+    _require(
+        [name for name in names if name not in remote_names],
+        "Sessões e identidade AT Protocol",
+    )
+    for name in local_names:
         if len(CONFIG[name].encode("utf-8")) < 32:
             raise SystemExit(f"{name} precisa conter pelo menos 32 bytes.")
-    if len({CONFIG[name] for name in names}) != len(names):
+    if len({CONFIG[name] for name in local_names}) != len(local_names):
         raise SystemExit("As chaves AT Protocol de sessão, repositório, produção e preview devem ser distintas.")
 
 
@@ -247,9 +272,15 @@ def _existing_cloudflare_preview_workers():
 
 
 def _deploy_cloudflare_prod():
-    _require_resend_key()
+    try:
+        remote_names = list_cloudflare_secret_names(CONFIG, WRANGLER, ROOT)
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from error
+    _require_resend_key(remote_names)
     _require(("SITE_ADMIN_EMAIL",), "Administrador global do site")
-    _require_atproto_keys("ATPROTO_JWT_SECRET", "ATPROTO_REPO_SIGNING_SECRET")
+    _require_atproto_keys(
+        "ATPROTO_JWT_SECRET", "ATPROTO_REPO_SIGNING_SECRET", remote_names=remote_names
+    )
     _check_cloudflare()
     _run([PNPM, "cf:build"])
     _run([PNPM, "cf:d1:migrate:remote"])
@@ -316,38 +347,33 @@ def _run_vercel(args, *, input_text=None, env=None, cwd=ROOT):
         env=env,
         unset_env=("VERCEL_TOKEN",),
         cwd=cwd,
+        vercel_deploy=bool(args and args[0] == "deploy"),
     )
 
 
-def _link_vercel(environment, project_id, cwd):
-    linked = any(
-        (cwd / ".vercel" / filename).is_file()
-        for filename in ("project.json", "repo.json")
+def _run_vercel_project(args, project_id, *, env=None, input_text=None):
+    """A CLI parte sempre da raiz do monorepo e seleciona o projeto pelo ID."""
+    _run_vercel(
+        args,
+        input_text=input_text,
+        env={
+            **(env or {}),
+            "VERCEL_ORG_ID": CONFIG["VERCEL_ORG_ID"],
+            "VERCEL_PROJECT_ID": project_id,
+        },
+        cwd=ROOT,
     )
-    if not linked:
-        _run_vercel(
-            [
-                "link",
-                "--yes",
-                "--scope",
-                CONFIG["VERCEL_ORG_ID"],
-                "--project",
-                project_id,
-            ],
-            cwd=cwd,
-        )
 
 
-def _sync_vercel_environment(environment, project_id, cwd):
+def _sync_vercel_environment(environment, project_id):
     _check_vercel()
-    _link_vercel(environment, project_id, cwd)
     synced = []
     for name in VERCEL_BUILD_ENV:
         value = CONFIG.get(name, "").strip()
         if not value:
             print(f">> {name} vazio; valor remoto existente preservado")
             continue
-        _run_vercel(
+        _run_vercel_project(
             [
                 "env",
                 "add",
@@ -357,8 +383,8 @@ def _sync_vercel_environment(environment, project_id, cwd):
                 "--force",
                 "--yes",
             ],
+            project_id,
             input_text=value + "\n",
-            cwd=cwd,
         )
         synced.append(name)
     print(
@@ -375,26 +401,35 @@ def _selected_vercel_environments():
     return selected
 
 
+def _build_vercel(project_id, config, *, production=False, env=None):
+    args = ["build", "--local-config", str(config)]
+    if production:
+        args.append("--prod")
+    _run_vercel_project(args, project_id, env=env)
+    validate_prebuilt_sources(ROOT)
+
+
+def _check_local_build_tools():
+    missing = missing_build_tools(ROOT)
+    if missing:
+        raise SystemExit(
+            "Dependências locais incompletas: " + ", ".join(missing)
+            + ". Execute pnpm install --frozen-lockfile antes do deploy."
+        )
+
+
 def _deploy_vercel_preview(preview_id, project_id, cwd):
     _check_vercel()
-    _sync_vercel_environment("preview", project_id, cwd)
-    _run_vercel(
-        [
-            "pull",
-            "--yes",
-            "--environment=preview",
-        ],
-        env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
-        cwd=cwd,
-    )
-    _run_vercel(
-        ["build"], env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id}, cwd=cwd
-    )
-    _run_vercel(
-        ["deploy", "--prebuilt", "--yes"],
-        env={"VERCEL_GIT_PULL_REQUEST_ID": preview_id},
-        cwd=cwd,
-    )
+    preview_env = {"VERCEL_GIT_PULL_REQUEST_ID": preview_id}
+    with vercel_build_cache(ROOT):
+        _sync_vercel_environment("preview", project_id)
+        _run_vercel_project(["pull", "--yes", "--environment=preview"], project_id, env=preview_env)
+        with local_vercel_config(cwd, cache_root=ROOT) as config:
+            _build_vercel(project_id, config, env=preview_env)
+            _run_vercel_project(
+                ["deploy", "--prebuilt", "--yes", "--local-config", str(config)],
+                project_id, env=preview_env,
+            )
 
 
 def _action_preview(target, source, env):
@@ -412,9 +447,10 @@ def _action_preview(target, source, env):
     )
     _check_cloudflare()
     _check_vercel()
+    _check_local_build_tools()
     _run_vercel(["whoami"])
     _deploy_cloudflare_preview(preview_id)
-    _deploy_vercel_preview(preview_id, CONFIG["VERCEL_PROJECT_ID"], ROOT)
+    _deploy_vercel_preview(preview_id, CONFIG["VERCEL_PROJECT_ID"], ROOT / "apps" / "web")
     _deploy_vercel_preview(
         preview_id,
         CONFIG["VERCEL_SOCIAL_PROJECT_ID"],
@@ -429,27 +465,16 @@ def _action_preview(target, source, env):
 
 def _deploy_vercel_prod(project_id, cwd):
     _check_vercel()
-    _link_vercel("production", project_id, cwd)
-    _sync_vercel_environment("preview", project_id, cwd)
-    _sync_vercel_environment("production", project_id, cwd)
-    _run_vercel(
-        [
-            "pull",
-            "--yes",
-            "--environment=production",
-        ],
-        cwd=cwd,
-    )
-    _run_vercel(["build", "--prod"], cwd=cwd)
-    _run_vercel(
-        [
-            "deploy",
-            "--prebuilt",
-            "--prod",
-            "--yes",
-        ],
-        cwd=cwd,
-    )
+    with vercel_build_cache(ROOT):
+        _sync_vercel_environment("preview", project_id)
+        _sync_vercel_environment("production", project_id)
+        _run_vercel_project(["pull", "--yes", "--environment=production"], project_id)
+        with local_vercel_config(cwd, cache_root=ROOT) as config:
+            _build_vercel(project_id, config, production=True)
+            _run_vercel_project(
+                ["deploy", "--prebuilt", "--prod", "--yes", "--local-config", str(config)],
+                project_id,
+            )
 
 
 def _action_prod(target, source, env):
@@ -466,9 +491,10 @@ def _action_prod(target, source, env):
     )
     _check_cloudflare()
     _check_vercel()
+    _check_local_build_tools()
     _run_vercel(["whoami"])
     _deploy_cloudflare_prod()
-    _deploy_vercel_prod(CONFIG["VERCEL_PROJECT_ID"], ROOT)
+    _deploy_vercel_prod(CONFIG["VERCEL_PROJECT_ID"], ROOT / "apps" / "web")
     _deploy_vercel_prod(
         CONFIG["VERCEL_SOCIAL_PROJECT_ID"], ROOT / "apps" / "social"
     )
@@ -486,19 +512,12 @@ def _action_env(target, source, env):
     _check_vercel()
     preview_workers = _existing_cloudflare_preview_workers()
     for environment in _selected_vercel_environments():
-        _sync_vercel_environment(
-            environment, CONFIG["VERCEL_PROJECT_ID"], ROOT
-        )
-        _sync_vercel_environment(
-            environment,
+        for project_id in (
+            CONFIG["VERCEL_PROJECT_ID"],
             CONFIG["VERCEL_SOCIAL_PROJECT_ID"],
-            ROOT / "apps" / "social",
-        )
-        _sync_vercel_environment(
-            environment,
             CONFIG["VERCEL_LOJA_PROJECT_ID"],
-            ROOT / "apps" / "loja",
-        )
+        ):
+            _sync_vercel_environment(environment, project_id)
     _sync_cloudflare_secrets()
     for worker_name in preview_workers:
         _sync_cloudflare_secrets(worker_name)

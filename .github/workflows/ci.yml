@@ -55,7 +55,9 @@ jobs:
       - name: Test coverage gate
         run: python3 -m unittest discover -s backend/scripts -p test_check_rust_coverage.py
       - name: Test social protocol database contracts
-        run: python3 backend/scripts/test_social_protocol_sql.py
+        run: |
+          python3 backend/scripts/test_social_protocol_sql.py
+          python3 backend/scripts/test_social_media_migration.py
       - name: Verify generated GraphQL schema
         run: pnpm graphql:schema:check
       - name: Install worker-build

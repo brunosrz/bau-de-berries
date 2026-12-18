@@ -1,7 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <defs><linearGradient id="g"><stop stop-color="#322335"/><stop offset="1" stop-color="#664464"/></linearGradient></defs>
-  <rect width="1200" height="630" fill="url(#g)"/>
-  <g fill="none" stroke="#e896ad" stroke-width="3" opacity=".65"><circle cx="1040" cy="140" r="160"/><circle cx="1040" cy="140" r="210"/><circle cx="1120" cy="440" r="160"/></g>
-  <text x="70" y="220" fill="#ffd39e" font-family="sans-serif" font-size="28">BAÚ DE BERRIES · SOCIAL</text>
-  <text x="70" y="310" fill="white" font-family="sans-serif" font-size="40" font-weight="bold">Acompanhe as interações da comunidade</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title description">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#101012"/><stop offset="1" stop-color="#15121a"/></linearGradient>
+    <linearGradient id="title-accent" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#c084fc"/><stop offset="1" stop-color="#fda4af"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#c084fc" stop-opacity=".2"/><stop offset="1" stop-color="#c084fc" stop-opacity="0"/></radialGradient>
+  </defs>
+  <title id="title">Acompanhe as interações da comunidade | Baú de Berries</title><desc id="description">Converse sobre desenvolvimento de jogos, compartilhe projetos e acompanhe a comunidade.</desc>
+  <rect width="1200" height="630" fill="url(#background)"/><ellipse cx="920" cy="330" rx="420" ry="340" fill="url(#glow)"/>
+  <image href="assets/logo.png" x="58" y="46" width="52" height="52" preserveAspectRatio="xMidYMid meet"/>
+  <text x="124" y="82" fill="#faf9f6" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="1.2">BAÚ DE BERRIES</text>
+  <text x="64" y="245" fill="#faf9f6" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">Acompanhe as</text>
+  <text x="64" y="315" fill="url(#title-accent)" font-family="Arial,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5">interações da comunidade</text>
+  <path d="M65 365h92" stroke="#c084fc" stroke-width="5" stroke-linecap="round"/>
+  <text x="64" y="410" fill="#d4d4d8" font-family="Arial,sans-serif" font-size="20">Converse sobre desenvolvimento de</text>
+  <text x="64" y="443" fill="#d4d4d8" font-family="Arial,sans-serif" font-size="20">jogos, compartilhe projetos e acompanhe a comunidade.</text>
+  <g fill="none" stroke="#c084fc" stroke-opacity=".3" stroke-width="3"><circle cx="1060" cy="110" r="150"/><circle cx="1060" cy="110" r="205"/><circle cx="1150" cy="430" r="155"/></g>
+  <image href="assets/illustration.png" x="632" y="90" width="520" height="450" preserveAspectRatio="xMidYMid meet"/>
+  <path d="M64 566h1072" stroke="#fff" stroke-opacity=".12"/>
+  <text x="64" y="598" fill="#a1a1aa" font-family="Arial,sans-serif" font-size="13" letter-spacing="2">COMUNIDADE BRASILEIRA DE DESENVOLVIMENTO DE JOGOS</text>
 </svg>

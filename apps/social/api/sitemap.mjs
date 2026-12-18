@@ -1,4 +1,4 @@
-import { resolveSocialApiUrl } from '@baudeberries/api-client/deployment';
+import { resolveSocialApiUrl } from '../../../packages/api-client/src/deployment.mjs';
 
 const origin = 'https://social.baudeberries.com';
 const header = '<?xml version="1.0" encoding="UTF-8"?>';
