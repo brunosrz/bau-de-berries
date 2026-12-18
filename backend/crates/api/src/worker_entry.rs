@@ -2222,10 +2222,16 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
         Some(_) => return oauth_failure_redirect(env, Some(&return_origin)),
         None => None,
     };
-    let client_id_name = match provider {
-        OAuthProvider::Google => "GOOGLE_OAUTH_CLIENT_ID",
-        OAuthProvider::Github => "GITHUB_OAUTH_CLIENT_ID",
+    let (client_id_name, client_secret_name) = match provider {
+        OAuthProvider::Google => ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"),
+        OAuthProvider::Github => ("GITHUB_OAUTH_CLIENT_ID", "GITHUB_OAUTH_CLIENT_SECRET"),
     };
+    if !env
+        .secret(client_secret_name)
+        .is_ok_and(|value| !value.to_string().trim().is_empty())
+    {
+        return Response::error("autenticação não configurada", 503);
+    }
     let client_id = match env.var(client_id_name) {
         Ok(value) if !value.to_string().trim().is_empty() => value.to_string(),
         _ => return Response::error("autenticação não configurada", 503),
