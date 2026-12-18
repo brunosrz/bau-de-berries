@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Eye, EyeOff } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Globe,
+  LockKeyhole,
+  Mail,
+  UserRound,
+} from 'lucide-react';
 import {
   ApiError,
   getAccountSession,
@@ -12,9 +22,9 @@ import {
   startLocalAccountSession,
 } from '@baudeberries/api-client/graphql';
 import type { AccountSession } from '@baudeberries/api-client/graphql';
-import { SiteHeader } from './SiteHeader.js';
 import { m } from '../paraglide/messages.js';
-import { localizeHref } from '../paraglide/runtime.js';
+import { getLocale, localizeHref } from '../paraglide/runtime.js';
+import { validateRegistrationStep } from '../lib/account-registration.js';
 
 type AuthMode = 'login' | 'register';
 
@@ -31,6 +41,14 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
   const [origin, setOrigin] = useState('');
   const [returnTo, setReturnTo] = useState('');
   const [authStatus, setAuthStatus] = useState('');
+  const [step, setStep] = useState(1);
+  const [provider, setProvider] = useState<'google' | 'github' | null>(null);
+  const [fields, setFields] = useState({
+    email: '',
+    password: '',
+    confirmation: '',
+    displayName: '',
+  });
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -116,286 +134,470 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
   const googleUrl = `${apiUrl.origin}${apiPath}/auth/google/start?${oauthParameters}`;
   const githubUrl = `${apiUrl.origin}${apiPath}/auth/github/start?${oauthParameters}`;
 
+  const updateField = (name: keyof typeof fields, value: string) =>
+    setFields((previous) => ({ ...previous, [name]: value }));
+  const changeStep = (next: number) => {
+    setFormError(null);
+    register.reset();
+    setStep(next);
+  };
+  const startProvider = (name: 'google' | 'github') => {
+    setProvider(name);
+    changeStep(2);
+  };
+  const oauthUrl = (name: 'google' | 'github') =>
+    name === 'google' ? googleUrl : githubUrl;
+  const submit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFormError(null);
+    setRegistrationSent(false);
+    if (!isRegister) {
+      login.mutate({ email: fields.email.trim(), password: fields.password });
+      return;
+    }
+    const issue = validateRegistrationStep({
+      ...fields,
+      step,
+      provider,
+      ageConfirmed,
+      termsAccepted,
+    });
+    if (issue) {
+      const messages = {
+        password_mismatch: m.social_password_confirmation_error(),
+        age_required: m.social_age_required(),
+        terms_required: m.social_email_terms_error(),
+        name_required: m.social_email_input_error(),
+      };
+      setFormError(messages[issue]);
+      return;
+    }
+    if (step === 1) {
+      setProvider(null);
+      changeStep(2);
+      return;
+    }
+    if (provider) {
+      if (origin) window.location.assign(oauthUrl(provider));
+      return;
+    }
+    register.mutate({
+      email: fields.email.trim(),
+      password: fields.password,
+      displayName: fields.displayName.trim(),
+      ageConfirmed: true,
+      termsAccepted: true,
+      termsVersion: TERMS_VERSION,
+      confirmationSubject: m.social_email_confirmation_subject(),
+      confirmationBody: m.social_email_confirmation_body({
+        verificationUrl: '{verificationUrl}',
+      }),
+      ...(capacitorApp
+        ? {
+            mobileApp: 'site' as const,
+            returnTo: 'https://www.baudeberries.com',
+          }
+        : {}),
+    });
+  };
+
   return (
-    <main className="min-h-screen bg-[#09090b] text-white">
-      <SiteHeader activePath={isRegister ? '/register' : '/login'} />
-      <section className="mx-auto w-full max-w-3xl px-5 py-10 sm:px-8 sm:py-16">
-        <p className="font-mono text-[10px] tracking-[.28em] text-sky-300 uppercase">
-          {m.account_auth_kicker()}
-        </p>
-        <h1 className="font-display mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
-          {isRegister ? m.account_register_title() : m.account_login_title()}
-        </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-white/60">
-          {isRegister
-            ? m.account_register_description()
-            : m.account_login_description()}
-        </p>
-
-        {authStatus === 'failed' ? (
-          <p
-            role="alert"
-            className="mt-5 rounded-xl border border-rose-200/20 p-4 text-sm text-rose-100"
+    <main className="min-h-screen bg-[#101116] text-white lg:grid lg:grid-cols-[minmax(320px,42%)_1fr]">
+      <aside className="relative overflow-hidden border-b border-white/10 bg-[#171922] lg:min-h-screen lg:border-r lg:border-b-0">
+        <div className="relative z-10 flex h-full flex-col justify-between px-6 py-6 lg:px-12 lg:py-10">
+          <a
+            href={localizeHref('/')}
+            aria-label={m.account_flow_home()}
+            className="font-display flex w-fit items-center gap-3 text-lg font-semibold"
           >
-            {m.account_oauth_failed()}
-          </p>
-        ) : null}
-
-        {recovery && !isRegister ? (
-          <PasswordRecovery
-            mode={recovery}
-            token={resetToken}
-            onBack={() => {
-              setRecovery(null);
-              setResetToken('');
-            }}
-          />
-        ) : account ? (
-          <div className="mt-7 rounded-2xl border border-emerald-200/20 bg-emerald-200/[.05] p-6">
-            <p role="status" className="text-sm leading-6 text-emerald-100">
-              {authStatus === 'verified'
-                ? m.account_email_verified()
-                : m.account_already_signed_in()}
+            <img
+              src="/brand/favicon-options/favicon-option-3-128.png"
+              alt=""
+              className="size-10"
+            />
+            {m.site_name()}
+          </a>
+          <div className="hidden max-w-lg pb-8 lg:block">
+            <img
+              src="/images/platform/home-developer.webp"
+              alt=""
+              className="mb-8 w-full object-contain"
+            />
+            <p className="font-display text-4xl font-semibold tracking-tight text-sky-300">
+              {m.account_flow_welcome()}
             </p>
-            <p className="mt-2 font-semibold">{account.displayName}</p>
-            <div className="mt-5 flex flex-wrap gap-3">
-              {returnTo ? (
-                <a
-                  href={returnTo}
-                  className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950"
-                >
-                  {m.account_continue()}
-                </a>
-              ) : null}
-              <Link
-                to="/dashboard"
-                className="rounded-full border border-white/20 px-5 py-3 text-sm text-white"
-              >
-                {m.dashboard_nav()}
-              </Link>
-            </div>
+            <p className="mt-3 max-w-md text-base leading-7 text-white/70">
+              {m.account_flow_brand_description()}
+            </p>
           </div>
-        ) : (
-          <section className="mt-7 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-7">
-            {isRegister ? (
-              <div className="mb-5 grid gap-4">
-                <label className="flex items-start gap-3 text-sm text-white/75">
-                  <input
-                    type="checkbox"
-                    checked={ageConfirmed}
-                    onChange={(event) =>
-                      setAgeConfirmed(event.currentTarget.checked)
-                    }
-                    className="mt-1 accent-sky-300"
-                  />
-                  {m.social_age_confirmation()}
-                </label>
-                <label className="flex items-start gap-3 text-sm text-white/75">
-                  <input
-                    type="checkbox"
-                    checked={termsAccepted}
-                    onChange={(event) =>
-                      setTermsAccepted(event.currentTarget.checked)
-                    }
-                    className="mt-1 accent-sky-300"
-                  />
-                  <span>
-                    {m.social_terms_acceptance_prefix()}{' '}
-                    <Link
-                      to="/terms"
-                      className="text-sky-200 underline underline-offset-4"
-                    >
-                      {m.terms_page_title()}
-                    </Link>
-                    {m.social_terms_acceptance_middle()}{' '}
-                    <Link
-                      to="/privacy"
-                      className="text-sky-200 underline underline-offset-4"
-                    >
-                      {m.privacy_page_title()}
-                    </Link>
-                    .
-                  </span>
-                </label>
-              </div>
-            ) : null}
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <a
-                href={origin ? googleUrl : undefined}
-                aria-disabled={!origin}
-                className="rounded-full bg-white px-4 py-3 text-center text-sm font-semibold text-zinc-950 aria-disabled:opacity-40"
-              >
-                {isRegister
-                  ? m.social_register_with_google()
-                  : m.social_login_with_google()}
-              </a>
-              <a
-                href={origin ? githubUrl : undefined}
-                aria-disabled={!origin}
-                className="rounded-full border border-white/20 px-4 py-3 text-center text-sm text-white aria-disabled:opacity-40"
-              >
-                {isRegister
-                  ? m.social_register_with_github()
-                  : m.social_login_with_github()}
-              </a>
-            </div>
-
-            {import.meta.env.DEV && !isRegister ? (
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => localLogin.mutate('alice')}
-                  className="rounded-full border border-amber-200/20 px-4 py-2.5 text-sm text-amber-100"
-                >
-                  {m.social_local_login_alice()}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => localLogin.mutate('bob')}
-                  className="rounded-full border border-amber-200/20 px-4 py-2.5 text-sm text-amber-100"
-                >
-                  {m.social_local_login_bob()}
-                </button>
-              </div>
-            ) : null}
-
-            <form
-              className="mt-6 grid gap-4 border-t border-white/10 pt-6"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setFormError(null);
-                setRegistrationSent(false);
-                const data = new FormData(event.currentTarget);
-                const email = String(data.get('email') ?? '').trim();
-                const password = String(data.get('password') ?? '');
-                if (!isRegister) {
-                  login.mutate({ email, password });
-                  return;
-                }
-                if (!ageConfirmed || !termsAccepted) {
-                  setFormError(
-                    !ageConfirmed
-                      ? m.social_age_required()
-                      : m.social_email_terms_required(),
-                  );
-                  return;
-                }
-                if (
-                  password !== String(data.get('passwordConfirmation') ?? '')
-                ) {
-                  setFormError(m.social_password_confirmation_error());
-                  return;
-                }
-                register.mutate({
-                  email,
-                  password,
-                  displayName: String(data.get('displayName') ?? ''),
-                  ageConfirmed: true,
-                  termsAccepted: true,
-                  termsVersion: TERMS_VERSION,
-                  confirmationSubject: m.social_email_confirmation_subject(),
-                  confirmationBody: m.social_email_confirmation_body({
-                    verificationUrl: '{verificationUrl}',
-                  }),
-                  ...(capacitorApp
-                    ? {
-                        mobileApp: 'site' as const,
-                        returnTo: 'https://www.baudeberries.com',
-                      }
-                    : {}),
-                });
-              }}
-            >
-              {isRegister ? (
-                <label className="text-sm text-white/70">
-                  {m.account_display_name()}
-                  <input
-                    name="displayName"
-                    autoComplete="name"
-                    required
-                    maxLength={80}
-                    className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white"
-                  />
-                </label>
-              ) : null}
-              <label className="text-sm text-white/70">
-                {m.account_email()}
-                <input
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  maxLength={254}
-                  className="mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-black/25 px-3 text-white"
-                />
-              </label>
-              <PasswordField
-                label={m.account_password()}
-                name="password"
-                visible={showPassword}
-                onToggle={() => setShowPassword((value) => !value)}
-                autoComplete={isRegister ? 'new-password' : 'current-password'}
-              />
-              {isRegister ? (
-                <PasswordField
-                  label={m.account_confirm_password()}
-                  name="passwordConfirmation"
-                  visible={showConfirmation}
-                  onToggle={() => setShowConfirmation((value) => !value)}
-                  autoComplete="new-password"
-                />
-              ) : null}
-              <button
-                type="submit"
-                disabled={
-                  (isRegister && (!ageConfirmed || !termsAccepted)) ||
-                  login.isPending ||
-                  register.isPending
-                }
-                className="min-h-11 w-fit rounded-full border border-white/20 px-5 py-3 text-sm text-white disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {isRegister ? m.account_create_account() : m.account_sign_in()}
-              </button>
-            </form>
-
-            {!isRegister ? (
-              <button
-                type="button"
-                onClick={() => setRecovery('request')}
-                className="mt-4 text-sm text-sky-200 underline underline-offset-4"
-              >
-                {m.account_forgot_password()}
-              </button>
-            ) : null}
-            {formError || login.isError || register.isError ? (
-              <p role="alert" className="mt-4 text-sm text-rose-200">
-                {formError ??
-                  describeAuthError(
-                    login.isError ? login.error : register.error,
-                  )}
-              </p>
-            ) : null}
-            {registrationSent ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="mt-4 rounded-xl border border-emerald-200/20 bg-emerald-200/[.06] p-4 text-sm leading-6 text-emerald-100"
-              >
-                {m.social_email_sent()}
-              </div>
-            ) : null}
-            <p className="mt-5 border-t border-white/10 pt-5 text-sm text-white/60">
-              {isRegister ? m.account_have_account() : m.account_need_account()}{' '}
-              <Link
-                to={isRegister ? '/login' : '/register'}
-                className="text-sky-200 underline underline-offset-4"
-              >
-                {isRegister ? m.account_sign_in() : m.account_create_account()}
-              </Link>
+        </div>
+      </aside>
+      <section className="flex min-h-[75vh] items-center justify-center px-5 py-10 sm:px-10 lg:min-h-screen lg:py-14">
+        <div className="w-full max-w-lg">
+          <p className="font-mono text-[10px] tracking-[.24em] text-sky-300 uppercase">
+            {m.account_auth_kicker()}
+          </p>
+          {isRegister && !account ? (
+            <p className="mt-5 text-sm text-white/55" aria-live="polite">
+              {m.account_flow_step({
+                current: registrationSent ? 3 : step,
+                total: 3,
+              })}
             </p>
-          </section>
-        )}
+          ) : null}
+          <h1 className="font-display mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+            {registrationSent
+              ? m.account_flow_verify()
+              : isRegister
+                ? step === 2
+                  ? m.account_flow_profile()
+                  : m.account_register_title()
+                : m.account_login_title()}
+          </h1>
+          <p className="mt-3 text-sm leading-6 text-white/65">
+            {registrationSent
+              ? m.account_flow_confirm_email()
+              : isRegister && step === 2
+                ? m.account_flow_consent()
+                : isRegister
+                  ? m.account_register_description()
+                  : m.account_login_description()}
+          </p>
+
+          {authStatus === 'failed' ? (
+            <p role="alert" className="mt-4 text-sm text-rose-200">
+              {m.account_oauth_failed()}
+            </p>
+          ) : null}
+          {recovery && !isRegister ? (
+            <PasswordRecovery
+              mode={recovery}
+              token={resetToken}
+              onBack={() => {
+                setRecovery(null);
+                setResetToken('');
+              }}
+            />
+          ) : account ? (
+            <div className="mt-6 rounded-2xl border border-white/10 bg-white/[.04] p-5">
+              <p role="status" className="text-sm text-emerald-200">
+                {authStatus === 'verified'
+                  ? m.account_email_verified()
+                  : m.account_already_signed_in()}
+              </p>
+              <p className="mt-2 font-semibold">{account.displayName}</p>
+              <div className="mt-5 flex flex-wrap gap-3">
+                {returnTo ? (
+                  <a
+                    href={returnTo}
+                    className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950"
+                  >
+                    {m.account_continue()}
+                  </a>
+                ) : null}
+                <Link
+                  to="/dashboard"
+                  className="rounded-full border border-white/20 px-5 py-3 text-sm"
+                >
+                  {m.dashboard_nav()}
+                </Link>
+              </div>
+            </div>
+          ) : registrationSent ? (
+            <div
+              role="status"
+              className="mt-6 rounded-2xl border border-emerald-200/20 bg-emerald-200/[.05] p-5"
+            >
+              <CheckCircle2
+                className="mb-3 text-emerald-200"
+                aria-hidden="true"
+              />
+              <p className="text-sm leading-6 text-emerald-100">
+                {m.social_email_sent()}
+              </p>
+              <Link
+                to="/login"
+                className="mt-4 inline-block text-sm text-sky-200 underline"
+              >
+                {m.account_sign_in()}
+              </Link>
+            </div>
+          ) : (
+            <>
+              {!isRegister || step === 1 ? (
+                <>
+                  <div className="mt-6 grid grid-cols-2 gap-3">
+                    {(['google', 'github'] as const).map((name) =>
+                      isRegister ? (
+                        <button
+                          key={name}
+                          type="button"
+                          onClick={() => startProvider(name)}
+                          className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-white/20 px-4 text-sm hover:bg-white/10"
+                        >
+                          {name === 'google'
+                            ? m.account_flow_google()
+                            : m.account_flow_github()}
+                        </button>
+                      ) : (
+                        <a
+                          key={name}
+                          href={origin ? oauthUrl(name) : undefined}
+                          className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-white/20 px-4 text-sm hover:bg-white/10"
+                        >
+                          {name === 'google'
+                            ? m.account_flow_google()
+                            : m.account_flow_github()}
+                        </a>
+                      ),
+                    )}
+                  </div>
+                  <div className="my-5 flex items-center gap-3 text-xs text-white/45">
+                    <span className="h-px flex-1 bg-white/10" />
+                    {m.account_flow_or()}
+                    <span className="h-px flex-1 bg-white/10" />
+                  </div>
+                </>
+              ) : null}
+              <form className="grid gap-4" onSubmit={submit}>
+                {!isRegister || step === 1 ? (
+                  <>
+                    <label className="text-sm text-white/75">
+                      {m.account_email()}
+                      <span className="mt-2 flex min-h-12 items-center gap-3 rounded-xl border border-white/15 bg-white/[.04] px-3 focus-within:border-sky-300">
+                        <Mail
+                          size={18}
+                          className="shrink-0 text-white/45"
+                          aria-hidden="true"
+                        />
+                        <input
+                          name="email"
+                          type="email"
+                          autoComplete="email"
+                          required
+                          maxLength={254}
+                          value={fields.email}
+                          onChange={(event) =>
+                            updateField('email', event.currentTarget.value)
+                          }
+                          placeholder={m.account_flow_email_placeholder()}
+                          className="min-w-0 flex-1 bg-transparent text-white outline-none"
+                        />
+                      </span>
+                    </label>
+                    <PasswordField
+                      label={m.account_password()}
+                      name="password"
+                      visible={showPassword}
+                      onToggle={() => setShowPassword((value) => !value)}
+                      autoComplete={
+                        isRegister ? 'new-password' : 'current-password'
+                      }
+                      value={fields.password}
+                      onChange={(value) => updateField('password', value)}
+                    />
+                    {isRegister ? (
+                      <p className="text-xs text-white/50">
+                        {m.account_flow_password_hint()}
+                      </p>
+                    ) : null}
+                    {isRegister ? (
+                      <PasswordField
+                        label={m.account_confirm_password()}
+                        name="passwordConfirmation"
+                        visible={showConfirmation}
+                        onToggle={() => setShowConfirmation((value) => !value)}
+                        autoComplete="new-password"
+                        value={fields.confirmation}
+                        onChange={(value) => updateField('confirmation', value)}
+                      />
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    {provider ? (
+                      <p className="text-sm text-white/65">
+                        {m.account_flow_provider_consent({
+                          provider: provider === 'google' ? 'Google' : 'GitHub',
+                        })}
+                      </p>
+                    ) : (
+                      <label className="text-sm text-white/75">
+                        {m.account_display_name()}
+                        <span className="mt-2 flex min-h-12 items-center gap-3 rounded-xl border border-white/15 bg-white/[.04] px-3 focus-within:border-sky-300">
+                          <UserRound
+                            size={18}
+                            className="text-white/45"
+                            aria-hidden="true"
+                          />
+                          <input
+                            name="displayName"
+                            required
+                            maxLength={80}
+                            autoComplete="name"
+                            value={fields.displayName}
+                            onChange={(event) =>
+                              updateField(
+                                'displayName',
+                                event.currentTarget.value,
+                              )
+                            }
+                            placeholder={m.account_flow_name_placeholder()}
+                            className="min-w-0 flex-1 bg-transparent text-white outline-none"
+                          />
+                        </span>
+                      </label>
+                    )}
+                    <label className="flex items-start gap-3 text-sm text-white/75">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={ageConfirmed}
+                        onChange={(event) =>
+                          setAgeConfirmed(event.currentTarget.checked)
+                        }
+                        className="mt-1 accent-sky-300"
+                      />
+                      {m.social_age_confirmation()}
+                    </label>
+                    <label className="flex items-start gap-3 text-sm text-white/75">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={termsAccepted}
+                        onChange={(event) =>
+                          setTermsAccepted(event.currentTarget.checked)
+                        }
+                        className="mt-1 accent-sky-300"
+                      />
+                      <span>
+                        {m.social_terms_acceptance_prefix()}{' '}
+                        <Link
+                          to="/terms"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sky-200 underline"
+                        >
+                          {m.terms_page_title()}
+                        </Link>
+                        {m.social_terms_acceptance_middle()}{' '}
+                        <Link
+                          to="/privacy"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sky-200 underline"
+                        >
+                          {m.privacy_page_title()}
+                        </Link>
+                        .
+                      </span>
+                    </label>
+                  </>
+                )}
+                {formError || login.isError || register.isError ? (
+                  <p role="alert" className="text-sm text-rose-200">
+                    {formError ??
+                      describeAuthError(
+                        login.isError ? login.error : register.error,
+                      )}
+                  </p>
+                ) : null}
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                  {isRegister && step === 2 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProvider(null);
+                        changeStep(1);
+                      }}
+                      className="flex min-h-11 items-center gap-2 rounded-full border border-white/20 px-5 text-sm"
+                    >
+                      <ArrowLeft size={16} aria-hidden="true" />
+                      {m.account_flow_back()}
+                    </button>
+                  ) : !isRegister ? (
+                    <button
+                      type="button"
+                      onClick={() => setRecovery('request')}
+                      className="text-sm text-sky-200 underline"
+                    >
+                      {m.account_forgot_password()}
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <button
+                    type="submit"
+                    disabled={login.isPending || register.isPending}
+                    className="flex min-h-11 items-center gap-2 rounded-full bg-sky-300 px-6 text-sm font-semibold text-zinc-950 hover:bg-sky-200 disabled:opacity-50"
+                  >
+                    {isRegister
+                      ? step === 1
+                        ? m.account_flow_next()
+                        : m.account_create_account()
+                      : m.account_sign_in()}
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              </form>
+              {import.meta.env.DEV && !isRegister ? (
+                <div className="mt-4 flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => localLogin.mutate('alice')}
+                  >
+                    {m.social_local_login_alice()}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => localLogin.mutate('bob')}
+                  >
+                    {m.social_local_login_bob()}
+                  </button>
+                </div>
+              ) : null}
+              <p className="mt-6 border-t border-white/10 pt-5 text-sm text-white/60">
+                {isRegister
+                  ? m.account_have_account()
+                  : m.account_need_account()}{' '}
+                <a
+                  href={
+                    localizeHref(isRegister ? '/login' : '/register') +
+                    (returnTo
+                      ? '?returnTo=' + encodeURIComponent(returnTo)
+                      : '')
+                  }
+                  className="text-sky-200 underline underline-offset-4"
+                >
+                  {isRegister
+                    ? m.account_sign_in()
+                    : m.account_create_account()}
+                </a>
+              </p>
+            </>
+          )}
+          <div className="mt-6 flex flex-wrap items-center gap-4 text-xs text-white/55">
+            <a
+              href={
+                localizeHref(isRegister ? '/register' : '/login', {
+                  locale: getLocale() === 'pt' ? 'en' : 'pt',
+                }) +
+                (returnTo ? '?returnTo=' + encodeURIComponent(returnTo) : '')
+              }
+              aria-label={m.account_flow_language()}
+              className="flex items-center gap-2 hover:text-white"
+            >
+              <Globe size={15} aria-hidden="true" />
+              {getLocale() === 'pt' ? 'Português' : 'English'}
+            </a>
+            <Link to="/terms" className="hover:text-white">
+              {m.terms_page_title()}
+            </Link>
+            <Link to="/privacy" className="hover:text-white">
+              {m.privacy_page_title()}
+            </Link>
+          </div>
+        </div>
       </section>
     </main>
   );
@@ -510,19 +712,35 @@ function PasswordField({
   visible,
   onToggle,
   autoComplete,
+  value,
+  onChange,
 }: {
   label: string;
   name: string;
   visible: boolean;
   onToggle: () => void;
   autoComplete: string;
+  value?: string;
+  onChange?: (value: string) => void;
 }) {
   return (
-    <label className="text-sm text-white/70">
-      {label}
+    <div className="text-sm text-white/70">
+      <label htmlFor={name}>{label}</label>
       <span className="mt-2 flex min-h-11 overflow-hidden rounded-xl border border-white/15 bg-black/25 focus-within:border-sky-200/60">
+        <LockKeyhole
+          size={18}
+          className="ml-3 self-center text-white/45"
+          aria-hidden="true"
+        />
         <input
+          id={name}
           name={name}
+          value={value}
+          onChange={
+            onChange
+              ? (event) => onChange(event.currentTarget.value)
+              : undefined
+          }
           type={visible ? 'text' : 'password'}
           autoComplete={autoComplete}
           required
@@ -546,7 +764,7 @@ function PasswordField({
           )}
         </button>
       </span>
-    </label>
+    </div>
   );
 }
 
