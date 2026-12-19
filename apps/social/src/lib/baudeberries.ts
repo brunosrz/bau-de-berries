@@ -181,6 +181,13 @@ export async function uploadSocialBlob(init: RequestInit, csrf: string) {
 }
 
 export async function uploadSocialVideo(video: import('#/lib/media/video/types').CompressedVideo, csrf: string, signal: AbortSignal) {
+  const {socialGraph: limits} = await socialRequest<{socialGraph: {
+    videoMaxBytes: number
+    videoMimeTypes: string[]
+  }}>('SocialGraph', {method: 'social.mediaLimits', input: {}}, csrf)
+  if (video.size > limits.videoMaxBytes || !limits.videoMimeTypes.includes(video.mimeType)) {
+    throw new Error('SOCIAL_VIDEO_LIMIT_EXCEEDED')
+  }
   const mime = video.mimeType
   if (mime !== 'video/mp4' && mime !== 'video/webm') throw new Error('Formato de vídeo não suportado')
   const form = new FormData()

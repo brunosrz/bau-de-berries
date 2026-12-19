@@ -348,6 +348,26 @@ bucket_name = "bau-de-berries-local"
     'mutation($method: String!, $input: JSON!) { socialRepository(method: $method, input: $input) }';
   const graph =
     'mutation($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }';
+  const mediaLimits = await graphql(
+    graph,
+    { method: 'social.mediaLimits', input: {} },
+    csrf,
+  );
+  assert.equal(mediaLimits.data?.socialGraph?.videoMaxBytes, 50 * 1024 * 1024);
+  assert.deepEqual(mediaLimits.data.socialGraph.videoMimeTypes, [
+    'video/mp4',
+    'video/webm',
+  ]);
+  assert.ok(
+    (
+      await graphql(
+        graph,
+        { method: 'social.mediaLimits', input: {} },
+        '',
+        true,
+      )
+    ).errors?.length,
+  );
   const availability = await graphql(
     graph,
     {

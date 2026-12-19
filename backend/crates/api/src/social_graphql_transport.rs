@@ -238,6 +238,20 @@ pub(crate) async fn execute(
     if !request_origin_allowed(identity.origin.as_deref(), env) {
         return Err(graphql_error("ORIGIN_NOT_ALLOWED"));
     }
+    if name == "graph" && input["method"] == "social.mediaLimits" {
+        let request = request_for(identity, "/social/media", Method::Get, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|user| user.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        let _ = user;
+        return Ok(json!({
+            "imageMaxBytes": super::MAX_SOCIAL_MEDIA_BYTES,
+            "videoMaxBytes": super::MAX_SOCIAL_VIDEO_BYTES,
+            "videoMimeTypes": ["video/mp4", "video/webm"]
+        }));
+    }
     if name == "graph" && input["method"] == "social.handleAvailability" {
         let request = request_for(identity, "/social/handle-availability", Method::Get, None)?;
         if !is_local(env) && !rate_limit_allowed(&request, env).await {
