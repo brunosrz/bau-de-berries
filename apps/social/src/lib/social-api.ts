@@ -1,8 +1,9 @@
 import {socialModerationServices} from './social-moderation'
 import {type SocialChatMutation, type SocialSessionQuery} from '@baudeberries/types/graphql'
 
-import {getSocialFeed, getSocialPeople, getSocialPost, searchSocial, socialPerson, socialRequest, uploadSocialBlob} from './baudeberries'
-import {socialActorId, socialPostId, socialPostView} from './social-views'
+import {getSocialComments, getSocialFeed, getSocialPeople, getSocialPost, searchSocial, socialPerson, socialRequest, uploadSocialBlob} from './baudeberries'
+import {socialActorId, socialPostId, socialPostView, socialTarget, socialThread} from './social-views'
+import {selectSocialThread} from './social-thread-selection'
 import {getSocialProfileView} from './social-profile'
 
 function jsonResponse(value: unknown) {
@@ -99,6 +100,22 @@ export async function socialApiFetch(path: `/${string}`, init: RequestInit) {
     const posts = await Promise.allSettled(url.searchParams.getAll('uris').slice(0, 25).map(async uri =>
       socialPostView(await getSocialPost(socialPostId(uri)))))
     return jsonResponse({posts: posts.flatMap(post => post.status === 'fulfilled' ? [post.value] : [])})
+  }
+  if (nsid === 'app.bsky.unspecced.getPostThreadV2' || nsid === 'app.bsky.unspecced.getPostThreadOtherV2') {
+    const target = socialTarget(url.searchParams.get('anchor') || '')
+    const [root, comments] = await Promise.all([
+      getSocialPost(target.postId),
+      getSocialComments(target.postId),
+    ])
+    const thread = socialThread(root, comments, target.parent)
+    const below = Math.max(0, Math.min(100, Number(url.searchParams.get('below') ?? 10) || 0))
+    const branching = Math.max(0, Math.min(100, Number(url.searchParams.get('branchingFactor') ?? 10) || 0))
+    const above = url.searchParams.get('above') !== 'false'
+    if (nsid.endsWith('OtherV2')) {
+      return jsonResponse({thread: thread.filter(item => item.depth > 0)})
+    }
+    const selected = selectSocialThread(thread, {above, below, branching})
+    return jsonResponse({thread: selected, hasOtherReplies: selected.length < thread.filter(item => above || item.depth >= 0).length})
   }
   if (nsid === 'app.bsky.actor.getProfile') {
     return jsonResponse(await getSocialProfileView(url.searchParams.get('actor') || ''))
