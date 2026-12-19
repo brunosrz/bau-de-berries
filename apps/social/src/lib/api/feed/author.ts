@@ -1,8 +1,8 @@
 import {type Client, type XrpcRequestParams} from '@atproto/lex'
 
 import {app} from '#/lexicons'
-import {getSocialFeed} from '#/lib/baudeberries'
-import {socialActorId, socialPostView} from '#/lib/social-views'
+import {getSocialAuthorFeed} from '#/lib/baudeberries'
+import {socialActorId} from '#/lib/social-views'
 import * as bsky from '#/types/bsky'
 import {type FeedAPI, type FeedAPIResponse} from './types'
 
@@ -32,9 +32,9 @@ export class AuthorFeedAPI implements FeedAPI {
   }
 
   async peekLatest(): Promise<app.bsky.feed.defs.FeedViewPost> {
-    const page = await getSocialFeed(1, undefined, 'recent', socialActorId(this.params.actor))
-    if (!page.nodes[0]) throw new Error('SOCIAL_FEED_EMPTY')
-    return {post: socialPostView(page.nodes[0])}
+    const page = await getSocialAuthorFeed(socialActorId(this.params.actor), 1, undefined, this.params.filter)
+    if (!page.feed[0]) throw new Error('SOCIAL_FEED_EMPTY')
+    return page.feed[0]
   }
 
   async fetch({
@@ -50,10 +50,10 @@ export class AuthorFeedAPI implements FeedAPI {
      * The agent behaved the same way - its `success` flag was only ever true -
      * so the empty-page branch this replaces was unreachable.
      */
-    const page = await getSocialFeed(limit, cursor, 'recent', socialActorId(this.params.actor))
+    const page = await getSocialAuthorFeed(socialActorId(this.params.actor), limit, cursor, this.params.filter)
     return {
-      cursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor ?? undefined : undefined,
-      feed: this._filter(page.nodes.map(post => ({post: socialPostView(post)}))),
+      cursor: page.cursor,
+      feed: this._filter(page.feed),
     }
   }
 

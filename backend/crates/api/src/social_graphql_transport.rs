@@ -1369,6 +1369,7 @@ pub(crate) async fn execute(
     }
     if name == "graph" {
         let method = match input["method"].as_str() {
+            Some("app.bsky.feed.getAuthorFeed") => Some("getAuthorFeed"),
             Some("app.bsky.feed.getQuotes") => Some("getQuotes"),
             Some("app.bsky.feed.getActorLikes") => Some("getActorLikes"),
             Some("app.bsky.feed.getPostVersions") => Some("getPostVersions"),

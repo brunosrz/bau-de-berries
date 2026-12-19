@@ -2,7 +2,7 @@ import {type Client} from '@atproto/lex'
 import {type AtUriString} from '@atproto/syntax'
 import shuffle from 'lodash.shuffle'
 
-import {getSocialFeed} from '#/lib/baudeberries'
+import {getSocialFeed, getSocialGeneratedFeed} from '#/lib/baudeberries'
 import {socialPostView} from '#/lib/social-views'
 import {bundleAsync} from '#/lib/async/bundle'
 import {timeout} from '#/lib/async/timeout'
@@ -314,14 +314,9 @@ class MergeFeedSource_Custom extends MergeFeedSource {
     limit: number,
   ): Promise<MergeFeedPage> {
     try {
-      const page = await getSocialFeed(limit, cursor, 'hot')
-      const data = {
-        cursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor ?? undefined : undefined,
-        feed: page.nodes.map(post => ({post: socialPostView(post)})),
-      }
-      let feed: app.bsky.feed.defs.FeedViewPost[] = data.feed
+      const data = await getSocialGeneratedFeed(this.feedUri, limit, cursor)
       // filter out older posts
-      feed = feed.filter(post => new Date(post.post.indexedAt) > this.minDate)
+      const feed = data.feed.filter(post => new Date(post.post.indexedAt) > this.minDate)
       // attach source info
       for (const post of feed) {
         // @ts-expect-error

@@ -208,7 +208,7 @@ test.each(['download', 'empty download', 'processing'])(
 
 test.each([
   'https://images.example/photo.jpg',
-  'https://bsky.app/profile/example.test',
+  'https://social.baudeberries.com/profile/example.test',
   'not a URL',
 ])('skipped metadata for %s creates no preview spans', async uri => {
   const result = await resolveLink({} as LinkResolvers, uri)

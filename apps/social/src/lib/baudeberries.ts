@@ -18,10 +18,12 @@ export async function socialRequest<T>(
   operation: keyof typeof operations,
   variables: Record<string, unknown> = {},
   csrf?: string | null,
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch(api + '/graphql', {
     method: 'POST',
     credentials: 'include',
+    signal,
     headers: {
       'Content-Type': 'application/json',
       ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
@@ -267,4 +269,38 @@ export async function uploadSocialCaption(file: File, csrf: string) {
   const result: {url?: string} = await response.json()
   if (!result.url || !/^https?:\/\//.test(result.url)) throw new Error('SOCIAL_INVALID_CAPTION_URL')
   return result.url
+}
+
+/** Consulta um gerador específico do Baú, preservando seu cursor. */
+export async function getSocialGeneratedFeed(
+  feed: string,
+  limit: number,
+  cursor?: string,
+  signal?: AbortSignal,
+): Promise<{feed: app.bsky.feed.defs.FeedViewPost[]; cursor?: string}> {
+  const result = await socialRequest<{
+    socialGraph: {feed: app.bsky.feed.defs.FeedViewPost[]; cursor?: string}
+  }>(
+    'SocialGraph',
+    {method: 'app.bsky.feed.getFeed', input: {feed, limit: Math.min(100, Math.max(1, limit)), cursor}},
+    undefined,
+    signal,
+  )
+  return result.socialGraph
+}
+
+/** Consulta o feed do autor, incluindo as projeções de resposta e republicação. */
+export async function getSocialAuthorFeed(
+  actor: string,
+  limit: number,
+  cursor?: string,
+  filter?: string,
+) {
+  const result = await socialRequest<{
+    socialGraph: {feed: app.bsky.feed.defs.FeedViewPost[]; cursor?: string}
+  }>('SocialGraph', {
+    method: 'app.bsky.feed.getAuthorFeed',
+    input: {actor, limit: Math.min(100, Math.max(1, limit)), cursor, filter},
+  })
+  return result.socialGraph
 }

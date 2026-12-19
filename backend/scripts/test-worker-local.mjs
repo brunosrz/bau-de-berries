@@ -5025,6 +5025,29 @@ ${workerOutput}`,
   const authorFeed = await xrpcRequest(
     `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: repoDid, limit: '50' })}`,
   );
+  const graphqlAuthorResponse = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query:
+        'mutation SocialGraph($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }',
+      variables: {
+        method: 'app.bsky.feed.getAuthorFeed',
+        input: { actor: repoDid, limit: 50 },
+      },
+    }),
+  });
+  const graphqlAuthor = await graphqlAuthorResponse.json();
+  if (
+    !graphqlAuthor.data?.socialGraph?.feed?.some(
+      (item) => item.post.cid === protocolPost.body.cid,
+    )
+  ) {
+    throw new Error(
+      'GraphQL author feed did not return the account publication: ' +
+        JSON.stringify(graphqlAuthor),
+    );
+  }
   const timelineWithoutAuth = await xrpcRequest(
     '/xrpc/app.bsky.feed.getTimeline',
   );
@@ -5468,6 +5491,30 @@ ${workerOutput}`,
   ) {
     throw new Error(
       'AppView thread did not preserve reply and parent references',
+    );
+  }
+  const authorWithReplies = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: repoDid, filter: 'posts_with_replies', limit: '100' })}`,
+  );
+  const authorWithoutReplies = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: repoDid, filter: 'posts_no_replies', limit: '100' })}`,
+  );
+  const authorRepliesOnly = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: repoDid, filter: 'posts_and_replies_only', limit: '100' })}`,
+  );
+  if (
+    !authorWithReplies.body.feed?.some(
+      (item) => item.post.uri === protocolReply.body.uri,
+    ) ||
+    !authorRepliesOnly.body.feed?.some(
+      (item) => item.post.uri === protocolReply.body.uri,
+    ) ||
+    authorWithoutReplies.body.feed?.some(
+      (item) => item.post.uri === protocolReply.body.uri,
+    )
+  ) {
+    throw new Error(
+      'Author feed reply filter did not preserve the selected tab',
     );
   }
   const deleteReply = await xrpcRequest('/xrpc/com.atproto.repo.deleteRecord', {

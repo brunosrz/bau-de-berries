@@ -1,133 +1,55 @@
-import {Platform} from 'react-native'
 import {type Client} from '@atproto/lex'
 
+import {getSocialFeed, getSocialGeneratedFeed} from '#/lib/baudeberries'
 import {DISCOVER_FEED_URI} from '#/lib/constants'
-import {CustomFeedAPI as FollowingV2CustomFeedAPI} from '#/features/followingV2/home/api/custom'
-import {CustomFeedAPI as LegacyCustomFeedAPI} from './custom'
+import {CustomFeedAPI} from './custom'
 
-jest.mock('#/state/preferences/languages', () => ({
-  getAppLanguageAsContentLanguage: () => '',
-  getContentLanguages: () => [],
+jest.mock('#/lib/baudeberries', () => ({
+  getSocialFeed: jest.fn(),
+  getSocialGeneratedFeed: jest.fn(),
 }))
 
-jest.mock('#/analytics/identifiers', () => ({
-  getDeviceId: () => undefined,
-  getSessionId: () => undefined,
-}))
+const feedUri = 'at://did:example:alice/app.bsky.feed.generator/test'
+const create = (feed?: string) => new CustomFeedAPI({
+  client: {} as Client,
+  feedParams: {feed: feed ?? ''},
+})
 
-jest.mock('#/storage', () => ({
-  device: {
-    get: jest.fn(([key]) =>
-      key === 'geolocationServiceResponse'
-        ? {countryCode: 'JP', regionCode: '13', city: '東京', ip: '192.0.2.1'}
-        : undefined,
-    ),
-  },
-}))
+beforeEach(() => jest.resetAllMocks())
 
-const fetchMock = jest.spyOn(global, 'fetch')
-beforeEach(() => fetchMock.mockReset())
-afterAll(() => fetchMock.mockRestore())
+it('consulta o gerador escolhido e preserva cursor e cancelamento', async () => {
+  const feed = [{post: {uri: 'post'}}] as never
+  jest.mocked(getSocialGeneratedFeed).mockResolvedValue({feed, cursor: 'next'})
+  const signal = new AbortController().signal
+  await expect(create(feedUri).fetch({cursor: 'previous', limit: 20, signal}))
+    .resolves.toEqual({feed, cursor: 'next'})
+  expect(getSocialGeneratedFeed).toHaveBeenCalledWith(feedUri, 20, 'previous', signal)
+  expect(getSocialFeed).not.toHaveBeenCalled()
+})
 
-const thirdPartyFeed = 'at://did:example:feed/app.bsky.feed.generator/test'
-const feedHeaders = {
-  'x-atproto-bsky-platform': Platform.OS,
-  'x-atproto-bsky-geo-country': 'JP',
-  'x-atproto-bsky-geo-region': '13',
-  'x-atproto-bsky-geo-city': '%E6%9D%B1%E4%BA%AC',
-  'x-atproto-bsky-geo-ip': '192.0.2.1',
-}
+it('propaga erros do gerador e informa feed vazio ao buscar a primeira publicação', async () => {
+  jest.mocked(getSocialGeneratedFeed).mockResolvedValue({feed: []})
+  await expect(create(feedUri).peekLatest()).rejects.toThrow('SOCIAL_FEED_EMPTY')
+  jest.mocked(getSocialGeneratedFeed).mockRejectedValue(new Error('offline'))
+  await expect(create(feedUri).fetch({cursor: undefined, limit: 10})).rejects.toThrow('offline')
+})
 
-describe.each([
-  ['legacy', LegacyCustomFeedAPI],
-  ['following v2', FollowingV2CustomFeedAPI],
-] as const)('CustomFeedAPI (%s)', (_name, CustomFeedAPI) => {
-  it.each([DISCOVER_FEED_URI, thirdPartyFeed] as const)(
-    'gates platform and geolocation headers for authenticated fetches and peeks: %s',
-    async feed => {
-      const call = jest.fn().mockResolvedValue({feed: []})
-      const api = new CustomFeedAPI({
-        client: {did: 'did:plc:test', call} as unknown as Client,
-        feedParams: {feed},
-        userInterests: 'music',
-      })
-
-      await api.fetch({cursor: undefined, limit: 10})
-      await api.peekLatest()
-
-      const owned = feed === DISCOVER_FEED_URI
-      const headers = {
-        ...(owned ? feedHeaders : {}),
-        'Accept-Language': '',
-      }
-      expect(call).toHaveBeenNthCalledWith(
-        1,
-        expect.anything(),
-        expect.anything(),
-        {
-          signal: undefined,
-          headers: {
-            ...headers,
-            ...(owned ? {'x-atproto-bsky-topics': 'music'} : {}),
-          },
-        },
-      )
-      expect(call).toHaveBeenNthCalledWith(
-        2,
-        expect.anything(),
-        expect.anything(),
-        {headers},
-      )
-    },
-  )
-
-  it('passes the abort signal to authenticated requests', async () => {
-    const call = jest.fn().mockResolvedValue({feed: []})
-    const client = {
-      did: 'did:plc:test',
-      call,
-    } as unknown as Client
-    const api = new CustomFeedAPI({
-      client,
-      feedParams: {
-        feed: 'at://did:example:feed/app.bsky.feed.generator/test',
-      },
-    })
-    const signal = new AbortController().signal
-
-    await api.fetch({cursor: undefined, limit: 10, signal})
-
-    expect(call).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.objectContaining({signal}),
-    )
+it('usa o feed popular quando nenhum gerador é selecionado', async () => {
+  jest.mocked(getSocialFeed).mockResolvedValue({
+    nodes: [], pageInfo: {hasNextPage: false, endCursor: null},
+  } as never)
+  await expect(create().fetch({cursor: undefined, limit: 5})).resolves.toEqual({
+    feed: [], cursor: undefined,
   })
+  expect(getSocialFeed).toHaveBeenCalledWith(5, undefined, 'hot')
+})
 
-  it.each([DISCOVER_FEED_URI, thirdPartyFeed] as const)(
-    'preserves the cursor and gates feed headers on both logged-out attempts: %s',
-    async feed => {
-      fetchMock
-        .mockResolvedValueOnce(Response.json({feed: []}))
-        .mockResolvedValueOnce(Response.json({feed: [], cursor: 'next'}))
-      const api = new CustomFeedAPI({
-        client: {did: undefined} as unknown as Client,
-        feedParams: {feed},
-      })
-
-      await expect(api.fetch({cursor: undefined, limit: 10})).resolves.toEqual({
-        cursor: 'next',
-        feed: [],
-      })
-      expect(fetchMock).toHaveBeenCalledTimes(2)
-      for (const [, init] of fetchMock.mock.calls) {
-        const headers = new Headers(init?.headers)
-        for (const [key, value] of Object.entries(feedHeaders)) {
-          expect(headers.get(key)).toBe(
-            feed === DISCOVER_FEED_URI ? value : null,
-          )
-        }
-      }
-    },
-  )
+it('resolve o feed padrão pelo backend do Baú', async () => {
+  jest.mocked(getSocialFeed).mockResolvedValue({
+    nodes: [], pageInfo: {hasNextPage: false, endCursor: null},
+  } as never)
+  await expect(create(DISCOVER_FEED_URI).fetch({cursor: undefined, limit: 5}))
+    .resolves.toEqual({feed: [], cursor: undefined})
+  expect(getSocialFeed).toHaveBeenCalledWith(5, undefined, 'hot')
+  expect(getSocialGeneratedFeed).not.toHaveBeenCalled()
 })
