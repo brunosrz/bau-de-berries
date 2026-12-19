@@ -11,8 +11,8 @@ export function selectSocialThread<T extends {depth: number}>(
       included.add(0)
       return true
     }
-    for (const depth of [...included]) if (depth >= item.depth) included.delete(depth)
-    for (const depth of [...counts.keys()]) if (depth > item.depth) counts.delete(depth)
+    for (const depth of included) if (depth >= item.depth) included.delete(depth)
+    for (const depth of counts.keys()) if (depth > item.depth) counts.delete(depth)
     if (!included.has(item.depth - 1) || item.depth > options.below) return false
     const count = counts.get(item.depth) ?? 0
     counts.set(item.depth, count + 1)

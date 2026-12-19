@@ -348,6 +348,29 @@ bucket_name = "bau-de-berries-local"
     'mutation($method: String!, $input: JSON!) { socialRepository(method: $method, input: $input) }';
   const graph =
     'mutation($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }';
+  const availability = await graphql(
+    graph,
+    {
+      method: 'social.handleAvailability',
+      input: { handle: 'available-e2e.social.baudeberries.com' },
+    },
+    '',
+    true,
+  );
+  assert.ok(
+    availability.data?.socialGraph?.result?.$type.endsWith('#resultAvailable'),
+    JSON.stringify(availability),
+  );
+  const invalidHandle = await graphql(
+    graph,
+    {
+      method: 'social.handleAvailability',
+      input: { handle: 'someone.example.org' },
+    },
+    '',
+    true,
+  );
+  assert.ok(invalidHandle.errors?.length, JSON.stringify(invalidHandle));
   for (const method of [
     'app.bsky.unspecced.getSuggestedStarterPacks',
     'app.bsky.unspecced.getOnboardingSuggestedStarterPacks',

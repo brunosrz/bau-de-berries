@@ -238,6 +238,20 @@ pub(crate) async fn execute(
     if !request_origin_allowed(identity.origin.as_deref(), env) {
         return Err(graphql_error("ORIGIN_NOT_ALLOWED"));
     }
+    if name == "graph" && input["method"] == "social.handleAvailability" {
+        let request = request_for(identity, "/social/handle-availability", Method::Get, None)?;
+        if !is_local(env) && !rate_limit_allowed(&request, env).await {
+            return Err(graphql_error("RATE_LIMITED"));
+        }
+        let handle = input["input"]["handle"]
+            .as_str()
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let label = super::social_handles::managed_label(handle)
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        return super::social_handles::availability_result(env, handle, label)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"));
+    }
     if name == "graph" && input["method"] == "account.deactivate" {
         let request = request_for(identity, "/auth/account/deactivate", Method::Post, None)?;
         let user = authenticated_user(&request, env)
