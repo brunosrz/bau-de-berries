@@ -101,6 +101,36 @@ export async function updateSocialProfile(input: SocialUpdateProfileMutationVari
   return socialRequest('SocialUpdateProfile', { input }, session.accountSession.csrfToken);
 }
 
+/** Atualiza a fixação sem sobrescrever os demais dados do registro de perfil. */
+export async function setSocialPinnedPost(repo: string, pinnedPost?: {uri: string; cid: string}) {
+  const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+  if (!accountSession.account || !accountSession.csrfToken) {
+    throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+  }
+  const input = {repo, collection: 'app.bsky.actor.profile', rkey: 'self'}
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let existing: {cid: string; value: Record<string, unknown>} | undefined
+    try {
+      const result = await socialRequest<{
+        socialRepository: {cid: string; value: Record<string, unknown>}
+      }>('SocialRepository', {method: 'getRecord', input})
+      existing = result.socialRepository
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== 'NOT_FOUND') throw error
+    }
+    const record = {...existing?.value, $type: 'app.bsky.actor.profile', pinnedPost}
+    try {
+      await socialRequest('SocialRepository', {
+        method: 'putRecord',
+        input: {...input, record, swapRecord: existing?.cid},
+      }, accountSession.csrfToken)
+      return
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== 'CONFLICT' || attempt === 2) throw error
+    }
+  }
+}
+
 export async function searchSocial(query: string) {
   const result = await socialRequest<SocialSearchQuery>('SocialSearch', { query });
   return result.socialSearch;

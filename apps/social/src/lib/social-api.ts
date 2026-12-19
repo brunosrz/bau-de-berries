@@ -142,11 +142,11 @@ export async function socialApiFetch(path: `/${string}`, init: RequestInit) {
     return jsonResponse({thread: selected, hasOtherReplies: selected.length < thread.filter(item => above || item.depth >= 0).length})
   }
   if (nsid === 'app.bsky.actor.getProfile') {
-    return jsonResponse(await getSocialProfileView(url.searchParams.get('actor') || ''))
+    return jsonResponse(await getSocialProfileView(url.searchParams.get('actor') || '', true))
   }
   if (nsid === 'app.bsky.actor.getProfiles') {
     const profiles = await Promise.allSettled(
-      url.searchParams.getAll('actors').map(getSocialProfileView),
+      url.searchParams.getAll('actors').map(actor => getSocialProfileView(actor)),
     )
     return jsonResponse({profiles: profiles.flatMap(p => p.status === 'fulfilled' ? [p.value] : [])})
   }

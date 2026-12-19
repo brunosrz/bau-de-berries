@@ -5038,6 +5038,67 @@ ${workerOutput}`,
     }),
   });
   const graphqlAuthor = await graphqlAuthorResponse.json();
+  const profileRepository = (method, input, authenticated = true) =>
+    jsonRequest(
+      '/graphql',
+      {
+        query:
+          'mutation Repo($method: String!, $input: JSON!) { socialRepository(method: $method, input: $input) }',
+        variables: { method, input },
+      },
+      authenticated
+        ? { cookie: aliceCookie, csrfToken: aliceSession.csrfToken }
+        : {},
+    );
+  const profileRecord = {
+    repo: repoDid,
+    collection: 'app.bsky.actor.profile',
+    rkey: 'self',
+    record: {
+      $type: 'app.bsky.actor.profile',
+      pinnedPost: {
+        uri: protocolPost.body.uri,
+        cid: protocolPost.body.cid,
+      },
+    },
+  };
+  const deniedProfileWrite = await profileRepository(
+    'putRecord',
+    profileRecord,
+    false,
+  );
+  const savedProfilePin = await profileRepository('putRecord', profileRecord);
+  const readProfilePin = await profileRepository(
+    'getRecord',
+    {
+      repo: repoDid,
+      collection: 'app.bsky.actor.profile',
+      rkey: 'self',
+    },
+    false,
+  );
+  if (
+    !deniedProfileWrite.body.errors ||
+    savedProfilePin.body.errors ||
+    readProfilePin.body.data?.socialRepository?.value?.pinnedPost?.uri !==
+      `at://did:web:social.baudeberries.com:accounts:00000000-0000-4000-8000-000000000101/app.bsky.feed.post/${protocolPost.body.uri.split('/').at(-1)}`
+  ) {
+    throw new Error(
+      'Profile pin authorization or persistence failed: ' +
+        JSON.stringify([
+          deniedProfileWrite.body,
+          savedProfilePin.body,
+          readProfilePin.body,
+        ]),
+    );
+  }
+  const removedProfilePin = await profileRepository('deleteRecord', {
+    repo: repoDid,
+    collection: 'app.bsky.actor.profile',
+    rkey: 'self',
+  });
+  if (removedProfilePin.body.errors)
+    throw new Error('Profile pin cleanup failed');
   if (
     !graphqlAuthor.data?.socialGraph?.feed?.some(
       (item) => item.post.cid === protocolPost.body.cid,

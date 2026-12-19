@@ -684,7 +684,8 @@ pub(crate) async fn execute(
         let allowed_collection = |c: &str| {
             matches!(
                 c,
-                "site.standard.document"
+                "app.bsky.actor.profile"
+                    | "site.standard.document"
                     | "site.standard.publication"
                     | "place.stream.livestream"
                     | "app.bsky.graph.list"

@@ -6,6 +6,7 @@ import {socialActorDid, socialActorId} from './social-views'
 
 export async function getSocialProfileView(
   actor: string,
+  includePinned = false,
 ): Promise<app.bsky.actor.defs.ProfileViewDetailed> {
   const [page, declarations] = await Promise.all([
     getSocialProfile(socialActorId(actor)),
@@ -16,10 +17,29 @@ export async function getSocialProfileView(
   const {profile} = page
   const {chat, notifications} = declarations.socialGraph
   const did = socialActorDid(profile.id)
+  // A fixação é guardada no registro de perfil do próprio usuário.
+  const record = includePinned ? await socialRequest<{
+    socialRepository: {uri: string; value: {pinnedPost?: {uri: string; cid: string}}}
+  }>('SocialRepository', {
+    method: 'getRecord',
+    input: {repo: did, collection: 'app.bsky.actor.profile', rkey: 'self'},
+  }).catch(error => {
+    if (error instanceof Error && error.message === 'NOT_FOUND') return undefined
+    throw error
+  }) : undefined
+  const pinned = record?.socialRepository.value.pinnedPost
+  const recordOwner = record?.socialRepository.uri.split('/')[2]
+  const pinnedPost = pinned && {
+    ...pinned,
+    uri: recordOwner && pinned.uri.startsWith(`at://${recordOwner}/`)
+      ? pinned.uri.replace(`at://${recordOwner}/`, `at://${did}/`)
+      : pinned.uri,
+  }
   return {
     did,
     handle: profile.handle as app.bsky.actor.defs.ProfileViewDetailed['handle'],
     displayName: profile.displayName,
+    pinnedPost: pinnedPost as app.bsky.actor.defs.ProfileViewDetailed['pinnedPost'],
     description: profile.bio,
     banner: profile.bannerUrl as app.bsky.actor.defs.ProfileViewDetailed['banner'],
     pronouns: profile.pronouns || undefined,

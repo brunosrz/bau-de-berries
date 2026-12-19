@@ -108,7 +108,7 @@ export function useProfilesQuery({
     staleTime: STALE.MINUTES.FIVE,
     queryKey: profilesQueryKey(handles),
     queryFn: async () => {
-      const profiles = await Promise.allSettled(handles.map(getSocialProfileView))
+      const profiles = await Promise.allSettled(handles.map(handle => getSocialProfileView(handle)))
       return {profiles: profiles.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])}
     },
     placeholderData: maintainData ? keepPreviousData : undefined,

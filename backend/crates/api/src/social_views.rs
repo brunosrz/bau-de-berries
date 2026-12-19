@@ -1045,8 +1045,12 @@ async fn federated_search(
     let author_filter = if author_feed {
         match params.get("filter").map(String::as_str) {
             Some("posts_no_replies") => "AND json_extract(c.value_json,'$.reply') IS NULL",
-            Some("posts_and_replies_only") => "AND json_extract(c.value_json,'$.reply') IS NOT NULL",
-            Some("posts_with_video") => "AND (json_extract(c.value_json,'$.embed.video') IS NOT NULL OR json_extract(c.value_json,'$.embed.media.video') IS NOT NULL)",
+            Some("posts_and_replies_only") => {
+                "AND json_extract(c.value_json,'$.reply') IS NOT NULL"
+            }
+            Some("posts_with_video") => {
+                "AND (json_extract(c.value_json,'$.embed.video') IS NOT NULL OR json_extract(c.value_json,'$.embed.media.video') IS NOT NULL)"
+            }
             Some("posts_with_media") => {
                 "AND (json_extract(c.value_json,'$.embed.images') IS NOT NULL OR json_extract(c.value_json,'$.embed.video') IS NOT NULL OR json_extract(c.value_json,'$.embed.media') IS NOT NULL)"
             }

@@ -1,8 +1,9 @@
 import {type Client, type XrpcRequestParams} from '@atproto/lex'
 
 import {app} from '#/lexicons'
-import {getSocialAuthorFeed} from '#/lib/baudeberries'
-import {socialActorId} from '#/lib/social-views'
+import {getSocialAuthorFeed, getSocialPost} from '#/lib/baudeberries'
+import {getSocialProfileView} from '#/lib/social-profile'
+import {socialActorId, socialPostId, socialPostView} from '#/lib/social-views'
 import * as bsky from '#/types/bsky'
 import {type FeedAPI, type FeedAPIResponse} from './types'
 
@@ -51,9 +52,30 @@ export class AuthorFeedAPI implements FeedAPI {
      * so the empty-page branch this replaces was unreachable.
      */
     const page = await getSocialAuthorFeed(socialActorId(this.params.actor), limit, cursor, this.params.filter)
+    const feed = this._filter(page.feed)
+    if (!cursor && this.params.includePins) {
+      const profile = await getSocialProfileView(this.params.actor, true)
+      const pinned = profile.pinnedPost?.uri
+      if (pinned) {
+        const source = await getSocialPost(socialPostId(pinned)).catch(error => {
+          if (error instanceof Error && error.message === 'SOCIAL_POST_NOT_FOUND') return undefined
+          throw error
+        })
+        if (source) {
+          const post = socialPostView(source)
+          return {
+            cursor: page.cursor,
+            feed: [
+              {post, reason: {$type: 'app.bsky.feed.defs#reasonPin'}},
+              ...feed.filter(item => item.post.uri !== pinned),
+            ],
+          }
+        }
+      }
+    }
     return {
       cursor: page.cursor,
-      feed: this._filter(page.feed),
+      feed,
     }
   }
 
