@@ -62,7 +62,7 @@ interface PostOpts {
 }
 
 export async function post(_queryClient: QueryClient, opts: PostOpts) {
-  const {createSocialPost, createSocialComment, socialRequest, uploadSocialImage} = await import('#/lib/baudeberries')
+  const {createSocialPost, createSocialComment, socialRequest, uploadSocialImage, uploadSocialCaption} = await import('#/lib/baudeberries')
   const {socialActorDid, socialTarget} = await import('#/lib/social-views')
   const {accountSession} = await socialRequest<import('@baudeberries/types/graphql').SocialSessionQuery>('SocialSession')
   if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
@@ -81,19 +81,33 @@ export async function post(_queryClient: QueryClient, opts: PostOpts) {
         const alt = image.alt.replace(/[\[\]]/g, '')
         images.push(`![${alt}](${url})`)
       }
+    } else if (media?.type === 'gif') {
+      const url = new URL(media.gif.media_formats.gif.url)
+      if (url.protocol !== 'https:' || /[()\s]/.test(url.href)) throw new Error('SOCIAL_INVALID_GIF_URL')
+      images.push(`![${media.alt.replace(/[\[\]]/g, '')}](${url.href})`)
+    } else if (media?.type === 'video' && media.video.status === 'done' && media.video.pendingPublish.localUrl) {
+      const alt = media.video.altText.replace(/[\[\]]/g, '')
+      images.push(`[video:${alt}](${media.video.pendingPublish.localUrl})`)
+      for (const caption of media.video.captions) {
+        if (!/^[a-zA-Z0-9-]{2,35}$/.test(caption.lang)) throw new Error('SOCIAL_INVALID_CAPTION_LANGUAGE')
+        const url = await uploadSocialCaption(caption.file, accountSession.csrfToken)
+        images.push(`[caption:${caption.lang}](${url})`)
+      }
     } else if (media) {
       throw new Error('SOCIAL_MEDIA_TYPE_UNSUPPORTED')
     }
     const body = [text, ...images].filter(Boolean).join('\n\n')
-    if (!body) throw new Error('SOCIAL_EMPTY_POST')
+    const quoted = draft.embed.quote ? socialTarget(draft.embed.quote.uri) : undefined
+    if (quoted?.parent || (target && quoted)) throw new Error('SOCIAL_COMMENT_QUOTE_UNSUPPORTED')
+    if (!body && !quoted) throw new Error('SOCIAL_EMPTY_POST')
     if (target) {
       const comment = await createSocialComment(target.postId, body, target.parent)
       const uri = `at://${did}/app.bsky.feed.post/c_${target.postId}_${comment.id}`
       uris.push(uri)
       target = {postId: target.postId, parent: comment.id}
     } else {
-      const title = Array.from((text.split('\n')[0] || 'Imagem').trim()).slice(0, 120).join('')
-      const created = await createSocialPost(title, body)
+      const title = Array.from((text.split('\n')[0] || (quoted ? 'Citação' : 'Imagem')).trim()).slice(0, 120).join('')
+      const created = await createSocialPost(title, body, quoted?.postId)
       uris.push(`at://${did}/app.bsky.feed.post/${created.id}`)
       target = {postId: created.id, parent: undefined}
     }
@@ -317,6 +331,7 @@ async function resolveMedia(
       )
     }
 
+    if (!videoDraft.pendingPublish.blobRef) throw new Error('SOCIAL_LOCAL_VIDEO_REQUIRES_PUBLICATION')
     return {
       $type: 'app.bsky.embed.video',
       /*

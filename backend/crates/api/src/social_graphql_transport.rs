@@ -334,6 +334,11 @@ pub(crate) async fn execute(
                     | "app.bsky.graph.listitem"
                     | "app.bsky.graph.starterpack"
                     | "app.bsky.graph.referencelistoptout"
+                    | "app.bsky.feed.threadgate"
+                    | "app.bsky.feed.postgate"
+                    | "app.bsky.actor.contentVisibilityDeclaration"
+                    | "app.bsky.notification.declaration"
+                    | "chat.bsky.actor.declaration"
             )
         };
         let collection = if method == "applyWrites" {
@@ -446,6 +451,16 @@ pub(crate) async fn execute(
             .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
         };
         if response.status_code() != 200 {
+            if response.status_code() == 400 {
+                let body = response.json::<Value>().await.ok();
+                return Err(graphql_error(
+                    match body.as_ref().and_then(|v| v["error"].as_str()) {
+                        Some("RecordNotFound" | "RepoNotFound") => "NOT_FOUND",
+                        Some("InvalidSwap" | "RecordAlreadyExists") => "CONFLICT",
+                        _ => "INVALID_INPUT",
+                    },
+                ));
+            }
             return Err(graphql_error(match response.status_code() {
                 401 => "UNAUTHENTICATED",
                 403 => "FORBIDDEN",
@@ -512,6 +527,211 @@ pub(crate) async fn execute(
             .json::<Value>()
             .await
             .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"));
+    }
+    if name == "graph" && input["method"] == "getAccountAgeAttestation" {
+        let request = request_for(identity, "/social/age-assurance", Method::Get, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+            .filter(|u| u.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        let db = env
+            .d1("DB")
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        let attested = db.prepare("SELECT CASE WHEN age_attested_at IS NOT NULL THEN 1 ELSE 0 END AS attested FROM forum_accounts WHERE id=?1")
+            .bind_refs([&worker::D1Type::Text(&user.account.id)])
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .first::<i32>(Some("attested")).await.map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        return Ok(json!({"isOverAge16":attested == Some(1)}));
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some("app.bsky.ageassurance.getState" | "app.bsky.unspecced.getAgeAssuranceState")
+        )
+    {
+        let request = request_for(identity, "/social/age-assurance", Method::Get, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+            .filter(|u| u.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        return if input["method"] == "app.bsky.unspecced.getAgeAssuranceState" {
+            Ok(json!({"status":"unknown"}))
+        } else {
+            let db = env
+                .d1("DB")
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            let created = db.prepare("SELECT strftime('%Y-%m-%dT%H:%M:%fZ',created_at) AS created_at FROM forum_accounts WHERE id=?1")
+                .bind_refs([&worker::D1Type::Text(&user.account.id)])
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .first::<String>(Some("created_at")).await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            Ok(
+                json!({"state":{"status":"unknown","access":"unknown"},"metadata":{"accountCreatedAt":created}}),
+            )
+        };
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some("app.bsky.notification.registerPush" | "app.bsky.notification.unregisterPush")
+        )
+    {
+        let remove = input["method"] == "app.bsky.notification.unregisterPush";
+        let request = request_for(
+            identity,
+            "/social/push",
+            Method::Post,
+            Some(input["input"].clone()),
+        )?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+            .filter(|u| u.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !csrf_is_valid(&request, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        let response =
+            push_notifications::register_for_account(request, env, remove, Some(&user.account.id))
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if response.status_code() != 200 {
+            return Err(graphql_error(match response.status_code() {
+                401 => "UNAUTHENTICATED",
+                403 => "FORBIDDEN",
+                429 => "RATE_LIMITED",
+                _ => "INVALID_INPUT",
+            }));
+        }
+        return Ok(json!({}));
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some(
+                "app.bsky.contact.getSyncStatus"
+                    | "app.bsky.contact.getMatches"
+                    | "app.bsky.contact.startPhoneVerification"
+                    | "app.bsky.contact.verifyPhone"
+                    | "app.bsky.contact.importContacts"
+                    | "app.bsky.contact.dismissMatch"
+                    | "app.bsky.contact.removeData"
+            )
+        )
+    {
+        let method = input["method"]
+            .as_str()
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let method = method.rsplit('.').next().unwrap_or_default();
+        let read = matches!(method, "getSyncStatus" | "getMatches");
+        let mut path = url::Url::parse("https://api.baudeberries.com/social/contacts")
+            .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+        if read {
+            let fields = input["input"]
+                .as_object()
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+            for (key, value) in fields {
+                if matches!(key.as_str(), "limit" | "cursor") && !value.is_null() {
+                    path.query_pairs_mut().append_pair(
+                        key,
+                        &value
+                            .as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| value.to_string()),
+                    );
+                }
+            }
+        }
+        let path = format!("{}?{}", path.path(), path.query().unwrap_or_default());
+        let request = request_for(
+            identity,
+            &path,
+            if read { Method::Get } else { Method::Post },
+            if read {
+                None
+            } else {
+                Some(input["input"].clone())
+            },
+        )?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+            .filter(|u| u.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !read && !csrf_is_valid(&request, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        let mut response =
+            contact_discovery::handle_for_account(request, env, method, Some(&user.account.id))
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if response.status_code() != 200 {
+            return Err(graphql_error(match response.status_code() {
+                401 => "UNAUTHENTICATED",
+                403 => "FORBIDDEN",
+                429 => "RATE_LIMITED",
+                503 => "SERVICE_UNAVAILABLE",
+                _ => "INVALID_INPUT",
+            }));
+        }
+        return response
+            .json::<Value>()
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"));
+    }
+    if name == "graph" && input["method"] == "getActorDeclarations" {
+        let mut actor_input = input["input"].clone();
+        resolve_social_ids(env, &mut actor_input).await?;
+        let actor = actor_input["actor"]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 320)
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let db = env
+            .d1("DB")
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        let account = db.prepare("SELECT id FROM forum_accounts WHERE status='active' AND (id=?1 OR atproto_did=?1 OR handle=?1) LIMIT 1")
+            .bind_refs([&worker::D1Type::Text(actor)])
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .first::<String>(Some("id")).await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .ok_or_else(|| graphql_error("NOT_FOUND"))?;
+        let chat = social_chat::declaration(env, &account, "chat.bsky.actor.declaration")
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        let notifications =
+            social_chat::declaration(env, &account, "app.bsky.notification.declaration")
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        return Ok(json!({"chat":chat,"notifications":notifications}));
+    }
+    if name == "graph" && input["method"] == "app.bsky.feed.sendInteractions" {
+        let request = request_for(
+            identity,
+            "/social/feed/interactions",
+            Method::Post,
+            Some(input["input"].clone()),
+        )?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+            .filter(|user| user.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !csrf_is_valid(&request, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        if !is_local(env) && !rate_limit_allowed(&request, env).await {
+            return Err(graphql_error("RATE_LIMITED"));
+        }
+        let response = feed_interactions::handle_for_account(request, env, &user.account.id)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        return if response.status_code() == 200 {
+            Ok(json!({}))
+        } else {
+            Err(graphql_error("INVALID_INPUT"))
+        };
     }
     if name == "graph" && input["method"] == "chat.bsky.actor.getStatus" {
         let request = request_for(identity, "/social/chat/status", Method::Get, None)?;
@@ -624,6 +844,49 @@ pub(crate) async fn execute(
             normalize_chat_dids(env, &mut value).await?;
             return Ok(value);
         }
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some(
+                "app.bsky.unspecced.getSuggestedStarterPacks"
+                    | "app.bsky.unspecced.getOnboardingSuggestedStarterPacks"
+            )
+        )
+    {
+        let auth = request_for(identity, "/social/discovery", Method::Get, None)?;
+        let user = authenticated_user(&auth, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|u| u.active);
+        let mut url = url::Url::parse("https://api.baudeberries.com/social/discovery")
+            .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+        if let Some(limit) = input["input"].get("limit").filter(|v| !v.is_null()) {
+            let raw = limit
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| limit.to_string());
+            url.query_pairs_mut().append_pair("limit", &raw);
+        }
+        let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+        let request = request_for(identity, &path, Method::Get, None)?;
+        let mut response = social_lists::suggested_packs_for_account(
+            request,
+            env,
+            false,
+            user.as_ref().map(|u| u.account.id.as_str()),
+        )
+        .await
+        .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if response.status_code() != 200 {
+            return Err(graphql_error("INVALID_INPUT"));
+        }
+        let mut value = response
+            .json::<Value>()
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        normalize_chat_dids(env, &mut value).await?;
+        return Ok(value);
     }
     if name == "graph" {
         let method = input["method"].as_str().unwrap_or_default();

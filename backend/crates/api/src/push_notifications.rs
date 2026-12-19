@@ -17,7 +17,15 @@ fn error(name: &str, status: u16) -> Result<Response> {
 fn valid_field(s: &str, max: usize) -> bool {
     !s.is_empty() && s.len() <= max && !s.chars().any(char::is_control)
 }
-pub(super) async fn register(mut request: Request, env: &Env, remove: bool) -> Result<Response> {
+pub(super) async fn register(request: Request, env: &Env, remove: bool) -> Result<Response> {
+    register_for_account(request, env, remove, None).await
+}
+pub(super) async fn register_for_account(
+    mut request: Request,
+    env: &Env,
+    remove: bool,
+    account: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return error("OriginNotAllowed", 403);
@@ -28,16 +36,22 @@ pub(super) async fn register(mut request: Request, env: &Env, remove: bool) -> R
     if request.method() != Method::Post {
         return error("MethodNotAllowed", 405);
     }
-    let Some(token) = super::bearer_token(&request)? else {
-        return error("AuthenticationRequired", 401);
+    let account_id = if let Some(account) = account {
+        account.to_owned()
+    } else {
+        let Some(token) = super::bearer_token(&request)? else {
+            return error("AuthenticationRequired", 401);
+        };
+        let Some(actor) =
+            super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
+            return error("InvalidToken", 401);
+        };
+        if actor.status != "active" {
+            return error("AccountTakedown", 403);
+        }
+        actor.account_id
     };
-    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await?
-    else {
-        return error("InvalidToken", 401);
-    };
-    if actor.status != "active" {
-        return error("AccountTakedown", 403);
-    }
     if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
         return error("RateLimitExceeded", 429);
     }
@@ -63,10 +77,10 @@ pub(super) async fn register(mut request: Request, env: &Env, remove: bool) -> R
     let db = env.d1("DB")?;
     if remove {
         db.prepare("DELETE FROM atproto_push_registrations WHERE account_id=?1 AND service_did=?2 AND token=?3 AND app_id=?4 AND platform=?5")
-          .bind_refs([&D1Type::Text(&actor.account_id),&D1Type::Text(SERVICE),&D1Type::Text(device),&D1Type::Text(app),&D1Type::Text(platform)])?.run().await?;
+          .bind_refs([&D1Type::Text(&account_id),&D1Type::Text(SERVICE),&D1Type::Text(device),&D1Type::Text(app),&D1Type::Text(platform)])?.run().await?;
     } else {
         db.prepare("INSERT INTO atproto_push_registrations(id,account_id,service_did,token,platform,app_id,age_restricted) VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(service_did,token,app_id) DO UPDATE SET account_id=excluded.account_id,platform=excluded.platform,age_restricted=excluded.age_restricted,updated_at=CURRENT_TIMESTAMP")
-          .bind_refs([&D1Type::Text(&uuid::Uuid::new_v4().to_string()),&D1Type::Text(&actor.account_id),&D1Type::Text(SERVICE),&D1Type::Text(device),&D1Type::Text(platform),&D1Type::Text(app),&D1Type::Integer(i32::from(input["ageRestricted"]==true))])?.run().await?;
+          .bind_refs([&D1Type::Text(&uuid::Uuid::new_v4().to_string()),&D1Type::Text(&account_id),&D1Type::Text(SERVICE),&D1Type::Text(device),&D1Type::Text(platform),&D1Type::Text(app),&D1Type::Integer(i32::from(input["ageRestricted"]==true))])?.run().await?;
     }
     let mut result = super::api_cors_response(Response::from_json(&json!({}))?, origin.as_deref())?;
     result

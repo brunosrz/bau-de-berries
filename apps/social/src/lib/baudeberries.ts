@@ -33,8 +33,10 @@ export async function socialRequest<T>(
     }),
   });
   if (!response.ok) throw new Error('SOCIAL_HTTP_ERROR');
-  const result: { data?: T; errors?: unknown[] } = await response.json();
-  if (result.errors?.length || !result.data) throw new Error('SOCIAL_GRAPHQL_ERROR');
+  const result: { data?: T; errors?: {extensions?: {code?: string}}[] } = await response.json();
+  if (result.errors?.length || !result.data) {
+    throw new Error(result.errors?.[0]?.extensions?.code || 'SOCIAL_GRAPHQL_ERROR');
+  }
   return result.data;
 }
 
@@ -160,13 +162,45 @@ export async function createSocialComment(id: string, body: string, parent?: str
   return result.createSocialComment as {id: string}
 }
 
-export async function createSocialPost(title: string, bodyMarkdown: string) {
+export async function createSocialPost(title: string, bodyMarkdown: string, quotePostId?: string) {
   const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
   if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
   const result = await socialRequest<import('@baudeberries/types/graphql').SocialCreatePostMutation>(
-    'SocialCreatePost', {input: {title, bodyMarkdown}}, accountSession.csrfToken,
+    'SocialCreatePost', {input: {title, bodyMarkdown, quotePostId}}, accountSession.csrfToken,
   )
   return result.createSocialPost as {id: string}
+}
+
+export async function uploadSocialBlob(init: RequestInit, csrf: string) {
+  const headers = new Headers(init.headers)
+  headers.set('X-CSRF-Token', csrf)
+  const response = await fetch(api + '/social/blob', {
+    method: 'POST', credentials: 'include', headers, body: init.body,
+  })
+  return response
+}
+
+export async function uploadSocialVideo(video: import('#/lib/media/video/types').CompressedVideo, csrf: string, signal: AbortSignal) {
+  const mime = video.mimeType
+  if (mime !== 'video/mp4' && mime !== 'video/webm') throw new Error('Formato de vídeo não suportado')
+  const form = new FormData()
+  const name = mime === 'video/mp4' ? 'video.mp4' : 'video.webm'
+  if (typeof navigator !== 'undefined' && navigator.product !== 'ReactNative') {
+    const blob = video.bytes ? new Blob([video.bytes], {type: mime}) : await fetch(video.uri, {signal}).then(r => {
+      if (!r.ok) throw new Error('SOCIAL_VIDEO_READ_FAILED')
+      return r.blob()
+    })
+    form.append('file', blob, name)
+  } else {
+    form.append('file', {uri: video.uri, type: mime, name} as unknown as Blob)
+  }
+  const response = await fetch(api + '/social/media', {
+    method: 'POST', credentials: 'include', headers: {'X-CSRF-Token': csrf}, body: form, signal,
+  })
+  if (!response.ok) throw new Error('SOCIAL_VIDEO_UPLOAD_FAILED')
+  const result: {url?: string} = await response.json()
+  if (!result.url || !/^https?:\/\//.test(result.url)) throw new Error('SOCIAL_INVALID_VIDEO_URL')
+  return result.url
 }
 
 export async function uploadSocialImage(uri: string, mime: string, csrf: string) {
@@ -208,4 +242,17 @@ export async function uploadSocialProfileImage(uri: string, mime: string) {
     throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
   }
   return uploadSocialImage(uri, mime, accountSession.csrfToken)
+}
+
+export async function uploadSocialCaption(file: File, csrf: string) {
+  const form = new FormData()
+  const caption = new Blob([file], {type: 'text/vtt'})
+  form.append('file', caption, 'caption.vtt')
+  const response = await fetch(api + '/social/media', {
+    method: 'POST', credentials: 'include', headers: {'X-CSRF-Token': csrf}, body: form,
+  })
+  if (!response.ok) throw new Error('SOCIAL_CAPTION_UPLOAD_FAILED')
+  const result: {url?: string} = await response.json()
+  if (!result.url || !/^https?:\/\//.test(result.url)) throw new Error('SOCIAL_INVALID_CAPTION_URL')
+  return result.url
 }

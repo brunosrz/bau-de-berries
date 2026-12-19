@@ -107,6 +107,29 @@ pub(super) async fn activity_for_account(
         };
         let post = i32::from(input.activity_subscription.post);
         let reply = i32::from(input.activity_subscription.reply);
+        if post != 0 || reply != 0 {
+            let declaration = super::social_chat::declaration(
+                env,
+                &subject.id,
+                "app.bsky.notification.declaration",
+            )
+            .await?;
+            match declaration["allowSubscriptions"]
+                .as_str()
+                .unwrap_or("followers")
+            {
+                "followers" => {}
+                "mutuals" => {
+                    let mutual = db.prepare("SELECT 1 AS found FROM forum_follows WHERE follower_account_id=?1 AND followed_account_id=?2")
+                        .bind_refs([&worker::D1Type::Text(&subject.id), &worker::D1Type::Text(account_id)])?
+                        .first::<i32>(Some("found")).await?;
+                    if mutual.is_none() {
+                        return error("SubscriptionsDisabled", 403);
+                    }
+                }
+                _ => return error("SubscriptionsDisabled", 403),
+            }
+        }
         if post == 0 && reply == 0 {
             db.prepare(
                 "DELETE FROM atproto_activity_subscriptions WHERE account_id=?1 AND subject_id=?2",

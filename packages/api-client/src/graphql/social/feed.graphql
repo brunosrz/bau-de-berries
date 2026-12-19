@@ -7,6 +7,12 @@ fragment SocialPostFields on SocialPostView {
   authorDisplayName
   authorAvatarUrl
   projectUrl
+  quotePostId
+  quotePostTitle
+  quotePostBodyMarkdown
+  quotePostAuthorAccountId
+  quotePostAuthorDisplayName
+  quotePostAuthorAvatarUrl
   publishedAt
   reactionCount
   replyCount

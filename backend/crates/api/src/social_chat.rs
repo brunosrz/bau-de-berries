@@ -229,6 +229,46 @@ fn valid_message(input: &Value) -> bool {
         && serde_json::to_vec(input).is_ok_and(|v| v.len() <= 65536)
         && input.get("facets").is_none_or(Value::is_array)
 }
+/// Reads the account's public declaration from the shared repository.
+pub(super) async fn declaration(env: &Env, account_id: &str, collection: &str) -> Result<Value> {
+    let raw = env.d1("DB")?
+        .prepare("SELECT value_json FROM atproto_visible_repo_records WHERE account_id=?1 AND collection=?2 AND rkey='self'")
+        .bind_refs([&D1Type::Text(account_id), &D1Type::Text(collection)])?
+        .first::<String>(Some("value_json")).await?;
+    Ok(raw
+        .and_then(|value| serde_json::from_str(&value).ok())
+        .unwrap_or_else(|| json!({})))
+}
+
+/// Checks the recipient's declared chat policy against the same follow graph.
+pub(super) async fn recipient_allowed(
+    env: &Env,
+    sender: &str,
+    recipient: &str,
+    group: bool,
+) -> Result<bool> {
+    if sender == recipient {
+        return Ok(true);
+    }
+    let declaration = declaration(env, recipient, "chat.bsky.actor.declaration").await?;
+    let rule = if group {
+        declaration["allowGroupInvites"]
+            .as_str()
+            .or_else(|| declaration["allowIncoming"].as_str())
+    } else {
+        declaration["allowIncoming"].as_str()
+    }
+    .unwrap_or("following");
+    match rule {
+        "all" => Ok(true),
+        "following" => Ok(env.d1("DB")?.prepare(
+            "SELECT 1 AS found FROM forum_follows WHERE follower_account_id=?1 AND followed_account_id=?2"
+        ).bind_refs([&D1Type::Text(recipient), &D1Type::Text(sender)])?
+         .first::<i32>(Some("found")).await?.is_some()),
+        _ => Ok(false),
+    }
+}
+
 fn pair_key(a: &str, b: &str) -> String {
     if a < b {
         format!("{a}:{b}")
@@ -394,6 +434,14 @@ pub(super) async fn handle_for_account(
             .bind_refs([&D1Type::Text(&pair)])?
             .first::<Value>(None)
             .await?;
+        let allowed = existing.is_some() || recipient_allowed(env, viewer, other_id, false).await?;
+        if !allowed {
+            return if method == "getConvoAvailability" {
+                response(json!({"canChat":false}), origin.as_deref())
+            } else {
+                error("RecipientUnavailable", 403)
+            };
+        }
         if method == "getConvoAvailability" {
             let convo = if let Some(id) = existing.as_ref().and_then(|v| v["id"].as_str()) {
                 convo_view(env, id, viewer).await?

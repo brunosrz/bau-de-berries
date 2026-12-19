@@ -135,28 +135,8 @@ export const GCP_PROJECT_ID: number =
  * URLs for the app config web worker. Can be a
  * locally running server, see `env.example` for more.
  */
-export const GEOLOCATION_DEV_URL = process.env.GEOLOCATION_DEV_URL
-export const GEOLOCATION_PROD_URL = `https://ip.bsky.app`
-export const GEOLOCATION_URL = IS_DEV
-  ? (GEOLOCATION_DEV_URL ?? GEOLOCATION_PROD_URL)
-  : GEOLOCATION_PROD_URL
-
-/**
- * URLs for the live-event config web worker. Can be a
- * locally running server, see `env.example` for more.
- */
-export const LIVE_EVENTS_DEV_URL = process.env.LIVE_EVENTS_DEV_URL
-export const LIVE_EVENTS_PROD_URL = `https://live-events.workers.bsky.app`
-export const LIVE_EVENTS_URL = IS_DEV
-  ? (LIVE_EVENTS_DEV_URL ?? LIVE_EVENTS_PROD_URL)
-  : LIVE_EVENTS_PROD_URL
-
-/**
- * URLs for the app-config web worker. Can be a
- * locally running server, see `env.example` for more.
- */
-export const APP_CONFIG_DEV_URL = process.env.APP_CONFIG_DEV_URL
-export const APP_CONFIG_PROD_URL = `https://app-config.workers.bsky.app`
-export const APP_CONFIG_URL = IS_DEV
-  ? (APP_CONFIG_DEV_URL ?? APP_CONFIG_PROD_URL)
-  : APP_CONFIG_PROD_URL
+// Configurações públicas da rede social são fornecidas pela API do Baú.
+const SOCIAL_CONFIG_BASE = (process.env.EXPO_PUBLIC_API_URL || 'https://api.baudeberries.com').replace(/\/$/, '') + '/social'
+export const GEOLOCATION_URL = SOCIAL_CONFIG_BASE
+export const LIVE_EVENTS_URL = SOCIAL_CONFIG_BASE + '/live-events'
+export const APP_CONFIG_URL = SOCIAL_CONFIG_BASE

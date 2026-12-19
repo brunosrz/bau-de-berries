@@ -175,6 +175,9 @@ pub(crate) async fn handle_group_for_account(
             let Some(id) = row.as_ref().and_then(|r| r["id"].as_str()) else {
                 return error("RecipientUnavailable", 400);
             };
+            if !super::recipient_allowed(env, viewer, id, true).await? {
+                return error("RecipientUnavailable", 403);
+            }
             if id != viewer && !ids.iter().any(|x| x == id) {
                 ids.push(id.to_owned());
             }
@@ -438,6 +441,9 @@ pub(crate) async fn handle_group_for_account(
                     return error("InvalidRequest", 400);
                 }
                 if method == "addMembers" {
+                    if !super::recipient_allowed(env, viewer, member, true).await? {
+                        return error("RecipientUnavailable", 403);
+                    }
                     if row["count"].as_i64().unwrap_or(100) + members.len() as i64 > 100 {
                         return error("GroupFull", 400);
                     }

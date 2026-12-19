@@ -90,7 +90,16 @@ async fn verify_sms(env: &Env, phone: &str, code: Option<&str>) -> Option<bool> 
     })
 }
 
-pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Result<Response> {
+pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
+    handle_for_account(request, env, method, None).await
+}
+
+pub(super) async fn handle_for_account(
+    mut request: Request,
+    env: &Env,
+    method: &str,
+    account_id: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return error("OriginNotAllowed", 403);
@@ -109,21 +118,27 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     if request.method() != if read { Method::Get } else { Method::Post } {
         return error("MethodNotAllowed", 405);
     }
-    let Some(token) = super::bearer_token(&request)? else {
-        return error("AuthenticationRequired", 401);
+    let account = if let Some(id) = account_id {
+        id.to_owned()
+    } else {
+        let Some(token) = super::bearer_token(&request)? else {
+            return error("AuthenticationRequired", 401);
+        };
+        let Some(actor) =
+            super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
+            return error("InvalidToken", 401);
+        };
+        if actor.status != "active" {
+            return error("Forbidden", 403);
+        }
+        actor.account_id
     };
-    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await?
-    else {
-        return error("InvalidToken", 401);
-    };
-    if actor.status != "active" {
-        return error("Forbidden", 403);
-    }
     if !read && !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
         return error("RateLimitExceeded", 429);
     }
     let db = env.d1("DB")?;
-    let account = actor.account_id.as_str();
+    let account = account.as_str();
     let reply = |value: Value| -> Result<Response> {
         let mut res = super::api_cors_response(Response::from_json(&value)?, origin.as_deref())?;
         res.headers_mut()

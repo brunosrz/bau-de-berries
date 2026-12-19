@@ -64,6 +64,11 @@ function connect(url) {
     socket.onerror = reject;
     socket.onmessage = ({ data }) => {
       const message = JSON.parse(data);
+      if (message.method === 'log.entryAdded') {
+        const entry = message.params;
+        if (entry.level === 'error')
+          logs = (logs + '\nBrowser: ' + JSON.stringify(entry)).slice(-30000);
+      }
       const item = pending.get(message.id);
       if (!item) return;
       clearTimeout(item.timeout);
@@ -187,6 +192,7 @@ bucket_name = "bau-de-berries-local"
   await ready('http://127.0.0.1:' + firefoxPort);
   const send = await connect('ws://127.0.0.1:' + firefoxPort + '/session');
   await send('session.new', { capabilities: {} });
+  await send('session.subscribe', { events: ['log.entryAdded'] });
   const tree = await send('browsingContext.getTree');
   const context = tree.contexts[0].context;
   const navigate = (url) =>
@@ -240,6 +246,24 @@ bucket_name = "bau-de-berries-local"
   );
   assert.ok(session.data?.accountSession.account?.id, JSON.stringify(session));
   const csrf = session.data.accountSession.csrfToken;
+  const ageAttestation = await graphql(
+    'mutation($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }',
+    { method: 'getAccountAgeAttestation', input: {} },
+    csrf,
+  );
+  assert.equal(
+    ageAttestation.data?.socialGraph?.isOverAge16,
+    true,
+    JSON.stringify(ageAttestation),
+  );
+  const socialConfig = await fetch(api + '/social/config').then((r) =>
+    r.json(),
+  );
+  assert.ok(Array.isArray(socialConfig.liveNow?.allow));
+  const events = await fetch(api + '/social/live-events/config').then((r) =>
+    r.json(),
+  );
+  assert.ok(Array.isArray(events.feeds));
   const profileUpdate = await graphql(
     'mutation($input: UpdateSocialProfileInput!) { updateSocialProfile(input: $input) }',
     {
@@ -290,6 +314,26 @@ bucket_name = "bau-de-berries-local"
   );
   assert.ok(created.data?.createSocialPost?.id, JSON.stringify(created));
   const id = created.data.createSocialPost.id;
+  const quote = await graphql(
+    'mutation($input: CreateSocialPostInput!) { createSocialPost(input: $input) }',
+    { input: { title: 'Citação E2E', bodyMarkdown: '', quotePostId: id } },
+    csrf,
+  );
+  assert.ok(quote.data?.createSocialPost?.id, JSON.stringify(quote));
+  const quoted = await graphql(
+    'query($id: String!) { socialPost(id: $id) { quotePostId quotePostTitle } }',
+    { id: quote.data.createSocialPost.id },
+  );
+  assert.equal(
+    quoted.data?.socialPost?.quotePostId,
+    id,
+    JSON.stringify(quoted),
+  );
+  await graphql(
+    'mutation($id: String!) { deleteSocialPost(id: $id) }',
+    { id: quote.data.createSocialPost.id },
+    csrf,
+  );
   const feed = await graphql(
     'query { socialPosts(first: 10) { nodes { id title } } }',
   );
@@ -304,6 +348,20 @@ bucket_name = "bau-de-berries-local"
     'mutation($method: String!, $input: JSON!) { socialRepository(method: $method, input: $input) }';
   const graph =
     'mutation($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }';
+  for (const method of [
+    'app.bsky.unspecced.getSuggestedStarterPacks',
+    'app.bsky.unspecced.getOnboardingSuggestedStarterPacks',
+  ]) {
+    const suggested = await graphql(
+      graph,
+      { method, input: { limit: 5 } },
+      csrf,
+    );
+    assert.ok(
+      Array.isArray(suggested.data?.socialGraph?.starterPacks),
+      JSON.stringify(suggested),
+    );
+  }
   const owner =
     'did:web:social.baudeberries.com:accounts:' +
     session.data.accountSession.account.id;
@@ -389,6 +447,142 @@ bucket_name = "bau-de-berries-local"
     csrf,
   );
   assert.ok(invalidGraph.errors?.length);
+  const blobUpload = (token, bytes) =>
+    evaluate(`fetch(${JSON.stringify(api + '/social/blob')}, {
+    method: 'POST', credentials: 'include',
+    headers: {'Content-Type': 'image/png', 'X-CSRF-Token': ${JSON.stringify(token)}},
+    body: Uint8Array.from(atob(${JSON.stringify(bytes)}), c => c.charCodeAt(0))
+  }).then(async r => JSON.stringify({status: r.status, body: await r.json()}))`).then(
+      JSON.parse,
+    );
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=';
+  const deniedBlob = await blobUpload('', png);
+  assert.equal(deniedBlob.status, 403);
+  const uploadedBlob = await blobUpload(csrf, png);
+  assert.equal(uploadedBlob.status, 200, JSON.stringify(uploadedBlob));
+  assert.equal(uploadedBlob.body?.blob?.mimeType, 'image/png');
+  const invalidBlob = await blobUpload(csrf, 'aW52YWxpZA==');
+  assert.equal(invalidBlob.status, 400);
+  // Vídeos permanecem privados até a publicação e aceitam leituras por intervalo.
+  const videoUpload =
+    await evaluate(`fetch(${JSON.stringify(api + '/social/media')}, {
+    method: 'POST', credentials: 'include',
+    headers: {'X-CSRF-Token': ${JSON.stringify(csrf)}},
+    body: (() => {
+      const form = new FormData()
+      form.append('file', new Blob([new Uint8Array([0,0,0,24,102,116,121,112,109,112,52,50,1,2,3,4])], {type: 'video/mp4'}), 'video.mp4')
+      return form
+    })()
+  }).then(async r => JSON.stringify({status: r.status, body: await r.json()}))`).then(
+      JSON.parse,
+    );
+  assert.equal(videoUpload.status, 200, JSON.stringify(videoUpload));
+  const videoUrl = videoUpload.body.url;
+  assert.equal((await fetch(videoUrl)).status, 404);
+  const captionUpload =
+    await evaluate(`fetch(${JSON.stringify(api + '/social/media')}, {
+    method: 'POST', credentials: 'include',
+    headers: {'X-CSRF-Token': ${JSON.stringify(csrf)}},
+    body: (() => {
+      const form = new FormData()
+      form.append('file', new Blob([${JSON.stringify('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nOlá')}], {type: 'text/vtt'}), 'caption.vtt')
+      return form
+    })()
+  }).then(async r => JSON.stringify({status: r.status, body: await r.json()}))`).then(
+      JSON.parse,
+    );
+  assert.equal(captionUpload.status, 200, JSON.stringify(captionUpload));
+  const captionUrl = captionUpload.body.url;
+  assert.equal((await fetch(captionUrl)).status, 404);
+  const videoPost = await graphql(
+    'mutation($input: CreateSocialPostInput!) { createSocialPost(input: $input) }',
+    {
+      input: {
+        title: 'Vídeo E2E',
+        bodyMarkdown: `[video:Teste](${videoUrl})\n\n[caption:pt](${captionUrl})`,
+      },
+    },
+    csrf,
+  );
+  assert.ok(videoPost.data?.createSocialPost?.id, JSON.stringify(videoPost));
+  const partialVideo = await fetch(videoUrl, {
+    headers: { Range: 'bytes=4-7' },
+  });
+  assert.equal((await fetch(captionUrl)).status, 200);
+  assert.equal(partialVideo.status, 206);
+  assert.equal(await partialVideo.text(), 'ftyp');
+  assert.equal(
+    (await fetch(videoUrl, { headers: { Range: 'bytes=99-' } })).status,
+    416,
+  );
+  await graphql(
+    'mutation($id: String!) { deleteSocialPost(id: $id) }',
+    { id: videoPost.data.createSocialPost.id },
+    csrf,
+  );
+  assert.equal((await fetch(videoUrl)).status, 404);
+  assert.equal((await fetch(captionUrl)).status, 404);
+  const missingRecord = await graphql(repository, {
+    method: 'getRecord',
+    input: {
+      repo: owner,
+      collection: 'app.bsky.notification.declaration',
+      rkey: 'self',
+    },
+  });
+  assert.equal(missingRecord.errors?.[0]?.extensions?.code, 'NOT_FOUND');
+  const chatDeclaration = {
+    repo: owner,
+    collection: 'chat.bsky.actor.declaration',
+    rkey: 'self',
+    record: {
+      $type: 'chat.bsky.actor.declaration',
+      allowIncoming: 'all',
+      allowGroupInvites: 'all',
+    },
+  };
+  const savedDeclaration = await graphql(
+    repository,
+    { method: 'putRecord', input: chatDeclaration },
+    csrf,
+  );
+  assert.ok(
+    savedDeclaration.data?.socialRepository?.uri,
+    JSON.stringify(savedDeclaration),
+  );
+  const declarations = await graphql(graph, {
+    method: 'getActorDeclarations',
+    input: { actor: owner },
+  });
+  assert.equal(declarations.data?.socialGraph?.chat?.allowIncoming, 'all');
+  const invalidDeclaration = await graphql(
+    repository,
+    {
+      method: 'putRecord',
+      input: { ...chatDeclaration, rkey: 'other' },
+    },
+    csrf,
+  );
+  assert.ok(invalidDeclaration.errors?.length);
+  const feedback = await graphql(
+    graph,
+    {
+      method: 'app.bsky.feed.sendInteractions',
+      input: { interactions: [] },
+    },
+    csrf,
+  );
+  assert.ok(!feedback.errors?.length, JSON.stringify(feedback));
+  const invalidFeedback = await graphql(
+    graph,
+    {
+      method: 'app.bsky.feed.sendInteractions',
+      input: { interactions: [{ item: 'invalid', event: 'invalid' }] },
+    },
+    csrf,
+  );
+  assert.ok(invalidFeedback.errors?.length);
   assert.equal(await login('bob'), true);
   const bob = await graphql(
     'query { accountSession { csrfToken account { id } } }',

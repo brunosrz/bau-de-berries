@@ -7,6 +7,7 @@ import {
   PUBLIC_BSKY_SERVICE,
 } from '#/lib/constants'
 import {createLexClient} from '#/lib/lexClient'
+import {socialApiFetch} from '#/lib/social-api'
 import {networkAwareFetch} from './network'
 
 /**
@@ -153,6 +154,6 @@ let publicLexClient: Client | undefined
  */
 export function getPublicAppviewClient(): Client {
   return (publicLexClient ??= createLexClient({
-    fetchHandler: () => { throw new Error('SOCIAL_OPERATION_UNAVAILABLE') },
+    fetchHandler: socialApiFetch,
   }))
 }

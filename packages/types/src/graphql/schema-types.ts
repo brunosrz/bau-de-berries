@@ -270,6 +270,12 @@ export type SocialPostView = {
   id: Scalars['String']['output'];
   projectUrl?: Maybe<Scalars['String']['output']>;
   publishedAt: Scalars['String']['output'];
+  quotePostAuthorAccountId?: Maybe<Scalars['String']['output']>;
+  quotePostAuthorAvatarUrl?: Maybe<Scalars['String']['output']>;
+  quotePostAuthorDisplayName?: Maybe<Scalars['String']['output']>;
+  quotePostBodyMarkdown?: Maybe<Scalars['String']['output']>;
+  quotePostId?: Maybe<Scalars['String']['output']>;
+  quotePostTitle?: Maybe<Scalars['String']['output']>;
   reactionCount: Scalars['Int']['output'];
   replyCount: Scalars['Int']['output'];
   repostCount: Scalars['Int']['output'];

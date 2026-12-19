@@ -73,7 +73,7 @@ pub(super) async fn follows_for_account(
       (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id=a.id) AS direct,
       (SELECT COUNT(*) FROM forum_follows f JOIN forum_follows t ON t.follower_account_id=f.follower_account_id
        WHERE f.followed_account_id=a.id AND t.followed_account_id=?1) AS shared
-      FROM forum_accounts a WHERE a.status='active' AND a.id<>?1 AND a.id<>?2
+      FROM forum_accounts a WHERE a.status='active' AND NOT EXISTS(SELECT 1 FROM atproto_visible_repo_records visibility WHERE visibility.account_id=a.id AND visibility.collection='app.bsky.actor.contentVisibilityDeclaration' AND visibility.rkey='self' AND json_extract(visibility.value_json,'$.hideFromAlgorithmicRecommendations')=1) AND a.id<>?1 AND a.id<>?2
       AND (?2='' OR (NOT EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?2 AND f.followed_account_id=a.id)
       AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=a.id) OR (b.actor_account_id=a.id AND b.target_account_id=?2))
       AND NOT EXISTS(SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id=?2 AND m.target_account_id=a.id)))

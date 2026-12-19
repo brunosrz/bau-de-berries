@@ -1,10 +1,11 @@
-import {useImperativeHandle, useRef, useState} from 'react'
-import {Pressable, type StyleProp, View, type ViewStyle} from 'react-native'
+import {useEffect, useImperativeHandle, useRef, useState} from 'react'
+import {Pressable, type StyleProp, Text, View, type ViewStyle} from 'react-native'
 import {BlueskyVideoView} from '@bsky.app/video'
 import {useLingui} from '@lingui/react/macro'
 
 import {HITSLOP_30} from '#/lib/constants'
 import {hasPlaybackStarted} from '#/lib/media/video/analytics'
+import {parseSocialCaptions, type SocialCaption, type SocialCaptionCue} from '#/lib/social-captions'
 import {useAutoplayDisabled} from '#/state/preferences'
 import {atoms as a, useTheme} from '#/alf'
 import {AltBadgeWithDialog} from '#/components/AltBadgeWithDialog'
@@ -56,6 +57,25 @@ export function VideoEmbedInnerNative({
   const [isPlaying, setIsPlaying] = useState(false)
   const [timeRemaining, setTimeRemaining] = useState(0)
   const [error, setError] = useState<string>()
+  const captionUrl = (embed as typeof embed & {captions?: SocialCaption[]}).captions?.[0]?.url
+  const [cues, setCues] = useState<SocialCaptionCue[]>([])
+  const [captionEnabled, setCaptionEnabled] = useState(true)
+  const [position, setPosition] = useState(0)
+  useEffect(() => {
+    if (!captionUrl) {
+      setCues([])
+      return
+    }
+    const controller = new AbortController()
+    fetch(captionUrl, {signal: controller.signal})
+      .then(response => response.ok ? response.text() : '')
+      .then(text => { if (!controller.signal.aborted) setCues(parseSocialCaptions(text)) })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [captionUrl])
+  const captionText = captionEnabled
+    ? cues.filter(cue => cue.start <= position && position < cue.end).map(cue => cue.text).join('\n')
+    : ''
 
   useImperativeHandle(ref, () => ({
     togglePlayback: () => {
@@ -109,9 +129,9 @@ export function VideoEmbedInnerNative({
               playbackStartTrackedRef.current = true
               onPlaybackStart(autoplay)
             }
-            onPlaybackProgress(
-              Math.max(0, maxTimeRemainingSeconds.current - timeRemaining),
-            )
+            const elapsed = Math.max(0, maxTimeRemainingSeconds.current - timeRemaining)
+            if (captionUrl) setPosition(elapsed)
+            onPlaybackProgress(elapsed)
             if (!isGif && reportDialogMetadata) {
               reportDialogMetadata.current.videoTimestampSeconds = Math.max(
                 0,
@@ -128,6 +148,20 @@ export function VideoEmbedInnerNative({
         accessibilityLabel={embed.alt ? l`Video: ${embed.alt}` : l`Video`}
         accessibilityHint=""
       />
+      {captionUrl && !isGif && (
+        <>
+          {!!captionText && (
+            <View pointerEvents="none" style={{position: 'absolute', bottom: 44, left: 12, right: 12, alignItems: 'center'}}>
+              <Text style={{color: 'white', backgroundColor: '#000c', padding: 4, textAlign: 'center'}}>{captionText}</Text>
+            </View>
+          )}
+          <Pressable accessibilityRole="button" accessibilityLabel={captionEnabled ? l`Disable captions` : l`Enable captions`}
+            onPress={() => setCaptionEnabled(value => !value)}
+            style={{position: 'absolute', top: 8, right: 8, padding: 6, backgroundColor: '#000a', borderRadius: 4}}>
+            <Text style={{color: 'white'}}>CC</Text>
+          </Pressable>
+        </>
+      )}
       {isGif ? (
         <GifPresentationControls
           onPress={() => {

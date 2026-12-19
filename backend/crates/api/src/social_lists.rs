@@ -657,6 +657,15 @@ pub(super) async fn suggested_packs(
     env: &Env,
     skeleton: bool,
 ) -> Result<Response> {
+    suggested_packs_for_account(request, env, skeleton, None).await
+}
+
+pub(super) async fn suggested_packs_for_account(
+    request: Request,
+    env: &Env,
+    skeleton: bool,
+    account_id: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return error("OriginNotAllowed", 403);
@@ -692,7 +701,8 @@ pub(super) async fn suggested_packs(
     {
         return error("Forbidden", 403);
     }
-    let viewer = session.as_ref().map_or("", |s| s.account_id.as_str());
+    let viewer =
+        account_id.unwrap_or_else(|| session.as_ref().map_or("", |s| s.account_id.as_str()));
     let rows = env.d1("DB")?.prepare("SELECT 'at://' || a.atproto_did || '/' || r.collection || '/' || r.rkey AS uri
       FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id
       WHERE r.collection='app.bsky.graph.starterpack' AND a.status='active'

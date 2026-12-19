@@ -853,7 +853,14 @@ pub(super) async fn write_records(
             }
             None => return error("InvalidRequest", 400),
         };
-        if !valid_path(collection, &rkey) {
+        if !valid_path(collection, &rkey)
+            || (matches!(
+                collection,
+                "app.bsky.actor.contentVisibilityDeclaration"
+                    | "app.bsky.notification.declaration"
+                    | "chat.bsky.actor.declaration"
+            ) && rkey != "self")
+        {
             return error("InvalidRequest", 400);
         }
         let path = format!("{collection}/{rkey}");

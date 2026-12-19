@@ -157,6 +157,12 @@ type SocialPostView {
   authorDisplayName: String!
   authorAvatarUrl: String
   projectUrl: String
+  quotePostId: String
+  quotePostTitle: String
+  quotePostBodyMarkdown: String
+  quotePostAuthorAccountId: String
+  quotePostAuthorDisplayName: String
+  quotePostAuthorAvatarUrl: String
   publishedAt: String!
   reactionCount: Int!
   replyCount: Int!

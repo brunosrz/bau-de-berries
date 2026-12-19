@@ -28,7 +28,7 @@ fn valid_event(value: &str) -> bool {
 }
 
 #[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
-pub(super) async fn handle(mut request: Request, env: &Env) -> Result<Response> {
+pub(super) async fn handle(request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     let fail = |name: &str, status| {
         super::api_cors_response(
@@ -76,6 +76,22 @@ pub(super) async fn handle(mut request: Request, env: &Env) -> Result<Response> 
     } else if actor.privileged != 1 {
         return fail("Forbidden", 403);
     }
+    handle_for_account(request, env, &actor.account_id).await
+}
+
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
+pub(super) async fn handle_for_account(
+    mut request: Request,
+    env: &Env,
+    account_id: &str,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    let fail = |name: &str, status| {
+        super::api_cors_response(
+            Response::from_json(&json!({"error":name}))?.with_status(status),
+            origin.as_deref(),
+        )
+    };
     let bytes = request.bytes().await?;
     if bytes.len() > 65536 {
         return fail("PayloadTooLarge", 413);
@@ -125,12 +141,12 @@ pub(super) async fn handle(mut request: Request, env: &Env) -> Result<Response> 
         SELECT 1 FROM json_each(?3) j WHERE json_extract(j.value,'$.item')=atproto_feed_interactions.item AND (
         (json_extract(j.value,'$.event')='app.bsky.feed.defs#requestMore' AND atproto_feed_interactions.event='app.bsky.feed.defs#requestLess') OR
         (json_extract(j.value,'$.event')='app.bsky.feed.defs#requestLess' AND atproto_feed_interactions.event='app.bsky.feed.defs#requestMore')))")
-        .bind_refs([&D1Type::Text(&actor.account_id), &D1Type::Text(feed), &D1Type::Text(&encoded)])?,
+        .bind_refs([&D1Type::Text(account_id), &D1Type::Text(feed), &D1Type::Text(&encoded)])?,
       db.prepare("INSERT INTO atproto_feed_interactions(account_id,feed,item,event)
       SELECT ?1,?2,json_extract(j.value,'$.item'),json_extract(j.value,'$.event') FROM json_each(?3) j
       WHERE EXISTS(SELECT 1 FROM atproto_native_posts n JOIN forum_posts p ON p.id=n.post_id JOIN forum_accounts a ON a.id=n.account_id WHERE p.status='published' AND a.status='active' AND ('at://' || a.atproto_did || '/app.bsky.feed.post/' || n.rkey)=json_extract(j.value,'$.item'))
       ON CONFLICT(account_id,feed,item,event) DO UPDATE SET count=MIN(count+1,1000),updated_at=CURRENT_TIMESTAMP")
-      .bind_refs([&D1Type::Text(&actor.account_id),&D1Type::Text(feed),&D1Type::Text(&encoded)])?,
+      .bind_refs([&D1Type::Text(account_id),&D1Type::Text(feed),&D1Type::Text(&encoded)])?,
     ]).await?;
     super::api_cors_response(Response::from_json(&json!({}))?, origin.as_deref())
 }

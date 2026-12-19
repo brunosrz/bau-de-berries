@@ -39,7 +39,22 @@ export function socialDateTime(value: string) {
 // Converte anexos Markdown gravados pelo Baú para os componentes de mídia da interface.
 export function socialTextMedia(markdown: string) {
   const images: {alt: string; thumb: string; fullsize: string}[] = []
-  const text = markdown.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/gi, (match, alt: string, url: string) => {
+  let localVideo: {alt: string; playlist: string} | undefined
+  const captions: {lang: string; url: string}[] = []
+  const withoutCaptions = markdown.replace(/\[caption:([a-zA-Z0-9-]{2,35})\]\((https?:\/\/[^\s)]+\/social\/media\/[0-9a-f-]{36})\)/gi, (match, lang: string, url: string) => {
+    const api = (process.env.EXPO_PUBLIC_API_URL || 'https://api.baudeberries.com').replace(/\/$/, '')
+    if (!url.startsWith(api + '/social/media/') || captions.length >= 10) return match
+    captions.push({lang, url})
+    return ''
+  })
+  const withoutVideo = withoutCaptions.replace(/\[video:([^\]]*)\]\((https?:\/\/[^\s)]+\/social\/media\/[0-9a-f-]{36})\)/gi, (match, alt: string, url: string) => {
+    if (localVideo) return match
+    const api = (process.env.EXPO_PUBLIC_API_URL || 'https://api.baudeberries.com').replace(/\/$/, '')
+    if (!url.startsWith(api + '/social/media/')) return match
+    localVideo = {alt, playlist: url}
+    return ''
+  })
+  const text = withoutVideo.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/gi, (match, alt: string, url: string) => {
     if (images.length >= 4) return match
     images.push({alt, thumb: url, fullsize: url})
     return ''
@@ -47,7 +62,9 @@ export function socialTextMedia(markdown: string) {
   const video = text.match(/https?:\/\/[^\s<>]+/g)?.find(url => youtubeVideoId(url))
   return {
     text,
-    embed: images.length
+    embed: localVideo
+      ? {$type: 'app.bsky.embed.video#view' as const, cid: localVideo.playlist, playlist: localVideo.playlist, alt: localVideo.alt, captions}
+      : images.length
       ? {$type: 'app.bsky.embed.images#view' as const, images}
       : video ? {$type: 'app.bsky.embed.external#view' as const,
           external: {uri: video, title: 'YouTube', description: ''}} : undefined,
@@ -59,12 +76,31 @@ export function socialPostView(post: SocialPostFieldsFragment): app.bsky.feed.de
     ? socialActorDid(post.authorAccountId)
     : (LEGACY_PREFIX + post.id)
   const uri = `at://${did}${POST_COLLECTION}${post.id}`
-  const media = socialTextMedia(post.bodyMarkdown.startsWith(post.title + '\n') || post.bodyMarkdown === post.title
+  const media = socialTextMedia(post.quotePostId && !post.bodyMarkdown.trim()
+    ? ''
+    : post.bodyMarkdown.startsWith(post.title + '\n') || post.bodyMarkdown === post.title
     ? post.bodyMarkdown
     : [post.title, post.bodyMarkdown].filter(Boolean).join('\n\n'))
+  const quoteDid = post.quotePostAuthorAccountId ? socialActorDid(post.quotePostAuthorAccountId) : undefined
+  const quote = post.quotePostId && post.quotePostTitle && quoteDid ? {
+    $type: 'app.bsky.embed.record#view' as const,
+    record: {
+      $type: 'app.bsky.embed.record#viewRecord' as const,
+      uri: `at://${quoteDid}${POST_COLLECTION}${post.quotePostId}`,
+      cid: post.quotePostId,
+      author: {did: quoteDid, handle: `member-${post.quotePostAuthorAccountId}.social.baudeberries.com`,
+        displayName: post.quotePostAuthorDisplayName ?? undefined, avatar: post.quotePostAuthorAvatarUrl ?? undefined},
+      value: {$type: 'app.bsky.feed.post', text: [post.quotePostTitle, post.quotePostBodyMarkdown].filter(Boolean).join('\n\n'),
+        createdAt: socialDateTime(post.publishedAt)},
+      indexedAt: socialDateTime(post.publishedAt),
+    },
+  } : undefined
+  const embed = quote
+    ? media.embed ? {$type: 'app.bsky.embed.recordWithMedia#view', record: quote, media: media.embed} : quote
+    : media.embed
   return {
     uri,
-    embed: media.embed,
+    embed,
     // A interface usa este valor como chave de cache, sem validação de conteúdo AT.
     cid: post.id,
     author: {
