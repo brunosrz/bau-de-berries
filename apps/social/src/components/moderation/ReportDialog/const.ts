@@ -4,9 +4,9 @@ import {type ParsedReportSubject} from '#/components/moderation/ReportDialog/typ
 import {IS_ANDROID, IS_IOS, IS_WEB} from '#/env'
 import {com, tools} from '#/lexicons'
 
-export const DMCA_LINK = 'https://bsky.social/about/support/copyright'
-export const SUPPORT_PAGE = 'https://bsky.social/about/support'
-export const NCII_FORM = 'https://forms.bsky.app/f/ncii'
+export const DMCA_LINK = 'https://www.baudeberries.com/terms#intellectual-property'
+export const SUPPORT_PAGE = 'https://www.baudeberries.com/terms#contact'
+export const NCII_FORM = 'mailto:bruno.soarxz@gmail.com?subject=' + encodeURIComponent('Denúncia confidencial — Baú de Berries')
 
 /**
  * Identifies this client as the source of a report.

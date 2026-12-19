@@ -2,7 +2,7 @@ import {msg} from '@lingui/core/macro'
 import {useLingui} from '@lingui/react'
 import {Trans} from '@lingui/react/macro'
 
-import {HELP_DESK_URL} from '#/lib/constants'
+import {FEEDBACK_FORM_URL} from '#/lib/constants'
 import {usePalette} from '#/lib/hooks/usePalette'
 import {
   type CommonNavigatorParams,
@@ -14,6 +14,7 @@ import {Text} from '#/view/com/util/text/Text'
 import {ViewHeader} from '#/view/com/util/ViewHeader'
 import {CenteredView} from '#/view/com/util/Views'
 import * as Layout from '#/components/Layout'
+import * as messages from '#/paraglide/messages.js'
 
 type Props = NativeStackScreenProps<CommonNavigatorParams, 'Support'>
 export const SupportScreen = (_props: Props) => {
@@ -28,15 +29,11 @@ export const SupportScreen = (_props: Props) => {
           <Trans>Support</Trans>
         </Text>
         <Text style={[pal.text, s.p20]}>
-          <Trans>
-            The support form has been moved. If you need help, please{' '}
-            <TextLink
-              href={HELP_DESK_URL}
-              text={_(msg`click here`)}
-              style={pal.link}
-            />{' '}
-            or visit {HELP_DESK_URL} to get in touch with us.
-          </Trans>
+          <TextLink
+            href={FEEDBACK_FORM_URL({})}
+            text={messages.social_support_contact()}
+            style={pal.link}
+          />
         </Text>
       </CenteredView>
     </Layout.Screen>

@@ -40,6 +40,7 @@ import {Text} from '#/components/Typography'
 import {useAnalytics} from '#/analytics'
 import {IS_NATIVE} from '#/env'
 import {type app} from '#/lexicons'
+import * as messages from '#/paraglide/messages.js'
 import {useSubmitReportMutation} from './action'
 import {
   BSKY_LABELER_ONLY_REPORT_REASONS,
@@ -961,11 +962,7 @@ function NciiQualification({
       {outcome === 'externalForm' && (
         <Link
           to={NCII_FORM}
-          label={l({
-            message:
-              'Submit your report through the Report non-consensual intimate imagery (NCII) form',
-            context: 'english-only-resource',
-          })}>
+          label={messages.social_sensitive_report_contact()}>
           {({hovered, pressed}) => (
             <View
               style={[
@@ -981,10 +978,7 @@ function NciiQualification({
                   : [t.atoms.border_contrast_low],
               ]}>
               <Text style={[a.flex_1, a.italic, a.leading_snug]}>
-                <Trans context="english-only-resource">
-                  Please submit your report through the Report non-consensual
-                  intimate imagery (NCII) form.
-                </Trans>
+              {messages.social_sensitive_report_contact()}
               </Text>
               <SquareArrowTopRightIcon size="sm" fill={t.atoms.text.color} />
             </View>

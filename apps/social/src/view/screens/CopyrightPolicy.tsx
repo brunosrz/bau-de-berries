@@ -1,7 +1,7 @@
 import {View} from 'react-native'
 import {msg} from '@lingui/core/macro'
 import {useLingui} from '@lingui/react'
-import {Trans} from '@lingui/react/macro'
+import * as messages from '#/paraglide/messages.js'
 
 import {usePalette} from '#/lib/hooks/usePalette'
 import {
@@ -26,14 +26,12 @@ export const CopyrightPolicyScreen = (_props: Props) => {
       <ScrollView style={[s.hContentRegion, pal.view]}>
         <View style={[s.p20]}>
           <Text style={pal.text}>
-            <Trans>
-              The Copyright Policy has been moved to{' '}
-              <TextLink
-                style={pal.link}
-                href="https://bsky.social/about/support/copyright"
-                text="bsky.social/about/support/copyright"
-              />
-            </Trans>
+            {messages.social_copyright_policy_link()}{' '}
+            <TextLink
+              style={pal.link}
+              href="https://www.baudeberries.com/terms#intellectual-property"
+              text={messages.terms_ip_title()}
+            />
           </Text>
         </View>
         <View style={s.footerSpacer} />
