@@ -135,6 +135,11 @@ async fn normalize_chat_dids(env: &Env, value: &mut Value) -> GraphqlResult<()> 
                         dids.insert(did.to_owned());
                     }
                 }
+                if let Some(did) = fields.get("actor").and_then(Value::as_str)
+                    && did.starts_with("did:")
+                {
+                    dids.insert(did.to_owned());
+                }
                 if let Some(did) = fields
                     .get("uri")
                     .and_then(Value::as_str)
@@ -176,6 +181,11 @@ async fn normalize_chat_dids(env: &Env, value: &mut Value) -> GraphqlResult<()> 
                 if let Some(did) = fields.get_mut("did") {
                     if let Some(id) = did.as_str().and_then(|s| ids.get(s)) {
                         *did = json!(format!("did:web:social.baudeberries.com:accounts:{id}"));
+                    }
+                }
+                if let Some(actor) = fields.get_mut("actor") {
+                    if let Some(id) = actor.as_str().and_then(|s| ids.get(s)) {
+                        *actor = json!(format!("did:web:social.baudeberries.com:accounts:{id}"));
                     }
                 }
                 for child in fields.values_mut() {
@@ -237,6 +247,27 @@ pub(crate) async fn execute(
 ) -> GraphqlResult<Value> {
     if !request_origin_allowed(identity.origin.as_deref(), env) {
         return Err(graphql_error("ORIGIN_NOT_ALLOWED"));
+    }
+    if name == "graph" && input["method"] == "app.bsky.unspecced.getAtmosphereTimelineV2" {
+        let request = request_for(identity, "/social/activity", Method::Get, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|user| user.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !is_local(env) && !rate_limit_allowed(&request, env).await {
+            return Err(graphql_error("RATE_LIMITED"));
+        }
+        let mut activity = super::external_records::activity_for_account(
+            env,
+            &user.account.id,
+            input["input"]["cursor"].as_str(),
+        )
+        .await
+        .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+        .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        normalize_chat_dids(env, &mut activity).await?;
+        return Ok(activity);
     }
     if name == "graph"
         && matches!(
@@ -632,7 +663,10 @@ pub(crate) async fn execute(
         let allowed_collection = |c: &str| {
             matches!(
                 c,
-                "app.bsky.graph.list"
+                "site.standard.document"
+                    | "site.standard.publication"
+                    | "place.stream.livestream"
+                    | "app.bsky.graph.list"
                     | "app.bsky.graph.listitem"
                     | "app.bsky.graph.starterpack"
                     | "app.bsky.graph.referencelistoptout"

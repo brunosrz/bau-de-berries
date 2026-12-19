@@ -156,6 +156,91 @@ async fn hydrate(env: &Env, uri: &str, cid: Option<&str>, viewer: &str) -> Resul
     Ok(out)
 }
 
+/// Atividade dos autores seguidos, usando o mesmo índice e as mesmas regras
+/// de visibilidade da hidratação individual.
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn activity_for_account(
+    env: &Env,
+    account_id: &str,
+    cursor: Option<&str>,
+) -> Result<Option<Value>> {
+    if cursor.is_some_and(|c| c.len() > 1024 || !c.contains('|')) {
+        return Ok(None);
+    }
+    let db = env.d1("DB")?;
+    let viewer = db
+        .prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1 AND status='active'")
+        .bind_refs([&D1Type::Text(account_id)])?
+        .first::<String>(Some("atproto_did"))
+        .await?;
+    let Some(viewer) = viewer else {
+        return Ok(None);
+    };
+    let rows = db.prepare("WITH records AS (
+        SELECT a.atproto_did AS did,r.collection,r.rkey,r.cid,r.value_json
+          FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id
+          WHERE a.status='active'
+        UNION ALL
+        SELECT did,collection,rkey,cid,value_json FROM atproto_federated_records r
+          WHERE NOT EXISTS(SELECT 1 FROM forum_accounts a WHERE a.atproto_did=r.did)
+      ), candidates AS (
+        SELECT r.*,a.handle,a.display_name,a.avatar_url,
+          COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(r.value_json,'$.createdAt')),a.created_at) AS indexed
+        FROM records r JOIN atproto_public_actors a ON a.did=r.did
+        WHERE r.collection IN ('site.standard.document','place.stream.livestream')
+          AND (r.did=?1 OR EXISTS(SELECT 1 FROM atproto_public_follows f WHERE f.follower_did=?1 AND f.target_did=r.did))
+          AND NOT EXISTS(SELECT 1 FROM atproto_public_blocks b WHERE
+            (b.actor_did=?1 AND b.target_did=r.did) OR (b.actor_did=r.did AND b.target_did=?1))
+          AND NOT EXISTS(SELECT 1 FROM atproto_subject_status s WHERE (s.takedown=1 OR s.deactivated=1)
+            AND (s.subject_key=r.did OR s.subject_key='at://' || r.did || '/' || r.collection || '/' || r.rkey))
+      ), ordered AS (
+        SELECT *,indexed || '|' || did || '/' || collection || '/' || rkey AS sort_key FROM candidates
+      ) SELECT * FROM ordered WHERE (?2='' OR sort_key<?2) ORDER BY sort_key DESC LIMIT 11")
+      .bind_refs([&D1Type::Text(&viewer), &D1Type::Text(cursor.unwrap_or(""))])?
+      .all().await?.results::<Value>()?;
+    let has_more = rows.len() > 10;
+    let next = if has_more {
+        rows[9]["sort_key"].as_str().map(str::to_owned)
+    } else {
+        None
+    };
+    let mut feed = Vec::new();
+    let mut profiles = std::collections::BTreeMap::new();
+    for row in rows.iter().take(10) {
+        let (Some(did), Some(collection), Some(rkey), Some(indexed)) = (
+            row["did"].as_str(),
+            row["collection"].as_str(),
+            row["rkey"].as_str(),
+            row["indexed"].as_str(),
+        ) else {
+            continue;
+        };
+        let uri = format!("at://{did}/{collection}/{rkey}");
+        let hydrated = hydrate(env, &uri, row["cid"].as_str(), &viewer).await?;
+        let Some(view) = hydrated.get("view") else {
+            continue;
+        };
+        let reference = json!({"uri":uri,"cid":row["cid"]});
+        feed.push(
+            json!({"$type":"app.bsky.unspecced.getAtmosphereTimelineV2#activityItem",
+          "ref":reference,"collection":collection,"indexedAt":indexed,"actor":did,
+          "subject":{"$type":"app.bsky.unspecced.getAtmosphereTimelineV2#activitySubject",
+            "ref":reference,"view":view}}),
+        );
+        profiles.entry(did.to_owned()).or_insert_with(|| {
+            let mut profile = json!({"$type":"app.bsky.actor.defs#profileViewBasic","did":did,"handle":row["handle"]});
+            if let Some(name) = row["display_name"].as_str() { profile["displayName"] = json!(name); }
+            if let Some(avatar) = row["avatar_url"].as_str() { profile["avatar"] = json!(avatar); }
+            profile
+        });
+    }
+    let mut result = json!({"feed":feed,"relatedViews":profiles.into_values().collect::<Vec<_>>()});
+    if let Some(cursor) = next {
+        result["cursor"] = json!(cursor);
+    }
+    Ok(Some(result))
+}
+
 /// Resolve referências para a conta autenticada pelo GraphQL.
 #[cfg(target_arch = "wasm32")]
 pub(super) async fn views_for_account(

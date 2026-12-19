@@ -441,6 +441,60 @@ bucket_name = "bau-de-berries-local"
   const owner =
     'did:web:social.baudeberries.com:accounts:' +
     session.data.accountSession.account.id;
+  const activityMethod = 'app.bsky.unspecced.getAtmosphereTimelineV2';
+  assert.ok(
+    (await graphql(graph, { method: activityMethod, input: {} }, '', true))
+      .errors?.length,
+  );
+  const document = await graphql(
+    repository,
+    {
+      method: 'createRecord',
+      input: {
+        repo: owner,
+        collection: 'site.standard.document',
+        record: {
+          $type: 'site.standard.document',
+          title: 'Artigo de teste',
+          description: 'Descrição de teste',
+          site: 'https://example.com',
+          path: '/artigo',
+          createdAt: new Date().toISOString(),
+        },
+      },
+    },
+    csrf,
+  );
+  const documentUri = document.data?.socialRepository?.uri;
+  assert.ok(documentUri, JSON.stringify(document));
+  const activity = await graphql(
+    graph,
+    { method: activityMethod, input: {} },
+    csrf,
+  );
+  assert.ok(
+    activity.data?.socialGraph?.feed?.some(
+      (item) =>
+        item.subject?.ref?.uri === documentUri &&
+        item.subject?.view?.title === 'Artigo de teste',
+    ),
+    JSON.stringify(activity),
+  );
+  const documentDid = documentUri.slice('at://'.length).split('/')[0];
+  assert.ok(
+    activity.data.socialGraph.relatedViews.some(
+      (profile) => profile.did === documentDid,
+    ),
+  );
+  assert.ok(
+    (
+      await graphql(
+        graph,
+        { method: activityMethod, input: { cursor: 'inválido' } },
+        csrf,
+      )
+    ).errors?.length,
+  );
   const listInput = {
     repo: owner,
     collection: 'app.bsky.graph.list',

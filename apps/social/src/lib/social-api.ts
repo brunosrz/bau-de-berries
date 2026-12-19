@@ -28,6 +28,13 @@ export async function socialApiFetch(path: `/${string}`, init: RequestInit) {
       {method: nsid, input}, accountSession.csrfToken)
     return jsonResponse(result.socialGraph)
   }
+  if (nsid === 'app.bsky.unspecced.getAtmosphereTimelineV2') {
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph',
+      {method: nsid, input: Object.fromEntries(url.searchParams)}, accountSession.csrfToken)
+    return jsonResponse(result.socialGraph)
+  }
   if (/^com\.atproto\.server\.(createAppPassword|listAppPasswords|revokeAppPassword)$/.test(nsid) || nsid === 'chat.bsky.actor.getStatus') {
     const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
     if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
