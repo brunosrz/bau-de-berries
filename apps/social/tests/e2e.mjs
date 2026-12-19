@@ -429,6 +429,31 @@ bucket_name = "bau-de-berries-local"
   );
   const listUri = createdList.data?.socialRepository?.uri;
   assert.ok(listUri, JSON.stringify(createdList));
+  const recordViews = await graphql(
+    graph,
+    {
+      method: 'app.bsky.unspecced.getAtmosphereRecordViews',
+      input: { records: [{ uri: listUri }] },
+    },
+    csrf,
+  );
+  assert.equal(
+    recordViews.data?.socialGraph?.views?.length,
+    1,
+    JSON.stringify(recordViews),
+  );
+  assert.ok(
+    (
+      await graphql(
+        graph,
+        {
+          method: 'app.bsky.unspecced.getAtmosphereRecordViews',
+          input: { records: [{ uri: 'invalid' }] },
+        },
+        csrf,
+      )
+    ).errors?.length,
+  );
   const list = await graphql(graph, {
     method: 'getList',
     input: { list: listUri, limit: 10 },

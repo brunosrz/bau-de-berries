@@ -156,6 +156,51 @@ async fn hydrate(env: &Env, uri: &str, cid: Option<&str>, viewer: &str) -> Resul
     Ok(out)
 }
 
+/// Resolve referências para a conta autenticada pelo GraphQL.
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn views_for_account(
+    env: &Env,
+    account_id: &str,
+    refs: &[Value],
+) -> Result<Option<Vec<Value>>> {
+    if refs.is_empty()
+        || refs.len() > 25
+        || refs.iter().any(|r| {
+            r["uri"]
+                .as_str()
+                .is_none_or(|uri| record_uri(uri).is_none())
+                || (!r["cid"].is_null()
+                    && r["cid"]
+                        .as_str()
+                        .is_none_or(|cid| cid.parse::<cid::Cid>().is_err()))
+        })
+    {
+        return Ok(None);
+    }
+    let viewer = env
+        .d1("DB")?
+        .prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1 AND status='active'")
+        .bind_refs([&D1Type::Text(account_id)])?
+        .first::<String>(Some("atproto_did"))
+        .await?;
+    let Some(viewer) = viewer else {
+        return Ok(None);
+    };
+    let mut views = Vec::with_capacity(refs.len());
+    for reference in refs {
+        views.push(
+            hydrate(
+                env,
+                reference["uri"].as_str().unwrap_or(""),
+                reference["cid"].as_str(),
+                &viewer,
+            )
+            .await?,
+        );
+    }
+    Ok(Some(views))
+}
+
 pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<Response> {
     let origin = req.headers().get("Origin")?;
     let reply = |body: Value, status| {

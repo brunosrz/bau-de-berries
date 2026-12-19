@@ -238,6 +238,43 @@ pub(crate) async fn execute(
     if !request_origin_allowed(identity.origin.as_deref(), env) {
         return Err(graphql_error("ORIGIN_NOT_ALLOWED"));
     }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some(
+                "app.bsky.unspecced.getAtmosphereRecordView"
+                    | "app.bsky.unspecced.getAtmosphereRecordViews"
+            )
+        )
+    {
+        let request = request_for(identity, "/social/records/views", Method::Get, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|user| user.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !is_local(env) && !rate_limit_allowed(&request, env).await {
+            return Err(graphql_error("RATE_LIMITED"));
+        }
+        let batch = input["method"] == "app.bsky.unspecced.getAtmosphereRecordViews";
+        let refs = if batch {
+            input["input"]["records"]
+                .as_array()
+                .cloned()
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?
+        } else {
+            vec![input["input"].clone()]
+        };
+        let mut views = super::external_records::views_for_account(env, &user.account.id, &refs)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        return Ok(if batch {
+            json!({"views":views})
+        } else {
+            views.remove(0)
+        });
+    }
     if name == "graph" && input["method"] == "social.mediaLimits" {
         let request = request_for(identity, "/social/media", Method::Get, None)?;
         let user = authenticated_user(&request, env)
