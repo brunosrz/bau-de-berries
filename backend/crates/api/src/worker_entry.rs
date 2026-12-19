@@ -10250,6 +10250,7 @@ async fn load_profile_posts(
         crate::social_pagination::encode_cursor(&crate::social_pagination::SocialCursor {
             published_at: post.published_at.clone(),
             post_id: post.id.clone(),
+            score: None,
         })
     });
     Ok(SocialPostsPage {
@@ -11223,6 +11224,7 @@ async fn handle_social_notifications(
         encode_cursor(&SocialCursor {
             published_at: row.created_at.clone(),
             post_id: row.id.clone(),
+            score: None,
         })
     });
     let nodes = rows
@@ -11347,10 +11349,22 @@ async fn load_social_posts(
         let viewer = bind_text(viewer_id);
         where_clauses.push(format!("NOT EXISTS (SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id = {viewer} AND m.target_account_id = p.author_account_id)"));
     }
+    let hot_score = "((SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) + (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id))";
     if let Some(cursor) = cursor.as_ref() {
+        if (feed == "hot") != cursor.score.is_some() {
+            return Err(SocialLoadError::InvalidPagination);
+        }
         let published_at = bind_text(&cursor.published_at);
         let post_id = bind_text(&cursor.post_id);
-        where_clauses.push(format!("(p.published_at < {published_at} OR (p.published_at = {published_at} AND p.id < {post_id}))"));
+        let older = format!(
+            "(p.published_at < {published_at} OR (p.published_at = {published_at} AND p.id < {post_id}))"
+        );
+        if let Some(score) = cursor.score {
+            let score_param = bind_text(&score.to_string());
+            where_clauses.push(format!("({hot_score} < CAST({score_param} AS INTEGER) OR ({hot_score} = CAST({score_param} AS INTEGER) AND {older}))"));
+        } else {
+            where_clauses.push(older);
+        }
     }
     let mut params = text_params
         .iter()
@@ -11358,9 +11372,9 @@ async fn load_social_posts(
         .collect::<Vec<_>>();
     let where_sql = where_clauses.join(" AND ");
     let order_sql = if feed == "hot" {
-        "(SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) + (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) DESC, p.published_at DESC, p.id DESC"
+        format!("{hot_score} DESC, p.published_at DESC, p.id DESC")
     } else {
-        "p.published_at DESC, p.id DESC"
+        "p.published_at DESC, p.id DESC".to_owned()
     };
     let viewer_value = viewer_id.unwrap_or("");
     let viewer_param_index = params.len() + 1;
@@ -11386,6 +11400,7 @@ async fn load_social_posts(
         encode_cursor(&SocialCursor {
             published_at: post.published_at.clone(),
             post_id: post.id.clone(),
+            score: (feed == "hot").then_some(post.reaction_count + post.repost_count),
         })
     });
     Ok(SocialPostsPage {

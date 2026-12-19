@@ -5967,6 +5967,30 @@ ${workerOutput}`,
       csrfToken: bobSession.csrfToken,
     },
   );
+  const hotPage = await (
+    await fetch(`${baseUrl}/social/posts?feed=hot&first=2`)
+  ).json();
+  const hotFirst = await (
+    await fetch(`${baseUrl}/social/posts?feed=hot&first=1`)
+  ).json();
+  const hotNext = await (
+    await fetch(
+      `${baseUrl}/social/posts?feed=hot&first=1&after=${encodeURIComponent(hotFirst.pageInfo.endCursor)}`,
+    )
+  ).json();
+  if (
+    hotFirst.nodes[0]?.id !== hotPage.nodes[0]?.id ||
+    hotNext.nodes[0]?.id !== hotPage.nodes[1]?.id ||
+    hotFirst.nodes[0]?.id === hotNext.nodes[0]?.id
+  ) {
+    throw new Error('Hot feed cursor does not preserve ranking across pages');
+  }
+  const mismatchedCursor = await fetch(
+    `${baseUrl}/social/posts?feed=recent&after=${encodeURIComponent(hotFirst.pageInfo.endCursor)}`,
+  );
+  if (mismatchedCursor.status !== 400) {
+    throw new Error('A hot cursor was accepted by the recent feed');
+  }
   const bobPassword = await accountRequest(
     '/xrpc/com.atproto.server.createAppPassword',
     {
