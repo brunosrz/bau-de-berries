@@ -52,6 +52,41 @@ export async function testWorkerOutbound({ coverage, saveProfile }) {
     outboundService: async (request) => {
       const url = new URL(request.url);
       requests.push(url.hostname);
+      if (
+        url.hostname === 'cloudflare-dns.com' &&
+        url.searchParams.get('name') === 'preview.example.com'
+      ) {
+        return json({
+          Status: 0,
+          Answer:
+            url.searchParams.get('type') === 'A'
+              ? [
+                  {
+                    type: 1,
+                    data:
+                      scenario === 'private-preview' ? '127.0.0.1' : '8.8.8.8',
+                  },
+                ]
+              : [],
+        });
+      }
+      if (url.hostname === 'preview.example.com') {
+        if (url.pathname === '/redirect') {
+          return new Response(null, {
+            status: 302,
+            headers: { Location: 'http://127.0.0.1/private' },
+          });
+        }
+        if (url.pathname === '/cover.png' || url.pathname === '/icon.png') {
+          return new Response(new Uint8Array([137, 80, 78, 71]), {
+            headers: { 'Content-Type': 'image/png' },
+          });
+        }
+        return new Response(
+          '<title>Fallback</title><meta property="og:title" content="A &amp; B"><meta property="og:image" content="/cover.png"><link rel="icon" href="/icon.png">',
+          { headers: { 'Content-Type': 'text/html' } },
+        );
+      }
       if (url.hostname === 'cloudflare-dns.com') {
         if (url.searchParams.get('name') === '_atproto.alice.example.com') {
           if (scenario === 'fallback') return json({ Status: 3 });
@@ -142,6 +177,33 @@ export async function testWorkerOutbound({ coverage, saveProfile }) {
   };
   const mf = new Miniflare(options);
   try {
+    const preview = (mode, target) =>
+      mf.dispatchFetch(
+        'http://localhost/social/link-preview?' +
+          new URLSearchParams({ mode, url: target }),
+      );
+    let card = await preview('meta', 'https://preview.example.com/page');
+    assert.equal(card.status, 200, await card.clone().text());
+    const metadata = await card.json();
+    assert.equal(metadata.title, 'A & B');
+    assert.equal(new URL(metadata.image).searchParams.get('mode'), 'asset');
+    card = await mf.dispatchFetch(metadata.image);
+    assert.equal(card.status, 200);
+    assert.equal(card.headers.get('content-type'), 'image/png');
+    card = await preview('icon', 'https://preview.example.com/page');
+    assert.equal(card.status, 200);
+    assert.equal(card.headers.get('content-type'), 'image/png');
+    requests.length = 0;
+    card = await preview('meta', 'https://preview.example.com/redirect');
+    assert.equal(card.status, 400);
+    assert.ok(!requests.includes('127.0.0.1'));
+    scenario = 'private-preview';
+    requests.length = 0;
+    card = await preview('meta', 'https://preview.example.com/page');
+    assert.equal(card.status, 400);
+    assert.ok(!requests.includes('preview.example.com'));
+    scenario = 'valid';
+    requests.length = 0;
     const db = await mf.getD1Database('DB');
     await db.exec(
       'CREATE TABLE atproto_label_events(seq INTEGER,uri TEXT,val TEXT,label_json TEXT); CREATE TABLE atproto_native_posts(account_id TEXT,post_id TEXT,rkey TEXT); CREATE TABLE atproto_native_comments(comment_id TEXT,account_id TEXT,rkey TEXT); CREATE TABLE forum_comments(id TEXT,post_id TEXT,parent_comment_id TEXT,created_at TEXT,status TEXT); CREATE TABLE atproto_public_engagements(subject_uri TEXT,collection TEXT); CREATE TABLE atproto_public_post_edges(subject_uri TEXT,kind TEXT); CREATE TABLE atproto_effective_blocks(actor_account_id TEXT,target_account_id TEXT);',

@@ -27,6 +27,8 @@ mod external_records;
 #[cfg(target_arch = "wasm32")]
 #[path = "social_discovery.rs"]
 mod social_discovery;
+#[path = "social_link_preview.rs"]
+mod social_link_preview;
 #[path = "tagged_suggestions.rs"]
 mod tagged_suggestions;
 
@@ -1328,6 +1330,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/xrpc/com.atproto.moderation.createReport" {
         return moderation_reports::create(request, &env).await;
+    }
+    if path == "/social/link-preview" {
+        return social_link_preview::handle(request, &env).await;
     }
     if matches!(
         path.as_str(),

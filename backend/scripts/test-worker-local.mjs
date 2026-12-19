@@ -6926,6 +6926,34 @@ ${workerOutput}`,
   if (!chatToken)
     throw new Error(`Chat session failed: ${JSON.stringify(chatSession.body)}`);
   const chat = '/xrpc/chat.bsky.convo.';
+  // A conta destinatária aceita apenas pessoas seguidas por padrão.
+  const chatMembersPath =
+    chat +
+    'getConvoForMembers?' +
+    new URLSearchParams([
+      ['members', repoDid],
+      ['members', bobAtprotoSession.body.did],
+    ]);
+  const defaultChat = await xrpcRequest(chatMembersPath, { token: chatToken });
+  assert.equal(defaultChat.response.status, 403);
+  const chatDeclaration = await xrpcRequest(
+    '/xrpc/com.atproto.repo.putRecord',
+    {
+      method: 'POST',
+      token: bobAtprotoSession.body.accessJwt,
+      payload: {
+        repo: bobAtprotoSession.body.did,
+        collection: 'chat.bsky.actor.declaration',
+        rkey: 'self',
+        record: { $type: 'chat.bsky.actor.declaration', allowIncoming: 'all' },
+      },
+    },
+  );
+  assert.equal(
+    chatDeclaration.response.status,
+    200,
+    JSON.stringify(chatDeclaration.body),
+  );
   const convo = await xrpcRequest(
     `${chat}getConvoForMembers?${new URLSearchParams([
       ['members', repoDid],

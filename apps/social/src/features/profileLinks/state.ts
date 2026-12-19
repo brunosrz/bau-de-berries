@@ -197,7 +197,8 @@ export function useUploadLinkIcon() {
         `${LINK_FAVICON_PROXY()}${encodeURIComponent(url)}&fresh=true`,
         {signal: controller.signal, cache: 'no-store'},
       )
-      if (!res.ok || res.headers.get('content-type') !== 'image/png') {
+      const mime = res.headers.get('content-type')?.split(';')[0] || ''
+      if (!res.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(mime)) {
         return undefined
       }
       icon = await res.blob()

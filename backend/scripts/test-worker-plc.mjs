@@ -1314,7 +1314,18 @@ export default { async fetch(request,env,ctx) {
       ['members', issuer],
       ['members', 'did:web:api.baudeberries.com:users:migration-user'],
     ]);
+    // O destinatário segue o remetente para permitir a primeira conversa.
+    await db
+      .prepare(
+        "INSERT INTO forum_follows(follower_account_id,followed_account_id) VALUES ('migration-user','plc-user')",
+      )
+      .run();
     const chatCreate = await chat('getConvoForMembers', members);
+    await db
+      .prepare(
+        "DELETE FROM forum_follows WHERE follower_account_id='migration-user' AND followed_account_id='plc-user'",
+      )
+      .run();
     assert.equal(chatCreate.status, 200, await chatCreate.clone().text());
     const convoId = (await chatCreate.json()).convo.id;
     const send = (text) =>
@@ -1368,6 +1379,11 @@ export default { async fetch(request,env,ctx) {
     await db
       .prepare("UPDATE forum_accounts SET handle='local-test' WHERE id='local'")
       .run();
+    await db
+      .prepare(
+        "INSERT INTO forum_follows(follower_account_id,followed_account_id) VALUES ('local','plc-user')",
+      )
+      .run();
     const secondConvo = await chat(
       'getConvoForMembers',
       new URLSearchParams([
@@ -1375,6 +1391,11 @@ export default { async fetch(request,env,ctx) {
         ['members', localDid],
       ]),
     );
+    await db
+      .prepare(
+        "DELETE FROM forum_follows WHERE follower_account_id='local' AND followed_account_id='plc-user'",
+      )
+      .run();
     assert.equal(secondConvo.status, 200, await secondConvo.clone().text());
     const convoPage = await chat('listConvos', { limit: '1' });
     const convos = await convoPage.json();

@@ -2,7 +2,7 @@ import {type Insets, Platform} from 'react-native'
 import {SOCIAL_MODERATION_DID} from '#/lib/social-moderation'
 import {type Service} from '@atproto/lex'
 
-import {BLUESKY_PROXY_DID, CHAT_PROXY_DID, IS_DEV, MOD_PROXY_DID} from '#/env'
+import {BLUESKY_PROXY_DID, CHAT_PROXY_DID, MOD_PROXY_DID} from '#/env'
 import {type app} from '#/lexicons'
 
 export const LOCAL_DEV_SERVICE =
@@ -108,27 +108,16 @@ export const IMAGE_SIZE_CONFIG_2K_1MB = {
   maxSize: 1000000,
 }
 
-export const STAGING_LINK_META_PROXY =
-  'https://cardyb.staging.bsky.dev/v1/extract?url='
-
-export const PROD_LINK_META_PROXY = 'https://cardyb.bsky.app/v1/extract?url='
+const LINK_PREVIEW_ENDPOINT = (
+  process.env.EXPO_PUBLIC_API_URL || 'https://api.baudeberries.com'
+).replace(/\/$/, '') + '/social/link-preview'
 
 export function LINK_META_PROXY(_serviceUrl: string) {
-  if (IS_DEV) {
-    return STAGING_LINK_META_PROXY
-  }
-
-  return PROD_LINK_META_PROXY
+  return LINK_PREVIEW_ENDPOINT + '?mode=meta&url='
 }
 
-export const STAGING_LINK_FAVICON_PROXY =
-  'https://cardyb.staging.bsky.dev/v1/favicon?url='
-
-export const PROD_LINK_FAVICON_PROXY = 'https://cardyb.bsky.app/v1/favicon?url='
-
-/** Serves a page's favicon as a PNG, at most 64px. */
 export function LINK_FAVICON_PROXY() {
-  return IS_DEV ? STAGING_LINK_FAVICON_PROXY : PROD_LINK_FAVICON_PROXY
+  return LINK_PREVIEW_ENDPOINT + '?mode=icon&url='
 }
 
 export const STATUS_PAGE_URL = 'https://status.bsky.app/'
