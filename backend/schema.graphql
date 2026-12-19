@@ -44,6 +44,8 @@ scalar JSON
 type MutationRoot {
   socialPreferences(input: JSON): JSON!
   socialNotificationPreferences(scope: String!, input: JSON): JSON!
+  socialRepository(method: String!, input: JSON!): JSON!
+  socialGraph(method: String!, input: JSON!): JSON!
   socialChat(method: String!, input: JSON!): JSON!
   updateSocialProfile(input: UpdateSocialProfileInput!): JSON!
   reportSocialPost(id: String!, reason: String!): JSON!

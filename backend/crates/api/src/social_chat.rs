@@ -5,6 +5,8 @@ mod export;
 mod groups;
 pub(super) use export::{delete_account, export_account_data};
 pub(super) use groups::handle_group;
+#[cfg(target_arch = "wasm32")]
+pub(super) use groups::handle_group_for_account;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use worker::{D1Type, Env, Method, Request, Response, Result};

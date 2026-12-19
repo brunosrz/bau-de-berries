@@ -37,15 +37,7 @@ fn page_limit(input: &Value) -> Option<i32> {
         .filter(|n| (1..=100).contains(n))
 }
 
-pub(crate) async fn handle_group(
-    mut request: Request,
-    env: &Env,
-    method: &str,
-) -> Result<Response> {
-    let origin = request.headers().get("Origin")?;
-    if !super::super::request_origin_allowed(origin.as_deref(), env) {
-        return error("OriginNotAllowed", 403);
-    }
+pub(crate) async fn handle_group(request: Request, env: &Env, method: &str) -> Result<Response> {
     let read = matches!(
         method,
         "getJoinLinkPreviews" | "listJoinRequests" | "listMutualGroups"
@@ -82,22 +74,64 @@ pub(crate) async fn handle_group(
         if actor.status != "active" || (actor.privileged == 0 && !token.starts_with("bdbat_")) {
             return error("Forbidden", 403);
         }
-        if !super::access_allowed(env, &actor.account_id).await? {
-            return error("ChatDisabled", 403);
-        }
-        Some(actor)
+        Some(actor.account_id)
     } else if method == "getJoinLinkPreviews" {
         None
     } else {
         return error("AuthenticationRequired", 401);
     };
+    handle_group_for_account(request, env, method, actor.as_deref()).await
+}
+
+pub(crate) async fn handle_group_for_account(
+    mut request: Request,
+    env: &Env,
+    method: &str,
+    account_id: Option<&str>,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::super::request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    let read = matches!(
+        method,
+        "getJoinLinkPreviews" | "listJoinRequests" | "listMutualGroups"
+    );
+    let write = matches!(
+        method,
+        "createGroup"
+            | "editGroup"
+            | "addMembers"
+            | "removeMembers"
+            | "createJoinLink"
+            | "editJoinLink"
+            | "enableJoinLink"
+            | "disableJoinLink"
+            | "requestJoin"
+            | "withdrawJoinRequest"
+            | "approveJoinRequest"
+            | "rejectJoinRequest"
+            | "updateJoinRequestsRead"
+    );
+    if !read && !write {
+        return error("MethodNotFound", 404);
+    }
+    if request.method() != if read { Method::Get } else { Method::Post } {
+        return error("MethodNotAllowed", 405);
+    }
+    let viewer = account_id.unwrap_or("");
+    if viewer.is_empty() && method != "getJoinLinkPreviews" {
+        return error("AuthenticationRequired", 401);
+    }
+    if !viewer.is_empty() && !super::access_allowed(env, viewer).await? {
+        return error("ChatDisabled", 403);
+    }
     if write
         && !super::super::is_local(env)
         && !super::super::rate_limit_allowed(&request, env).await
     {
         return error("RateLimitExceeded", 429);
     }
-    let viewer = actor.as_ref().map_or("", |a| a.account_id.as_str());
     let input = if read {
         let mut v = json!({});
         for (k, x) in request.url()?.query_pairs() {

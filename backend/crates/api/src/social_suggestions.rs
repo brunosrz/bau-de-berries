@@ -3,6 +3,14 @@ use serde_json::json;
 use worker::{D1Type, Env, Method, Request, Response, Result};
 
 pub(super) async fn follows(request: Request, env: &Env) -> Result<Response> {
+    follows_for_account(request, env, None).await
+}
+
+pub(super) async fn follows_for_account(
+    request: Request,
+    env: &Env,
+    account: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return super::api_error(
@@ -40,7 +48,9 @@ pub(super) async fn follows(request: Request, env: &Env) -> Result<Response> {
             "Ator não encontrado",
         );
     };
-    let viewer = if let Some(token) = super::bearer_token(&request)? {
+    let viewer = if let Some(id) = account {
+        id.to_owned()
+    } else if let Some(token) = super::bearer_token(&request)? {
         let Some(session) =
             super::atproto_session_from_token(&token, env, "com.atproto.access").await?
         else {
@@ -87,6 +97,15 @@ pub(super) async fn unspecced_users(
     request: Request,
     env: &Env,
     skeleton: bool,
+) -> Result<Response> {
+    unspecced_users_for_account(request, env, skeleton, None).await
+}
+
+pub(super) async fn unspecced_users_for_account(
+    request: Request,
+    env: &Env,
+    skeleton: bool,
+    account_id: Option<&str>,
 ) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
@@ -135,7 +154,7 @@ pub(super) async fn unspecced_users(
             );
         }
     }
-    let mut result = super::handle_atproto_actor_suggestions(request, env).await?;
+    let mut result = super::actor_suggestions_for_account(request, env, account_id).await?;
     if result.status_code() != 200 {
         return Ok(result);
     }

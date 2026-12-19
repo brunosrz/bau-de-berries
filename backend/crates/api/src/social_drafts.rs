@@ -38,7 +38,16 @@ struct BookmarkRow {
     cid: String,
 }
 
-pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Result<Response> {
+pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
+    handle_for_account(request, env, method, None).await
+}
+
+pub(super) async fn handle_for_account(
+    mut request: Request,
+    env: &Env,
+    method: &str,
+    account_id: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return error("OriginNotAllowed", 403);
@@ -47,20 +56,26 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     if request.method() != if read { Method::Get } else { Method::Post } {
         return error("MethodNotAllowed", 405);
     }
-    let Some(token) = bearer_token(&request)? else {
-        return error("AuthenticationRequired", 401);
+    let account = if let Some(id) = account_id {
+        id.to_owned()
+    } else {
+        let Some(token) = bearer_token(&request)? else {
+            return error("AuthenticationRequired", 401);
+        };
+        let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
+            return error("InvalidToken", 401);
+        };
+        if actor.status != "active" {
+            return error("AccountTakedown", 403);
+        }
+        actor.account_id
     };
-    let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
-        return error("InvalidToken", 401);
-    };
-    if actor.status != "active" {
-        return error("AccountTakedown", 403);
-    }
     if !read && !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
         return error("RateLimitExceeded", 429);
     }
     let db = env.d1("DB")?;
-    let account = actor.account_id.as_str();
+    let account = account.as_str();
     if read {
         let pairs: std::collections::BTreeMap<_, _> =
             request.url()?.query_pairs().into_owned().collect();
@@ -255,10 +270,15 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     super::api_cors_response(Response::empty()?, origin.as_deref())
 }
 
-pub(super) async fn mute_thread(
+pub(super) async fn mute_thread(request: Request, env: &Env, enabled: bool) -> Result<Response> {
+    mute_thread_for_account(request, env, enabled, None).await
+}
+
+pub(super) async fn mute_thread_for_account(
     mut request: Request,
     env: &Env,
     enabled: bool,
+    account: Option<&str>,
 ) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
@@ -267,15 +287,21 @@ pub(super) async fn mute_thread(
     if request.method() != Method::Post {
         return error("MethodNotAllowed", 405);
     }
-    let Some(token) = bearer_token(&request)? else {
-        return error("AuthenticationRequired", 401);
+    let account_id = if let Some(id) = account {
+        id.to_owned()
+    } else {
+        let Some(token) = bearer_token(&request)? else {
+            return error("AuthenticationRequired", 401);
+        };
+        let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
+            return error("InvalidToken", 401);
+        };
+        if actor.status != "active" {
+            return error("AccountTakedown", 403);
+        }
+        actor.account_id
     };
-    let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
-        return error("InvalidToken", 401);
-    };
-    if actor.status != "active" {
-        return error("AccountTakedown", 403);
-    }
     if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
         return error("RateLimitExceeded", 429);
     }
@@ -292,7 +318,7 @@ pub(super) async fn mute_thread(
         return error("InvalidRequest", 400);
     };
     let db = env.d1("DB")?;
-    let post: Option<String>=db.prepare("SELECT l.post_id FROM atproto_native_posts l JOIN forum_accounts a ON a.id=l.account_id JOIN forum_posts p ON p.id=l.post_id WHERE 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey=?1 AND p.status='published'")
+    let post: Option<String>=db.prepare("SELECT l.post_id FROM atproto_native_posts l JOIN forum_accounts a ON a.id=l.account_id JOIN forum_posts p ON p.id=l.post_id WHERE 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey=?1 AND p.status='published' UNION ALL SELECT p.id AS post_id FROM forum_posts p JOIN forum_accounts a ON a.id=p.author_account_id WHERE p.status='published' AND a.status='active' AND 'at://' || a.atproto_did || '/app.bsky.feed.post/' || p.id=?1 LIMIT 1")
         .bind_refs([&D1Type::Text(uri)])?.first(Some("post_id")).await?;
     if let Some(post) = post {
         let sql = if enabled {
@@ -301,7 +327,7 @@ pub(super) async fn mute_thread(
             "DELETE FROM atproto_thread_mutes WHERE account_id=?1 AND post_id=?2"
         };
         db.prepare(sql)
-            .bind_refs([&D1Type::Text(&actor.account_id), &D1Type::Text(&post)])?
+            .bind_refs([&D1Type::Text(&account_id), &D1Type::Text(&post)])?
             .run()
             .await?;
     } else if enabled {

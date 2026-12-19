@@ -229,9 +229,9 @@ bucket_name = "bau-de-berries-local"
   assert.equal(await login('alice'), true);
   await send('browsingContext.reload', { context, wait: 'complete' });
   await until("!!document.querySelector('main')");
-  const graphql = (document, variables = {}, csrf = '') =>
+  const graphql = (document, variables = {}, csrf = '', anonymous = false) =>
     evaluate(`fetch(${JSON.stringify(api + '/graphql')}, {
-      method: 'POST', credentials: 'include',
+      method: 'POST', credentials: ${JSON.stringify(anonymous ? 'omit' : 'include')},
       headers: {'Content-Type': 'application/json', ...(${JSON.stringify(csrf)} ? {'X-CSRF-Token': ${JSON.stringify(csrf)}} : {})},
       body: JSON.stringify({query: ${JSON.stringify(document)}, variables: ${JSON.stringify(variables)}})
     }).then(r => r.text())`).then(JSON.parse);
@@ -300,11 +300,114 @@ bucket_name = "bau-de-berries-local"
   // A publicação também precisa chegar aos componentes reais da interface.
   await send('browsingContext.reload', { context, wait: 'complete' });
   await until("document.body.innerText.includes('Projeto de teste E2E')");
+  const repository =
+    'mutation($method: String!, $input: JSON!) { socialRepository(method: $method, input: $input) }';
+  const graph =
+    'mutation($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }';
+  const owner =
+    'did:web:social.baudeberries.com:accounts:' +
+    session.data.accountSession.account.id;
+  const listInput = {
+    repo: owner,
+    collection: 'app.bsky.graph.list',
+    record: {
+      $type: 'app.bsky.graph.list',
+      purpose: 'app.bsky.graph.defs#curatelist',
+      name: 'Lista E2E',
+      createdAt: new Date().toISOString(),
+    },
+  };
+  assert.ok(
+    (await graphql(repository, { method: 'createRecord', input: listInput }))
+      .errors?.length,
+  );
+  const createdList = await graphql(
+    repository,
+    { method: 'createRecord', input: listInput },
+    csrf,
+  );
+  const listUri = createdList.data?.socialRepository?.uri;
+  assert.ok(listUri, JSON.stringify(createdList));
+  const list = await graphql(graph, {
+    method: 'getList',
+    input: { list: listUri, limit: 10 },
+  });
+  assert.equal(
+    list.data?.socialGraph?.list?.name,
+    'Lista E2E',
+    JSON.stringify(list),
+  );
+  const lists = await graphql(graph, {
+    method: 'getLists',
+    input: { actor: owner },
+  });
+  assert.ok(
+    lists.data?.socialGraph?.lists?.some((item) => item.uri === listUri),
+    JSON.stringify(lists),
+  );
+  const batch = await graphql(
+    repository,
+    {
+      method: 'applyWrites',
+      input: {
+        repo: owner,
+        writes: ['Lista A', 'Lista B'].map((name) => ({
+          $type: 'com.atproto.repo.applyWrites#create',
+          collection: 'app.bsky.graph.list',
+          value: { ...listInput.record, name },
+        })),
+      },
+    },
+    csrf,
+  );
+  assert.equal(
+    batch.data?.socialRepository?.results?.length,
+    2,
+    JSON.stringify(batch),
+  );
+  const rejectedBatch = await graphql(
+    repository,
+    {
+      method: 'applyWrites',
+      input: {
+        repo: owner,
+        writes: [
+          {
+            $type: 'com.atproto.repo.applyWrites#create',
+            collection: 'com.atproto.server.secret',
+            value: {},
+          },
+        ],
+      },
+    },
+    csrf,
+  );
+  assert.ok(rejectedBatch.errors?.length);
+  const invalidGraph = await graphql(
+    graph,
+    { method: 'unknown', input: {} },
+    csrf,
+  );
+  assert.ok(invalidGraph.errors?.length);
   assert.equal(await login('bob'), true);
   const bob = await graphql(
     'query { accountSession { csrfToken account { id } } }',
   );
   const bobCsrf = bob.data.accountSession.csrfToken;
+  const listKey = listUri.split('/').at(-1);
+  const unauthorizedListDelete = await graphql(
+    repository,
+    {
+      method: 'deleteRecord',
+      input: { repo: owner, collection: 'app.bsky.graph.list', rkey: listKey },
+    },
+    bobCsrf,
+  );
+  assert.ok(
+    unauthorizedListDelete.errors?.length,
+    JSON.stringify(unauthorizedListDelete),
+  );
+
   const actorPreferences =
     'mutation($input: JSON) { socialPreferences(input: $input) }';
   const actorPrefs = [
@@ -366,6 +469,140 @@ bucket_name = "bau-de-berries-local"
     bobCsrf,
   );
   assert.ok(invalidPreferences.errors?.length);
+  const deniedMutes = await graphql(
+    graph,
+    { method: 'getMutes', input: {} },
+    '',
+    true,
+  );
+  assert.ok(deniedMutes.errors?.length);
+  const mutes = await graphql(
+    graph,
+    { method: 'getMutes', input: { limit: 10 } },
+    bobCsrf,
+  );
+  assert.ok(
+    Array.isArray(mutes.data?.socialGraph?.mutes),
+    JSON.stringify(mutes),
+  );
+  const suggestions = await graphql(
+    graph,
+    {
+      method: 'app.bsky.unspecced.getSuggestedUsersForDiscover',
+      input: { limit: 10 },
+    },
+    bobCsrf,
+  );
+  assert.ok(
+    Array.isArray(suggestions.data?.socialGraph?.actors),
+    JSON.stringify(suggestions),
+  );
+  const draftMethod = (method, input, token = bobCsrf) =>
+    graphql(graph, { method, input }, token);
+  const draft = await draftMethod('app.bsky.draft.createDraft', {
+    draft: { posts: [{ text: 'Rascunho E2E' }] },
+  });
+  const draftId = draft.data?.socialGraph?.id;
+  assert.ok(draftId, JSON.stringify(draft));
+  const drafts = await draftMethod('app.bsky.draft.getDrafts', {});
+  assert.ok(
+    drafts.data?.socialGraph?.drafts?.some((item) => item.id === draftId),
+    JSON.stringify(drafts),
+  );
+  assert.ok(
+    (
+      await graphql(
+        graph,
+        { method: 'app.bsky.draft.getDrafts', input: {} },
+        '',
+        true,
+      )
+    ).errors?.length,
+  );
+  assert.ok(
+    !(await draftMethod('app.bsky.draft.deleteDraft', { id: draftId })).errors,
+  );
+  const rootUri = 'at://' + owner + '/app.bsky.feed.post/' + id;
+  assert.ok(
+    (
+      await graphql(graph, {
+        method: 'app.bsky.graph.muteThread',
+        input: { root: rootUri },
+      })
+    ).errors?.length,
+  );
+  assert.ok(
+    !(await draftMethod('app.bsky.graph.muteThread', { root: rootUri })).errors,
+  );
+  assert.ok(
+    !(await draftMethod('app.bsky.graph.unmuteThread', { root: rootUri }))
+      .errors,
+  );
+  const reportMutation =
+    'mutation($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }';
+  const reportInput = {
+    method: 'com.atproto.moderation.createReport',
+    input: {
+      reasonType: 'com.atproto.moderation.defs#reasonOther',
+      reason: 'Denúncia de teste',
+      subject: {
+        $type: 'com.atproto.repo.strongRef',
+        uri:
+          'at://did:web:social.baudeberries.com:accounts:' +
+          session.data.accountSession.account.id +
+          '/app.bsky.feed.post/' +
+          id,
+        cid: id,
+      },
+    },
+  };
+  assert.ok((await graphql(reportMutation, reportInput)).errors?.length);
+  const reported = await graphql(reportMutation, reportInput, bobCsrf);
+  assert.ok(reported.data?.socialGraph?.id, JSON.stringify(reported));
+  const badReport = await graphql(
+    reportMutation,
+    {
+      ...reportInput,
+      input: {
+        ...reportInput.input,
+        subject: { uri: 'at://invalid/app.bsky.feed.post/not-a-uuid' },
+      },
+    },
+    bobCsrf,
+  );
+  assert.ok(badReport.errors?.length, JSON.stringify(badReport));
+  const appPassword = await graphql(
+    graph,
+    {
+      method: 'com.atproto.server.createAppPassword',
+      input: { name: 'Teste E2E', privileged: false },
+    },
+    bobCsrf,
+  );
+  assert.ok(
+    appPassword.data?.socialGraph?.password,
+    'Falha ao criar senha de aplicativo',
+  );
+  const passwords = await graphql(
+    graph,
+    {
+      method: 'com.atproto.server.listAppPasswords',
+      input: {},
+    },
+    bobCsrf,
+  );
+  assert.ok(
+    passwords.data?.socialGraph?.passwords?.some((p) => p.name === 'Teste E2E'),
+  );
+  const revoked = await graphql(
+    graph,
+    {
+      method: 'com.atproto.server.revokeAppPassword',
+      input: { name: 'Teste E2E' },
+    },
+    bobCsrf,
+  );
+  assert.ok(!revoked.errors?.length, JSON.stringify(revoked));
   const chatMutation =
     'mutation($method: String!, $input: JSON!) { socialChat(method: $method, input: $input) }';
   const members = [
@@ -377,6 +614,37 @@ bucket_name = "bau-de-berries-local"
     input: { members },
   });
   assert.ok(chatDenied.errors?.length, JSON.stringify(chatDenied));
+  const group = await graphql(
+    chatMutation,
+    {
+      method: 'createGroup',
+      input: { name: 'Grupo E2E', members: [members[1]] },
+    },
+    bobCsrf,
+  );
+  const groupId = group.data?.socialChat?.convo?.id;
+  assert.ok(groupId, JSON.stringify(group));
+  const joinLink = await graphql(
+    chatMutation,
+    {
+      method: 'createJoinLink',
+      input: { convoId: groupId, joinRule: 'anyone', requireApproval: true },
+    },
+    bobCsrf,
+  );
+  assert.ok(
+    joinLink.data?.socialChat?.joinLink?.code,
+    JSON.stringify(joinLink),
+  );
+  const groupDenied = await graphql(
+    chatMutation,
+    {
+      method: 'editGroup',
+      input: { convoId: groupId, name: 'Alteração indevida' },
+    },
+    csrf,
+  );
+  assert.ok(groupDenied.errors?.length, JSON.stringify(groupDenied));
   const conversation = await graphql(
     chatMutation,
     { method: 'getConvoForMembers', input: { members } },
@@ -413,6 +681,35 @@ bucket_name = "bau-de-berries-local"
     bobCsrf,
   );
   assert.ok(follow.data?.setSocialRelationship, JSON.stringify(follow));
+  const subscribed = await graphql(
+    graph,
+    {
+      method: 'app.bsky.notification.putActivitySubscription',
+      input: {
+        subject: owner,
+        activitySubscription: { post: true, reply: true },
+      },
+    },
+    bobCsrf,
+  );
+  assert.ok(
+    subscribed.data?.socialGraph?.activitySubscription?.post,
+    JSON.stringify(subscribed),
+  );
+  const subscriptions = await graphql(
+    graph,
+    {
+      method: 'app.bsky.notification.listActivitySubscriptions',
+      input: {},
+    },
+    bobCsrf,
+  );
+  assert.equal(
+    subscriptions.data?.socialGraph?.subscriptions?.length,
+    1,
+    JSON.stringify(subscriptions),
+  );
+
   const followers = await graphql(
     'query($actor: String!) { socialPeople(actor: $actor, kind: "followers", first: 10) { nodes { handle } pageInfo { hasNextPage } } }',
     { actor: session.data.accountSession.account.id },

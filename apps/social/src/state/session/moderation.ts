@@ -1,12 +1,11 @@
 import {type Client} from '@atproto/lex'
+import {SOCIAL_MODERATION_DID} from '#/lib/social-moderation'
 import {type DidString} from '@atproto/syntax'
-import {api} from '@bsky/sdk'
 
 import {IS_TEST_USER} from '#/lib/constants'
 import {com} from '#/lexicons'
 import {account as accountStorage} from '#/storage'
 import {
-  configureAdditionalModerationAuthorities,
   configureGlobalAppLabelers,
 } from './additional-moderation-authorities'
 import {type SessionAccount} from './types'
@@ -53,15 +52,14 @@ export function applyLabelersToClient(
   subscribedDids: string[],
 ) {
   client.setLabelers(
-    subscribedDids.filter(did => did !== api.moderation.did) as DidString[],
+    subscribedDids.filter(did => did !== SOCIAL_MODERATION_DID) as DidString[],
   )
 }
 
 export function configureModerationForGuest() {
   // This global mutation is *only* OK because this code is only relevant for testing.
   // Don't add any other global behavior here!
-  switchToBskyAppLabeler()
-  configureAdditionalModerationAuthorities()
+  configureSocialModeration()
 }
 
 /**
@@ -75,7 +73,7 @@ export function configureModerationForAccount(
 ) {
   // This global mutation is *only* OK because this code is only relevant for testing.
   // Don't add any other global behavior here!
-  switchToBskyAppLabeler()
+  configureSocialModeration()
   if (IS_TEST_USER(account.handle)) {
     // Test accounts may briefly use the production authority while this resolves.
     void trySwitchToTestAppLabeler(bundle.appviewClient)
@@ -91,11 +89,10 @@ export function configureModerationForAccount(
     // If we wanted to fix this, we could block on the preferences query here.
   }
 
-  configureAdditionalModerationAuthorities()
 }
 
-function switchToBskyAppLabeler() {
-  configureGlobalAppLabelers([api.moderation.did])
+function configureSocialModeration() {
+  configureGlobalAppLabelers([SOCIAL_MODERATION_DID])
 }
 
 /** Resolve and install the test environment's moderation authority. */

@@ -449,6 +449,15 @@ async fn post_versions(
 }
 
 pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
+    handle_for_account(request, env, method, None).await
+}
+
+pub(super) async fn handle_for_account(
+    request: Request,
+    env: &Env,
+    method: &str,
+    account: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     let accepted = request.headers().get("atproto-accept-labelers")?;
     if !request_origin_allowed(origin.as_deref(), env) {
@@ -519,7 +528,9 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         {
             return error("InvalidRequest", 400);
         }
-        if params.get("following").is_some_and(|v| v == "true") && bearer_token(&request)?.is_none()
+        if params.get("following").is_some_and(|v| v == "true")
+            && account.is_none()
+            && bearer_token(&request)?.is_none()
         {
             return error("AuthenticationRequired", 401);
         }
@@ -560,7 +571,9 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             return error("BadQueryString", 400);
         }
     }
-    let viewer = if let Some(token) = bearer_token(&request)? {
+    let viewer = if let Some(id) = account {
+        Some(id.to_owned())
+    } else if let Some(token) = bearer_token(&request)? {
         let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await?
         else {
             return error("InvalidToken", 401);

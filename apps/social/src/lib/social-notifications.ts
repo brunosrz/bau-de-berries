@@ -8,7 +8,9 @@ export async function loadSocialNotificationPage(feed: GroupedNotificationsFeed,
   const posts = new Map<string, ReturnType<typeof getSocialPost>>()
   const comments = new Map<string, ReturnType<typeof getSocialComments>>()
   const notifications = await Promise.all(page.nodes.map(async (node): Promise<NotificationView | undefined> => {
-    if (!node.actor || feed === 'activity') return
+    if (!node.actor) return
+    if (feed === 'activity' && node.kind !== 'subscribed-post') return
+    if (feed !== 'activity' && node.kind === 'subscribed-post' && feed !== 'all') return
     if (feed === 'people-i-follow' && !node.actor.followedByViewer) return
     if (feed === 'followers' && node.kind !== 'follow') return
     if (feed === 'conversations' && !['comment', 'mention'].includes(node.kind)) return
@@ -29,6 +31,7 @@ export async function loadSocialNotificationPage(feed: GroupedNotificationsFeed,
         posts.set(node.postId, postRequest)
       }
       const post = socialPostView(await postRequest)
+      if (node.kind === 'subscribed-post') return {...base, type: 'subscribedPost', items: [{actor, post}], postUris: [post.uri]}
       if (node.kind === 'reaction' || node.kind === 'repost') {
         return {...base, type: node.kind === 'reaction' ? 'like' : 'repost', post, actors: [actor], actorDids: [actor.did]}
       }

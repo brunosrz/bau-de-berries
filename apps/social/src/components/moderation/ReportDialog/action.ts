@@ -1,10 +1,9 @@
 import {type AtUriString, type DidString} from '@atproto/syntax'
-import {api} from '@bsky/sdk'
+import {SOCIAL_MODERATION_DID} from '#/lib/social-moderation'
 import {msg} from '@lingui/core/macro'
 import {useLingui} from '@lingui/react'
 import {useMutation} from '@tanstack/react-query'
 
-import {logger} from '#/logger'
 import {useAppviewClient} from '#/state/session'
 import {com} from '#/lexicons'
 import {NEW_TO_OLD_REASONS_MAP, REPORT_MOD_TOOL_NAME} from './const'
@@ -128,7 +127,7 @@ export function useSubmitReportMutation() {
         state.includeVideoTimestamp &&
         videoTimestampSeconds != null &&
         subject.type === 'post' &&
-        labeler.creator.did === api.moderation.did
+        labeler.creator.did === SOCIAL_MODERATION_DID
           ? {videoTimestampSeconds}
           : undefined
 
@@ -139,30 +138,11 @@ export function useSubmitReportMutation() {
         }
       }
 
-      if (__DEV__) {
-        logger.info('Submitting report (dry run)', {
-          labeler: {
-            handle: labeler.creator.handle,
-          },
-          report,
-        })
-      } else {
-        /*
-         * Reports go to the labeler the user selected rather than Bluesky's, so
-         * the proxy target is built per call from that labeler's creator did.
-         *
-         * We never read the response, so skip parsing and validating it. Some
-         * third-party labelers return report ids outside JS's safe integer
-         * range, which the lex client rejects even though the report was
-         * accepted. Both options are needed: strict parsing and schema
-         * validation each reject the id on their own.
-         */
-        await client.call(com.atproto.moderation.createReport, report, {
-          service: `${labeler.creator.did}#atproto_labeler`,
-          validateResponse: false,
-          strictResponseProcessing: false,
-        })
-      }
+      await client.call(com.atproto.moderation.createReport, report, {
+        service: `${labeler.creator.did}#atproto_labeler`,
+        validateResponse: false,
+        strictResponseProcessing: false,
+      })
     },
   })
 }

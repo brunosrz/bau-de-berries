@@ -238,19 +238,34 @@ async fn search_records(
         .results::<Record>()
 }
 
-pub(super) async fn mute(mut request: Request, env: &Env, enabled: bool) -> Result<Response> {
+pub(super) async fn mute(request: Request, env: &Env, enabled: bool) -> Result<Response> {
+    mute_for_account(request, env, enabled, None).await
+}
+
+pub(super) async fn mute_for_account(
+    mut request: Request,
+    env: &Env,
+    enabled: bool,
+    account: Option<&str>,
+) -> Result<Response> {
     if request.method() != Method::Post {
         return error("MethodNotAllowed", 405);
     }
-    let Some(token) = bearer_token(&request)? else {
-        return error("AuthenticationRequired", 401);
+    let account_id = if let Some(id) = account {
+        id.to_owned()
+    } else {
+        let Some(token) = bearer_token(&request)? else {
+            return error("AuthenticationRequired", 401);
+        };
+        let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
+            return error("InvalidToken", 401);
+        };
+        if actor.status != "active" {
+            return error("AccountTakedown", 403);
+        }
+        actor.account_id
     };
-    let Some(actor) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
-        return error("InvalidToken", 401);
-    };
-    if actor.status != "active" {
-        return error("AccountTakedown", 403);
-    }
     if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
         return error("RateLimitExceeded", 429);
     }
@@ -280,12 +295,12 @@ pub(super) async fn mute(mut request: Request, env: &Env, enabled: bool) -> Resu
             return error("InvalidRequest", 400);
         }
         db.prepare("INSERT OR IGNORE INTO atproto_list_mutes (account_id,list_uri) VALUES (?1,?2)")
-            .bind_refs([&D1Type::Text(&actor.account_id), &D1Type::Text(uri)])?
+            .bind_refs([&D1Type::Text(&account_id), &D1Type::Text(uri)])?
             .run()
             .await?;
     } else {
         db.prepare("DELETE FROM atproto_list_mutes WHERE account_id=?1 AND list_uri=?2")
-            .bind_refs([&D1Type::Text(&actor.account_id), &D1Type::Text(uri)])?
+            .bind_refs([&D1Type::Text(&account_id), &D1Type::Text(uri)])?
             .run()
             .await?;
     }
@@ -355,6 +370,17 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     } else {
         None
     };
+    handle_for_viewer(request, env, method, viewer.as_deref()).await
+}
+
+/// Reutiliza a mesma leitura para sessões do site e clientes do protocolo.
+pub(super) async fn handle_for_viewer(
+    request: Request,
+    env: &Env,
+    method: &str,
+    viewer: Option<&str>,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
     let pairs: Vec<(String, String)> = request.url()?.query_pairs().into_owned().collect();
     let params: BTreeMap<_, _> = pairs.iter().cloned().collect();
     let limit = params
@@ -402,7 +428,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             json!({"starterPacks":packs,"cursor":cursor})
         }
         "getListsWithMembership" | "getStarterPacksWithMembership" => {
-            let Some(viewer) = viewer.as_deref() else {
+            let Some(viewer) = viewer else {
                 return error("AuthenticationRequired", 401);
             };
             let Some(actor) = params
@@ -506,7 +532,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             }
         }
         "getListMutes" | "getListBlocks" => {
-            let Some(viewer) = viewer.as_deref() else {
+            let Some(viewer) = viewer else {
                 return error("AuthenticationRequired", 401);
             };
             moderated_lists(env, viewer, method == "getListBlocks", after, limit).await?

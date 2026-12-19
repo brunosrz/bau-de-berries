@@ -302,6 +302,20 @@ export type SocialPreferencesMutationVariables = Exact<{
 
 export type SocialPreferencesMutation = { socialPreferences: unknown };
 
+export type SocialGraphMutationVariables = Exact<{
+  method: string;
+  input: unknown;
+}>;
+
+export type SocialGraphMutation = { socialGraph: unknown };
+
+export type SocialRepositoryMutationVariables = Exact<{
+  method: string;
+  input: unknown;
+}>;
+
+export type SocialRepositoryMutation = { socialRepository: unknown };
+
 export type SocialPostFieldsFragment = {
   id: string;
   authorAccountId: string | null;

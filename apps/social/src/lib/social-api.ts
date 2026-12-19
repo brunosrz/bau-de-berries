@@ -1,7 +1,8 @@
+import {socialModerationServices} from './social-moderation'
 import {type SocialChatMutation, type SocialSessionQuery} from '@baudeberries/types/graphql'
 
-import {getSocialFeed, searchSocial, socialPerson, socialRequest} from './baudeberries'
-import {socialActorId, socialPostView} from './social-views'
+import {getSocialFeed, getSocialPost, searchSocial, socialPerson, socialRequest} from './baudeberries'
+import {socialActorId, socialPostId, socialPostView} from './social-views'
 import {getSocialProfileView} from './social-profile'
 
 function jsonResponse(value: unknown) {
@@ -12,7 +13,32 @@ function jsonResponse(value: unknown) {
 export async function socialApiFetch(path: `/${string}`, init: RequestInit) {
   const url = new URL(path, 'https://social.baudeberries.com')
   const nsid = url.pathname.slice('/xrpc/'.length)
-  if (nsid === 'app.bsky.feed.getTimeline' || nsid === 'app.bsky.feed.getFeed') {
+  if (/^com\.atproto\.server\.(createAppPassword|listAppPasswords|revokeAppPassword)$/.test(nsid) || nsid === 'chat.bsky.actor.getStatus') {
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+    const input = typeof init.body === 'string' ? JSON.parse(init.body) : {}
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph', {method: nsid, input}, accountSession.csrfToken)
+    return jsonResponse(result.socialGraph)
+  }
+  if (/^app\.bsky\.notification\.(listActivitySubscriptions|putActivitySubscription)$/.test(nsid)) {
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+    const input = init.method === 'POST' && typeof init.body === 'string' ? JSON.parse(init.body) : Object.fromEntries(url.searchParams)
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph', {method: nsid, input}, accountSession.csrfToken)
+    return jsonResponse(result.socialGraph)
+  }
+  if (nsid === 'app.bsky.labeler.getServices') {
+    return jsonResponse({views: socialModerationServices(url.searchParams.getAll('dids'))})
+  }
+  if (nsid === 'com.atproto.moderation.createReport') {
+    if (typeof init.body !== 'string') throw new Error('SOCIAL_INVALID_REPORT')
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph',
+      {method: nsid, input: JSON.parse(init.body)}, accountSession.csrfToken)
+    return jsonResponse(result.socialGraph)
+  }
+  if (nsid === 'app.bsky.feed.getTimeline' || (nsid === 'app.bsky.feed.getFeed' && !url.searchParams.get('feed'))) {
     const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
     const feed = nsid === 'app.bsky.feed.getTimeline'
       ? accountSession.account ? 'following' : 'recent'
@@ -38,6 +64,11 @@ export async function socialApiFetch(path: `/${string}`, init: RequestInit) {
       posts: result.socialPosts.nodes.map(socialPostView),
       cursor: result.socialPosts.pageInfo.hasNextPage ? result.socialPosts.pageInfo.endCursor : undefined,
     })
+  }
+  if (nsid === 'app.bsky.feed.getPosts') {
+    const posts = await Promise.allSettled(url.searchParams.getAll('uris').slice(0, 25).map(async uri =>
+      socialPostView(await getSocialPost(socialPostId(uri)))))
+    return jsonResponse({posts: posts.flatMap(post => post.status === 'fulfilled' ? [post.value] : [])})
   }
   if (nsid === 'app.bsky.actor.getProfile') {
     return jsonResponse(await getSocialProfileView(url.searchParams.get('actor') || ''))
@@ -86,7 +117,71 @@ export async function socialApiFetch(path: `/${string}`, init: RequestInit) {
     )
     return jsonResponse({preferences: result.socialNotificationPreferences})
   }
-  const match = /^\/xrpc\/chat\.bsky\.convo\.([A-Za-z]+)$/.exec(url.pathname)
+  if (/^app\.bsky\.(draft\.(getDrafts|createDraft|updateDraft|deleteDraft)|bookmark\.(getBookmarks|createBookmark|deleteBookmark))$/.test(nsid)) {
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+    const input = init.method === 'POST' && typeof init.body === 'string' ? JSON.parse(init.body) : Object.fromEntries(url.searchParams)
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph', {method: nsid, input}, accountSession.csrfToken)
+    return jsonResponse(result.socialGraph)
+  }
+  if (/^app\.bsky\.graph\.(muteActorList|unmuteActorList|muteThread|unmuteThread)$/.test(nsid)) {
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    if (!accountSession.account || !accountSession.csrfToken || typeof init.body !== 'string') throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+    await socialRequest('SocialGraph', {method: nsid, input: JSON.parse(init.body)}, accountSession.csrfToken)
+    return jsonResponse({})
+  }
+  if (/^app\.bsky\.feed\.(getQuotes|getActorLikes|getPostVersions|getListFeed)$/.test(nsid)) {
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph',
+      {method: nsid, input: Object.fromEntries(url.searchParams)}, accountSession.csrfToken)
+    return jsonResponse(result.socialGraph)
+  }
+  if (/^app\.bsky\.graph\.(getKnownFollowers|getSuggestedFollowsByActor)$/.test(nsid)) {
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    if (!accountSession.account) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph',
+      {method: nsid, input: Object.fromEntries(url.searchParams)}, accountSession.csrfToken)
+    return jsonResponse(result.socialGraph)
+  }
+  if (/^app\.bsky\.(feed\.(getFeed|getFeedGenerator|getFeedGenerators|getActorFeeds)|unspecced\.(getSuggestedFeeds|getPopularFeedGenerators|getTrends|getTrendingTopics))$/.test(nsid)) {
+    const params: Record<string, string | string[]> = {}
+    for (const [key, value] of url.searchParams) {
+      const previous = params[key]
+      params[key] = previous === undefined ? value : Array.isArray(previous) ? [...previous, value] : [previous, value]
+    }
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph',
+      {method: nsid, input: params}, accountSession.csrfToken)
+    return jsonResponse(result.socialGraph)
+  }
+  if (/^app\.bsky\.(unspecced\.getSuggested(Users|OnboardingUsers|UsersForDiscover|UsersForExplore|UsersForSeeMore)|actor\.getSuggestions)$/.test(nsid)) {
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph',
+      {method: nsid, input: Object.fromEntries(url.searchParams)}, accountSession.csrfToken)
+    return jsonResponse(result.socialGraph)
+  }
+  if (/^com\.atproto\.repo\.(getRecord|listRecords|createRecord|putRecord|deleteRecord|applyWrites)$/.test(nsid)) {
+    const method = nsid.split('.').at(-1)!
+    const params: Record<string, unknown> = init.method === 'POST' && typeof init.body === 'string'
+      ? JSON.parse(init.body) : Object.fromEntries(url.searchParams)
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    const result = await socialRequest<{socialRepository: unknown}>('SocialRepository',
+      {method, input: params}, accountSession.csrfToken)
+    return jsonResponse(result.socialRepository)
+  }
+  if (/^app\.bsky\.graph\.(getList|getLists|getActorStarterPacks|getStarterPack|getStarterPacks|searchStarterPacksV2|searchStarterPacks|getListsWithMembership|getStarterPacksWithMembership|getListMutes|getListBlocks|getMutes|getBlocks)$/.test(nsid)) {
+    const method = nsid.split('.').at(-1)!
+    const params: Record<string, string | string[]> = {}
+    for (const [key, value] of url.searchParams) {
+      const previous = params[key]
+      params[key] = previous === undefined ? value : Array.isArray(previous) ? [...previous, value] : [previous, value]
+    }
+    const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph',
+      {method, input: params}, accountSession.csrfToken)
+    return jsonResponse(result.socialGraph)
+  }
+  const match = /^\/xrpc\/chat\.bsky\.(?:convo|group)\.([A-Za-z]+)$/.exec(url.pathname)
   if (!match) throw new Error('SOCIAL_OPERATION_UNAVAILABLE')
   const input: Record<string, unknown> = {}
   if (init.method === 'POST') {
@@ -94,7 +189,7 @@ export async function socialApiFetch(path: `/${string}`, init: RequestInit) {
     Object.assign(input, JSON.parse(init.body))
   } else {
     for (const [key, value] of url.searchParams) {
-      if (key === 'members') {
+      if (key === 'members' || key === 'codes') {
         const members = (input[key] ??= []) as string[]
         members.push(value)
       } else {

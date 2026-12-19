@@ -52,11 +52,95 @@ fn request_for(
         .map_err(|_| graphql_error("INVALID_REQUEST"))
 }
 
+// Converte identificadores da interface em identificadores persistidos, sempre pelo cadastro local.
+async fn resolve_social_ids(env: &Env, value: &mut Value) -> GraphqlResult<()> {
+    const PREFIX: &str = "did:web:social.baudeberries.com:accounts:";
+    fn collect(value: &Value, ids: &mut std::collections::BTreeSet<String>) {
+        match value {
+            Value::String(s) => {
+                let s = s.strip_prefix("at://").unwrap_or(s);
+                if let Some(id) = s.strip_prefix(PREFIX) {
+                    ids.insert(id.split('/').next().unwrap_or_default().to_owned());
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    collect(item, ids);
+                }
+            }
+            Value::Object(fields) => {
+                for item in fields.values() {
+                    collect(item, ids);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn replace(value: &mut Value, ids: &std::collections::HashMap<String, String>) {
+        match value {
+            Value::String(s) => {
+                let uri = s.starts_with("at://");
+                let raw = s.strip_prefix("at://").unwrap_or(s);
+                if let Some(local) = raw.strip_prefix(PREFIX) {
+                    let (id, suffix) = local
+                        .split_once('/')
+                        .map_or((local, String::new()), |(id, rest)| {
+                            (id, format!("/{rest}"))
+                        });
+                    if let Some(did) = ids.get(id) {
+                        *s = format!("{}{did}{suffix}", if uri { "at://" } else { "" });
+                    }
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    replace(item, ids);
+                }
+            }
+            Value::Object(fields) => {
+                for item in fields.values_mut() {
+                    replace(item, ids);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut local = std::collections::BTreeSet::new();
+    collect(value, &mut local);
+    let db = env
+        .d1("DB")
+        .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+    let mut ids = std::collections::HashMap::new();
+    for id in local {
+        let did = db
+            .prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1 AND status='active'")
+            .bind_refs([&worker::D1Type::Text(&id)])
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .first::<String>(Some("atproto_did"))
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .ok_or_else(|| graphql_error("NOT_FOUND"))?;
+        ids.insert(id, did);
+    }
+    replace(value, &ids);
+    Ok(())
+}
+
 async fn normalize_chat_dids(env: &Env, value: &mut Value) -> GraphqlResult<()> {
     fn collect(value: &Value, dids: &mut std::collections::BTreeSet<String>) {
         match value {
             Value::Object(fields) => {
                 if let Some(did) = fields.get("did").and_then(Value::as_str) {
+                    if did.starts_with("did:") {
+                        dids.insert(did.to_owned());
+                    }
+                }
+                if let Some(did) = fields
+                    .get("uri")
+                    .and_then(Value::as_str)
+                    .and_then(|s| s.strip_prefix("at://"))
+                    .and_then(|s| s.split('/').next())
+                {
                     if did.starts_with("did:") {
                         dids.insert(did.to_owned());
                     }
@@ -76,6 +160,19 @@ async fn normalize_chat_dids(env: &Env, value: &mut Value) -> GraphqlResult<()> 
     fn replace(value: &mut Value, ids: &std::collections::HashMap<String, String>) {
         match value {
             Value::Object(fields) => {
+                if let Some(uri) = fields.get_mut("uri") {
+                    if let Some((did, rest)) = uri
+                        .as_str()
+                        .and_then(|s| s.strip_prefix("at://"))
+                        .and_then(|s| s.split_once('/'))
+                    {
+                        if let Some(id) = ids.get(did) {
+                            *uri = json!(format!(
+                                "at://did:web:social.baudeberries.com:accounts:{id}/{rest}"
+                            ));
+                        }
+                    }
+                }
                 if let Some(did) = fields.get_mut("did") {
                     if let Some(id) = did.as_str().and_then(|s| ids.get(s)) {
                         *did = json!(format!("did:web:social.baudeberries.com:accounts:{id}"));
@@ -214,6 +311,904 @@ pub(crate) async fn execute(
             _ => return Err(graphql_error("INVALID_INPUT")),
         }
     }
+    if name == "repository" {
+        let method = input["method"]
+            .as_str()
+            .filter(|m| {
+                matches!(
+                    *m,
+                    "getRecord"
+                        | "listRecords"
+                        | "createRecord"
+                        | "putRecord"
+                        | "deleteRecord"
+                        | "applyWrites"
+                )
+            })
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let mut params = input["input"].clone();
+        let allowed_collection = |c: &str| {
+            matches!(
+                c,
+                "app.bsky.graph.list"
+                    | "app.bsky.graph.listitem"
+                    | "app.bsky.graph.starterpack"
+                    | "app.bsky.graph.referencelistoptout"
+            )
+        };
+        let collection = if method == "applyWrites" {
+            let writes = params["writes"]
+                .as_array()
+                .filter(|w| !w.is_empty() && w.len() <= 200)
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+            if writes
+                .iter()
+                .any(|w| !w["collection"].as_str().is_some_and(allowed_collection))
+            {
+                return Err(graphql_error("INVALID_INPUT"));
+            }
+            String::new()
+        } else {
+            params["collection"]
+                .as_str()
+                .filter(|c| allowed_collection(c))
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?
+                .to_owned()
+        };
+        resolve_social_ids(env, &mut params).await?;
+        let read = matches!(method, "getRecord" | "listRecords");
+        let mut response = if read {
+            let mut url =
+                url::Url::parse("https://api.baudeberries.com/xrpc/com.atproto.repo.getRecord")
+                    .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+            let fields = params
+                .as_object()
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+            for (key, value) in fields {
+                if matches!(
+                    key.as_str(),
+                    "repo" | "collection" | "rkey" | "cid" | "cursor" | "limit" | "reverse"
+                ) && !value.is_null()
+                {
+                    url.query_pairs_mut().append_pair(
+                        key,
+                        &value
+                            .as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| value.to_string()),
+                    );
+                }
+            }
+            let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+            let request = request_for(identity, &path, Method::Get, None)?;
+            atproto_records_worker::handle(request, env, method)
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+        } else {
+            let auth_request = request_for(identity, "/social/repository", Method::Post, None)?;
+            let user = authenticated_user(&auth_request, env)
+                .await
+                .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+                .filter(|user| user.active)
+                .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+            if !csrf_is_valid(&auth_request, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+                return Err(graphql_error("INVALID_CSRF"));
+            }
+            if !is_local(env) && !rate_limit_allowed(&auth_request, env).await {
+                return Err(graphql_error("RATE_LIMITED"));
+            }
+            let db = env
+                .d1("DB")
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            let did = db
+                .prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1 AND status='active'")
+                .bind_refs([&worker::D1Type::Text(&user.account.id)])
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .first::<String>(Some("atproto_did"))
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+            if params["repo"].as_str() != Some(&did) {
+                return Err(graphql_error("FORBIDDEN"));
+            }
+            let writes = if method == "applyWrites" {
+                params["writes"]
+                    .as_array()
+                    .cloned()
+                    .ok_or_else(|| graphql_error("INVALID_INPUT"))?
+            } else {
+                let action = match method {
+                    "createRecord" => "create",
+                    "putRecord" => "put",
+                    _ => "delete",
+                };
+                vec![
+                    json!({"action": action, "collection": collection, "rkey": params["rkey"],
+                    "value": params["record"], "swapRecord": params["swapRecord"]}),
+                ]
+            };
+            let write_input = if params["swapCommit"].is_string() {
+                json!({"swapCommit": params["swapCommit"]})
+            } else {
+                json!({})
+            };
+            atproto_records_worker::write_records(
+                env,
+                &user.account.id,
+                &did,
+                write_input,
+                writes,
+                method,
+                identity.origin.as_deref(),
+                vec![],
+            )
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+        };
+        if response.status_code() != 200 {
+            return Err(graphql_error(match response.status_code() {
+                401 => "UNAUTHENTICATED",
+                403 => "FORBIDDEN",
+                404 => "NOT_FOUND",
+                409 => "CONFLICT",
+                429 => "RATE_LIMITED",
+                _ => "INVALID_INPUT",
+            }));
+        }
+        let mut value = response
+            .json::<Value>()
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        normalize_chat_dids(env, &mut value).await?;
+        return Ok(value);
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some(
+                "com.atproto.server.createAppPassword"
+                    | "com.atproto.server.listAppPasswords"
+                    | "com.atproto.server.revokeAppPassword"
+            )
+        )
+    {
+        let method = input["method"]
+            .as_str()
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let read = method == "com.atproto.server.listAppPasswords";
+        let request = request_for(
+            identity,
+            "/social/account/app-passwords",
+            if read { Method::Get } else { Method::Post },
+            if read {
+                None
+            } else {
+                Some(input["input"].clone())
+            },
+        )?;
+        let mut response = match method {
+            "com.atproto.server.createAppPassword" => {
+                handle_atproto_create_app_password(request, env).await
+            }
+            "com.atproto.server.listAppPasswords" => {
+                handle_atproto_list_app_passwords(request, env).await
+            }
+            _ => handle_atproto_revoke_app_password(request, env).await,
+        }
+        .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if response.status_code() != 200 {
+            return Err(graphql_error(match response.status_code() {
+                401 => "UNAUTHENTICATED",
+                403 => "FORBIDDEN",
+                404 => "NOT_FOUND",
+                409 => "CONFLICT",
+                _ => "INVALID_INPUT",
+            }));
+        }
+        if method == "com.atproto.server.revokeAppPassword" {
+            return Ok(json!({}));
+        }
+        return response
+            .json::<Value>()
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"));
+    }
+    if name == "graph" && input["method"] == "chat.bsky.actor.getStatus" {
+        let request = request_for(identity, "/social/chat/status", Method::Get, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+            .filter(|u| u.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        let enabled = social_chat::access_allowed(env, &user.account.id)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        return Ok(
+            json!({"chatDisabled": !enabled, "canCreateGroups": enabled, "groupMemberLimit": 100}),
+        );
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some(
+                "app.bsky.graph.muteActorList"
+                    | "app.bsky.graph.unmuteActorList"
+                    | "app.bsky.graph.muteThread"
+                    | "app.bsky.graph.unmuteThread"
+            )
+        )
+    {
+        let auth = request_for(identity, "/social/graph", Method::Post, None)?;
+        let user = authenticated_user(&auth, env)
+            .await
+            .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+            .filter(|u| u.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !csrf_is_valid(&auth, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        let mut params = input["input"].clone();
+        resolve_social_ids(env, &mut params).await?;
+        let request = request_for(identity, "/social/graph", Method::Post, Some(params))?;
+        let method = input["method"].as_str().unwrap_or_default();
+        let enabled = matches!(
+            method,
+            "app.bsky.graph.muteActorList" | "app.bsky.graph.muteThread"
+        );
+        let response = if method.ends_with("ActorList") {
+            social_lists::mute_for_account(request, env, enabled, Some(&user.account.id)).await
+        } else {
+            social_drafts::mute_thread_for_account(request, env, enabled, Some(&user.account.id))
+                .await
+        }
+        .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if response.status_code() != 200 {
+            return Err(graphql_error("INVALID_INPUT"));
+        }
+        return Ok(json!({}));
+    }
+    if name == "graph" {
+        let method = input["method"].as_str().unwrap_or_default();
+        let discovery = matches!(
+            method,
+            "app.bsky.unspecced.getSuggestedUsers"
+                | "app.bsky.unspecced.getSuggestedOnboardingUsers"
+                | "app.bsky.unspecced.getSuggestedUsersForDiscover"
+                | "app.bsky.unspecced.getSuggestedUsersForExplore"
+                | "app.bsky.unspecced.getSuggestedUsersForSeeMore"
+                | "app.bsky.actor.getSuggestions"
+        );
+        if discovery {
+            let request = request_for(identity, "/social/discovery", Method::Get, None)?;
+            let user = authenticated_user(&request, env)
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .filter(|u| u.active);
+            let mut url = url::Url::parse("https://api.baudeberries.com/social/discovery")
+                .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+            if let Some(limit) = input["input"].get("limit").filter(|v| !v.is_null()) {
+                url.query_pairs_mut().append_pair(
+                    "limit",
+                    &limit
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| limit.to_string()),
+                );
+            }
+            let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+            let request = request_for(identity, &path, Method::Get, None)?;
+            let mut response = if method == "app.bsky.actor.getSuggestions" {
+                actor_suggestions_for_account(
+                    request,
+                    env,
+                    user.as_ref().map(|u| u.account.id.as_str()),
+                )
+                .await
+            } else {
+                social_suggestions::unspecced_users_for_account(
+                    request,
+                    env,
+                    false,
+                    user.as_ref().map(|u| u.account.id.as_str()),
+                )
+                .await
+            }
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            if response.status_code() != 200 {
+                return Err(graphql_error("INVALID_INPUT"));
+            }
+            let mut value = response
+                .json::<Value>()
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            normalize_chat_dids(env, &mut value).await?;
+            return Ok(value);
+        }
+    }
+    if name == "graph" {
+        let method = input["method"].as_str().unwrap_or_default();
+        let feed_method = match method {
+            "app.bsky.feed.getFeed" => Some("getFeed"),
+            "app.bsky.feed.getFeedGenerator" => Some("getFeedGenerator"),
+            "app.bsky.feed.getFeedGenerators" => Some("getFeedGenerators"),
+            "app.bsky.feed.getActorFeeds" => Some("getActorFeeds"),
+            "app.bsky.unspecced.getSuggestedFeeds" => Some("getSuggestedFeeds"),
+            "app.bsky.unspecced.getPopularFeedGenerators" => Some("getPopularFeedGenerators"),
+            _ => None,
+        };
+        let trend_method = match method {
+            "app.bsky.unspecced.getTrends" => Some("getTrends"),
+            "app.bsky.unspecced.getTrendingTopics" => Some("getTrendingTopics"),
+            _ => None,
+        };
+        if feed_method.is_some() || trend_method.is_some() {
+            let request = request_for(identity, "/social/discovery", Method::Get, None)?;
+            let user = authenticated_user(&request, env)
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .filter(|u| u.active);
+            let mut params = input["input"].clone();
+            resolve_social_ids(env, &mut params).await?;
+            let fields = params
+                .as_object()
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+            let mut url = url::Url::parse("https://api.baudeberries.com/social/discovery")
+                .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+            for (key, value) in fields {
+                let values: Vec<&Value> = value
+                    .as_array()
+                    .map(|a| a.iter().collect())
+                    .unwrap_or_else(|| vec![value]);
+                for value in values {
+                    if !value.is_null() {
+                        let raw = value
+                            .as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| value.to_string());
+                        if raw.len() > 2048 {
+                            return Err(graphql_error("INVALID_INPUT"));
+                        }
+                        url.query_pairs_mut().append_pair(key, &raw);
+                    }
+                }
+            }
+            let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+            let request = request_for(identity, &path, Method::Get, None)?;
+            let account = user.as_ref().map(|u| u.account.id.as_str());
+            let mut response = if let Some(method) = feed_method {
+                social_feeds::handle_for_account(request, env, method, account).await
+            } else {
+                social_trends::handle_for_account(
+                    request,
+                    env,
+                    trend_method.unwrap_or_default(),
+                    account,
+                )
+                .await
+            }
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            if response.status_code() != 200 {
+                return Err(graphql_error("INVALID_INPUT"));
+            }
+            let mut value = response
+                .json::<Value>()
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            normalize_chat_dids(env, &mut value).await?;
+            return Ok(value);
+        }
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some("app.bsky.graph.getKnownFollowers" | "app.bsky.graph.getSuggestedFollowsByActor")
+        )
+    {
+        let request = request_for(identity, "/social/graph", Method::Get, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|u| u.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        let mut params = input["input"].clone();
+        resolve_social_ids(env, &mut params).await?;
+        let fields = params
+            .as_object()
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let mut url = url::Url::parse("https://api.baudeberries.com/social/graph")
+            .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+        for key in ["actor", "limit", "cursor"] {
+            if let Some(v) = fields.get(key).filter(|v| !v.is_null()) {
+                let raw = v
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| v.to_string());
+                if raw.len() > 2048 {
+                    return Err(graphql_error("INVALID_INPUT"));
+                }
+                url.query_pairs_mut().append_pair(key, &raw);
+            }
+        }
+        let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+        let request = request_for(identity, &path, Method::Get, None)?;
+        let mut response = if input["method"] == "app.bsky.graph.getKnownFollowers" {
+            known_followers_for_account(request, env, Some(&user.account.id)).await
+        } else {
+            social_suggestions::follows_for_account(request, env, Some(&user.account.id)).await
+        }
+        .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if response.status_code() != 200 {
+            return Err(graphql_error("INVALID_INPUT"));
+        }
+        let mut value = response
+            .json::<Value>()
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        normalize_chat_dids(env, &mut value).await?;
+        return Ok(value);
+    }
+    if name == "graph" {
+        let method = match input["method"].as_str() {
+            Some("app.bsky.feed.getQuotes") => Some("getQuotes"),
+            Some("app.bsky.feed.getActorLikes") => Some("getActorLikes"),
+            Some("app.bsky.feed.getPostVersions") => Some("getPostVersions"),
+            Some("app.bsky.feed.getListFeed") => Some("getListFeed"),
+            _ => None,
+        };
+        if let Some(method) = method {
+            let request = request_for(identity, "/social/feed", Method::Get, None)?;
+            let user = authenticated_user(&request, env)
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .filter(|u| u.active);
+            if method == "getActorLikes" && user.is_none() {
+                return Err(graphql_error("UNAUTHENTICATED"));
+            }
+            let mut params = input["input"].clone();
+            resolve_social_ids(env, &mut params).await?;
+            let fields = params
+                .as_object()
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+            let mut url = url::Url::parse("https://api.baudeberries.com/social/feed")
+                .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+            for (key, value) in fields {
+                if !value.is_null() {
+                    let raw = value
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| value.to_string());
+                    if raw.len() > 2048 {
+                        return Err(graphql_error("INVALID_INPUT"));
+                    }
+                    url.query_pairs_mut().append_pair(key, &raw);
+                }
+            }
+            let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+            let request = request_for(identity, &path, Method::Get, None)?;
+            let mut response = social_views::handle_for_account(
+                request,
+                env,
+                method,
+                user.as_ref().map(|u| u.account.id.as_str()),
+            )
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            if response.status_code() != 200 {
+                return Err(graphql_error("INVALID_INPUT"));
+            }
+            let mut value = response
+                .json::<Value>()
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            normalize_chat_dids(env, &mut value).await?;
+            return Ok(value);
+        }
+    }
+    if name == "graph" {
+        let method = match input["method"].as_str() {
+            Some("app.bsky.draft.getDrafts") => Some("getDrafts"),
+            Some("app.bsky.draft.createDraft") => Some("createDraft"),
+            Some("app.bsky.draft.updateDraft") => Some("updateDraft"),
+            Some("app.bsky.draft.deleteDraft") => Some("deleteDraft"),
+            Some("app.bsky.bookmark.getBookmarks") => Some("getBookmarks"),
+            Some("app.bsky.bookmark.createBookmark") => Some("createBookmark"),
+            Some("app.bsky.bookmark.deleteBookmark") => Some("deleteBookmark"),
+            _ => None,
+        };
+        if let Some(method) = method {
+            let read = matches!(method, "getDrafts" | "getBookmarks");
+            let auth = request_for(
+                identity,
+                "/social/drafts",
+                if read { Method::Get } else { Method::Post },
+                None,
+            )?;
+            let user = authenticated_user(&auth, env)
+                .await
+                .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+                .filter(|u| u.active)
+                .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+            if !read
+                && !csrf_is_valid(&auth, &user).map_err(|_| graphql_error("INVALID_REQUEST"))?
+            {
+                return Err(graphql_error("INVALID_CSRF"));
+            }
+            let params = input["input"]
+                .as_object()
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+            let mut url = url::Url::parse("https://api.baudeberries.com/social/drafts")
+                .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+            if read {
+                for key in ["limit", "cursor"] {
+                    if let Some(value) = params.get(key).filter(|v| !v.is_null()) {
+                        url.query_pairs_mut().append_pair(
+                            key,
+                            &value
+                                .as_str()
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| value.to_string()),
+                        );
+                    }
+                }
+            }
+            let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+            let request = request_for(
+                identity,
+                &path,
+                if read { Method::Get } else { Method::Post },
+                if read {
+                    None
+                } else {
+                    Some(input["input"].clone())
+                },
+            )?;
+            let mut response =
+                social_drafts::handle_for_account(request, env, method, Some(&user.account.id))
+                    .await
+                    .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            if response.status_code() != 200 {
+                return Err(graphql_error("INVALID_INPUT"));
+            }
+            if matches!(
+                method,
+                "deleteDraft" | "updateDraft" | "createBookmark" | "deleteBookmark"
+            ) {
+                return Ok(json!({}));
+            }
+            return response
+                .json::<Value>()
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"));
+        }
+    }
+    if name == "graph" && matches!(input["method"].as_str(), Some("getBlocks" | "getMutes")) {
+        let request = request_for(identity, "/social/graph", Method::Get, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+            .filter(|u| u.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        let mut url = url::Url::parse("https://api.baudeberries.com/social/graph")
+            .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+        if let Some(params) = input["input"].as_object() {
+            for key in ["limit", "cursor"] {
+                if let Some(v) = params.get(key).filter(|v| !v.is_null()) {
+                    url.query_pairs_mut().append_pair(
+                        key,
+                        &v.as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| v.to_string()),
+                    );
+                }
+            }
+        } else {
+            return Err(graphql_error("INVALID_INPUT"));
+        }
+        let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+        let request = request_for(identity, &path, Method::Get, None)?;
+        let mut response = handle_relationship_list_for_account(
+            request,
+            env,
+            input["method"] == "getBlocks",
+            Some(&user.account.id),
+        )
+        .await
+        .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if response.status_code() != 200 {
+            return Err(graphql_error("INVALID_INPUT"));
+        }
+        let mut value = response
+            .json::<Value>()
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        normalize_chat_dids(env, &mut value).await?;
+        return Ok(value);
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some(
+                "app.bsky.notification.listActivitySubscriptions"
+                    | "app.bsky.notification.putActivitySubscription"
+            )
+        )
+    {
+        let put = input["method"] == "app.bsky.notification.putActivitySubscription";
+        let auth = request_for(
+            identity,
+            "/social/activity",
+            if put { Method::Post } else { Method::Get },
+            None,
+        )?;
+        let user = authenticated_user(&auth, env)
+            .await
+            .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+            .filter(|u| u.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if put && !csrf_is_valid(&auth, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        let mut params = input["input"].clone();
+        resolve_social_ids(env, &mut params).await?;
+        let mut url = url::Url::parse("https://api.baudeberries.com/social/activity")
+            .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+        if !put {
+            for key in ["limit", "cursor"] {
+                if let Some(v) = params.get(key).filter(|v| !v.is_null()) {
+                    url.query_pairs_mut().append_pair(
+                        key,
+                        &v.as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| v.to_string()),
+                    );
+                }
+            }
+        }
+        let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+        let request = request_for(
+            identity,
+            &path,
+            if put { Method::Post } else { Method::Get },
+            if put { Some(params) } else { None },
+        )?;
+        let mut response =
+            social_notifications::activity_for_account(request, env, put, &user.account.id)
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if response.status_code() != 200 {
+            return Err(graphql_error("INVALID_INPUT"));
+        }
+        let mut value = response
+            .json::<Value>()
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        normalize_chat_dids(env, &mut value).await?;
+        return Ok(value);
+    }
+    if name == "graph" && input["method"] == "com.atproto.moderation.createReport" {
+        let request = request_for(identity, "/social/reports", Method::Post, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("UNAUTHENTICATED"))?
+            .filter(|u| u.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !csrf_is_valid(&request, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        if !authorize_user(&user, AuthorizationAction::CreateReport, None, None) {
+            return Err(graphql_error("FORBIDDEN"));
+        }
+        if !is_local(env) && !rate_limit_allowed(&request, env).await {
+            return Err(graphql_error("RATE_LIMITED"));
+        }
+        let report = &input["input"];
+        let reason_type = report["reasonType"]
+            .as_str()
+            .filter(|s| {
+                (s.starts_with("com.atproto.moderation.defs#reason")
+                    || s.starts_with("tools.ozone.report.defs#reason"))
+                    && s.len() <= 128
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'#'))
+            })
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let reason = report["reason"].as_str().unwrap_or("");
+        if reason.chars().count() > 2000 {
+            return Err(graphql_error("INVALID_INPUT"));
+        }
+        let subject = &report["subject"];
+        let db = env
+            .d1("DB")
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        let account_id = &user.account.id;
+        let (stored_subject, post_id) = if let Some(did) = subject["did"]
+            .as_str()
+            .filter(|_| subject.get("uri").is_none())
+        {
+            let id = did
+                .strip_prefix("did:web:social.baudeberries.com:accounts:")
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+            let found = db
+                .prepare("SELECT id FROM forum_accounts WHERE id=?1 AND status='active'")
+                .bind_refs([&worker::D1Type::Text(id)])
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .first::<String>(Some("id"))
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            if found.is_none() {
+                return Err(graphql_error("NOT_FOUND"));
+            }
+            (subject.clone(), None)
+        } else if let Some(uri) = subject["uri"].as_str() {
+            let key = uri
+                .rsplit_once("/app.bsky.feed.post/")
+                .map(|(_, key)| key)
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+            if let Some(rest) = key.strip_prefix("c_") {
+                let (post, comment) = rest
+                    .split_once('_')
+                    .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+                if uuid::Uuid::parse_str(post).is_err() || uuid::Uuid::parse_str(comment).is_err() {
+                    return Err(graphql_error("INVALID_INPUT"));
+                }
+                let found = db
+                    .prepare("SELECT id FROM forum_comments WHERE id=?1 AND post_id=?2")
+                    .bind_refs([&worker::D1Type::Text(comment), &worker::D1Type::Text(post)])
+                    .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                    .first::<String>(Some("id"))
+                    .await
+                    .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+                if found.is_none() {
+                    return Err(graphql_error("NOT_FOUND"));
+                }
+                (subject.clone(), Some(post.to_owned()))
+            } else {
+                if uuid::Uuid::parse_str(key).is_err() {
+                    return Err(graphql_error("INVALID_INPUT"));
+                }
+                let found = db
+                    .prepare("SELECT id FROM forum_posts WHERE id=?1 AND status='published'")
+                    .bind_refs([&worker::D1Type::Text(key)])
+                    .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                    .first::<String>(Some("id"))
+                    .await
+                    .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+                if found.is_none() {
+                    return Err(graphql_error("NOT_FOUND"));
+                }
+                (subject.clone(), Some(key.to_owned()))
+            }
+        } else if subject["$type"] == "chat.bsky.convo.defs#messageRef" {
+            let message = subject["messageId"]
+                .as_str()
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+            let convo = subject["convoId"]
+                .as_str()
+                .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+            let found = db.prepare("SELECT m.id FROM atproto_chat_messages m JOIN atproto_chat_members v ON v.convo_id=m.convo_id WHERE m.id=?1 AND m.convo_id=?2 AND v.account_id=?3 AND v.status<>'left'")
+                .bind_refs([&worker::D1Type::Text(message), &worker::D1Type::Text(convo), &worker::D1Type::Text(account_id)])
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?.first::<String>(Some("id")).await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            if found.is_none() {
+                return Err(graphql_error("FORBIDDEN"));
+            }
+            (subject.clone(), None)
+        } else {
+            return Err(graphql_error("INVALID_INPUT"));
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        db.prepare("INSERT INTO forum_reports(id,post_id,reporter_account_id,subject_json,reason_type,reason) VALUES (?1,?2,?3,?4,?5,NULLIF(?6,''))")
+            .bind_refs(&[worker::D1Type::Text(&id), post_id.as_deref().map_or(worker::D1Type::Null, worker::D1Type::Text),
+                worker::D1Type::Text(account_id), worker::D1Type::Text(&stored_subject.to_string()),
+                worker::D1Type::Text(reason_type), worker::D1Type::Text(reason)])
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?.run().await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        return Ok(json!({"id":id,"reasonType":reason_type,"subject":stored_subject}));
+    }
+    if name == "graph" {
+        let method = input["method"]
+            .as_str()
+            .filter(|m| {
+                matches!(
+                    *m,
+                    "getList"
+                        | "getLists"
+                        | "getActorStarterPacks"
+                        | "getStarterPack"
+                        | "getStarterPacks"
+                        | "searchStarterPacks"
+                        | "searchStarterPacksV2"
+                        | "getListsWithMembership"
+                        | "getStarterPacksWithMembership"
+                        | "getListMutes"
+                        | "getListBlocks"
+                )
+            })
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let auth_request = request_for(identity, "/social/graph", Method::Get, None)?;
+        let user = authenticated_user(&auth_request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|user| user.active);
+        if matches!(
+            method,
+            "getListsWithMembership"
+                | "getStarterPacksWithMembership"
+                | "getListMutes"
+                | "getListBlocks"
+        ) && user.is_none()
+        {
+            return Err(graphql_error("UNAUTHENTICATED"));
+        }
+        let mut normalized_input = input["input"].clone();
+        resolve_social_ids(env, &mut normalized_input).await?;
+        let params = normalized_input
+            .as_object()
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let mut url = url::Url::parse("https://api.baudeberries.com/social/graph")
+            .map_err(|_| graphql_error("INVALID_REQUEST"))?;
+        let db = env
+            .d1("DB")
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        for (key, value) in params {
+            let values: Vec<&Value> = value
+                .as_array()
+                .map(|a| a.iter().collect())
+                .unwrap_or_else(|| vec![value]);
+            for value in values {
+                if value.is_null() {
+                    continue;
+                }
+                let raw = value
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| value.to_string());
+                if raw.len() > 2048 {
+                    return Err(graphql_error("INVALID_INPUT"));
+                }
+                let normalized = if let Some(id) =
+                    raw.strip_prefix("did:web:social.baudeberries.com:accounts:")
+                {
+                    db.prepare(
+                        "SELECT atproto_did FROM forum_accounts WHERE id=?1 AND status='active'",
+                    )
+                    .bind_refs([&worker::D1Type::Text(id)])
+                    .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                    .first::<String>(Some("atproto_did"))
+                    .await
+                    .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                    .ok_or_else(|| graphql_error("NOT_FOUND"))?
+                } else {
+                    raw
+                };
+                url.query_pairs_mut().append_pair(key, &normalized);
+            }
+        }
+        let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+        let request = request_for(identity, &path, Method::Get, None)?;
+        let mut response = social_lists::handle_for_viewer(
+            request,
+            env,
+            method,
+            user.as_ref().map(|user| user.account.id.as_str()),
+        )
+        .await
+        .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if response.status_code() != 200 {
+            return Err(graphql_error(match response.status_code() {
+                401 => "UNAUTHENTICATED",
+                403 => "FORBIDDEN",
+                404 => "NOT_FOUND",
+                _ => "INVALID_INPUT",
+            }));
+        }
+        let mut value = response
+            .json::<Value>()
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        normalize_chat_dids(env, &mut value).await?;
+        return Ok(value);
+    }
     if name == "chat" {
         let auth_request = request_for(identity, "/social/chat", Method::Post, None)?;
         let user = authenticated_user(&auth_request, env)
@@ -238,6 +1233,9 @@ pub(crate) async fn execute(
                 | "getUnreadCounts"
                 | "listConvoRequests"
                 | "listConvos"
+                | "getJoinLinkPreviews"
+                | "listJoinRequests"
+                | "listMutualGroups"
         );
         let mut params = input["input"].clone();
         if !params.is_object() {
@@ -298,10 +1296,32 @@ pub(crate) async fn execute(
             .await
             .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
             .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
-        let mut response =
-            social_chat::handle_for_account(request, env, method, &user.account.id, &did)
+        let group = matches!(
+            method,
+            "getJoinLinkPreviews"
+                | "listJoinRequests"
+                | "listMutualGroups"
+                | "createGroup"
+                | "editGroup"
+                | "addMembers"
+                | "removeMembers"
+                | "createJoinLink"
+                | "editJoinLink"
+                | "enableJoinLink"
+                | "disableJoinLink"
+                | "requestJoin"
+                | "withdrawJoinRequest"
+                | "approveJoinRequest"
+                | "rejectJoinRequest"
+                | "updateJoinRequestsRead"
+        );
+        let mut response = if group {
+            social_chat::handle_group_for_account(request, env, method, Some(&user.account.id))
                 .await
-                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        } else {
+            social_chat::handle_for_account(request, env, method, &user.account.id, &did).await
+        }
+        .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
         if response.status_code() != 200 {
             return Err(graphql_error(match response.status_code() {
                 401 => "UNAUTHENTICATED",

@@ -1,5 +1,5 @@
 import {useMemo} from 'react'
-import {api} from '@bsky/sdk'
+import {SOCIAL_MODERATION_DID} from '#/lib/social-moderation'
 import {type ModerationCause} from '@bsky/sdk/moderation'
 import {msg} from '@lingui/core/macro'
 import {useLingui} from '@lingui/react'
@@ -135,7 +135,7 @@ export function useModerationCauseDescription(
         : undefined
       let sourceDisplayName = labeler?.creator.displayName
       if (!source) {
-        if (cause.label.src === api.moderation.did) {
+        if (cause.label.src === SOCIAL_MODERATION_DID) {
           source = 'moderation.bsky.app'
           sourceDisplayName = 'Bluesky Moderation Service'
         } else {

@@ -177,3 +177,11 @@ mutation SocialNotificationPreferences($scope: String!, $input: JSON) {
 mutation SocialPreferences($input: JSON) {
   socialPreferences(input: $input)
 }
+
+mutation SocialGraph($method: String!, $input: JSON!) {
+  socialGraph(method: $method, input: $input)
+}
+
+mutation SocialRepository($method: String!, $input: JSON!) {
+  socialRepository(method: $method, input: $input)
+}

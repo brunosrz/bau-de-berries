@@ -65,8 +65,10 @@ export type MutationRoot = {
   setSocialInteraction: Scalars['JSON']['output'];
   setSocialRelationship: Scalars['JSON']['output'];
   socialChat: Scalars['JSON']['output'];
+  socialGraph: Scalars['JSON']['output'];
   socialNotificationPreferences: Scalars['JSON']['output'];
   socialPreferences: Scalars['JSON']['output'];
+  socialRepository: Scalars['JSON']['output'];
   updateSocialProfile: Scalars['JSON']['output'];
 };
 
@@ -110,6 +112,11 @@ export type MutationRootSocialChatArgs = {
   method: Scalars['String']['input'];
 };
 
+export type MutationRootSocialGraphArgs = {
+  input: Scalars['JSON']['input'];
+  method: Scalars['String']['input'];
+};
+
 export type MutationRootSocialNotificationPreferencesArgs = {
   input?: InputMaybe<Scalars['JSON']['input']>;
   scope: Scalars['String']['input'];
@@ -117,6 +124,11 @@ export type MutationRootSocialNotificationPreferencesArgs = {
 
 export type MutationRootSocialPreferencesArgs = {
   input?: InputMaybe<Scalars['JSON']['input']>;
+};
+
+export type MutationRootSocialRepositoryArgs = {
+  input: Scalars['JSON']['input'];
+  method: Scalars['String']['input'];
 };
 
 export type MutationRootUpdateSocialProfileArgs = {

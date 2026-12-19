@@ -18,5 +18,7 @@ export const operations = {
   "SocialUpdateProfile": "mutation SocialUpdateProfile($input: UpdateSocialProfileInput!) {\n  updateSocialProfile(input: $input)\n}",
   "SocialReportPost": "mutation SocialReportPost($id: String!, $reason: String!) {\n  reportSocialPost(id: $id, reason: $reason)\n}",
   "SocialNotificationPreferences": "mutation SocialNotificationPreferences($scope: String!, $input: JSON) {\n  socialNotificationPreferences(scope: $scope, input: $input)\n}",
-  "SocialPreferences": "mutation SocialPreferences($input: JSON) {\n  socialPreferences(input: $input)\n}"
+  "SocialPreferences": "mutation SocialPreferences($input: JSON) {\n  socialPreferences(input: $input)\n}",
+  "SocialGraph": "mutation SocialGraph($method: String!, $input: JSON!) {\n  socialGraph(method: $method, input: $input)\n}",
+  "SocialRepository": "mutation SocialRepository($method: String!, $input: JSON!) {\n  socialRepository(method: $method, input: $input)\n}"
 } as const;

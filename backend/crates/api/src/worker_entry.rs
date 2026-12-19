@@ -5419,6 +5419,14 @@ async fn handle_atproto_search_actors_typeahead(request: Request, env: &Env) -> 
 }
 
 async fn handle_atproto_actor_suggestions(request: Request, env: &Env) -> Result<Response> {
+    actor_suggestions_for_account(request, env, None).await
+}
+
+pub(super) async fn actor_suggestions_for_account(
+    request: Request,
+    env: &Env,
+    account_id: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if origin
         .as_deref()
@@ -5481,28 +5489,30 @@ async fn handle_atproto_actor_suggestions(request: Request, env: &Env) -> Result
         },
         None => None,
     };
-    let viewer = match bearer_token(&request)? {
-        Some(token) => match atproto_session_from_token(&token, env, "com.atproto.access").await? {
-            Some(viewer) if viewer.status == "active" => Some(viewer),
-            Some(_) => {
-                return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
-            }
-            None => {
-                return api_error(
-                    origin.as_deref(),
-                    401,
-                    "InvalidToken",
-                    "token inválido ou expirado",
-                );
-            }
-        },
-        None => None,
+    let viewer_id = if let Some(id) = account_id {
+        id.to_owned()
+    } else {
+        match bearer_token(&request)? {
+            Some(token) => match atproto_session_from_token(&token, env, "com.atproto.access")
+                .await?
+            {
+                Some(viewer) if viewer.status == "active" => viewer.account_id,
+                Some(_) => {
+                    return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+                }
+                None => {
+                    return api_error(
+                        origin.as_deref(),
+                        401,
+                        "InvalidToken",
+                        "token inválido ou expirado",
+                    );
+                }
+            },
+            None => String::new(),
+        }
     };
-    let viewer_id = viewer
-        .as_ref()
-        .map(|record| record.account_id.as_str())
-        .unwrap_or("");
-    let viewer_param = worker::D1Type::Text(viewer_id);
+    let viewer_param = worker::D1Type::Text(&viewer_id);
     let has_cursor = worker::D1Type::Integer(i32::from(cursor.is_some()));
     let cursor_rank = worker::D1Type::Integer(
         cursor
@@ -5564,7 +5574,7 @@ async fn handle_atproto_actor_suggestions(request: Request, env: &Env) -> Result
     api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set(
         "Cache-Control",
-        if viewer.is_some() {
+        if !viewer_id.is_empty() {
             "private, no-store"
         } else {
             "public, max-age=30"
@@ -5787,6 +5797,15 @@ async fn handle_atproto_relationship_list(
     env: &Env,
     blocks: bool,
 ) -> Result<Response> {
+    handle_relationship_list_for_account(request, env, blocks, None).await
+}
+
+pub(super) async fn handle_relationship_list_for_account(
+    request: Request,
+    env: &Env,
+    blocks: bool,
+    account_id: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if origin
         .as_deref()
@@ -5849,26 +5868,32 @@ async fn handle_atproto_relationship_list(
         },
         None => None,
     };
-    let Some(token) = bearer_token(&request)? else {
-        return api_error(
-            origin.as_deref(),
-            401,
-            "AuthMissing",
-            "autenticação necessária",
-        );
+    let account_id = if let Some(id) = account_id {
+        id.to_owned()
+    } else {
+        let Some(token) = bearer_token(&request)? else {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "AuthMissing",
+                "autenticação necessária",
+            );
+        };
+        let Some(viewer) = atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "InvalidToken",
+                "token inválido ou expirado",
+            );
+        };
+        if viewer.status != "active" {
+            return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+        }
+        viewer.account_id
     };
-    let Some(viewer) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
-        return api_error(
-            origin.as_deref(),
-            401,
-            "InvalidToken",
-            "token inválido ou expirado",
-        );
-    };
-    if viewer.status != "active" {
-        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
-    }
-    let viewer_id = worker::D1Type::Text(&viewer.account_id);
+    let viewer_id = worker::D1Type::Text(&account_id);
     let has_cursor = worker::D1Type::Integer(i32::from(cursor.is_some()));
     let cursor_created_at = worker::D1Type::Text(
         cursor
@@ -5947,6 +5972,14 @@ async fn handle_atproto_relationship_list(
 }
 
 async fn handle_atproto_known_followers(request: Request, env: &Env) -> Result<Response> {
+    known_followers_for_account(request, env, None).await
+}
+
+pub(super) async fn known_followers_for_account(
+    request: Request,
+    env: &Env,
+    account: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if origin
         .as_deref()
@@ -6009,25 +6042,31 @@ async fn handle_atproto_known_followers(request: Request, env: &Env) -> Result<R
         },
         None => None,
     };
-    let Some(token) = bearer_token(&request)? else {
-        return api_error(
-            origin.as_deref(),
-            401,
-            "AuthMissing",
-            "autenticação necessária",
-        );
+    let account_id = if let Some(id) = account {
+        id.to_owned()
+    } else {
+        let Some(token) = bearer_token(&request)? else {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "AuthMissing",
+                "autenticação necessária",
+            );
+        };
+        let Some(viewer) = atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
+            return api_error(
+                origin.as_deref(),
+                401,
+                "InvalidToken",
+                "token inválido ou expirado",
+            );
+        };
+        if viewer.status != "active" {
+            return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
+        }
+        viewer.account_id
     };
-    let Some(viewer) = atproto_session_from_token(&token, env, "com.atproto.access").await? else {
-        return api_error(
-            origin.as_deref(),
-            401,
-            "InvalidToken",
-            "token inválido ou expirado",
-        );
-    };
-    if viewer.status != "active" {
-        return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
-    }
     let database = env.d1("DB")?;
     let actor = protocol_handle_identifier(&query.actor);
     let actor_param = worker::D1Type::Text(&actor);
@@ -6044,7 +6083,7 @@ async fn handle_atproto_known_followers(request: Request, env: &Env) -> Result<R
             "ator não encontrado",
         );
     };
-    let viewer_id = worker::D1Type::Text(&viewer.account_id);
+    let viewer_id = worker::D1Type::Text(&account_id);
     let subject_id = worker::D1Type::Text(&subject.id);
     let limit_param = worker::D1Type::Integer(limit + 1);
     let has_cursor = worker::D1Type::Integer(i32::from(cursor.is_some()));
@@ -9577,6 +9616,7 @@ struct SocialNotificationRow {
     actor_handle: Option<String>,
     actor_display_name: Option<String>,
     actor_avatar_url: Option<String>,
+    actor_followed_by_viewer: i64,
     post_id: Option<String>,
     comment_id: Option<String>,
 }
@@ -10781,7 +10821,10 @@ async fn handle_social_notifications(
         ) {
             return api_error(origin.as_deref(), 403, "FORBIDDEN", "acesso negado");
         }
-        database.prepare("UPDATE forum_notifications SET read_at = CURRENT_TIMESTAMP WHERE recipient_account_id = ?1 AND read_at IS NULL").bind_refs([&account])?.run().await?;
+        database.batch(vec![
+            database.prepare("UPDATE forum_notifications SET read_at = CURRENT_TIMESTAMP WHERE recipient_account_id = ?1 AND read_at IS NULL").bind_refs([&account])?,
+            database.prepare("UPDATE atproto_activity_notifications SET read_at = CURRENT_TIMESTAMP WHERE recipient_account_id = ?1 AND read_at IS NULL").bind_refs([&account])?,
+        ]).await?;
         let mut response = Response::from_json(&serde_json::json!({"ok": true}))?;
         api_cors_headers(&mut response, origin.as_deref())?;
         response.headers_mut().set("Cache-Control", "no-store")?;
@@ -10894,7 +10937,7 @@ async fn handle_social_notifications(
             .unwrap_or(""),
     );
     let limit = worker::D1Type::Integer(first as i32 + 1);
-    let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, COALESCE(n.post_id, c.post_id) AS post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url FROM atproto_visible_notifications n LEFT JOIN forum_comments c ON c.id = n.comment_id LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
+    let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, COALESCE(n.post_id, c.post_id) AS post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id=a.id) AS actor_followed_by_viewer FROM atproto_visible_notifications n LEFT JOIN forum_comments c ON c.id = n.comment_id LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
         .bind_refs([&account, &all_filter, &cursor_timestamp, &cursor_id, &limit])?.all().await?.results::<SocialNotificationRow>()?;
     let has_next_page = rows.len() > first;
     let end_cursor = rows.get(first.saturating_sub(1)).map(|row| {
@@ -10916,7 +10959,7 @@ async fn handle_social_notifications(
                     handle,
                     display_name,
                     avatar_url: row.actor_avatar_url,
-                    followed_by_viewer: false,
+                    followed_by_viewer: row.actor_followed_by_viewer != 0,
                 });
             SocialNotificationRecord {
                 id: row.id,

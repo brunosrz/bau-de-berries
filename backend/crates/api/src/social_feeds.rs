@@ -29,6 +29,15 @@ fn generator_view(row: &Value) -> Result<Value> {
     Ok(view)
 }
 pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
+    handle_for_account(request, env, method, None).await
+}
+
+pub(super) async fn handle_for_account(
+    request: Request,
+    env: &Env,
+    method: &str,
+    account: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return fail("OriginNotAllowed", 403);
@@ -62,8 +71,10 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     let Some(limit) = limit else {
         return fail("InvalidRequest", 400);
     };
-    let mut viewer = String::new();
-    if let Some(token) = super::bearer_token(&request)? {
+    let mut viewer = account.unwrap_or_default().to_owned();
+    if account.is_none()
+        && let Some(token) = super::bearer_token(&request)?
+    {
         let Some(actor) =
             super::atproto_session_from_token(&token, env, "com.atproto.access").await?
         else {

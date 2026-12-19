@@ -539,6 +539,34 @@ impl MutationRoot {
         .await
     }
 
+    async fn social_repository(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        method: String,
+        input: async_graphql::Json<serde_json::Value>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "repository",
+            serde_json::json!({"method": method, "input": input.0}),
+        )
+        .await
+    }
+
+    async fn social_graph(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        method: String,
+        input: async_graphql::Json<serde_json::Value>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "graph",
+            serde_json::json!({"method": method, "input": input.0}),
+        )
+        .await
+    }
+
     async fn social_chat(
         &self,
         ctx: &async_graphql::Context<'_>,
