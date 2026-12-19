@@ -293,6 +293,50 @@ export async function dynamicActivate(locale: AppLanguage) {
       ])
       break
     }
+    case AppLanguage.ar: {
+      messages = await import('@baudeberries/i18n/lingui/ar').then(m => m.messages)
+      break
+    }
+    case AppLanguage.az: {
+      messages = await import('@baudeberries/i18n/lingui/az').then(m => m.messages)
+      break
+    }
+    case AppLanguage.bn: {
+      messages = await import('@baudeberries/i18n/lingui/bn').then(m => m.messages)
+      break
+    }
+    case AppLanguage.br: {
+      messages = await import('@baudeberries/i18n/lingui/br').then(m => m.messages)
+      break
+    }
+    case AppLanguage.en_CA: {
+      messages = await import('@baudeberries/i18n/lingui/en-CA').then(m => m.messages)
+      break
+    }
+    case AppLanguage.fr_CA: {
+      messages = await import('@baudeberries/i18n/lingui/fr-CA').then(m => m.messages)
+      break
+    }
+    case AppLanguage.haw: {
+      messages = await import('@baudeberries/i18n/lingui/haw').then(m => m.messages)
+      break
+    }
+    case AppLanguage.kab: {
+      messages = await import('@baudeberries/i18n/lingui/kab').then(m => m.messages)
+      break
+    }
+    case AppLanguage.kw: {
+      messages = await import('@baudeberries/i18n/lingui/kw').then(m => m.messages)
+      break
+    }
+    case AppLanguage.lt: {
+      messages = await import('@baudeberries/i18n/lingui/lt').then(m => m.messages)
+      break
+    }
+    case AppLanguage.lv: {
+      messages = await import('@baudeberries/i18n/lingui/lv').then(m => m.messages)
+      break
+    }
     default: {
       messages = await import(`@baudeberries/i18n/lingui/en`).then(m => m.messages)
       break

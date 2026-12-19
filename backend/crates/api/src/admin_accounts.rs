@@ -83,7 +83,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
                 return error("InvalidRequest", 400);
             };
             let row = db
-                .prepare(&format!("{SELECT} WHERE atproto_did = ?1"))
+                .prepare(format!("{SELECT} WHERE atproto_did = ?1"))
                 .bind_refs([&D1Type::Text(did)])?
                 .first::<Account>(None)
                 .await?;
@@ -107,7 +107,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
                 return error("InvalidRequest", 400);
             }
             let ids = json!(dids).to_string();
-            db.prepare(&format!(
+            db.prepare(format!(
                 "{SELECT} WHERE atproto_did IN (SELECT value FROM json_each(?1)) ORDER BY id"
             ))
             .bind_refs([&D1Type::Text(&ids)])?
@@ -126,7 +126,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
                 return error("InvalidRequest", 400);
             }
             let count = limit + 1;
-            let rows = db.prepare(&format!("{SELECT} WHERE id > ?1 AND (?2 = '' OR lower(email) = lower(?2)) ORDER BY id LIMIT ?3"))
+            let rows = db.prepare(format!("{SELECT} WHERE id > ?1 AND (?2 = '' OR lower(email) = lower(?2)) ORDER BY id LIMIT ?3"))
                 .bind_refs([&D1Type::Text(cursor),&D1Type::Text(email),&D1Type::Integer(count)])?.all().await?.results::<Account>()?;
             let next = if rows.len() > limit as usize {
                 rows.get(limit as usize - 1).map(|r| r.id.clone())

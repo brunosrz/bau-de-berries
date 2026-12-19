@@ -1,14 +1,32 @@
 {
+  "extends": "@react-native/typescript-config",
   "compilerOptions": {
-    "target": "ES2022",
-    "lib": ["ES2022", "DOM"],
-    "module": "ESNext",
-    "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    "strict": true,
-    "noEmit": true,
-    "skipLibCheck": true,
-    "types": ["react", "node"]
+    "module": "esnext",
+    "moduleSuffixes": [".ios", ".android", ".native", ""],
+    "lib": ["dom", "esnext"],
+    "types": ["node", "jest"],
+    "paths": {
+      "#/*": ["./src/*"],
+      "crypto": ["./src/platform/crypto.ts"],
+      "expo-file-system/build/*": ["./node_modules/expo-file-system/build/*"],
+      "expo-image-manipulator/build/*": [
+        "./node_modules/expo-image-manipulator/build/*"
+      ],
+      "react-native-view-shot": [
+        "./node_modules/react-native-view-shot/lib/index.d.ts"
+      ]
+    }
   },
-  "include": ["index.ts", "native/**/*.ts", "native/**/*.tsx"]
+  "include": [
+    "index.ts",
+    "src",
+    "modules",
+    "app.config.js",
+    "native/operations.generated.ts"
+  ],
+  "exclude": [
+    "src/platform/*.android-check.d.ts",
+    "src/platform/*.web-check.d.ts"
+  ]
 }

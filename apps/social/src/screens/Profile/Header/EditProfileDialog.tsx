@@ -11,7 +11,7 @@ import {isOverMaxGraphemeCount} from '#/lib/strings/helpers'
 import {logger} from '#/logger'
 import {type ImageMeta} from '#/state/gallery'
 import {useMutation} from '@tanstack/react-query'
-import {updateSocialProfile} from '#/lib/baudeberries'
+import {updateSocialProfile, uploadSocialProfileImage} from '#/lib/baudeberries'
 import {ErrorMessage} from '#/view/com/util/error/ErrorMessage'
 import {EditableUserAvatar} from '#/view/com/util/UserAvatar'
 import {UserBanner} from '#/view/com/util/UserBanner'
@@ -246,16 +246,21 @@ function DialogInner({
     setIsSaving(true)
     setImageError('')
     try {
-      // A API atual ainda não oferece escrita de capa, avatar ou pronomes.
-      // Não confirme alterações que não possam ser persistidas.
-      if (newUserAvatar !== undefined || newUserBanner !== undefined ||
-          pronouns !== initialPronouns || linksDirty) {
-        throw new Error('SOCIAL_PROFILE_FIELD_UNSUPPORTED')
-      }
+      // As imagens são enviadas à biblioteca da conta antes de associá-las ao perfil.
+      const avatarUrl = newUserAvatar === null ? '' : newUserAvatar
+        ? await uploadSocialProfileImage(newUserAvatar.path, newUserAvatar.mime) : undefined
+      const bannerUrl = newUserBanner === null ? '' : newUserBanner
+        ? await uploadSocialProfileImage(newUserBanner.path, newUserBanner.mime) : undefined
+      const linksInput = linksDirty
+        ? editedLinks?.map(({url, title}) => ({url, title}))
+        : undefined
       await updateProfileMutation({
         displayName: displayName.trimEnd(),
         bio: description.trimEnd(),
-        websiteUrl: profile.website ?? null,
+        pronouns: pronouns.trim(),
+        links: linksInput,
+        avatarUrl,
+        bannerUrl,
       })
       const pronounsChange = describePronounsChange(
         initialPronouns,
@@ -268,6 +273,7 @@ function DialogInner({
       control.close(() => onUpdate?.())
       Toast.show(_(msg({message: 'Profile updated', context: 'toast'})))
     } catch (e: any) {
+      setImageError(cleanError(e))
       logger.error('Failed to update user profile', {message: String(e)})
       // left set on success, so Save stays off while the dialog closes
       isSavingRef.current = false

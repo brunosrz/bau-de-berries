@@ -117,7 +117,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         if !(1..=100).contains(&limit) || cursor < 0 {
             return reply(o, json!({"error":"InvalidRequest"}), 400);
         }
-        let rows=db.prepare(&format!("{SELECT} WHERE substr(s.name,1,length(?1))=?1 ORDER BY {order} {dir},s.name {dir} LIMIT ?2 OFFSET ?3"))
+        let rows=db.prepare(format!("{SELECT} WHERE substr(s.name,1,length(?1))=?1 ORDER BY {order} {dir},s.name {dir} LIMIT ?2 OFFSET ?3"))
      .bind_refs([&D1Type::Text(input["namePrefix"].as_str().unwrap_or("")),&D1Type::Integer(limit+1),&D1Type::Integer(cursor)])?.all().await?.results::<Set>()?;
         let more = rows.len() > limit as usize;
         let mut v =
@@ -179,7 +179,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         return reply(o, json!({}), 200);
     }
     let set = db
-        .prepare(&format!("{SELECT} WHERE s.name=?1"))
+        .prepare(format!("{SELECT} WHERE s.name=?1"))
         .bind_refs([&D1Type::Text(name)])?
         .first::<Set>(None)
         .await?;

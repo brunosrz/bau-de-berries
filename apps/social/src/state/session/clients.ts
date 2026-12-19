@@ -152,11 +152,7 @@ let publicLexClient: Client | undefined
  * building the bundle.
  */
 export function getPublicAppviewClient(): Client {
-  return (publicLexClient ??= createLexClient(
-    {
-      service: PUBLIC_BSKY_SERVICE,
-      fetch: networkAwareFetch,
-    },
-    {includeDeviceSessionHeaders: true},
-  ))
+  return (publicLexClient ??= createLexClient({
+    fetchHandler: () => { throw new Error('SOCIAL_OPERATION_UNAVAILABLE') },
+  }))
 }

@@ -137,7 +137,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         }
         let keys = serde_json::to_string(&keys).unwrap_or_default();
         let cursor = one("cursor");
-        let rows=db.prepare(&format!("{SELECT} WHERE scope=?1 AND owner_did=?2 AND key>?3 AND
+        let rows=db.prepare(format!("{SELECT} WHERE scope=?1 AND owner_did=?2 AND key>?3 AND
           (CASE WHEN ?4<>'' THEN substr(key,1,length(?4))=?4 ELSE ?5='[]' OR key IN (SELECT value FROM json_each(?5)) END)
           ORDER BY key LIMIT ?6"))
           .bind_refs([&D1Type::Text(scope),&D1Type::Text(owner),&D1Type::Text(cursor),&D1Type::Text(one("prefix")),&D1Type::Text(&keys),&D1Type::Integer(limit+1)])?
@@ -212,7 +212,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
             return reply(json!({"error":"Forbidden"}), 403);
         }
         let row = db
-            .prepare(&format!(
+            .prepare(format!(
                 "{SELECT} WHERE scope=?1 AND owner_did=?2 AND key=?3"
             ))
             .bind_refs([

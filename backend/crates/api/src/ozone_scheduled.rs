@@ -123,7 +123,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         if !(1..=100).contains(&limit) {
             return reply(o, json!({"error":"InvalidRequest"}), 400);
         }
-        let rows=db.prepare(&format!("{SELECT} WHERE (status IN (SELECT value FROM json_each(?1)) OR (status='running' AND 'pending' IN (SELECT value FROM json_each(?1)))) AND (json_array_length(?2)=0 OR did IN (SELECT value FROM json_each(?2))) AND (?3='' OR julianday(due_at)>julianday(?3)) AND (?4='' OR julianday(due_at)<julianday(?4)) ORDER BY created_at DESC,id DESC LIMIT ?5 OFFSET ?6"))
+        let rows=db.prepare(format!("{SELECT} WHERE (status IN (SELECT value FROM json_each(?1)) OR (status='running' AND 'pending' IN (SELECT value FROM json_each(?1)))) AND (json_array_length(?2)=0 OR did IN (SELECT value FROM json_each(?2))) AND (?3='' OR julianday(due_at)>julianday(?3)) AND (?4='' OR julianday(due_at)<julianday(?4)) ORDER BY created_at DESC,id DESC LIMIT ?5 OFFSET ?6"))
           .bind_refs([&D1Type::Text(&json!(statuses).to_string()),&D1Type::Text(&json!(subjects).to_string()),
             &D1Type::Text(input["startsAfter"].as_str().unwrap_or("")),&D1Type::Text(input["endsBefore"].as_str().unwrap_or("")),
             &D1Type::Integer(limit as i32+1),&D1Type::Integer(cursor)])?.all().await?.results::<Job>()?;
@@ -215,7 +215,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
 
 pub(super) async fn maintain(env: &Env) -> Result<()> {
     let db = env.d1("DB")?;
-    let jobs=db.prepare(&format!("{SELECT} WHERE (status='pending' AND due_at<=CURRENT_TIMESTAMP) OR (status='running' AND lease_until<=CURRENT_TIMESTAMP) ORDER BY due_at LIMIT 10"))
+    let jobs=db.prepare(format!("{SELECT} WHERE (status='pending' AND due_at<=CURRENT_TIMESTAMP) OR (status='running' AND lease_until<=CURRENT_TIMESTAMP) ORDER BY due_at LIMIT 10"))
       .all().await?.results::<Job>()?;
     for j in jobs {
         let claim=db.prepare("UPDATE ozone_scheduled_moderation SET status='running',lease_until=datetime('now','+5 minutes'),updated_at=CURRENT_TIMESTAMP WHERE id=?1 AND (status='pending' OR (status='running' AND lease_until<=CURRENT_TIMESTAMP)) RETURNING id")
@@ -279,7 +279,7 @@ pub(super) async fn maintain(env: &Env) -> Result<()> {
                 continue;
             }
         }
-        if event_id.is_some() {
+        if let Some(event_id) = event_id {
             let data: Value = serde_json::from_str(&j.action_json).unwrap_or(Value::Null);
             if let (Some(subject), Some(content)) =
                 (data["emailSubject"].as_str(), data["emailContent"].as_str())
@@ -297,7 +297,7 @@ pub(super) async fn maintain(env: &Env) -> Result<()> {
                 .await?;
                 if delivered.is_err() && !matches!(delivered, Err(("DuplicateExternalId", _))) {
                     db.prepare("UPDATE ozone_scheduled_moderation SET status='failed',execution_event_id=?2,failure='EmailDeliveryFailed',updated_at=CURRENT_TIMESTAMP,lease_until=NULL WHERE id=?1")
-                      .bind_refs([&D1Type::Text(&j.id),&D1Type::Integer(event_id.unwrap() as i32)])?.run().await?;
+                      .bind_refs([&D1Type::Text(&j.id),&D1Type::Integer(event_id as i32)])?.run().await?;
                     continue;
                 }
             }

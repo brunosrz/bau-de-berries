@@ -341,16 +341,16 @@ pub(super) async fn embed(req: Request, env: &Env) -> Result<Response> {
         } else {
             None
         };
-        base.and_then(|base| {
+        base.map(|base| {
             let path = record["path"].as_str().unwrap_or("");
             if path.is_empty() {
-                Some(base)
+                base
             } else {
-                Some(format!(
+                format!(
                     "{}/{}",
                     base.trim_end_matches('/'),
                     path.trim_start_matches('/')
-                ))
+                )
             }
         })
     };

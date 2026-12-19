@@ -1,6 +1,6 @@
 import {createContext, useContext, useMemo, useState} from 'react'
 
-import {useSession} from '#/state/session'
+import {openAccountPage, useSession} from '#/state/session'
 import {useActiveLanding} from '#/state/shell/landing'
 import {IS_WEB} from '#/env'
 
@@ -88,6 +88,10 @@ export function Provider({children}: React.PropsWithChildren<{}>) {
         }))
       },
       requestSwitchToAccount({requestedAccount}) {
+        if (requestedAccount === 'none' || requestedAccount === 'existing' || requestedAccount === 'new') {
+          openAccountPage(requestedAccount === 'new')
+          return
+        }
         setState(s => ({
           ...s,
           showLoggedOut: true,

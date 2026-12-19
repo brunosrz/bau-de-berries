@@ -6,6 +6,18 @@ export interface Language {
 
 export enum AppLanguage {
   en = 'en',
+  ar = 'ar',
+  az = 'az',
+  bn = 'bn',
+  br = 'br',
+  en_CA = 'en-CA',
+  fr_CA = 'fr-CA',
+  haw = 'haw',
+  kab = 'kab',
+  kw = 'kw',
+  lt = 'lt',
+  lv = 'lv',
+
   an = 'an',
   ast = 'ast',
   ca = 'ca',
@@ -56,6 +68,18 @@ interface AppLanguageConfig {
 
 export const APP_LANGUAGES: AppLanguageConfig[] = [
   {code2: AppLanguage.en, name: 'English'},
+  {code2: AppLanguage.ar, name: 'العربية – Arabic'},
+  {code2: AppLanguage.az, name: 'azərbaycan dili – Azerbaijani'},
+  {code2: AppLanguage.bn, name: 'বাংলা – Bengali'},
+  {code2: AppLanguage.br, name: 'brezhoneg – Breton'},
+  {code2: AppLanguage.en_CA, name: 'English (Canada)'},
+  {code2: AppLanguage.fr_CA, name: 'français canadien – Canadian French'},
+  {code2: AppLanguage.haw, name: 'ʻŌlelo Hawaiʻi – Hawaiian'},
+  {code2: AppLanguage.kab, name: 'Taqbaylit – Kabyle'},
+  {code2: AppLanguage.kw, name: 'Kernewek – Cornish'},
+  {code2: AppLanguage.lt, name: 'lietuvių – Lithuanian'},
+  {code2: AppLanguage.lv, name: 'latviešu – Latvian'},
+
   {code2: AppLanguage.an, name: 'aragonés – Aragonese'},
   {code2: AppLanguage.ast, name: 'asturianu – Asturian'},
   {code2: AppLanguage.ca, name: 'català – Catalan'},

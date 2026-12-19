@@ -119,28 +119,6 @@ pub(super) async fn resolve_host(
     Ok(response)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::managed_label;
-    #[test]
-    fn validates_managed_namespace() {
-        assert_eq!(
-            managed_label("alice-2.social.baudeberries.com"),
-            Some("alice-2")
-        );
-        for invalid in [
-            "admin.social.baudeberries.com",
-            "a.social.baudeberries.com",
-            "-alice.social.baudeberries.com",
-            "alice.other.social.baudeberries.com",
-            "Alice.social.baudeberries.com",
-            "alice.example.com",
-        ] {
-            assert_eq!(managed_label(invalid), None);
-        }
-    }
-}
-
 /// Return the public DID credentials recommended when migrating to this PDS.
 #[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn recommended_credentials(
@@ -410,4 +388,26 @@ async fn process_one(env: &worker::Env, account: Option<&str>) -> worker::Result
 #[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn process_updates(env: &worker::Env) -> worker::Result<()> {
     process_one(env, None).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::managed_label;
+    #[test]
+    fn validates_managed_namespace() {
+        assert_eq!(
+            managed_label("alice-2.social.baudeberries.com"),
+            Some("alice-2")
+        );
+        for invalid in [
+            "admin.social.baudeberries.com",
+            "a.social.baudeberries.com",
+            "-alice.social.baudeberries.com",
+            "alice.other.social.baudeberries.com",
+            "Alice.social.baudeberries.com",
+            "alice.example.com",
+        ] {
+            assert_eq!(managed_label(invalid), None);
+        }
+    }
 }

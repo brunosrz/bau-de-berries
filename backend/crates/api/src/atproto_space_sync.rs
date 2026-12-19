@@ -222,15 +222,13 @@ pub(super) async fn authorize(mut req: Request, env: &Env) -> Result<Response> {
     if !authorized {
         return fail("SpaceNotFound", 400);
     }
-    if space.policy_type == "members" {
-        if let Some(apps) = policy["allowedApps"].as_array() {
-            if !client_id
-                .as_ref()
-                .is_some_and(|id| apps.iter().any(|v| v == id))
-            {
-                return fail("AppNotAuthorized", 400);
-            }
-        }
+    if space.policy_type == "members"
+        && let Some(apps) = policy["allowedApps"].as_array()
+        && !client_id
+            .as_ref()
+            .is_some_and(|id| apps.iter().any(|v| v == id))
+    {
+        return fail("AppNotAuthorized", 400);
     }
     if let Some(claims) = delegation {
         let used = db.prepare("INSERT OR IGNORE INTO atproto_space_delegations_used(issuer,jti,expires_at) SELECT ?1,?2,?3 WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?4 AND revision=?5)")
@@ -1045,7 +1043,7 @@ pub(super) async fn notify_repo(mut req: Request, env: &Env) -> Result<Response>
     let writer = db.prepare("INSERT INTO atproto_space_writers(space_uri,repo_did,repo_rev,space_rev,removed,remote_data) SELECT ?1,?2,?3,?4,0,?5 WHERE EXISTS(SELECT 1 FROM atproto_spaces WHERE uri=?1 AND write_nonce=?6) ON CONFLICT(space_uri,repo_did) DO UPDATE SET repo_rev=excluded.repo_rev,space_rev=excluded.space_rev,removed=0,remote_data=excluded.remote_data")
         .bind_refs([&D1Type::Text(uri),&D1Type::Text(&issuer),&D1Type::Text(repo_rev),&D1Type::Text(&rev),&D1Type::Text(data),&D1Type::Text(&nonce)])?;
     db.batch(vec![guard, writer]).await?;
-    Ok(Response::from_json(&json!({}))?)
+    Response::from_json(&json!({}))
 }
 
 pub(super) async fn list_repo_ops(
@@ -1100,14 +1098,13 @@ pub(super) async fn list_repo_ops(
     let mut ops = Vec::new();
     for row in rows.iter().take(limit as usize) {
         let mut op = json!({"rev":row.revision,"collection":row.collection,"rkey":row.rkey,"cid":row.cid,"prev":row.prev});
-        if p.get("excludeValues").is_none_or(|v| v != "true") {
-            if let Some(value) = row
+        if p.get("excludeValues").is_none_or(|v| v != "true")
+            && let Some(value) = row
                 .value_json
                 .as_deref()
                 .and_then(|v| serde_json::from_str::<Value>(v).ok())
-            {
-                op["value"] = value;
-            }
+        {
+            op["value"] = value;
         }
         ops.push(op);
     }
@@ -1246,5 +1243,5 @@ pub(super) async fn revoke_credentials(mut req: Request, env: &Env) -> Result<Re
         db.prepare("DELETE FROM atproto_revoked_space_credentials WHERE expires_at<=?1")
             .bind_refs([&D1Type::Integer(now as i32)])?
     ]).await?;
-    Ok(Response::empty()?)
+    Response::empty()
 }

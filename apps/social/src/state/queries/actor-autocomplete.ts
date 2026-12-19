@@ -5,7 +5,8 @@ import {keepPreviousData, useQuery, useQueryClient} from '@tanstack/react-query'
 import {isJustAMute, moduiContainsHideableOffense} from '#/lib/moderation'
 import {logger} from '#/logger'
 import {STALE} from '#/state/queries'
-import {useAppviewClient} from '#/state/session'
+import {searchSocial} from '#/lib/baudeberries'
+import {toSocialActor} from './actor-search'
 import {app} from '#/lexicons'
 import {useModerationOpts} from '../preferences/moderation-opts'
 import {DEFAULT_LOGGED_OUT_PREFERENCES} from './preferences'
@@ -24,7 +25,6 @@ export function useActorAutocompleteQuery(
   limit?: number,
 ) {
   const moderationOpts = useModerationOpts()
-  const client = useAppviewClient()
 
   prefix = prefix.toLowerCase().trim()
   if (prefix.endsWith('.')) {
@@ -36,13 +36,8 @@ export function useActorAutocompleteQuery(
     staleTime: STALE.MINUTES.ONE,
     queryKey: RQKEY(prefix || ''),
     async queryFn() {
-      const data = prefix
-        ? await client.call(app.bsky.actor.searchActorsTypeahead, {
-            q: prefix,
-            limit: limit || 8,
-          })
-        : undefined
-      return data?.actors || []
+      if (prefix.length < 2) return []
+      return (await searchSocial(prefix)).people.slice(0, limit || 8).map(person => ({...toSocialActor(person), $type: 'app.bsky.actor.defs#profileViewBasic' as const}))
     },
     select: useCallback(
       (data: app.bsky.actor.defs.ProfileViewBasic[]) => {
@@ -62,22 +57,19 @@ export type ActorAutocompleteFn = ReturnType<typeof useActorAutocompleteFn>
 export function useActorAutocompleteFn() {
   const queryClient = useQueryClient()
   const moderationOpts = useModerationOpts()
-  const client = useAppviewClient()
 
   return useCallback(
     async ({query: rawQuery, limit = 8}: {query: string; limit?: number}) => {
       const query = rawQuery.toLowerCase()
       let res
-      if (query) {
+      if (query.length >= 2) {
         try {
           res = await queryClient.fetchQuery({
             staleTime: STALE.MINUTES.ONE,
             queryKey: RQKEY(query || ''),
-            queryFn: () =>
-              client.call(app.bsky.actor.searchActorsTypeahead, {
-                q: query,
-                limit,
-              }),
+            queryFn: async () => ({
+              actors: (await searchSocial(query)).people.slice(0, limit).map(person => ({...toSocialActor(person), $type: 'app.bsky.actor.defs#profileViewBasic' as const})),
+            }),
           })
         } catch (e) {
           logger.error('useActorSearch: searchActorsTypeahead failed', {
@@ -92,7 +84,7 @@ export function useActorAutocompleteFn() {
         moderationOpts: moderationOpts || DEFAULT_MOD_OPTS,
       })
     },
-    [queryClient, moderationOpts, client],
+    [queryClient, moderationOpts],
   )
 }
 

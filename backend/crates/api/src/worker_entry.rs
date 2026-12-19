@@ -5,6 +5,7 @@ use crate::authorization::{
     PostAttributes, SiteRole, SubjectAttributes,
 };
 use crate::origin_is_allowed;
+#[cfg(target_arch = "wasm32")]
 #[path = "social_graphql_transport.rs"]
 pub(crate) mod social_graphql_transport;
 use crate::{
@@ -186,6 +187,7 @@ struct PublicError {
 #[derive(Deserialize)]
 struct SocialQuery {
     first: Option<i32>,
+    author: Option<String>,
     after: Option<String>,
     q: Option<String>,
     feed: Option<String>,
@@ -199,6 +201,7 @@ struct SocialQuery {
 struct SocialPostRecord {
     id: String,
     author_account_id: Option<String>,
+    author_handle: Option<String>,
     title: String,
     body_markdown: String,
     author_display_name: String,
@@ -255,6 +258,8 @@ struct SocialProfileRecord {
     handle: String,
     display_name: String,
     avatar_url: Option<String>,
+    banner_url: Option<String>,
+    pronouns: String,
     bio: String,
     location: String,
     website_url: Option<String>,
@@ -262,6 +267,10 @@ struct SocialProfileRecord {
     follower_count: i64,
     following_count: i64,
     followed_by_viewer: bool,
+    muted_by_viewer: bool,
+    blocked_by_viewer: bool,
+    blocked_by_target: bool,
+    links: Vec<crate::social_graphql::SocialProfileLink>,
 }
 
 #[derive(Serialize)]
@@ -380,6 +389,14 @@ struct UpdateAccountProfileInput {
     location: Option<String>,
     #[serde(default)]
     website_url: Option<String>,
+    #[serde(default)]
+    avatar_url: Option<String>,
+    #[serde(default)]
+    banner_url: Option<String>,
+    #[serde(default)]
+    pronouns: Option<String>,
+    #[serde(default)]
+    links: Option<Vec<crate::social_graphql::SocialProfileLinkInput>>,
 }
 
 #[derive(Deserialize)]
@@ -836,6 +853,8 @@ struct CreatedId {
 struct SocialCommentRecord {
     id: String,
     post_id: String,
+    author_account_id: String,
+    author_handle: String,
     parent_comment_id: Option<String>,
     body_markdown: String,
     author_display_name: String,
@@ -995,11 +1014,10 @@ pub async fn scheduled(
     if let Err(error) = atproto_federation::refresh_next(&env).await {
         worker::console_error!("Remote repository refresh failed: {}", error);
     }
-    if let Ok(db) = env.d1("DB") {
-        if let Err(error) = db.prepare("DELETE FROM atproto_feed_interactions WHERE updated_at < datetime('now','-30 days')").run().await {
+    if let Ok(db) = env.d1("DB")
+        && let Err(error) = db.prepare("DELETE FROM atproto_feed_interactions WHERE updated_at < datetime('now','-30 days')").run().await {
             worker::console_error!("Feed feedback cleanup failed: {}", error);
         }
-    }
     if let Err(error) = push_notifications::deliver(&env).await {
         worker::console_error!("Push delivery failed: {}", error);
     }
@@ -1011,7 +1029,7 @@ pub async fn scheduled(
 #[worker::event(fetch)]
 pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<Response> {
     let request_path = request.url()?.path().to_owned();
-    #[cfg(feature = "wasm-coverage")]
+    #[cfg(all(target_arch = "wasm32", feature = "wasm-coverage"))]
     if request_path == "/__local/coverage" {
         if !is_local(&env) || request.method() != Method::Get {
             return Ok(Response::error("Not found", 404)?);
@@ -1115,6 +1133,9 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
     }
     if path == "/auth/email/verify" {
         return verify_email_login(request, &env).await;
+    }
+    if path == "/auth/mobile/authorize" {
+        return authorize_mobile_social(request, &env).await;
     }
     if path == "/auth/mobile/exchange" {
         return handle_mobile_auth_exchange(request, &env).await;
@@ -1842,10 +1863,11 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
             _ => Response::error("method not allowed", 405),
         };
     }
-    if let Some(media_id) = path.strip_prefix("/social/media/") {
-        if !media_id.is_empty() && !media_id.contains('/') {
-            return handle_get_social_media(request, &env, media_id).await;
-        }
+    if let Some(media_id) = path.strip_prefix("/social/media/")
+        && !media_id.is_empty()
+        && !media_id.contains('/')
+    {
+        return handle_get_social_media(request, &env, media_id).await;
     }
     if path == SOCIAL_POSTS_PATH && request.method() == Method::Post {
         return handle_create_post(request, &env).await;
@@ -2579,6 +2601,53 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
             session_cookie_same_site(env),
         ),
     )?;
+    response.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(response)
+}
+
+// Emite um código de uso único para a sessão autenticada no navegador do aplicativo.
+async fn authorize_mobile_social(request: Request, env: &Env) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    if !is_local(env) && !rate_limit_allowed(&request, env).await {
+        return api_error(
+            origin.as_deref(),
+            429,
+            "RATE_LIMITED",
+            "limite de requisições excedido",
+        );
+    }
+    let user = match authenticated_user(&request, env).await {
+        Ok(Some(user)) if user.active => user,
+        _ => return api_error(origin.as_deref(), 401, "UNAUTHENTICATED", "entre na conta"),
+    };
+    if !csrf_is_valid(&request, &user)? {
+        return api_error(origin.as_deref(), 403, "CSRF_INVALID", "sessão inválida");
+    }
+    let code = new_token();
+    let hash = hash_token(&code);
+    env.d1("DB")?.prepare("INSERT INTO forum_mobile_auth_codes (code_hash, account_id, expires_at) VALUES (?1, ?2, datetime('now', '+2 minutes'))")
+        .bind_refs([&worker::D1Type::Text(&hash), &worker::D1Type::Text(&user.account.id)])?.run().await?;
+    let mut response = Response::from_json(&serde_json::json!({"code": code}))?;
+    api_cors_headers(&mut response, origin.as_deref())?;
     response.headers_mut().set("Cache-Control", "no-store")?;
     Ok(response)
 }
@@ -3405,22 +3474,22 @@ async fn verify_email_login(request: Request, env: &Env) -> Result<Response> {
     let email_value = worker::D1Type::Text(&email);
     database.prepare("UPDATE forum_accounts SET email_verified_at = CURRENT_TIMESTAMP WHERE provider = 'email' AND provider_subject = ?1 AND email_verified_at IS NULL")
         .bind_refs([&email_value])?.run().await?;
-    if let Some(admin_email) = configured_site_admin_email(env) {
-        if email.eq_ignore_ascii_case(&admin_email) {
-            let account_id = database
+    if let Some(admin_email) = configured_site_admin_email(env)
+        && email.eq_ignore_ascii_case(&admin_email)
+    {
+        let account_id = database
                 .prepare("SELECT id FROM forum_accounts WHERE provider = 'email' AND provider_subject = ?1 AND email_verified_at IS NOT NULL")
                 .bind_refs([&email_value])?
                 .first::<String>(Some("id"))
                 .await?;
-            if let Some(account_id) = account_id {
-                assign_site_role(
-                    &database,
-                    &account_id,
-                    SiteRole::SiteAdmin,
-                    "bootstrap_secret",
-                )
-                .await?;
-            }
+        if let Some(account_id) = account_id {
+            assign_site_role(
+                &database,
+                &account_id,
+                SiteRole::SiteAdmin,
+                "bootstrap_secret",
+            )
+            .await?;
         }
     }
     let account = database
@@ -3679,10 +3748,7 @@ async fn handle_auth_session(request: Request, env: &Env) -> Result<Response> {
             "limite de requisições excedido",
         );
     }
-    let user = match authenticated_user(&request, env).await {
-        Ok(user) => user,
-        Err(_) => None,
-    };
+    let user = authenticated_user(&request, env).await.unwrap_or_default();
     let mut response = Response::from_json(&SessionResponse {
         account: user.as_ref().map(|value| value.account.clone()),
         csrf_token: user.map(|value| value.csrf_token),
@@ -4110,7 +4176,7 @@ async fn resolve_atproto_identity(
     let lookup = if operation == "did" || identifier.starts_with("did:") {
         identifier.trim().to_owned()
     } else {
-        protocol_handle_identifier(&identifier)
+        protocol_handle_identifier(identifier)
     };
     let lookup_param = worker::D1Type::Text(&lookup);
     let account = env
@@ -4817,17 +4883,7 @@ async fn handle_atproto_get_preferences(request: Request, env: &Env) -> Result<R
         return api_error(origin.as_deref(), 403, "AccountTakedown", "conta inativa");
     }
     let database = env.d1("DB")?;
-    let account = worker::D1Type::Text(&record.account_id);
-    let stored = database
-        .prepare("SELECT preferences_json FROM forum_social_preferences WHERE account_id = ?1")
-        .bind_refs([&account])?
-        .first::<String>(Some("preferences_json"))
-        .await?;
-    let preferences = stored
-        .and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok())
-        .and_then(|value| value.get("atprotoPreferences").cloned())
-        .filter(serde_json::Value::is_array)
-        .unwrap_or_else(|| serde_json::json!([]));
+    let preferences = load_social_actor_preferences(&database, &record.account_id).await?;
     let mut response = Response::from_json(&serde_json::json!({ "preferences": preferences }))?;
     api_cors_headers(&mut response, origin.as_deref())?;
     response
@@ -4916,7 +4972,38 @@ async fn handle_atproto_put_preferences(mut request: Request, env: &Env) -> Resu
         );
     }
     let database = env.d1("DB")?;
-    let account = worker::D1Type::Text(&record.account_id);
+    store_social_actor_preferences(&database, &record.account_id, &input.preferences).await?;
+    let mut response = Response::empty()?;
+    api_cors_headers(&mut response, origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+
+async fn load_social_actor_preferences(
+    database: &worker::D1Database,
+    account_id: &str,
+) -> Result<serde_json::Value> {
+    let account = worker::D1Type::Text(account_id);
+    let stored = database
+        .prepare("SELECT preferences_json FROM forum_social_preferences WHERE account_id = ?1")
+        .bind_refs([&account])?
+        .first::<String>(Some("preferences_json"))
+        .await?;
+    Ok(stored
+        .and_then(|v| serde_json::from_str::<serde_json::Value>(&v).ok())
+        .and_then(|v| v.get("atprotoPreferences").cloned())
+        .filter(serde_json::Value::is_array)
+        .unwrap_or_else(|| serde_json::json!([])))
+}
+
+async fn store_social_actor_preferences(
+    database: &worker::D1Database,
+    account_id: &str,
+    input: &serde_json::Value,
+) -> Result<()> {
+    let account = worker::D1Type::Text(account_id);
     let stored = database
         .prepare("SELECT preferences_json FROM forum_social_preferences WHERE account_id = ?1")
         .bind_refs([&account])?
@@ -4926,7 +5013,7 @@ async fn handle_atproto_put_preferences(mut request: Request, env: &Env) -> Resu
         .and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok())
         .filter(serde_json::Value::is_object)
         .unwrap_or_else(|| serde_json::json!({}));
-    preferences["atprotoPreferences"] = input.preferences;
+    preferences["atprotoPreferences"] = input.clone();
     let serialized_json = preferences.to_string();
     let serialized = worker::D1Type::Text(&serialized_json);
     database
@@ -4934,12 +5021,7 @@ async fn handle_atproto_put_preferences(mut request: Request, env: &Env) -> Resu
         .bind_refs([&account, &serialized])?
         .run()
         .await?;
-    let mut response = Response::empty()?;
-    api_cors_headers(&mut response, origin.as_deref())?;
-    response
-        .headers_mut()
-        .set("Cache-Control", "private, no-store")?;
-    Ok(response)
+    Ok(())
 }
 
 fn valid_atproto_preferences(value: &serde_json::Value) -> bool {
@@ -5802,9 +5884,7 @@ async fn handle_atproto_relationship_list(
     );
     let limit_param = worker::D1Type::Integer(limit + 1);
     let sql = if blocks {
-        format!(
-            "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, r.created_at AS relationship_created_at, 0 AS rank FROM forum_blocks r JOIN forum_accounts a ON a.id = r.target_account_id WHERE r.actor_account_id = ?1 AND a.status = 'active' AND (?2 = 0 OR r.created_at < ?3 OR (r.created_at = ?3 AND a.id < ?4)) ORDER BY r.created_at DESC, a.id DESC LIMIT ?5"
-        )
+        "SELECT a.id, a.atproto_did, a.handle, a.display_name, a.avatar_url, a.bio, strftime('%Y-%m-%dT%H:%M:%fZ', a.created_at) AS created_at, r.created_at AS relationship_created_at, 0 AS rank FROM forum_blocks r JOIN forum_accounts a ON a.id = r.target_account_id WHERE r.actor_account_id = ?1 AND a.status = 'active' AND (?2 = 0 OR r.created_at < ?3 OR (r.created_at = ?3 AND a.id < ?4)) ORDER BY r.created_at DESC, a.id DESC LIMIT ?5".to_string()
     } else {
         "SELECT a.did AS id,a.did AS atproto_did,replace(a.handle,'.social.baudeberries.com','') AS handle,a.display_name,a.avatar_url,a.bio,a.created_at,r.created_at AS relationship_created_at,0 AS rank
          FROM atproto_actor_mutes r JOIN atproto_public_actors a ON a.did=r.target_did
@@ -6037,6 +6117,7 @@ async fn handle_atproto_known_followers(request: Request, env: &Env) -> Result<R
     Ok(response)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn load_atproto_graph_page(
     env: &Env,
     origin: Option<&str>,
@@ -6881,7 +6962,7 @@ fn atproto_repository_signing_key(env: &Env, did: &str) -> Result<k256::ecdsa::S
 fn atproto_jwt_secret(env: &Env) -> Result<String> {
     if let Ok(secret) = env.secret("ATPROTO_JWT_SECRET") {
         let value = secret.to_string();
-        if value.as_bytes().len() >= 32 {
+        if value.len() >= 32 {
             return Ok(value);
         }
         return Err(worker::Error::RustError(
@@ -7257,7 +7338,86 @@ async fn handle_update_account_profile(mut request: Request, env: &Env) -> Resul
         },
         None => None,
     };
+    let links_json = if let Some(links) = &input.links {
+        let mut seen = std::collections::HashSet::new();
+        if links.len() > 10
+            || links.iter().any(|link| {
+                crate::social_domain::validate_project_url(link.url.trim()).is_err()
+                    || !seen.insert(link.url.trim().to_owned())
+                    || link
+                        .title
+                        .as_ref()
+                        .is_some_and(|title| title.chars().count() > 40)
+            })
+        {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_PROFILE_LINKS",
+                "links de perfil inválidos",
+            );
+        }
+        Some(serde_json::to_string(links)?)
+    } else {
+        None
+    };
+    let pronouns = input.pronouns.map(|value| value.trim().to_owned());
+    if pronouns
+        .as_ref()
+        .is_some_and(|value| value.chars().count() > 80)
+    {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "PROFILE_FIELD_TOO_LONG",
+            "pronomes acima do limite",
+        );
+    }
+    // Apenas imagens enviadas pela própria conta podem ser associadas ao perfil.
     let database = env.d1("DB")?;
+    let media_base = format!(
+        "{}{SOCIAL_MEDIA_PATH}/",
+        configured_base_url(env, "PUBLIC_API_URL")?
+    );
+    let mut media_ids = Vec::new();
+    for url in [&input.avatar_url, &input.banner_url].into_iter().flatten() {
+        if url.is_empty() {
+            continue;
+        }
+        let Some(media_id) = url.strip_prefix(&media_base) else {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_PROFILE_MEDIA",
+                "imagem de perfil inválida",
+            );
+        };
+        if uuid::Uuid::parse_str(media_id).is_err() {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_PROFILE_MEDIA",
+                "imagem de perfil inválida",
+            );
+        }
+        let media = database
+            .prepare("SELECT id FROM forum_media WHERE id = ?1 AND owner_account_id = ?2")
+            .bind_refs([
+                &worker::D1Type::Text(media_id),
+                &worker::D1Type::Text(account_id),
+            ])?
+            .first::<SocialMediaIdRow>(None)
+            .await?;
+        if media.is_none() {
+            return api_error(
+                origin.as_deref(),
+                403,
+                "INVALID_PROFILE_MEDIA",
+                "imagem não pertence à conta",
+            );
+        }
+        media_ids.push(media_id.to_owned());
+    }
     let id = worker::D1Type::Text(account_id);
     let name = worker::D1Type::Text(&display_name);
     let handle_value = handle.as_deref().unwrap_or("");
@@ -7275,9 +7435,17 @@ async fn handle_update_account_profile(mut request: Request, env: &Env) -> Resul
     let bio_present = worker::D1Type::Integer(i32::from(bio.is_some()));
     let location_present = worker::D1Type::Integer(i32::from(location.is_some()));
     let website_present = worker::D1Type::Integer(i32::from(website_url.is_some()));
+    let avatar_present = worker::D1Type::Integer(i32::from(input.avatar_url.is_some()));
+    let avatar = worker::D1Type::Text(input.avatar_url.as_deref().unwrap_or(""));
+    let banner_present = worker::D1Type::Integer(i32::from(input.banner_url.is_some()));
+    let banner = worker::D1Type::Text(input.banner_url.as_deref().unwrap_or(""));
+    let pronouns_present = worker::D1Type::Integer(i32::from(pronouns.is_some()));
+    let pronouns_value = worker::D1Type::Text(pronouns.as_deref().unwrap_or(""));
+    let links_present = worker::D1Type::Integer(i32::from(links_json.is_some()));
+    let links = worker::D1Type::Text(links_json.as_deref().unwrap_or("[]"));
     let update = database
-        .prepare("UPDATE forum_accounts SET display_name = ?1, handle = CASE WHEN ?3 = 1 THEN ?4 ELSE handle END, bio = CASE WHEN ?5 = 1 THEN ?6 ELSE bio END, location = CASE WHEN ?7 = 1 THEN ?8 ELSE location END, website_url = CASE WHEN ?9 = 1 THEN NULLIF(?10, '') ELSE website_url END WHERE id = ?2 AND status = 'active' AND (?3=0 OR NOT EXISTS(SELECT 1 FROM atproto_reserved_handles WHERE handle=?4))")
-        .bind_refs([&name, &id, &handle_present, &handle_param, &bio_present, &bio_param, &location_present, &location_param, &website_present, &website_param])?
+        .prepare("UPDATE forum_accounts SET profile_links = CASE WHEN ?17 = 1 THEN ?18 ELSE profile_links END, avatar_url = CASE WHEN ?11 = 1 THEN NULLIF(?12, '') ELSE avatar_url END, banner_url = CASE WHEN ?13 = 1 THEN NULLIF(?14, '') ELSE banner_url END, pronouns = CASE WHEN ?15 = 1 THEN ?16 ELSE pronouns END, display_name = ?1, handle = CASE WHEN ?3 = 1 THEN ?4 ELSE handle END, bio = CASE WHEN ?5 = 1 THEN ?6 ELSE bio END, location = CASE WHEN ?7 = 1 THEN ?8 ELSE location END, website_url = CASE WHEN ?9 = 1 THEN NULLIF(?10, '') ELSE website_url END WHERE id = ?2 AND status = 'active' AND (?3=0 OR NOT EXISTS(SELECT 1 FROM atproto_reserved_handles WHERE handle=?4))")
+        .bind_refs([&name, &id, &handle_present, &handle_param, &bio_present, &bio_param, &location_present, &location_param, &website_present, &website_param, &avatar_present, &avatar, &banner_present, &banner, &pronouns_present, &pronouns_value, &links_present, &links])?
         .run()
         .await;
     if handle.is_some()
@@ -7303,8 +7471,15 @@ async fn handle_update_account_profile(mut request: Request, env: &Env) -> Resul
         }
         return Err(error);
     }
+    for media_id in media_ids {
+        database.prepare("UPDATE forum_media SET published_at = COALESCE(published_at, CURRENT_TIMESTAMP) WHERE id = ?1 AND owner_account_id = ?2")
+            .bind_refs([&worker::D1Type::Text(&media_id), &worker::D1Type::Text(account_id)])?.run().await?;
+    }
     let mut account = user.account;
     account.display_name = display_name;
+    if let Some(url) = input.avatar_url {
+        account.avatar_url = if url.is_empty() { None } else { Some(url) };
+    }
     let mut response = Response::from_json(&SessionResponse {
         account: Some(account),
         csrf_token: Some(user.csrf_token),
@@ -7635,7 +7810,7 @@ async fn handle_get_social_post(request: Request, env: &Env, post_id: &str) -> R
     let id = worker::D1Type::Text(post_id);
     let viewer = worker::D1Type::Text(viewer_id);
     let post = database
-        .prepare("SELECT p.id, p.author_account_id, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?2) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?2) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?2) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = q.author_account_id) OR (b.actor_account_id = q.author_account_id AND b.target_account_id = ?2)) WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2))")
+        .prepare("SELECT p.id, p.author_account_id, (SELECT a.handle FROM forum_accounts a WHERE a.id = p.author_account_id) AS author_handle, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?2) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?2) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?2) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = q.author_account_id) OR (b.actor_account_id = q.author_account_id AND b.target_account_id = ?2)) WHERE p.id = ?1 AND p.status = 'published' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = p.author_account_id) OR (b.actor_account_id = p.author_account_id AND b.target_account_id = ?2))")
         .bind_refs([&id, &viewer])?
         .first::<SocialPostRecord>(None)
         .await?;
@@ -8777,7 +8952,7 @@ async fn handle_list_comments(request: Request, env: &Env, post_id: &str) -> Res
     let post = worker::D1Type::Text(post_id);
     let status = worker::D1Type::Text("published");
     let result = database
-        .prepare("SELECT c.id, c.post_id, c.parent_comment_id, c.body_markdown, a.display_name AS author_display_name, a.avatar_url AS author_avatar_url, c.created_at FROM forum_comments c JOIN forum_accounts a ON a.id = c.author_account_id WHERE c.post_id = ?1 AND c.status = ?2 ORDER BY c.created_at, c.id LIMIT 100")
+        .prepare("SELECT c.id, c.post_id, c.author_account_id, a.handle AS author_handle, c.parent_comment_id, c.body_markdown, a.display_name AS author_display_name, a.avatar_url AS author_avatar_url, c.created_at FROM forum_comments c JOIN forum_accounts a ON a.id = c.author_account_id WHERE c.post_id = ?1 AND c.status = ?2 ORDER BY c.created_at, c.id LIMIT 100")
         .bind_refs([&post, &status])?
         .all()
         .await;
@@ -8998,7 +9173,7 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
     {
         create_social_notification(
             &database,
-            &recipient_id,
+            recipient_id,
             &user.account.id,
             "comment",
             Some(&comment_id),
@@ -9357,11 +9532,19 @@ enum SocialLoadError {
 }
 
 #[derive(Deserialize)]
+struct SocialMediaIdRow {
+    #[allow(dead_code)]
+    id: String,
+}
+
+#[derive(Deserialize)]
 struct SocialProfileRow {
     id: String,
     handle: String,
     display_name: String,
     avatar_url: Option<String>,
+    banner_url: Option<String>,
+    pronouns: String,
     bio: String,
     location: String,
     website_url: Option<String>,
@@ -9369,6 +9552,10 @@ struct SocialProfileRow {
     follower_count: i64,
     following_count: i64,
     followed_by_viewer: i64,
+    profile_links: String,
+    muted_by_viewer: i64,
+    blocked_by_viewer: i64,
+    blocked_by_target: i64,
 }
 
 #[derive(Deserialize)]
@@ -9642,8 +9829,19 @@ async fn handle_social_profile(
     let handle_param = worker::D1Type::Text(handle);
     let viewer_param = worker::D1Type::Text(viewer_id);
     if let Some(section) = section {
+        let blocked = database.prepare("SELECT 1 AS found FROM atproto_effective_blocks b JOIN forum_accounts a ON a.handle = ?1 WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2) LIMIT 1")
+            .bind_refs([&handle_param, &viewer_param])?.first::<i32>(Some("found")).await?.is_some();
+        if blocked {
+            return api_error(
+                origin.as_deref(),
+                403,
+                "FORBIDDEN",
+                "relações indisponíveis",
+            );
+        }
         let query = request.query::<SocialQuery>().unwrap_or(SocialQuery {
             first: None,
+            author: None,
             after: None,
             q: None,
             feed: None,
@@ -9696,7 +9894,7 @@ async fn handle_social_profile(
         response.headers_mut().set("Cache-Control", "no-store")?;
         return Ok(response);
     }
-    let row = database.prepare("SELECT a.id, a.handle, a.display_name, a.avatar_url, a.bio, a.location, a.website_url, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS post_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS follower_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS following_count, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?2 AND f.followed_account_id = a.id) AS followed_by_viewer FROM forum_accounts a WHERE a.handle = ?1 AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?2 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?2))")
+    let row = database.prepare("SELECT a.id, a.handle, a.display_name, a.avatar_url, a.banner_url, a.pronouns, a.profile_links, a.bio, a.location, a.website_url, (SELECT COUNT(*) FROM forum_posts p WHERE p.author_account_id = a.id AND p.status = 'published') AS post_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.followed_account_id = a.id) AS follower_count, (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id = a.id) AS following_count, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?2 AND f.followed_account_id = a.id) AS followed_by_viewer, EXISTS(SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id = ?2 AND m.target_account_id = a.id) AS muted_by_viewer, EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE b.actor_account_id = ?2 AND b.target_account_id = a.id) AS blocked_by_viewer, EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE b.actor_account_id = a.id AND b.target_account_id = ?2) AS blocked_by_target FROM forum_accounts a WHERE (a.handle = ?1 OR a.id = ?1) AND a.status = 'active'")
         .bind_refs([&handle_param, &viewer_param])?.first::<SocialProfileRow>(None).await?;
     let Some(row) = row else {
         return api_error(
@@ -9711,6 +9909,9 @@ async fn handle_social_profile(
         handle: row.handle,
         display_name: row.display_name,
         avatar_url: row.avatar_url,
+        banner_url: row.banner_url,
+        pronouns: row.pronouns,
+        links: serde_json::from_str(&row.profile_links).unwrap_or_default(),
         bio: row.bio,
         location: row.location,
         website_url: row.website_url,
@@ -9718,16 +9919,29 @@ async fn handle_social_profile(
         follower_count: row.follower_count,
         following_count: row.following_count,
         followed_by_viewer: row.followed_by_viewer > 0,
+        muted_by_viewer: row.muted_by_viewer > 0,
+        blocked_by_viewer: row.blocked_by_viewer > 0,
+        blocked_by_target: row.blocked_by_target > 0,
     };
-    let posts = match load_profile_posts(env, &row.id, 20, viewer_id).await {
-        Ok(posts) => posts,
-        Err(_) => {
-            return api_error(
-                origin.as_deref(),
-                500,
-                "INTERNAL_SERVER_ERROR",
-                "não foi possível carregar as publicações",
-            );
+    let posts = if row.blocked_by_viewer > 0 || row.blocked_by_target > 0 {
+        SocialPostsPage {
+            nodes: Vec::new(),
+            page_info: SocialPageInfo {
+                has_next_page: false,
+                end_cursor: None,
+            },
+        }
+    } else {
+        match load_profile_posts(env, &row.id, 20, viewer_id).await {
+            Ok(posts) => posts,
+            Err(_) => {
+                return api_error(
+                    origin.as_deref(),
+                    500,
+                    "INTERNAL_SERVER_ERROR",
+                    "não foi possível carregar as publicações",
+                );
+            }
         }
     };
     let mut response = Response::from_json(&SocialProfileResponse { profile, posts })?;
@@ -9747,7 +9961,7 @@ async fn load_profile_posts(
     let status = worker::D1Type::Text("published");
     let viewer = worker::D1Type::Text(viewer_id);
     let limit = worker::D1Type::Integer(first + 1);
-    let mut nodes = database.prepare("SELECT p.id, p.author_account_id, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?3) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?3) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?3) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' WHERE p.author_account_id = ?1 AND p.status = ?2 ORDER BY p.published_at DESC, p.id DESC LIMIT ?4").bind_refs([&author, &status, &viewer, &limit]).map_err(|_| SocialLoadError::Storage)?.all().await.map_err(|_| SocialLoadError::Storage)?.results::<SocialPostRecord>().map_err(|_| SocialLoadError::Storage)?;
+    let mut nodes = database.prepare("SELECT p.id, p.author_account_id, (SELECT a.handle FROM forum_accounts a WHERE a.id = p.author_account_id) AS author_handle, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?3) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?3) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?3) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' WHERE p.author_account_id = ?1 AND p.status = ?2 ORDER BY p.published_at DESC, p.id DESC LIMIT ?4").bind_refs([&author, &status, &viewer, &limit]).map_err(|_| SocialLoadError::Storage)?.all().await.map_err(|_| SocialLoadError::Storage)?.results::<SocialPostRecord>().map_err(|_| SocialLoadError::Storage)?;
     let has_next_page = nodes.len() > first as usize;
     nodes.truncate(first as usize);
     let end_cursor = nodes.last().map(|post| {
@@ -9780,11 +9994,7 @@ async fn handle_social_relationship(
             "origem não permitida",
         );
     }
-    let allowed_methods = if relationship == "follow" {
-        "POST, DELETE, OPTIONS"
-    } else {
-        "POST, DELETE, OPTIONS"
-    };
+    let allowed_methods = "POST, DELETE, OPTIONS";
     if request.method() == Method::Options {
         return api_preflight(origin.as_deref(), allowed_methods);
     }
@@ -10237,11 +10447,11 @@ async fn handle_social_post_interaction(
             "repost" => "repost",
             _ => "",
         };
-        if !kind.is_empty() {
-            if let Some(recipient_id) = author_id.as_deref() {
-                create_post_notification(&database, recipient_id, &user.account.id, post_id, kind)
-                    .await?;
-            }
+        if !kind.is_empty()
+            && let Some(recipient_id) = author_id.as_deref()
+        {
+            create_post_notification(&database, recipient_id, &user.account.id, post_id, kind)
+                .await?;
         }
     }
     let mut response = Response::from_json(&serde_json::json!({ "ok": true }))?;
@@ -10352,7 +10562,7 @@ async fn native_engagement(
             "forum_reposts"
         };
         let delete = db
-            .prepare(&format!(
+            .prepare(format!(
                 "DELETE FROM {table} WHERE account_id = ?1 AND post_id = ?2"
             ))
             .bind_refs([&actor, &post])?;
@@ -10379,17 +10589,15 @@ async fn native_engagement(
             delete.run().await?;
         }
     }
-    if changed {
-        if let Some(author) = author_id.filter(|author| *author != account_id) {
-            create_post_notification(
-                &db,
-                author,
-                account_id,
-                post_id,
-                if kind == "like" { "reaction" } else { "repost" },
-            )
-            .await?;
-        }
+    if changed && let Some(author) = author_id.filter(|author| *author != account_id) {
+        create_post_notification(
+            &db,
+            author,
+            account_id,
+            post_id,
+            if kind == "like" { "reaction" } else { "repost" },
+        )
+        .await?;
     }
     let mut response = Response::from_json(&serde_json::json!({"ok":true}))?;
     api_cors_headers(&mut response, origin)?;
@@ -10413,7 +10621,7 @@ async fn create_post_notification(
         "repost" => "reposts_enabled",
         _ => return Ok(()),
     };
-    database.prepare(&format!("INSERT INTO forum_notifications (id, recipient_account_id, actor_account_id, kind, post_id) SELECT ?1, ?2, ?3, ?4, ?5 WHERE COALESCE((SELECT {enabled_column} FROM forum_notification_preferences WHERE account_id = ?2), 1) = 1 AND ?2 <> ?3"))
+    database.prepare(format!("INSERT INTO forum_notifications (id, recipient_account_id, actor_account_id, kind, post_id) SELECT ?1, ?2, ?3, ?4, ?5 WHERE COALESCE((SELECT {enabled_column} FROM forum_notification_preferences WHERE account_id = ?2), 1) = 1 AND ?2 <> ?3"))
         .bind_refs([&id, &recipient, &actor, &worker::D1Type::Text(kind), &post])?.run().await?;
     Ok(())
 }
@@ -10435,7 +10643,7 @@ async fn create_social_notification(
     let actor = worker::D1Type::Text(actor_id);
     let kind_value = worker::D1Type::Text(kind);
     let comment = worker::D1Type::Text(comment_id.unwrap_or(""));
-    database.prepare(&format!("INSERT INTO forum_notifications (id, recipient_account_id, actor_account_id, kind, comment_id) SELECT ?1, ?2, ?3, ?4, NULLIF(?5, '') WHERE COALESCE((SELECT {enabled_column} FROM forum_notification_preferences WHERE account_id = ?2), 1) = 1 AND ?2 <> ?3"))
+    database.prepare(format!("INSERT INTO forum_notifications (id, recipient_account_id, actor_account_id, kind, comment_id) SELECT ?1, ?2, ?3, ?4, NULLIF(?5, '') WHERE COALESCE((SELECT {enabled_column} FROM forum_notification_preferences WHERE account_id = ?2), 1) = 1 AND ?2 <> ?3"))
         .bind_refs([&id, &recipient, &actor, &kind_value, &comment])?.run().await?;
     Ok(())
 }
@@ -10650,6 +10858,7 @@ async fn handle_social_notifications(
     use crate::social_pagination::{SocialCursor, decode_cursor, encode_cursor};
     let query = request.query::<SocialQuery>().unwrap_or(SocialQuery {
         first: None,
+        author: None,
         after: None,
         q: None,
         feed: None,
@@ -10685,7 +10894,7 @@ async fn handle_social_notifications(
             .unwrap_or(""),
     );
     let limit = worker::D1Type::Integer(first as i32 + 1);
-    let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, n.post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url FROM atproto_visible_notifications n LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
+    let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, COALESCE(n.post_id, c.post_id) AS post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url FROM atproto_visible_notifications n LEFT JOIN forum_comments c ON c.id = n.comment_id LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
         .bind_refs([&account, &all_filter, &cursor_timestamp, &cursor_id, &limit])?.all().await?.results::<SocialNotificationRow>()?;
     let has_next_page = rows.len() > first;
     let end_cursor = rows.get(first.saturating_sub(1)).map(|row| {
@@ -10783,6 +10992,13 @@ async fn load_social_posts(
         text_params.push(value.to_owned());
         format!("?{}", text_params.len())
     };
+    if let Some(author) = query.author.as_deref() {
+        if author.is_empty() || author.len() > 128 || author.chars().any(char::is_control) {
+            return Err(SocialLoadError::InvalidPagination);
+        }
+        let p = bind_text(author);
+        where_clauses.push(format!("p.author_account_id = (SELECT id FROM forum_accounts WHERE id = {p} OR handle = {p} LIMIT 1)"));
+    }
     if let Some(search) = search.as_deref() {
         let p = bind_text(search);
         where_clauses.push(format!("(instr(lower(p.title), lower({p})) > 0 OR instr(lower(p.body_markdown), lower({p})) > 0 OR instr(lower(p.author_display_name), lower({p})) > 0)"));
@@ -10830,7 +11046,7 @@ async fn load_social_posts(
     let limit_param_index = params.len() + 1;
     params.push(D1Type::Integer((first + 1) as i32));
     let sql = format!(
-        "SELECT p.id, p.author_account_id, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?{viewer_param_index}) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?{viewer_param_index}) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?{viewer_param_index}) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' WHERE {where_sql} ORDER BY {order_sql} LIMIT ?{limit_param_index}"
+        "SELECT p.id, p.author_account_id, (SELECT a.handle FROM forum_accounts a WHERE a.id = p.author_account_id) AS author_handle, p.title, p.body_markdown, p.author_display_name, p.author_avatar_url, p.project_url, p.published_at, p.quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url, (SELECT COUNT(*) FROM forum_reactions r WHERE r.post_id = p.id) AS reaction_count, (SELECT COUNT(*) FROM forum_comments c WHERE c.post_id = p.id AND c.status = 'published') AS reply_count, (SELECT COUNT(*) FROM forum_reposts rp WHERE rp.post_id = p.id) AS repost_count, (SELECT r.reaction FROM forum_reactions r WHERE r.post_id = p.id AND r.account_id = ?{viewer_param_index}) AS viewer_reaction, EXISTS(SELECT 1 FROM forum_bookmarks b WHERE b.post_id = p.id AND b.account_id = ?{viewer_param_index}) AS viewer_has_bookmarked, EXISTS(SELECT 1 FROM forum_reposts rp WHERE rp.post_id = p.id AND rp.account_id = ?{viewer_param_index}) AS viewer_has_reposted FROM forum_posts p LEFT JOIN forum_posts q ON q.id = p.quote_post_id AND q.status = 'published' WHERE {where_sql} ORDER BY {order_sql} LIMIT ?{limit_param_index}"
     );
     let result = database
         .prepare(&sql)

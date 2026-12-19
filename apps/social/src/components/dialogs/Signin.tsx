@@ -4,7 +4,7 @@ import {msg} from '@lingui/core/macro'
 import {useLingui} from '@lingui/react'
 import {Trans} from '@lingui/react/macro'
 
-import {useLoggedOutViewControls} from '#/state/shell/logged-out'
+import {openAccountPage} from '#/state/session'
 import {useCloseAllActiveElements} from '#/state/util'
 import {Logo} from '#/view/icons/Logo'
 import {Logotype} from '#/view/icons/Logotype'
@@ -29,22 +29,21 @@ function SigninDialogInner({}: {control: Dialog.DialogOuterProps['control']}) {
   const t = useTheme()
   const {_} = useLingui()
   const {gtMobile} = useBreakpoints()
-  const {requestSwitchToAccount} = useLoggedOutViewControls()
   const closeAllActiveElements = useCloseAllActiveElements()
 
   const showSignIn = useCallback(() => {
     closeAllActiveElements()
-    requestSwitchToAccount({requestedAccount: 'none'})
-  }, [requestSwitchToAccount, closeAllActiveElements])
+    openAccountPage()
+  }, [closeAllActiveElements])
 
   const showCreateAccount = useCallback(() => {
     closeAllActiveElements()
-    requestSwitchToAccount({requestedAccount: 'new'})
-  }, [requestSwitchToAccount, closeAllActiveElements])
+    openAccountPage(true)
+  }, [closeAllActiveElements])
 
   return (
     <Dialog.ScrollableInner
-      label={_(msg`Sign in to Bluesky or create a new account`)}
+      label={_(msg`Sign in to Baú de Berries or create a new account`)}
       style={[a.w_full, gtMobile && web({width: 'auto', maxWidth: 420})]}>
       <View style={[!IS_NATIVE && a.p_2xl]}>
         <View

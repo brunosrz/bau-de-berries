@@ -300,7 +300,7 @@ pub(super) async fn refresh(
     ) else {
         return invalid();
     };
-    if span < 0 || span > 119 || b > today {
+    if !(0..=119).contains(&span) || b > today {
         return invalid();
     }
     let requested: Vec<i32> = match input.get("queueIds") {
@@ -359,7 +359,7 @@ pub(super) async fn refresh(
     for d in days {
         let day = d["day"].as_str().unwrap_or("");
         for (queue, moderator, types) in &groups {
-            statements.push(db.prepare(&format!("INSERT INTO ozone_report_stat_snapshots(day,queue_id,moderator,types_json,metrics_json)
+            statements.push(db.prepare(format!("INSERT INTO ozone_report_stat_snapshots(day,queue_id,moderator,types_json,metrics_json)
      SELECT ?4,?1,?2,?3,json_object('pending',pending,'inbound',inbound,'closed',closed,'escalated',escalated,
      'labels',labels,'tags',tags,'takedowns',takedowns,'handling_seconds',handling_seconds,'handling_samples',handling_samples,
      'resolution_seconds',resolution_seconds,'resolution_samples',resolution_samples) FROM ({METRICS_SQL}) WHERE true

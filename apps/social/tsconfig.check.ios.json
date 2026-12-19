@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.check.json",
+  "compilerOptions": { "moduleSuffixes": [".ios", ".native", ""] }
+}

@@ -24,7 +24,6 @@ import {Sentry} from '#/logger/sentry/lib'
 import {identifyDevice} from '#/logger/sentry/user'
 import {Provider as A11yProvider} from '#/state/a11y'
 import {
-  prefetchAppConfig,
   Provider as AppConfigProvider,
 } from '#/state/appConfig'
 import {Provider as MutedThreadsProvider} from '#/state/cache/thread-mutes'
@@ -70,7 +69,6 @@ import {Provider as VideoVolumeProvider} from '#/components/Post/Embed/VideoEmbe
 import * as Toast from '#/components/Toast'
 import {ToastOutlet} from '#/components/Toast'
 import {
-  prefetchAgeAssuranceConfig,
   Provider as AgeAssuranceV2Provider,
 } from '#/ageAssurance'
 import {
@@ -82,7 +80,6 @@ import {
 import {getDeviceId} from '#/analytics/identifiers'
 import {IS_ANDROID, IS_IOS} from '#/env'
 import {
-  prefetchLiveEvents,
   Provider as LiveEventsProvider,
 } from '#/features/liveEvents/context'
 import {TrendingTopicsWidgetSync} from '#/features/trendingWidget/Sync'
@@ -104,9 +101,6 @@ if (IS_ANDROID) {
  * Begin geolocation ASAP
  */
 void Geo.resolve()
-void prefetchAgeAssuranceConfig()
-void prefetchLiveEvents()
-void prefetchAppConfig()
 
 function InnerApp() {
   const [isReady, setIsReady] = useState(false)

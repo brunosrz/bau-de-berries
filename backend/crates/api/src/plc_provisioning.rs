@@ -499,6 +499,19 @@ pub(super) async fn identity_operation(
     reply(json!({}), 200)
 }
 
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
+pub(super) fn account_rotation_key(
+    env: &worker::Env,
+    account_id: &str,
+) -> worker::Result<Option<SigningKey>> {
+    let Ok(secret) = env.secret("ATPROTO_PLC_ROTATION_SECRET") else {
+        return Ok(None);
+    };
+    let secret = secret.to_string();
+    let label = format!("did:web:api.baudeberries.com:plc-rotation:{account_id}");
+    Ok(derive_repository_signing_key(secret.as_bytes(), &label).ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -725,17 +738,4 @@ mod tests {
             job.update.verification_methods
         );
     }
-}
-
-#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
-pub(super) fn account_rotation_key(
-    env: &worker::Env,
-    account_id: &str,
-) -> worker::Result<Option<SigningKey>> {
-    let Ok(secret) = env.secret("ATPROTO_PLC_ROTATION_SECRET") else {
-        return Ok(None);
-    };
-    let secret = secret.to_string();
-    let label = format!("did:web:api.baudeberries.com:plc-rotation:{account_id}");
-    Ok(derive_repository_signing_key(secret.as_bytes(), &label).ok())
 }

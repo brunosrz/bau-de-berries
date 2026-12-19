@@ -64,11 +64,15 @@ export type MutationRoot = {
   reportSocialPost: Scalars['JSON']['output'];
   setSocialInteraction: Scalars['JSON']['output'];
   setSocialRelationship: Scalars['JSON']['output'];
+  socialChat: Scalars['JSON']['output'];
+  socialNotificationPreferences: Scalars['JSON']['output'];
+  socialPreferences: Scalars['JSON']['output'];
   updateSocialProfile: Scalars['JSON']['output'];
 };
 
 export type MutationRootCreateSocialCommentArgs = {
   bodyMarkdown: Scalars['String']['input'];
+  parentCommentId?: InputMaybe<Scalars['String']['input']>;
   postId: Scalars['String']['input'];
 };
 
@@ -101,6 +105,20 @@ export type MutationRootSetSocialRelationshipArgs = {
   kind: Scalars['String']['input'];
 };
 
+export type MutationRootSocialChatArgs = {
+  input: Scalars['JSON']['input'];
+  method: Scalars['String']['input'];
+};
+
+export type MutationRootSocialNotificationPreferencesArgs = {
+  input?: InputMaybe<Scalars['JSON']['input']>;
+  scope: Scalars['String']['input'];
+};
+
+export type MutationRootSocialPreferencesArgs = {
+  input?: InputMaybe<Scalars['JSON']['input']>;
+};
+
 export type MutationRootUpdateSocialProfileArgs = {
   input: UpdateSocialProfileInput;
 };
@@ -119,6 +137,7 @@ export type QueryRoot = {
   foundationStatus: Scalars['String']['output'];
   socialComments: Array<SocialCommentView>;
   socialNotifications: SocialNotificationPage;
+  socialPeople: SocialPeoplePage;
   socialPost: SocialPostView;
   socialPosts: SocialPostPage;
   socialProfile: SocialProfilePage;
@@ -140,12 +159,20 @@ export type QueryRootSocialNotificationsArgs = {
   filter?: InputMaybe<Scalars['String']['input']>;
 };
 
+export type QueryRootSocialPeopleArgs = {
+  actor: Scalars['String']['input'];
+  after?: InputMaybe<Scalars['String']['input']>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  kind: Scalars['String']['input'];
+};
+
 export type QueryRootSocialPostArgs = {
   id: Scalars['String']['input'];
 };
 
 export type QueryRootSocialPostsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
+  author?: InputMaybe<Scalars['String']['input']>;
   feed?: InputMaybe<Scalars['String']['input']>;
   first?: InputMaybe<Scalars['Int']['input']>;
   search?: InputMaybe<Scalars['String']['input']>;
@@ -165,8 +192,10 @@ export type QueryRootSocialSitemapArgs = {
 
 export type SocialCommentView = {
   __typename?: 'SocialCommentView';
+  authorAccountId: Scalars['String']['output'];
   authorAvatarUrl?: Maybe<Scalars['String']['output']>;
   authorDisplayName: Scalars['String']['output'];
+  authorHandle: Scalars['String']['output'];
   bodyMarkdown: Scalars['String']['output'];
   createdAt: Scalars['String']['output'];
   id: Scalars['String']['output'];
@@ -198,6 +227,12 @@ export type SocialPageInfo = {
   hasNextPage: Scalars['Boolean']['output'];
 };
 
+export type SocialPeoplePage = {
+  __typename?: 'SocialPeoplePage';
+  nodes: Array<SocialPersonView>;
+  pageInfo: SocialPageInfo;
+};
+
 export type SocialPersonView = {
   __typename?: 'SocialPersonView';
   avatarUrl?: Maybe<Scalars['String']['output']>;
@@ -218,6 +253,7 @@ export type SocialPostView = {
   authorAccountId?: Maybe<Scalars['String']['output']>;
   authorAvatarUrl?: Maybe<Scalars['String']['output']>;
   authorDisplayName: Scalars['String']['output'];
+  authorHandle?: Maybe<Scalars['String']['output']>;
   bodyMarkdown: Scalars['String']['output'];
   id: Scalars['String']['output'];
   projectUrl?: Maybe<Scalars['String']['output']>;
@@ -231,6 +267,17 @@ export type SocialPostView = {
   viewerReaction?: Maybe<Scalars['String']['output']>;
 };
 
+export type SocialProfileLink = {
+  __typename?: 'SocialProfileLink';
+  title?: Maybe<Scalars['String']['output']>;
+  url: Scalars['String']['output'];
+};
+
+export type SocialProfileLinkInput = {
+  title?: InputMaybe<Scalars['String']['input']>;
+  url: Scalars['String']['input'];
+};
+
 export type SocialProfilePage = {
   __typename?: 'SocialProfilePage';
   posts: SocialPostPage;
@@ -240,15 +287,21 @@ export type SocialProfilePage = {
 export type SocialProfileView = {
   __typename?: 'SocialProfileView';
   avatarUrl?: Maybe<Scalars['String']['output']>;
+  bannerUrl?: Maybe<Scalars['String']['output']>;
   bio: Scalars['String']['output'];
+  blockedByTarget: Scalars['Boolean']['output'];
+  blockedByViewer: Scalars['Boolean']['output'];
   displayName: Scalars['String']['output'];
   followedByViewer: Scalars['Boolean']['output'];
   followerCount: Scalars['Int']['output'];
   followingCount: Scalars['Int']['output'];
   handle: Scalars['String']['output'];
   id: Scalars['String']['output'];
+  links: Array<SocialProfileLink>;
   location: Scalars['String']['output'];
+  mutedByViewer: Scalars['Boolean']['output'];
   postCount: Scalars['Int']['output'];
+  pronouns: Scalars['String']['output'];
   websiteUrl?: Maybe<Scalars['String']['output']>;
 };
 
@@ -271,9 +324,13 @@ export type SocialSitemapPage = {
 };
 
 export type UpdateSocialProfileInput = {
+  avatarUrl?: InputMaybe<Scalars['String']['input']>;
+  bannerUrl?: InputMaybe<Scalars['String']['input']>;
   bio?: InputMaybe<Scalars['String']['input']>;
   displayName: Scalars['String']['input'];
   handle?: InputMaybe<Scalars['String']['input']>;
+  links?: InputMaybe<Array<SocialProfileLinkInput>>;
   location?: InputMaybe<Scalars['String']['input']>;
+  pronouns?: InputMaybe<Scalars['String']['input']>;
   websiteUrl?: InputMaybe<Scalars['String']['input']>;
 };

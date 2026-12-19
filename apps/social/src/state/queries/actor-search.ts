@@ -8,11 +8,12 @@ import {
 
 import {STALE} from '#/state/queries'
 import {searchSocial} from '#/lib/baudeberries'
+import {socialActorDid} from '#/lib/social-views'
 import {app} from '#/lexicons'
 
 export function toSocialActor(person: Awaited<ReturnType<typeof searchSocial>>['people'][number]): app.bsky.actor.defs.ProfileView {
   return {
-    did: person.id as app.bsky.actor.defs.ProfileView['did'],
+    did: socialActorDid(person.id),
     handle: person.handle as app.bsky.actor.defs.ProfileView['handle'],
     displayName: person.displayName,
     avatar: person.avatarUrl ? person.avatarUrl as NonNullable<app.bsky.actor.defs.ProfileView['avatar']> : undefined,

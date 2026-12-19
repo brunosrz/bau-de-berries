@@ -99,7 +99,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     let body = match method {
         "describeFeedGenerator" => {
             let rows = db
-                .prepare(&format!("{base} ORDER BY uri LIMIT 1000"))
+                .prepare(format!("{base} ORDER BY uri LIMIT 1000"))
                 .bind_refs([&D1Type::Text(&viewer)])?
                 .all()
                 .await?
@@ -121,7 +121,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             }
             let encoded = serde_json::to_string(&uris)
                 .map_err(|e| worker::Error::RustError(e.to_string()))?;
-            let rows=db.prepare(&format!("{base} AND ('at://' || a.atproto_did || '/app.bsky.feed.generator/' || r.rkey) IN (SELECT value FROM json_each(?2))"))
+            let rows=db.prepare(format!("{base} AND ('at://' || a.atproto_did || '/app.bsky.feed.generator/' || r.rkey) IN (SELECT value FROM json_each(?2))"))
           .bind_refs([&D1Type::Text(&viewer),&D1Type::Text(&encoded)])?.all().await?.results::<Value>()?;
             let mut views = Vec::new();
             for row in &rows {
@@ -148,7 +148,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             }
             let cursor = params.get("cursor").map_or("", String::as_str);
             let query = params.get("query").map_or("", String::as_str);
-            let rows=db.prepare(&format!("{base} AND (?2='' OR a.atproto_did=?2 OR a.handle=?2 OR a.handle || '.social.baudeberries.com'=?2) AND (?3='' OR ('at://' || a.atproto_did || '/app.bsky.feed.generator/' || r.rkey)>?3) AND (?4='' OR instr(lower(json_extract(r.value_json,'$.displayName')),lower(?4))>0) ORDER BY uri LIMIT ?5"))
+            let rows=db.prepare(format!("{base} AND (?2='' OR a.atproto_did=?2 OR a.handle=?2 OR a.handle || '.social.baudeberries.com'=?2) AND (?3='' OR ('at://' || a.atproto_did || '/app.bsky.feed.generator/' || r.rkey)>?3) AND (?4='' OR instr(lower(json_extract(r.value_json,'$.displayName')),lower(?4))>0) ORDER BY uri LIMIT ?5"))
           .bind_refs([&D1Type::Text(&viewer),&D1Type::Text(actor),&D1Type::Text(cursor),&D1Type::Text(query),&D1Type::Integer(limit+1)])?.all().await?.results::<Value>()?;
             let next = if rows.len() > limit as usize {
                 rows[limit as usize - 1]["uri"].as_str()
@@ -174,7 +174,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             let Some(uri) = params.get("feed") else {
                 return fail("InvalidRequest", 400);
             };
-            let row=db.prepare(&format!("{base} AND ('at://' || a.atproto_did || '/app.bsky.feed.generator/' || r.rkey)=?2"))
+            let row=db.prepare(format!("{base} AND ('at://' || a.atproto_did || '/app.bsky.feed.generator/' || r.rkey)=?2"))
           .bind_refs([&D1Type::Text(&viewer),&D1Type::Text(uri)])?.first::<Value>(None).await?;
             if !row.as_ref().is_some_and(local) {
                 return fail("UnknownFeed", 400);

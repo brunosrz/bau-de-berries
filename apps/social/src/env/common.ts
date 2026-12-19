@@ -69,19 +69,19 @@ export const LOG_DEBUG: string = process.env.EXPO_PUBLIC_LOG_DEBUG || ''
  * The DID of the Bluesky appview to proxy to
  */
 export const BLUESKY_PROXY_DID: DidString =
-  process.env.EXPO_PUBLIC_BLUESKY_PROXY_DID || 'did:web:api.bsky.app'
+  (process.env.EXPO_PUBLIC_BLUESKY_PROXY_DID || 'did:web:api.bsky.app') as DidString
 
 /**
  * The DID of the chat service to proxy to
  */
 export const CHAT_PROXY_DID: DidString =
-  process.env.EXPO_PUBLIC_CHAT_PROXY_DID || 'did:web:api.bsky.chat'
+  (process.env.EXPO_PUBLIC_CHAT_PROXY_DID || 'did:web:api.bsky.chat') as DidString
 
 /**
  * The DID of the moderation service to proxy requests to.
  */
 export const MOD_PROXY_DID: DidString | undefined =
-  process.env.EXPO_PUBLIC_MOD_PROXY_DID
+  process.env.EXPO_PUBLIC_MOD_PROXY_DID as DidString | undefined
 
 /**
  * Metrics API host

@@ -68,10 +68,10 @@ pub(super) async fn handle(req: Request, env: &Env, method: &str) -> Result<Resp
     let row = env.d1("DB")?.prepare("SELECT strftime('%Y-%m-%dT%H:%M:%fZ',created_at) AS created_at FROM forum_accounts WHERE id=?1")
         .bind_refs([&D1Type::Text(&actor.account_id)])?.first::<Value>(None).await?;
     let mut metadata = json!({});
-    if let Some(row) = row {
-        if row["created_at"].is_string() {
-            metadata["accountCreatedAt"] = row["created_at"].clone();
-        }
+    if let Some(row) = row
+        && row["created_at"].is_string()
+    {
+        metadata["accountCreatedAt"] = row["created_at"].clone();
     }
     reply(
         json!({"state":{"status":"unknown","access":"unknown"},"metadata":metadata}),

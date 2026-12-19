@@ -117,7 +117,7 @@ fn view(m: Member) -> Value {
 }
 pub(super) async fn member_by_did(db: &D1Database, did: &str) -> Result<Option<Value>> {
     Ok(db
-        .prepare(&format!("{SELECT} WHERE did=?1"))
+        .prepare(format!("{SELECT} WHERE did=?1"))
         .bind_refs([&D1Type::Text(did)])?
         .first::<Member>(None)
         .await?
@@ -306,7 +306,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         return reply(json!({}), 200);
     }
     let member = db
-        .prepare(&format!("{SELECT} WHERE account_id=?1"))
+        .prepare(format!("{SELECT} WHERE account_id=?1"))
         .bind_refs([&D1Type::Text(&target)])?
         .first::<Member>(None)
         .await?;

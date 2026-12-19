@@ -1,5 +1,5 @@
 {
-  "framework": "vite",
+  "framework": null,
   "buildCommand": "cd ../.. && pnpm --filter @baudeberries/social build",
   "outputDirectory": "dist",
   "rewrites": [

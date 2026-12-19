@@ -194,12 +194,12 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             Some(id)
         };
         let row = if let Some(id) = id {
-            db.prepare(&format!("{REPORT_SELECT} AND r.report_number=?1"))
+            db.prepare(format!("{REPORT_SELECT} AND r.report_number=?1"))
                 .bind_refs([&D1Type::Integer(id)])?
                 .first::<Report>(None)
                 .await?
         } else {
-            db.prepare(&format!(
+            db.prepare(format!(
                 "{REPORT_SELECT} ORDER BY r.report_number DESC LIMIT 1"
             ))
             .first::<Report>(None)
@@ -423,7 +423,7 @@ async fn assignments_write(
         return reply(o, json!({"error":"InvalidAssignment"}), 400);
     }
     let current = db
-        .prepare(&format!(
+        .prepare(format!(
             "{ASSIGN_SELECT} WHERE report_number=?1 AND end_at IS NULL"
         ))
         .bind_refs([&D1Type::Integer(id)])?
@@ -450,7 +450,7 @@ async fn assignments_write(
             .bind_refs([&D1Type::Integer(id),&D1Type::Text(&principal.account_id)])?,
         ]).await?;
         let row = db
-            .prepare(&format!("{ASSIGN_SELECT} WHERE id=?1"))
+            .prepare(format!("{ASSIGN_SELECT} WHERE id=?1"))
             .bind_refs([&D1Type::Integer(current.id as i32)])?
             .first::<Assignment>(None)
             .await?;
@@ -548,7 +548,7 @@ async fn assignments_write(
         return reply(o, json!({"error":"AlreadyAssigned"}), 400);
     }
     let row = db
-        .prepare(&format!(
+        .prepare(format!(
             "{ASSIGN_SELECT} WHERE report_number=?1 AND end_at IS NULL"
         ))
         .bind_refs([&D1Type::Integer(id)])?
@@ -598,7 +598,7 @@ async fn assignments_read(
     if ids.len() > 50 || dids.len() > 50 {
         return reply(o, json!({"error":"InvalidRequest"}), 400);
     }
-    let rows=db.prepare(&format!("{ASSIGN_SELECT} WHERE id>?1 AND (?2=0 OR end_at IS NULL) AND (json_array_length(?3)=0 OR report_number IN (SELECT value FROM json_each(?3))) AND (json_array_length(?4)=0 OR moderator_did IN (SELECT value FROM json_each(?4))) ORDER BY id LIMIT ?5"))
+    let rows=db.prepare(format!("{ASSIGN_SELECT} WHERE id>?1 AND (?2=0 OR end_at IS NULL) AND (json_array_length(?3)=0 OR report_number IN (SELECT value FROM json_each(?3))) AND (json_array_length(?4)=0 OR moderator_did IN (SELECT value FROM json_each(?4))) ORDER BY id LIMIT ?5"))
       .bind_refs([&D1Type::Integer(cursor),&D1Type::Integer(active),&D1Type::Text(&json!(ids).to_string()),&D1Type::Text(&json!(dids).to_string()),&D1Type::Integer(limit+1)])?.all().await?.results::<Assignment>()?;
     let more = rows.len() > limit as usize;
     let next = rows.get((limit - 1) as usize).map(|r| r.id);
@@ -801,7 +801,7 @@ async fn reassign_queue(
         .bind_refs([&D1Type::Integer(id),&D1Type::Integer(queue),&D1Type::Text(did),&D1Type::Text(note)])?,
     ]).await?;
     let r = db
-        .prepare(&format!("{REPORT_SELECT} AND r.report_number=?1"))
+        .prepare(format!("{REPORT_SELECT} AND r.report_number=?1"))
         .bind_refs([&D1Type::Integer(id)])?
         .first::<Report>(None)
         .await?;

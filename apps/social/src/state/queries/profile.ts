@@ -24,7 +24,9 @@ import {
 } from '@tanstack/react-query'
 
 import {uploadBlob} from '#/lib/api'
-import {getSocialProfile} from '#/lib/baudeberries'
+import {setSocialRelationship} from '#/lib/baudeberries'
+import {getSocialProfileView} from '#/lib/social-profile'
+import {socialActorId} from '#/lib/social-views'
 import {until} from '#/lib/async/until'
 import {useToggleMutationQueue} from '#/lib/hooks/useToggleMutationQueue'
 import {updateProfileShadow} from '#/state/cache/profile-shadow'
@@ -84,19 +86,7 @@ export function useProfileQuery({
     refetchOnWindowFocus: true,
     queryKey: RQKEY(did ?? ''),
     queryFn: async () => {
-      const {profile} = await getSocialProfile(did ?? '')
-      // O shell usa o identificador como chave opaca de navegação.
-      return {
-        did: profile.id as app.bsky.actor.defs.ProfileViewDetailed['did'],
-        handle: profile.handle as app.bsky.actor.defs.ProfileViewDetailed['handle'],
-        displayName: profile.displayName,
-        description: profile.bio,
-        avatar: profile.avatarUrl ? (profile.avatarUrl as NonNullable<app.bsky.actor.defs.ProfileViewDetailed['avatar']>) : undefined,
-        website: profile.websiteUrl ? (profile.websiteUrl as NonNullable<app.bsky.actor.defs.ProfileViewDetailed['website']>) : undefined,
-        postsCount: profile.postCount,
-        followersCount: profile.followerCount,
-        followsCount: profile.followingCount,
-      }
+      return getSocialProfileView(did ?? '')
     },
     placeholderData: () => {
       if (!did) return
@@ -113,22 +103,19 @@ export function useProfilesQuery({
   handles: string[]
   maintainData?: boolean
 }) {
-  const client = useAppviewClient()
   return useQuery({
     enabled: handles.length > 0,
     staleTime: STALE.MINUTES.FIVE,
     queryKey: profilesQueryKey(handles),
     queryFn: async () => {
-      return await client.call(app.bsky.actor.getProfiles, {
-        actors: handles as AtIdentifierString[],
-      })
+      const profiles = await Promise.allSettled(handles.map(getSocialProfileView))
+      return {profiles: profiles.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])}
     },
     placeholderData: maintainData ? keepPreviousData : undefined,
   })
 }
 
 export function usePrefetchProfileQuery() {
-  const client = useAppviewClient()
   const queryClient = useQueryClient()
   const prefetchProfileQuery = useCallback(
     async (did: string) => {
@@ -136,13 +123,11 @@ export function usePrefetchProfileQuery() {
         staleTime: STALE.SECONDS.THIRTY,
         queryKey: RQKEY(did),
         queryFn: async () => {
-          return await client.call(app.bsky.actor.getProfile, {
-            actor: (did || '') as AtIdentifierString,
-          })
+          return await getSocialProfileView(did)
         },
       })
     },
-    [queryClient, client],
+    [queryClient],
   )
   return prefetchProfileQuery
 }
@@ -368,19 +353,7 @@ export function useProfileFollowMutationQueue(
         )
       }
 
-      if (finalFollowingUri) {
-        void client
-          .call(app.bsky.graph.getSuggestedFollowsByActor, {
-            actor: did,
-          })
-          .then(res => {
-            const dids = res.suggestions
-              .filter(a => !a.viewer?.following)
-              .map(a => a.did)
-              .slice(0, 8)
-            userActionHistory.followSuggestion(dids)
-          })
-      }
+
     },
   })
 
@@ -436,7 +409,8 @@ function useProfileFollowMutation(
         position,
         contextProfileDid,
       })
-      return await pdsClient.call(follow, {did: did as DidString})
+      await setSocialRelationship(socialActorId(did), 'follow', true)
+      return {uri: did as AtUriString, cid: did}
     },
   })
 }
@@ -447,9 +421,9 @@ function useProfileUnfollowMutation(
   const ax = useAnalytics()
   const pdsClient = usePdsClient()
   return useMutation<void, Error, {did: string; followUri: string}>({
-    mutationFn: async ({followUri}) => {
+    mutationFn: async ({did}) => {
       ax.metric('profile:unfollow', {logContext})
-      return await pdsClient.call(deleteFollow, followUri as AtUriString)
+      await setSocialRelationship(socialActorId(did), 'follow', false)
     },
   })
 }
@@ -567,7 +541,7 @@ function useProfileMuteMutation() {
   const appviewClient = useAppviewClient()
   return useMutation({
     mutationFn: async ({did}: {did: DidString}) => {
-      await appviewClient.call(muteActor, {actor: did})
+      await setSocialRelationship(socialActorId(did), 'mute', true)
     },
     onSuccess() {
       void queryClient.invalidateQueries({queryKey: RQKEY_MY_MUTED()})
@@ -596,7 +570,7 @@ function useProfileUnmuteMutation() {
   const appviewClient = useAppviewClient()
   return useMutation({
     mutationFn: async ({did}: {did: DidString}) => {
-      await appviewClient.call(unmuteActor, {actor: did})
+      await setSocialRelationship(socialActorId(did), 'mute', false)
     },
     onSuccess() {
       void queryClient.invalidateQueries({queryKey: RQKEY_MY_MUTED()})
@@ -667,19 +641,11 @@ export function useProfileBlockMutationQueue(
 }
 
 function useProfileBlockMutation() {
-  const {currentAccount} = useSession()
-  const pdsClient = usePdsClient()
   const queryClient = useQueryClient()
   return useMutation<{uri: AtUriString; cid: string}, Error, {did: string}>({
     mutationFn: async ({did}) => {
-      if (!currentAccount) {
-        throw new Error('Not signed in')
-      }
-      return await pdsClient.create(app.bsky.graph.block, {
-        // the mutation takes the did as a plain string
-        subject: did as DidString,
-        createdAt: toDatetimeString(new Date()),
-      })
+      await setSocialRelationship(socialActorId(did), 'block', true)
+      return {uri: did as AtUriString, cid: did}
     },
     onSuccess(_, {did}) {
       void queryClient.invalidateQueries({queryKey: RQKEY_MY_BLOCKED()})
@@ -689,21 +655,13 @@ function useProfileBlockMutation() {
 }
 
 function useProfileUnblockMutation() {
-  const {currentAccount} = useSession()
-  const pdsClient = usePdsClient()
   const queryClient = useQueryClient()
   return useMutation<void, Error, {did: string; blockUri: string}>({
-    mutationFn: async ({blockUri}) => {
-      if (!currentAccount) {
-        throw new Error('Not signed in')
-      }
-      const {rkeySafe: rkey} = new AtUri(blockUri)
-      await pdsClient.delete(app.bsky.graph.block, {
-        repo: currentAccount.did,
-        rkey,
-      })
+    mutationFn: async ({did}) => {
+      await setSocialRelationship(socialActorId(did), 'block', false)
     },
     onSuccess(_, {did}) {
+      void queryClient.invalidateQueries({queryKey: RQKEY_MY_BLOCKED()})
       resetProfilePostsQueries(queryClient, did, 1000)
     },
   })

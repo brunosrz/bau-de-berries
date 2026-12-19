@@ -132,8 +132,8 @@ pub(super) async fn handle(mut request: Request, env: &Env, delete: bool) -> Res
     // Guard the token and the last administrator inside the transaction.
     let guard = "EXISTS(SELECT 1 FROM atproto_account_deletion_tokens WHERE account_id=?1 AND token_hash=?2 AND expires_at>CURRENT_TIMESTAMP) AND (NOT EXISTS(SELECT 1 FROM site_account_roles WHERE account_id=?1 AND role_key='site_admin') OR (SELECT COUNT(DISTINCT account_id) FROM site_account_roles WHERE role_key='site_admin')>1)";
     db.batch(vec![
-      db.prepare(&format!("UPDATE forum_posts SET status='deleted',author_display_name='Conta removida',author_avatar_url=NULL,updated_at=CURRENT_TIMESTAMP WHERE author_account_id=?1 AND {guard}")).bind_refs([&D1Type::Text(&account.id),&D1Type::Text(&hash)])?,
-      db.prepare(&format!("DELETE FROM forum_accounts WHERE id=?1 AND {guard}")).bind_refs([&D1Type::Text(&account.id),&D1Type::Text(&hash)])?,
+      db.prepare(format!("UPDATE forum_posts SET status='deleted',author_display_name='Conta removida',author_avatar_url=NULL,updated_at=CURRENT_TIMESTAMP WHERE author_account_id=?1 AND {guard}")).bind_refs([&D1Type::Text(&account.id),&D1Type::Text(&hash)])?,
+      db.prepare(format!("DELETE FROM forum_accounts WHERE id=?1 AND {guard}")).bind_refs([&D1Type::Text(&account.id),&D1Type::Text(&hash)])?,
     ]).await?;
     let exists = db
         .prepare("SELECT id FROM forum_accounts WHERE id=?1")

@@ -14,6 +14,8 @@ import {
 import {AppState} from 'react-native'
 import {type ISODatetimeString} from '@atproto/syntax'
 
+import {markSocialNotificationsRead} from '#/lib/baudeberries'
+import {loadSocialNotificationPage} from '#/lib/social-notifications'
 import BroadcastChannel from '#/lib/broadcast'
 import {resetBadgeCount} from '#/lib/notifications/notifications'
 import {useModerationOpts} from '#/state/preferences/moderation-opts'
@@ -127,11 +129,7 @@ export function Provider({children}: React.PropsWithChildren<{}>) {
 
       // count
       const requestedAt = Date.now()
-      const {notifications} = await fetchUnreadCheckPage({
-        client,
-        limit: 40,
-        moderationOpts,
-      })
+      const {notifications} = await loadSocialNotificationPage('all')
       /*
        * Marked read while this was in flight, so the count may be stale.
        * The next check will catch up.
@@ -146,7 +144,16 @@ export function Provider({children}: React.PropsWithChildren<{}>) {
 
       // update & broadcast
       setNumUnread(unreadCountStr)
-      setLastCheck(summarizeUnreadCheck(notifications, requestedAt))
+      setLastCheck({
+        requestedAt,
+        newestUnreadAt: {
+          all: notifications.find(n => !n.isRead) ? Date.parse(notifications.find(n => !n.isRead)!.indexedAt) : undefined,
+          'people-i-follow': undefined,
+          followers: undefined,
+          conversations: undefined,
+          activity: undefined,
+        },
+      })
       broadcast.postMessage({event: unreadCountStr})
     } finally {
       isFetchingRef.current = false
@@ -159,10 +166,7 @@ export function Provider({children}: React.PropsWithChildren<{}>) {
     return {
       async markAllRead({seenAt}) {
         // update server
-        await client.call(app.bsky.notification.updateSeen, {
-          // toISOString always emits the Z-suffixed form the format requires
-          seenAt: seenAt.toISOString() as ISODatetimeString,
-        })
+        await markSocialNotificationsRead()
         lastMarkedReadAt.current = Date.now()
 
         // Nothing is unread any more, so polling goes back to its usual rate
@@ -202,6 +206,6 @@ export function useUnreadNotificationsApi() {
   return useContext(apiContext)
 }
 
-function countUnread(notifications: Notification[]) {
+function countUnread(notifications: {isRead: boolean}[]) {
   return notifications.filter(notif => !notif.isRead).length
 }

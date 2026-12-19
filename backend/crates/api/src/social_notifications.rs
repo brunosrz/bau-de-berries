@@ -223,7 +223,7 @@ async fn list_mode(request: Request, env: &Env, grouped: bool) -> Result<Respons
         return error("InvalidRequest", 400);
     }
     let limit = if grouped {
-        if params.get("limit").is_none() {
+        if !params.contains_key("limit") {
             30
         } else {
             limit

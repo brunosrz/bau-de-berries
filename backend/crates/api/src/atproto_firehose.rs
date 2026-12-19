@@ -147,10 +147,10 @@ impl AtprotoFirehose {
     async fn pump_labels(&self) -> Result<()> {
         let mut sockets = Vec::new();
         for socket in self.state.get_websockets() {
-            if let Some(value) = socket.deserialize_attachment::<Value>()? {
-                if let Some(seq) = value.get("labelCursor").and_then(Value::as_i64) {
-                    sockets.push((socket, seq));
-                }
+            if let Some(value) = socket.deserialize_attachment::<Value>()?
+                && let Some(seq) = value.get("labelCursor").and_then(Value::as_i64)
+            {
+                sockets.push((socket, seq));
             }
         }
         let Some(minimum) = sockets.iter().map(|(_, seq)| *seq).min() else {

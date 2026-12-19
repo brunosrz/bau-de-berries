@@ -42,12 +42,19 @@ A scalar that can represent any JSON value.
 scalar JSON
 
 type MutationRoot {
+  socialPreferences(input: JSON): JSON!
+  socialNotificationPreferences(scope: String!, input: JSON): JSON!
+  socialChat(method: String!, input: JSON!): JSON!
   updateSocialProfile(input: UpdateSocialProfileInput!): JSON!
   reportSocialPost(id: String!, reason: String!): JSON!
   markSocialNotificationsRead: JSON!
   deleteSocialPost(id: String!): JSON!
   createSocialPost(input: CreateSocialPostInput!): JSON!
-  createSocialComment(postId: String!, bodyMarkdown: String!): JSON!
+  createSocialComment(
+    postId: String!
+    bodyMarkdown: String!
+    parentCommentId: String
+  ): JSON!
   setSocialInteraction(postId: String!, kind: String!, enabled: Boolean!): JSON!
   setSocialRelationship(
     accountId: String!
@@ -63,12 +70,19 @@ type PageInfo {
 }
 
 type QueryRoot {
+  socialPeople(
+    actor: String!
+    kind: String!
+    first: Int
+    after: String
+  ): SocialPeoplePage!
   socialSitemap(page: Int!): SocialSitemapPage!
   socialPosts(
     first: Int
     after: String
     search: String
     feed: String
+    author: String
   ): SocialPostPage!
   socialPost(id: String!): SocialPostView!
   socialProfile(handle: String!): SocialProfilePage!
@@ -84,6 +98,8 @@ type QueryRoot {
 type SocialCommentView {
   id: String!
   postId: String!
+  authorAccountId: String!
+  authorHandle: String!
   parentCommentId: String
   bodyMarkdown: String!
   authorDisplayName: String!
@@ -112,6 +128,11 @@ type SocialPageInfo {
   endCursor: String
 }
 
+type SocialPeoplePage {
+  nodes: [SocialPersonView!]!
+  pageInfo: SocialPageInfo!
+}
+
 type SocialPersonView {
   id: String!
   handle: String!
@@ -128,6 +149,7 @@ type SocialPostPage {
 type SocialPostView {
   id: String!
   authorAccountId: String
+  authorHandle: String
   title: String!
   bodyMarkdown: String!
   authorDisplayName: String!
@@ -142,6 +164,16 @@ type SocialPostView {
   viewerHasReposted: Boolean!
 }
 
+type SocialProfileLink {
+  url: String!
+  title: String
+}
+
+input SocialProfileLinkInput {
+  url: String!
+  title: String
+}
+
 type SocialProfilePage {
   profile: SocialProfileView!
   posts: SocialPostPage!
@@ -152,6 +184,8 @@ type SocialProfileView {
   handle: String!
   displayName: String!
   avatarUrl: String
+  bannerUrl: String
+  pronouns: String!
   bio: String!
   location: String!
   websiteUrl: String
@@ -159,6 +193,10 @@ type SocialProfileView {
   followerCount: Int!
   followingCount: Int!
   followedByViewer: Boolean!
+  mutedByViewer: Boolean!
+  blockedByViewer: Boolean!
+  blockedByTarget: Boolean!
+  links: [SocialProfileLink!]!
 }
 
 type SocialSearchPage {
@@ -182,6 +220,10 @@ input UpdateSocialProfileInput {
   bio: String
   location: String
   websiteUrl: String
+  avatarUrl: String
+  bannerUrl: String
+  pronouns: String
+  links: [SocialProfileLinkInput!]
 }
 
 """

@@ -122,7 +122,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
             {
                 return reply(json!({"error":"InvalidRequest"}), 400);
             }
-            let flag = |k: &str| v[k].as_bool().map(|b| i32::from(b)).unwrap_or(-1);
+            let flag = |k: &str| v[k].as_bool().map(i32::from).unwrap_or(-1);
             db.prepare("INSERT INTO ozone_inbox_preferences(account_id,reports,account,labels) VALUES (?1,CASE WHEN ?2<0 THEN 1 ELSE ?2 END,CASE WHEN ?3<0 THEN 1 ELSE ?3 END,CASE WHEN ?4<0 THEN 1 ELSE ?4 END)
              ON CONFLICT(account_id) DO UPDATE SET reports=CASE WHEN ?2<0 THEN reports ELSE ?2 END,account=CASE WHEN ?3<0 THEN account ELSE ?3 END,labels=CASE WHEN ?4<0 THEN labels ELSE ?4 END")
               .bind_refs([&D1Type::Text(&account),&D1Type::Integer(flag("reports")),&D1Type::Integer(flag("account")),&D1Type::Integer(flag("labels"))])?.run().await?;
@@ -183,7 +183,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         .await?;
         let earliest=db.prepare("SELECT min(seen_at) AS t FROM ozone_inbox_seen WHERE account_id=?1 AND section IN (SELECT value FROM json_each(?2))")
           .bind_refs([&D1Type::Text(&account),&D1Type::Text(&sections)])?.first::<String>(Some("t")).await?;
-        return reply(json!({"seenAt":earliest.unwrap_or_else(||time)}), 200);
+        return reply(json!({"seenAt":earliest.unwrap_or(time)}), 200);
     }
     let sec = one("section");
     if !sec.is_empty() && !section(sec) {

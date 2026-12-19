@@ -177,12 +177,11 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
                 .bind_refs([&D1Type::Text(uri), &D1Type::Text(&actor.atproto_did)])?
                 .all().await?.results::<Value>()?;
             // Even an empty repository requires a delete grant.
-            if rows.is_empty() {
-                if !super::atproto_spaces::access(env, &token, &actor, uri, "delete", None, false)
+            if rows.is_empty()
+                && !super::atproto_spaces::access(env, &token, &actor, uri, "delete", None, false)
                     .await?
-                {
-                    return fail("NotAuthorized", 403);
-                }
+            {
+                return fail("NotAuthorized", 403);
             }
             for row in rows {
                 let Some(collection) = row["collection"].as_str() else {

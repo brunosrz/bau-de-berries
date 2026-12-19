@@ -213,15 +213,16 @@ pub(super) async fn hydrate(env: &Env, output: &mut Value, accepted: Option<&str
     fn subjects(value: &Value, ids: &mut std::collections::BTreeSet<String>) {
         match value {
             Value::Object(map) => {
-                if map.contains_key("record") && map.contains_key("author") {
-                    if let Some(uri) = map.get("uri").and_then(Value::as_str) {
-                        ids.insert(uri.into());
-                    }
+                if map.contains_key("record")
+                    && map.contains_key("author")
+                    && let Some(uri) = map.get("uri").and_then(Value::as_str)
+                {
+                    ids.insert(uri.into());
                 }
-                if map.contains_key("handle") {
-                    if let Some(did) = map.get("did").and_then(Value::as_str) {
-                        ids.insert(did.into());
-                    }
+                if map.contains_key("handle")
+                    && let Some(did) = map.get("did").and_then(Value::as_str)
+                {
+                    ids.insert(did.into());
                 }
                 for (key, child) in map {
                     if key != "record" {

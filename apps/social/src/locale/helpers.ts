@@ -162,6 +162,28 @@ export function sanitizeAppLanguageSetting(appLanguage: string): AppLanguage {
 
   for (const lang of langs) {
     switch (fixLegacyLanguageCode(lang)) {
+      case 'ar':
+        return AppLanguage.ar
+      case 'az':
+        return AppLanguage.az
+      case 'bn':
+        return AppLanguage.bn
+      case 'br':
+        return AppLanguage.br
+      case 'en-CA':
+        return AppLanguage.en_CA
+      case 'fr-CA':
+        return AppLanguage.fr_CA
+      case 'haw':
+        return AppLanguage.haw
+      case 'kab':
+        return AppLanguage.kab
+      case 'kw':
+        return AppLanguage.kw
+      case 'lt':
+        return AppLanguage.lt
+      case 'lv':
+        return AppLanguage.lv
       case 'en':
         return AppLanguage.en
       case 'an':

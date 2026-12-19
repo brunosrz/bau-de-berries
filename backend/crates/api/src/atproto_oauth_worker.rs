@@ -86,9 +86,7 @@ async fn effective_scopes(env: &Env, requested: &str) -> Option<String> {
         } else if let Some((_, _, schema)) =
             super::atproto_lexicons::resolve_schema(nsid, env).await
         {
-            if atproto_oauth::permission_set_scopes(nsid, &schema, aud.as_deref()).is_none() {
-                return None;
-            }
+            atproto_oauth::permission_set_scopes(nsid, &schema, aud.as_deref())?;
             let encoded = schema.to_string();
             db.prepare("INSERT INTO atproto_permission_set_cache(nsid,schema_json,resolved_at) VALUES (?1,?2,?3) ON CONFLICT(nsid) DO UPDATE SET schema_json=excluded.schema_json,resolved_at=excluded.resolved_at")
                 .bind_refs([&D1Type::Text(nsid), &D1Type::Text(&encoded), &D1Type::Integer(now as i32)]).ok()?.run().await.ok()?;
@@ -450,7 +448,7 @@ pub(super) async fn authorize(mut request: Request, env: &Env) -> Result<Respons
         else {
             return Response::error("Invalid credentials", 401);
         };
-        super::ozone_signatures::record(&request, &env, &account.id).await;
+        super::ozone_signatures::record(&request, env, &account.id).await;
         let session = new_token();
         super::create_session(&db, &account.id, &session, &new_token()).await?;
         let mut target = url.clone();

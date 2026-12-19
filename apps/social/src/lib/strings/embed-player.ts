@@ -2,13 +2,9 @@ import {Dimensions} from 'react-native'
 
 import {IS_WEB, IS_WEB_SAFARI} from '#/env'
 
-const IFRAME_HOST = IS_WEB
-  ? window.location.host === 'localhost:8100'
-    ? 'http://localhost:8100'
-    : 'https://bsky.app'
-  : __DEV__ && !process.env.JEST_WORKER_ID
-    ? 'http://localhost:8100'
-    : 'https://bsky.app'
+const IFRAME_HOST = __DEV__ && !process.env.JEST_WORKER_ID
+  ? 'http://localhost:5174'
+  : 'https://social.baudeberries.com'
 
 export const embedPlayerSources = [
   'youtube',

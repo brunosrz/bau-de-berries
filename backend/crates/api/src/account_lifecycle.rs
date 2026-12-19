@@ -89,7 +89,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, activate: bool) -> R
         }
         let guard = "EXISTS(SELECT 1 FROM forum_accounts WHERE id=?1 AND status='active') AND (NOT EXISTS(SELECT 1 FROM site_account_roles WHERE account_id=?1 AND role_key='site_admin') OR (SELECT COUNT(DISTINCT r.account_id) FROM site_account_roles r JOIN forum_accounts a ON a.id=r.account_id WHERE r.role_key='site_admin' AND a.status='active')>1)";
         let result = db.batch(vec![
-          db.prepare(&format!("INSERT INTO atproto_account_deactivations(account_id,delete_after) SELECT ?1,nullif(?2,'') WHERE {guard} ON CONFLICT(account_id) DO NOTHING")).bind_refs([&id,&D1Type::Text(&delete_after)])?,
+          db.prepare(format!("INSERT INTO atproto_account_deactivations(account_id,delete_after) SELECT ?1,nullif(?2,'') WHERE {guard} ON CONFLICT(account_id) DO NOTHING")).bind_refs([&id,&D1Type::Text(&delete_after)])?,
           db.prepare("UPDATE forum_accounts SET status='suspended' WHERE id=?1 AND status='active' AND EXISTS(SELECT 1 FROM atproto_account_deactivations WHERE account_id=?1)").bind_refs([&id])?,
           db.prepare("DELETE FROM forum_sessions WHERE account_id=?1 AND EXISTS(SELECT 1 FROM atproto_account_deactivations WHERE account_id=?1)").bind_refs([&id])?,
           db.prepare("UPDATE atproto_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=?1 AND EXISTS(SELECT 1 FROM atproto_account_deactivations WHERE account_id=?1)").bind_refs([&id])?,

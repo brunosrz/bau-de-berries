@@ -10,6 +10,8 @@ import {
 } from '@tanstack/react-query'
 
 import {useToggleMutationQueue} from '#/lib/hooks/useToggleMutationQueue'
+import {deleteSocialPost, getSocialComments, getSocialPost, setSocialInteraction} from '#/lib/baudeberries'
+import {socialCommentView, socialPostId, socialPostView, socialTarget} from '#/lib/social-views'
 import {updatePostShadow} from '#/state/cache/post-shadow'
 import {type Shadow} from '#/state/cache/types'
 import {useAppviewClient, usePdsClient, useSession} from '#/state/session'
@@ -52,19 +54,12 @@ async function fetchPost(
   client: Client,
   uri: string,
 ): Promise<app.bsky.feed.defs.PostView | undefined> {
-  const urip = new AtUri(uri)
-
-  if (!urip.host.startsWith('did:')) {
-    const data = await client.call(com.atproto.identity.resolveHandle, {
-      handle: urip.host as HandleString,
-    })
-    urip.host = data.did
-  }
-
-  const data = await client.call(app.bsky.feed.getPosts, {
-    uris: [urip.toString()],
-  })
-  return data.posts[0]
+  void client
+  const target = socialTarget(uri)
+  const root = socialPostView(await getSocialPost(target.postId))
+  if (!target.parent) return root
+  const comment = (await getSocialComments(target.postId)).find(item => item.id === target.parent)
+  return comment ? socialCommentView(comment, root.uri) : undefined
 }
 
 export function precachePost(
@@ -104,11 +99,8 @@ export function useGetPosts() {
       return queryClient.fetchQuery({
         queryKey: RQKEY(uris.join(',') || ''),
         async queryFn() {
-          const data = await client.call(app.bsky.feed.getPosts, {
-            uris: uris as AtUriString[],
-          })
-          // See the note on `fetchPost` about the view shapes.
-          return data.posts
+          const posts = await Promise.all(uris.map(uri => fetchPost(client, uri)))
+          return posts.filter((post): post is app.bsky.feed.defs.PostView => !!post)
         },
       })
     },
@@ -217,11 +209,8 @@ function usePostLikeMutation(
             : undefined,
         feedDescriptor: feedDescriptor,
       })
-      return pdsClient.call(like, {
-        uri: uri as AtUriString,
-        cid: cid,
-        via: via ? {uri: via.uri as AtUriString, cid: via.cid} : undefined,
-      })
+      return setSocialInteraction(socialPostId(uri), 'reaction', true)
+        .then(() => ({uri: uri as AtUriString}))
     },
   })
 }
@@ -241,7 +230,7 @@ function usePostUnlikeMutation(
         logContext,
         feedDescriptor,
       })
-      return pdsClient.call(deleteLike, likeUri as AtUriString)
+      return setSocialInteraction(socialPostId(postUri), 'reaction', false).then(() => {})
     },
   })
 }
@@ -329,11 +318,8 @@ function usePostRepostMutation(
         logContext,
         feedDescriptor,
       })
-      return pdsClient.call(repost, {
-        uri: uri as AtUriString,
-        cid: cid,
-        via: via ? {uri: via.uri as AtUriString, cid: via.cid} : undefined,
-      })
+      return setSocialInteraction(socialPostId(uri), 'repost', true)
+        .then(() => ({uri: uri as AtUriString}))
     },
   })
 }
@@ -353,7 +339,7 @@ function usePostUnrepostMutation(
         logContext,
         feedDescriptor,
       })
-      return pdsClient.call(deleteRepost, repostUri as AtUriString)
+      return setSocialInteraction(socialPostId(postUri), 'repost', false).then(() => {})
     },
   })
 }
@@ -363,7 +349,7 @@ export function usePostDeleteMutation() {
   const pdsClient = usePdsClient()
   return useMutation<void, Error, {uri: string}>({
     mutationFn: async ({uri}) => {
-      await pdsClient.call(deletePost, uri as AtUriString)
+      await deleteSocialPost(socialPostId(uri))
     },
     onSuccess(_, variables) {
       updatePostShadow(queryClient, variables.uri, {isDeleted: true})

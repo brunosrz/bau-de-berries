@@ -11,6 +11,31 @@ query SocialSession {
   }
 }
 
+mutation SocialChat($method: String!, $input: JSON!) {
+  socialChat(method: $method, input: $input)
+}
+
+query SocialPeople(
+  $actor: String!
+  $kind: String!
+  $first: Int
+  $after: String
+) {
+  socialPeople(actor: $actor, kind: $kind, first: $first, after: $after) {
+    nodes {
+      id
+      handle
+      displayName
+      avatarUrl
+      followedByViewer
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
 query SocialProfile($handle: String!) {
   socialProfile(handle: $handle) {
     profile {
@@ -18,6 +43,12 @@ query SocialProfile($handle: String!) {
       handle
       displayName
       avatarUrl
+      bannerUrl
+      pronouns
+      links {
+        url
+        title
+      }
       bio
       location
       websiteUrl
@@ -25,6 +56,9 @@ query SocialProfile($handle: String!) {
       followerCount
       followingCount
       followedByViewer
+      mutedByViewer
+      blockedByViewer
+      blockedByTarget
     }
     posts {
       nodes {
@@ -59,8 +93,8 @@ query SocialSearch($query: String!) {
   }
 }
 
-query SocialNotifications {
-  socialNotifications {
+query SocialNotifications($after: String) {
+  socialNotifications(after: $after) {
     nodes {
       id
       kind
@@ -94,6 +128,8 @@ query SocialComments($id: String!) {
   socialComments(postId: $id) {
     id
     postId
+    authorAccountId
+    authorHandle
     parentCommentId
     bodyMarkdown
     authorDisplayName
@@ -108,8 +144,12 @@ mutation SocialCreatePost($input: CreateSocialPostInput!) {
 mutation SocialDeletePost($id: String!) {
   deleteSocialPost(id: $id)
 }
-mutation SocialCreateComment($id: String!, $body: String!) {
-  createSocialComment(postId: $id, bodyMarkdown: $body)
+mutation SocialCreateComment($id: String!, $body: String!, $parent: String) {
+  createSocialComment(
+    postId: $id
+    bodyMarkdown: $body
+    parentCommentId: $parent
+  )
 }
 mutation SocialInteraction($id: String!, $kind: String!, $enabled: Boolean!) {
   setSocialInteraction(postId: $id, kind: $kind, enabled: $enabled)
@@ -128,4 +168,12 @@ mutation SocialUpdateProfile($input: UpdateSocialProfileInput!) {
 
 mutation SocialReportPost($id: String!, $reason: String!) {
   reportSocialPost(id: $id, reason: $reason)
+}
+
+mutation SocialNotificationPreferences($scope: String!, $input: JSON) {
+  socialNotificationPreferences(scope: $scope, input: $input)
+}
+
+mutation SocialPreferences($input: JSON) {
+  socialPreferences(input: $input)
 }

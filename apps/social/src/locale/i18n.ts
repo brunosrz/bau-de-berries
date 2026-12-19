@@ -14,6 +14,17 @@ import {enUS as defaultLocale} from 'date-fns/locale/en-US'
 
 import {sanitizeAppLanguageSetting} from '#/locale/helpers'
 import {AppLanguage} from '#/locale/languages'
+import {messages as messages_ar} from '@baudeberries/i18n/lingui/ar'
+import {messages as messages_az} from '@baudeberries/i18n/lingui/az'
+import {messages as messages_bn} from '@baudeberries/i18n/lingui/bn'
+import {messages as messages_br} from '@baudeberries/i18n/lingui/br'
+import {messages as messages_en_CA} from '@baudeberries/i18n/lingui/en-CA'
+import {messages as messages_fr_CA} from '@baudeberries/i18n/lingui/fr-CA'
+import {messages as messages_haw} from '@baudeberries/i18n/lingui/haw'
+import {messages as messages_kab} from '@baudeberries/i18n/lingui/kab'
+import {messages as messages_kw} from '@baudeberries/i18n/lingui/kw'
+import {messages as messages_lt} from '@baudeberries/i18n/lingui/lt'
+import {messages as messages_lv} from '@baudeberries/i18n/lingui/lv'
 import {messages as messagesAn} from '@baudeberries/i18n/lingui/an'
 import {messages as messagesAst} from '@baudeberries/i18n/lingui/ast'
 import {messages as messagesCa} from '@baudeberries/i18n/lingui/ca'
@@ -471,6 +482,50 @@ export async function dynamicActivate(locale: AppLanguage) {
         import('@formatjs/intl-displaynames/locale-data/zh-Hant.js'),
       ])
       return dateLocale
+    }
+    case AppLanguage.ar: {
+      i18n.loadAndActivate({locale, messages: messages_ar})
+      return defaultLocale
+    }
+    case AppLanguage.az: {
+      i18n.loadAndActivate({locale, messages: messages_az})
+      return defaultLocale
+    }
+    case AppLanguage.bn: {
+      i18n.loadAndActivate({locale, messages: messages_bn})
+      return defaultLocale
+    }
+    case AppLanguage.br: {
+      i18n.loadAndActivate({locale, messages: messages_br})
+      return defaultLocale
+    }
+    case AppLanguage.en_CA: {
+      i18n.loadAndActivate({locale, messages: messages_en_CA})
+      return defaultLocale
+    }
+    case AppLanguage.fr_CA: {
+      i18n.loadAndActivate({locale, messages: messages_fr_CA})
+      return defaultLocale
+    }
+    case AppLanguage.haw: {
+      i18n.loadAndActivate({locale, messages: messages_haw})
+      return defaultLocale
+    }
+    case AppLanguage.kab: {
+      i18n.loadAndActivate({locale, messages: messages_kab})
+      return defaultLocale
+    }
+    case AppLanguage.kw: {
+      i18n.loadAndActivate({locale, messages: messages_kw})
+      return defaultLocale
+    }
+    case AppLanguage.lt: {
+      i18n.loadAndActivate({locale, messages: messages_lt})
+      return defaultLocale
+    }
+    case AppLanguage.lv: {
+      i18n.loadAndActivate({locale, messages: messages_lv})
+      return defaultLocale
     }
     default: {
       i18n.loadAndActivate({locale, messages: messagesEn})

@@ -16,5 +16,8 @@
     "oxlint": "^1.97.0",
     "prettier": "^3.10.2",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@lingui/core": "^5.9.2"
   }
 }

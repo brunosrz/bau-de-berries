@@ -132,7 +132,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     };
     let matches_sql = "FROM atproto_contact_phones mine JOIN atproto_contact_imports mine_i ON mine_i.account_id=mine.account_id JOIN atproto_contact_phones other ON other.phone_hash=mine_i.phone_hash JOIN atproto_contact_imports other_i ON other_i.account_id=other.account_id AND other_i.phone_hash=mine.phone_hash JOIN forum_accounts a ON a.id=other.account_id WHERE mine.account_id=?1 AND other.account_id<>?1 AND a.status='active' AND NOT EXISTS(SELECT 1 FROM atproto_contact_dismissals d WHERE d.account_id=?1 AND d.target_id=a.id) AND NOT EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id=a.id) AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?1 AND b.target_account_id=a.id) OR (b.target_account_id=?1 AND b.actor_account_id=a.id))";
     if method == "getSyncStatus" {
-        let row = db.prepare(&format!("SELECT synced_at,(SELECT COUNT(*) {matches_sql}) AS count FROM atproto_contact_phones WHERE account_id=?1"))
+        let row = db.prepare(format!("SELECT synced_at,(SELECT COUNT(*) {matches_sql}) AS count FROM atproto_contact_phones WHERE account_id=?1"))
             .bind_refs([&D1Type::Text(account)])?.first::<Value>(None).await?;
         return reply(row.map_or(
             json!({}),
@@ -153,14 +153,10 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         if cursor.len() > 128 {
             return error("InvalidCursor", 400);
         }
-        let rows = db.prepare(&format!("SELECT a.id,a.atproto_did,a.handle,a.display_name,a.avatar_url {matches_sql} AND a.id>?2 ORDER BY a.id LIMIT ?3"))
+        let rows = db.prepare(format!("SELECT a.id,a.atproto_did,a.handle,a.display_name,a.avatar_url {matches_sql} AND a.id>?2 ORDER BY a.id LIMIT ?3"))
             .bind_refs([&D1Type::Text(account),&D1Type::Text(cursor),&D1Type::Integer(limit+1)])?.all().await?.results::<Value>()?;
         let next = (rows.len() > limit as usize).then(|| rows[limit as usize - 1]["id"].clone());
-        let profiles: Vec<_> = rows
-            .iter()
-            .take(limit as usize)
-            .map(|r| profile(r))
-            .collect();
+        let profiles: Vec<_> = rows.iter().take(limit as usize).map(profile).collect();
         return reply(json!({"matches":profiles,"cursor":next}));
     }
     let bytes = request.bytes().await?;
@@ -264,7 +260,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
             if results[0].meta()?.and_then(|m| m.changes) != Some(1) {
                 return error("InvalidToken", 400);
             }
-            let rows = db.prepare(&format!("SELECT a.atproto_did,a.handle,a.display_name,a.avatar_url,other.phone_hash {matches_sql} AND other.phone_hash IN (SELECT json_extract(value,'$.hash') FROM json_each(?2))"))
+            let rows = db.prepare(format!("SELECT a.atproto_did,a.handle,a.display_name,a.avatar_url,other.phone_hash {matches_sql} AND other.phone_hash IN (SELECT json_extract(value,'$.hash') FROM json_each(?2))"))
                 .bind_refs([&D1Type::Text(account),&D1Type::Text(&encoded)])?.all().await?.results::<Value>()?;
             let mut matches = Vec::new();
             for contact in hashed {

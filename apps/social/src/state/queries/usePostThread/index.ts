@@ -3,6 +3,8 @@ import {type AtUriString} from '@atproto/syntax'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 
 import {useModerationOpts} from '#/state/preferences/moderation-opts'
+import {getSocialComments, getSocialPost} from '#/lib/baudeberries'
+import {socialTarget, socialThread} from '#/lib/social-views'
 import {useThreadPreferences} from '#/state/queries/preferences/useThreadPreferences'
 import {
   LINEAR_VIEW_BELOW,
@@ -75,12 +77,16 @@ export function usePostThread({anchor}: {anchor?: string}) {
     queryKey: postThreadQueryKey,
     async queryFn(ctx) {
       const placeholder = getThreadPlaceholder(qc, anchor!)
-      const data = await client.call(app.bsky.unspecced.getPostThreadV2, {
-        anchor: anchor! as AtUriString,
-        branchingFactor: view === 'linear' ? LINEAR_VIEW_BF : TREE_VIEW_BF,
-        below,
-        sort: sort,
-      })
+      const target = socialTarget(anchor!)
+      const [root, comments] = await Promise.all([
+        getSocialPost(target.postId),
+        getSocialComments(target.postId),
+      ])
+      const data = {
+        thread: socialThread(root, comments, target.parent) as unknown as app.bsky.unspecced.getPostThreadV2.ThreadItem[],
+        hasOtherReplies: false,
+        threadgate: undefined as UsePostThreadQueryResult['threadgate'],
+      }
 
       const cachedKnownLikers =
         placeholder &&

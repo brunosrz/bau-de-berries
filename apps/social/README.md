@@ -1,62 +1,61 @@
 # Baú de Berries Social
 
-Rede social pública do ecossistema Baú de Berries. A versão web é publicada em
-[ social.baudeberries.com ](https://social.baudeberries.com/) e o aplicativo
-nativo usa React Native e Expo. A identidade e a sessão pertencem ao Baú,
-compartilhadas com o site e a loja.
+Rede social do Baú de Berries. A interface React Native/Expo está em
+`src/`. O Metro gera a versão web e os bundles nativos. A identidade e a sessão
+são compartilhadas com o site e a loja pela API Rust.
 
 ## Desenvolvimento
 
-Na raiz, execute `pnpm install --frozen-lockfile` e `pnpm dev`. O Turbo inicia a
-API Rust/Worker e a web Social em http://localhost:5174.
+Na raiz, execute `pnpm install --frozen-lockfile` e `pnpm dev`. O Turbo inicia
+a API local e os aplicativos web. Para o Social, abra
+[http://localhost:5174](http://localhost:5174/).
 
-Para executar o aplicativo nativo, inicie o Expo a partir de `apps/social` com
-`pnpm exec expo start`. Configure `EXPO_PUBLIC_API_URL` com o endereço da API
-acessível pelo dispositivo. No emulador Android, o host da máquina costuma ser
-`10.0.2.2`. OAuth e links de confirmação usam o esquema
-`baudeberries-social`; é necessário um development build para testar esse
-esquema em um dispositivo.
+Para executar o aplicativo nativo, use `pnpm --filter @baudeberries/social native:dev`.
+Configure `EXPO_PUBLIC_API_URL` com o endereço da API acessível pelo dispositivo.
+O emulador Android costuma acessar o host por `10.0.2.2`. A autenticação nativa
+usa o esquema `baudeberries-social` e requer um development build para testar
+os links de retorno.
 
 ## Arquitetura
 
-- `web/` contém a interface web e o transporte GraphQL.
-- `native/` contém a interface React Native, o transporte GraphQL e a renderização
-  segura de imagens, links e vídeos. `index.ts` registra a entrada Expo.
-- `app.json`, `metro.config.cjs` e `babel.config.cjs` definem o aplicativo nativo.
-- `packages/api-client/src/graphql/social/` é a fonte das operações GraphQL dos
-  dois clientes. Execute `pnpm --filter @baudeberries/social native:generate` após
-  alterar operações. O CI verifica o arquivo gerado.
-- `packages/types` contém os tipos gerados do schema Rust. `packages/i18n`
-  compartilha as mensagens em português e inglês pelo Paraglide.
-- `public/banners/` contém os banners localizados. `api/render.mjs` e
-  `api/sitemap.mjs` fornecem metadados e sitemap para a web.
+- `src/` contém a interface original adaptada, os componentes e os fluxos.
+- `src/lib/baudeberries.ts` concentra o transporte GraphQL e o envio de mídia.
+  `src/lib/social-views.ts` converte respostas em modelos usados pela interface.
+- `packages/api-client/src/graphql/social/` contém as operações. Execute
+  `pnpm --filter @baudeberries/social native:generate` após alterá-las e
+  `pnpm graphql:generate` após mudar o schema.
+- `packages/i18n/lingui/locales/` reúne os catálogos da interface Social no
+  pacote compartilhado. O Paraglide usa as mensagens de
+  `packages/i18n/messages/` para os recursos comuns do ecossistema.
+- `scripts/build-social-web.mjs` exporta a web com Metro e gera os artefatos
+  de SEO. `api/` fornece os endpoints de sitemap e metadados.
 
-A sessão usa a API central. O fluxo OAuth nativo recebe um código de uso único
-e o troca por sessão e token CSRF. O registro exige confirmação de idade,
-aceite dos termos e confirmação do e-mail. As operações autenticadas passam
-pela autorização do backend.
+A sessão usa a API central. O aplicativo nativo recebe um código de uso único
+e o troca por uma sessão. Operações autenticadas exigem autorização e CSRF
+na API. Imagens enviadas ficam privadas até serem associadas a conteúdo
+publicado ou ao perfil.
 
 ## Verificações e distribuição
 
-- `pnpm --filter @baudeberries/social typecheck` valida web e nativo.
-- `pnpm --filter @baudeberries/social native:check` valida Expo, Metro, tipos e
-  operações geradas. O hook de pre-commit executa essa verificação nas alterações
-  relevantes.
-- `pnpm --filter @baudeberries/social native:bundle` exporta os bundles JavaScript
-  Android e iOS. A assinatura e a distribuição nas lojas exigem credenciais e
-  builds nativos específicos de cada plataforma.
-- `pnpm --filter @baudeberries/social build` produz a web e os artefatos de SEO.
-- `pnpm --filter @baudeberries/social test:e2e` executa os testes locais com
-  Firefox, Node com WebSocket global e `worker-build` instalados. O teste usa
-  D1 e R2 locais isolados e encerra os processos ao terminar.
+- `pnpm --filter @baudeberries/social typecheck` verifica os tipos para web,
+  Android e iOS.
+- `pnpm --filter @baudeberries/social native:check` valida Expo, Metro e as
+  operações geradas.
+- `pnpm --filter @baudeberries/social test` executa testes de contratos,
+  traduções, mídia e sitemap.
+- `pnpm --filter @baudeberries/social test:e2e` exige Firefox e
+  `worker-build` instalados. O teste cria recursos locais isolados e encerra
+  seus processos ao terminar.
+- `pnpm --filter @baudeberries/social build` gera a web em `dist/`.
+- `pnpm --filter @baudeberries/social native:bundle` exporta os bundles
+  JavaScript Android e iOS. A distribuição nas lojas exige assinatura própria.
 
-O GitHub Actions valida os bundles nativos e gera o artefato web. A integração
-Git da Vercel publica o projeto Social com raiz `apps/social`, previews de PR e
-produção na branch principal. A API dos previews é vinculada ao PR. O GA4 usa
-`VITE_GA_MEASUREMENT_ID` e só é carregado após consentimento.
+O projeto Vercel publica a web em [social.baudeberries.com](https://social.baudeberries.com/).
+O build de preview seleciona a API correspondente ao PR. O GA4 opcional usa
+`EXPO_PUBLIC_GA_MEASUREMENT_ID` ou `VITE_GA_MEASUREMENT_ID` no build e só é
+carregado após consentimento.
 
-## Código de origem
+## Licenças
 
-A base importada e os avisos de terceiros permanecem disponíveis em `src/`,
-`modules/` e nos arquivos `legacy-*`. Consulte [NOTICE.md](./NOTICE.md),
-[ASSETS.md](./ASSETS.md) e [LICENSE](./LICENSE) para as licenças e atribuições.
+Consulte [NOTICE.md](./NOTICE.md), [ASSETS.md](./ASSETS.md) e
+[LICENSE](./LICENSE) para as licenças e atribuições do código e dos recursos.

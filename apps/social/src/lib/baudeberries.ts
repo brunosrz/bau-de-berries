@@ -1,4 +1,5 @@
 import type {
+  SocialPeopleQuery,
   SocialProfileQuery,
   SocialSessionQuery,
   SocialSearchQuery,
@@ -6,6 +7,8 @@ import type {
 } from '@baudeberries/types/graphql';
 
 import { operations } from '../../native/operations.generated';
+import {socialActorDid, socialActorId, socialPostId} from './social-views';
+import type {app} from '#/lexicons';
 
 const api = (
   process.env.EXPO_PUBLIC_API_URL || 'https://api.baudeberries.com'
@@ -40,6 +43,52 @@ export async function getSocialProfile(handle: string) {
   return result.socialProfile;
 }
 
+export function socialPerson(value: SocialPeopleQuery['socialPeople']['nodes'][number]) {
+  return {
+    did: socialActorDid(value.id),
+    handle: value.handle,
+    displayName: value.displayName,
+    avatar: value.avatarUrl ?? undefined,
+    viewer: {following: value.followedByViewer ? socialActorDid(value.id) : undefined},
+  } as unknown as app.bsky.actor.defs.ProfileView;
+}
+
+export async function getSocialPostActors(
+  uri: string,
+  kind: 'likes' | 'reposts',
+  first: number,
+  after?: string,
+) {
+  const page = await socialRequest<SocialPeopleQuery>('SocialPeople', {
+    actor: socialPostId(uri), kind, first, after,
+  });
+  return {
+    people: page.socialPeople.nodes.map(socialPerson),
+    cursor: page.socialPeople.pageInfo.hasNextPage
+      ? page.socialPeople.pageInfo.endCursor ?? undefined : undefined,
+  };
+}
+
+export async function getSocialPeople(
+  actor: string,
+  kind: 'followers' | 'following',
+  first: number,
+  after?: string,
+) {
+  const [result, {profile}] = await Promise.all([
+    socialRequest<SocialPeopleQuery>('SocialPeople', {
+      actor: socialActorId(actor), kind, first, after,
+    }),
+    getSocialProfile(socialActorId(actor)),
+  ]);
+  return {
+    people: result.socialPeople.nodes.map(socialPerson),
+    subject: socialPerson(profile),
+    cursor: result.socialPeople.pageInfo.hasNextPage
+      ? result.socialPeople.pageInfo.endCursor ?? undefined : undefined,
+  };
+}
+
 export async function updateSocialProfile(input: SocialUpdateProfileMutationVariables['input']) {
   const session = await socialRequest<SocialSessionQuery>('SocialSession');
   if (!session.accountSession.account || !session.accountSession.csrfToken) {
@@ -51,4 +100,112 @@ export async function updateSocialProfile(input: SocialUpdateProfileMutationVari
 export async function searchSocial(query: string) {
   const result = await socialRequest<SocialSearchQuery>('SocialSearch', { query });
   return result.socialSearch;
+}
+
+export async function getSocialFeed(
+  first: number,
+  after?: string,
+  feed: 'recent' | 'following' | 'hot' | 'bookmarks' = 'recent',
+  author?: string,
+) {
+  const result = await socialRequest<import('@baudeberries/types/graphql').SocialFeedQuery>(
+    'SocialFeed', {first: Math.min(10, Math.max(1, first)), after: after || undefined, feed, author},
+  )
+  return result.socialPosts
+}
+
+export async function setSocialInteraction(
+  id: string,
+  kind: 'reaction' | 'repost' | 'bookmark',
+  enabled: boolean,
+) {
+  const session = await socialRequest<SocialSessionQuery>('SocialSession')
+  if (!session.accountSession.account || !session.accountSession.csrfToken) {
+    throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+  }
+  return socialRequest('SocialInteraction', {id, kind, enabled}, session.accountSession.csrfToken)
+}
+
+export async function deleteSocialPost(id: string) {
+  const session = await socialRequest<SocialSessionQuery>('SocialSession')
+  if (!session.accountSession.account || !session.accountSession.csrfToken) {
+    throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+  }
+  return socialRequest('SocialDeletePost', {id}, session.accountSession.csrfToken)
+}
+
+export async function getSocialPost(id: string) {
+  const result = await socialRequest<import('@baudeberries/types/graphql').SocialPostQuery>('SocialPost', {id})
+  if (!result.socialPost) throw new Error('SOCIAL_POST_NOT_FOUND')
+  return result.socialPost
+}
+
+export async function setSocialRelationship(id: string, kind: 'follow' | 'block' | 'mute', enabled: boolean) {
+  const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+  if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+  return socialRequest('SocialRelationship', {id, kind, enabled}, accountSession.csrfToken)
+}
+
+export async function getSocialComments(id: string) {
+  const result = await socialRequest<import('@baudeberries/types/graphql').SocialCommentsQuery>('SocialComments', {id})
+  return result.socialComments
+}
+
+export async function createSocialComment(id: string, body: string, parent?: string) {
+  const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+  if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+  const result = await socialRequest<import('@baudeberries/types/graphql').SocialCreateCommentMutation>(
+    'SocialCreateComment', {id, body, parent}, accountSession.csrfToken,
+  )
+  return result.createSocialComment as {id: string}
+}
+
+export async function createSocialPost(title: string, bodyMarkdown: string) {
+  const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+  if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+  const result = await socialRequest<import('@baudeberries/types/graphql').SocialCreatePostMutation>(
+    'SocialCreatePost', {input: {title, bodyMarkdown}}, accountSession.csrfToken,
+  )
+  return result.createSocialPost as {id: string}
+}
+
+export async function uploadSocialImage(uri: string, mime: string, csrf: string) {
+  const form = new FormData()
+  if (typeof navigator !== 'undefined' && navigator.product !== 'ReactNative') {
+    const image = await fetch(uri).then(response => {
+      if (!response.ok) throw new Error('SOCIAL_IMAGE_READ_FAILED')
+      return response.blob()
+    })
+    form.append('file', image, 'image.' + (mime.split('/')[1] || 'png'))
+  } else {
+    form.append('file', {uri, type: mime, name: 'image.' + (mime.split('/')[1] || 'png')} as unknown as Blob)
+  }
+  const response = await fetch(api + '/social/media', {
+    method: 'POST', credentials: 'include', headers: {'X-CSRF-Token': csrf}, body: form,
+  })
+  if (!response.ok) throw new Error('SOCIAL_IMAGE_UPLOAD_FAILED')
+  const result: {url?: string} = await response.json()
+  if (!result.url || !/^https?:\/\//.test(result.url)) throw new Error('SOCIAL_INVALID_IMAGE_URL')
+  return result.url
+}
+
+export async function getSocialNotifications(after?: string) {
+  const result = await socialRequest<import('@baudeberries/types/graphql').SocialNotificationsQuery>(
+    'SocialNotifications', {after},
+  )
+  return result.socialNotifications
+}
+
+export async function markSocialNotificationsRead() {
+  const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+  if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+  return socialRequest('SocialReadNotifications', {}, accountSession.csrfToken)
+}
+
+export async function uploadSocialProfileImage(uri: string, mime: string) {
+  const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+  if (!accountSession.account || !accountSession.csrfToken) {
+    throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+  }
+  return uploadSocialImage(uri, mime, accountSession.csrfToken)
 }

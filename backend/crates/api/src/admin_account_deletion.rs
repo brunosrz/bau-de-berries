@@ -84,11 +84,11 @@ pub(super) async fn handle(mut req: Request, env: &Env) -> Result<Response> {
     let guard = "(NOT EXISTS(SELECT 1 FROM site_account_roles WHERE account_id=?1 AND role_key='site_admin') OR (SELECT count(DISTINCT account_id) FROM site_account_roles WHERE role_key='site_admin')>1)";
     let audit = uuid::Uuid::new_v4().to_string();
     let results=db.batch(vec![
-      db.prepare(&format!("INSERT INTO atproto_admin_audit(id,actor_account_id,target_did,action) SELECT ?2,?3,?4,'deleteAccount' WHERE EXISTS(SELECT 1 FROM forum_accounts WHERE id=?1) AND {guard}"))
+      db.prepare(format!("INSERT INTO atproto_admin_audit(id,actor_account_id,target_did,action) SELECT ?2,?3,?4,'deleteAccount' WHERE EXISTS(SELECT 1 FROM forum_accounts WHERE id=?1) AND {guard}"))
         .bind_refs([&D1Type::Text(&target.id),&D1Type::Text(&audit),&D1Type::Text(&actor.account_id),&D1Type::Text(did)])?,
-      db.prepare(&format!("UPDATE forum_posts SET status='deleted',author_display_name='Conta removida',author_avatar_url=NULL,updated_at=CURRENT_TIMESTAMP WHERE author_account_id=?1 AND {guard}"))
+      db.prepare(format!("UPDATE forum_posts SET status='deleted',author_display_name='Conta removida',author_avatar_url=NULL,updated_at=CURRENT_TIMESTAMP WHERE author_account_id=?1 AND {guard}"))
         .bind_refs([&D1Type::Text(&target.id)])?,
-      db.prepare(&format!("DELETE FROM forum_accounts WHERE id=?1 AND {guard}")).bind_refs([&D1Type::Text(&target.id)])?
+      db.prepare(format!("DELETE FROM forum_accounts WHERE id=?1 AND {guard}")).bind_refs([&D1Type::Text(&target.id)])?
     ]).await?;
     if results
         .last()

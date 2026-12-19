@@ -151,10 +151,10 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
           .all().await?.results::<Value>()?;
         let mut messages = Vec::new();
         for row in rows {
-            if let Some(id) = row["id"].as_str() {
-                if let Some(message) = super::social_chat::message(env, convo_id, id, "").await? {
-                    messages.push(message);
-                }
+            if let Some(id) = row["id"].as_str()
+                && let Some(message) = super::social_chat::message(env, convo_id, id, "").await?
+            {
+                messages.push(message);
             }
         }
         return reply(json!({"messages":messages}), 200);

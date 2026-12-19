@@ -104,7 +104,7 @@ pub(super) async fn upload(mut request: Request, env: &Env) -> Result<Response> 
         return error("InvalidBlob", 400);
     }
     let blob = store(env, &actor.account_id, bytes, &mime).await?;
-    Ok(Response::from_json(&json!({"blob":blob}))?)
+    Response::from_json(&json!({"blob":blob}))
 }
 
 pub(super) async fn store(env: &Env, account: &str, bytes: Vec<u8>, mime: &str) -> Result<Value> {
@@ -169,7 +169,7 @@ pub(super) async fn get(request: Request, env: &Env, list: bool) -> Result<Respo
             .map(|r| r.cid)
             .collect();
         let next = if more { cids.last().cloned() } else { None };
-        return Ok(Response::from_json(&json!({"cids":cids,"cursor":next}))?);
+        return Response::from_json(&json!({"cids":cids,"cursor":next}));
     }
     let Some(cid) = params
         .get("cid")

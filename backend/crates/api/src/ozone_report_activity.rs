@@ -140,7 +140,7 @@ pub(super) async fn handle(
             return err("InvalidStateTransition");
         };
         let row = db
-            .prepare(&format!("{SELECT} WHERE id=?1"))
+            .prepare(format!("{SELECT} WHERE id=?1"))
             .bind_refs([&D1Type::Text(&id.to_string())])?
             .first::<Row>(None)
             .await?;
@@ -222,7 +222,7 @@ pub(super) async fn handle(
     let next = rows
         .iter()
         .take(limit as usize)
-        .last()
+        .next_back()
         .map(|r| (r.id, r.created_at.clone()));
     let mut out =
         json!({"activities":rows.into_iter().take(limit as usize).map(view).collect::<Vec<_>>()});
@@ -240,7 +240,7 @@ pub(super) async fn handle(
 
 pub(super) async fn views_by_ids(db: &D1Database, ids: &str) -> Result<Vec<Value>> {
     let rows = db
-        .prepare(&format!(
+        .prepare(format!(
             "{SELECT} WHERE id IN (SELECT value FROM json_each(?1))"
         ))
         .bind_refs([&D1Type::Text(ids)])?
