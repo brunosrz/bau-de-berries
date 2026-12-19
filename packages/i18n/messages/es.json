@@ -413,6 +413,7 @@
   "social_delete_post": "Eliminar publicación",
   "social_delete_post_confirm": "¿Eliminar esta publicación?",
   "social_description": "Charle sobre el desarrollo de juegos, comparta proyectos y siga a la comunidad.",
+  "social_discard_profile_changes": "¿Descartar los cambios del perfil?",
   "social_display_name_label": "Nombre público",
   "social_edit_profile": "Editar perfil",
   "social_email_configuration_error": "La API Baú de Berries rechazó la dirección de este sitio web. Es un problema de configuración del servicio, no un problema de contraseña. Inténtelo de nuevo más tarde o comuníquese con el soporte.",

@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SocialMarkdown } from './SocialMarkdown';
+import { ProfileEditor } from './ProfileEditor';
 import { m } from '../src/paraglide/messages';
 import { getLocale, setLocale } from '../src/paraglide/runtime';
 import {
@@ -37,7 +38,6 @@ import {
   deletePostMutation,
   readNotificationsMutation,
   uploadImage,
-  updateProfileMutation,
   reportPostMutation,
   type Page,
   type Post,
@@ -463,96 +463,6 @@ function Composer({
         </div>
         {error && <p role="alert">{m.social_error()}</p>}
       </div>
-    </form>
-  );
-}
-function ProfileEditor({
-  profile,
-  csrf,
-  onSaved,
-}: {
-  profile: Profile;
-  csrf: string;
-  onSaved: () => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [status, setStatus] = useState<'saved' | 'error' | null>(null);
-  if (!editing)
-    return (
-      <>
-        <button
-          className="primary"
-          onClick={() => {
-            setEditing(true);
-            setStatus(null);
-          }}
-        >
-          {m.social_edit_profile()}
-        </button>
-        {status === 'saved' && <p role="status">{m.social_profile_saved()}</p>}
-      </>
-    );
-  return (
-    <form
-      className="profile-editor"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        try {
-          await graphql(
-            updateProfileMutation,
-            {
-              input: {
-                displayName: String(form.get('displayName') || ''),
-                bio: String(form.get('bio') || ''),
-                location: String(form.get('location') || ''),
-                websiteUrl: String(form.get('websiteUrl') || ''),
-              },
-            },
-            csrf,
-          );
-          setStatus('saved');
-          setEditing(false);
-          onSaved();
-        } catch {
-          setStatus('error');
-        }
-      }}
-    >
-      <label>
-        {m.social_display_name_label()}
-        <input
-          name="displayName"
-          defaultValue={profile.displayName}
-          maxLength={80}
-          required
-        />
-      </label>
-      <label>
-        {m.social_profile_bio()}
-        <textarea name="bio" defaultValue={profile.bio} maxLength={500} />
-      </label>
-      <label>
-        {m.social_location()}
-        <input
-          name="location"
-          defaultValue={profile.location}
-          maxLength={120}
-        />
-      </label>
-      <label>
-        {m.social_website()}
-        <input
-          name="websiteUrl"
-          type="url"
-          defaultValue={profile.websiteUrl || ''}
-        />
-      </label>
-      <button className="primary">{m.social_save_changes()}</button>
-      <button type="button" onClick={() => setEditing(false)}>
-        {m.social_cancel()}
-      </button>
-      {status === 'error' && <p role="alert">{m.social_error()}</p>}
     </form>
   );
 }
