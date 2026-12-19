@@ -91,13 +91,11 @@ function socialQuote(post: Pick<SocialPostFieldsFragment, 'quotePostId' | 'quote
 }
 
 // Links e hashtags são reconstruídos a partir do texto armazenado no Baú.
-// Menções sem identificador resolvido permanecem texto simples.
+// Menções são resolvidas pelo componente de perfil ao serem exibidas.
 export function socialFacets(text: string) {
   const richText = new RichText({text})
   richText.detectFacetsWithoutResolution()
-  return richText.facets?.filter(facet =>
-    facet.features.every(feature => !feature.$type.endsWith('#mention')),
-  )
+  return richText.facets
 }
 
 export function socialPostView(post: SocialPostFieldsFragment): app.bsky.feed.defs.PostView {

@@ -9,7 +9,9 @@ describe('facetas de publicações do Baú', () => {
     expect(facets?.[0].index.byteStart).toBeGreaterThan(0)
   })
 
-  it('não cria menções com identificadores não resolvidos', () => {
-    expect(socialFacets('@alice.example.com')).toEqual([])
+  it('identifica o handle da menção para resolução pelo perfil', () => {
+    expect(socialFacets('@alice.example.com')?.[0].features[0]).toMatchObject({
+      $type: 'app.bsky.richtext.facet#mention', did: 'alice.example.com',
+    })
   })
 })
