@@ -12,7 +12,7 @@ import {useLingui} from '@lingui/react'
 import {useQueryClient} from '@tanstack/react-query'
 
 import {useNonReactiveCallback} from '#/lib/hooks/useNonReactiveCallback'
-import {postUriToRelativePath, toBskyAppUrl} from '#/lib/strings/url-helpers'
+import {postUriToRelativePath, toSocialUrl} from '#/lib/strings/url-helpers'
 import {purgeTemporaryImageFiles} from '#/state/gallery'
 import {
   precacheResolveLinkQuery,
@@ -122,7 +122,7 @@ export function Provider({children}: React.PropsWithChildren<{}>) {
     if (opts.quote) {
       const path = postUriToRelativePath(opts.quote.uri)
       if (path) {
-        const appUrl = toBskyAppUrl(path)
+        const appUrl = toSocialUrl(path)
         precacheResolveLinkQuery(queryClient, appUrl, {
           type: 'record',
           kind: 'post',

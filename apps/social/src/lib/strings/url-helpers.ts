@@ -1,3 +1,4 @@
+import {SOCIAL_ORIGIN} from '#/lib/social-origin'
 import {type AtIdentifierString, AtUri} from '@atproto/syntax'
 import TLDs from 'tlds'
 import type * as tldts from 'tldts'
@@ -7,26 +8,8 @@ import {isInvalidHandle} from '#/lib/strings/handles'
 import {startUriToStarterPackUri} from '#/lib/strings/starter-pack'
 import {logger} from '#/logger'
 
-export const BSKY_APP_HOST = 'https://bsky.app'
+export const SOCIAL_APP_HOST = SOCIAL_ORIGIN
 export const BSKY_HOSTING_ENDSWITH = '.host.bsky.network'
-const BSKY_TRUSTED_HOSTS = [
-  'bsky\\.app',
-  'bsky\\.social',
-  'blueskyweb\\.xyz',
-  'blueskyweb\\.zendesk\\.com',
-  ...(__DEV__ ? ['localhost:19006', 'localhost:8100'] : []),
-]
-
-/*
- * This will allow any BSKY_TRUSTED_HOSTS value by itself or with a subdomain.
- * It will also allow relative paths like /profile as well as #.
- */
-const TRUSTED_REGEX = new RegExp(
-  `^(http(s)?://(([\\w-]+\\.)?${BSKY_TRUSTED_HOSTS.join(
-    '|([\\w-]+\\.)?',
-  )})|/|#)`,
-)
-
 export function canParseUrl(url: string | URL, base?: string | URL): boolean {
   try {
     new URL(url, base)
@@ -89,16 +72,11 @@ export function toShortUrl(url: string): string {
 }
 
 export function toShareUrl(url: string): string {
-  if (!url.startsWith('https')) {
-    const urlp = new URL('https://bsky.app')
-    urlp.pathname = url
-    url = urlp.toString()
-  }
-  return url
+  return new URL(url, SOCIAL_ORIGIN).toString()
 }
 
-export function toBskyAppUrl(url: string): string {
-  return new URL(url, BSKY_APP_HOST).toString()
+export function toSocialUrl(url: string): string {
+  return new URL(url, SOCIAL_ORIGIN).toString()
 }
 
 export function toNiceHostingUrl(url: string): string {
@@ -130,8 +108,12 @@ export function isBlueskyHostedUrl(url: string): boolean {
   }
 }
 
-export function isBskyAppUrl(url: string): boolean {
-  return url.startsWith('https://bsky.app/')
+export function isSocialUrl(url: string): boolean {
+  try {
+    return new URL(url).origin === SOCIAL_ORIGIN
+  } catch {
+    return false
+  }
 }
 
 export function isRelativeUrl(url: string): boolean {
@@ -140,23 +122,36 @@ export function isRelativeUrl(url: string): boolean {
 
 export function isBskyRSSUrl(url: string): boolean {
   return (
-    (url.startsWith('https://bsky.app/') || isRelativeUrl(url)) &&
+    (isSocialUrl(url) || isRelativeUrl(url)) &&
     /\/rss\/?$/.test(url)
   )
 }
 
 export function isExternalUrl(url: string): boolean {
-  const external = !isBskyAppUrl(url) && url.startsWith('http')
+  const external = !isSocialUrl(url) && url.startsWith('http')
   const rss = isBskyRSSUrl(url)
   return external || rss
 }
 
 export function isTrustedUrl(url: string): boolean {
-  return TRUSTED_REGEX.test(url)
+  if (isRelativeUrl(url) || url.startsWith('#')) return true
+  try {
+    const parsed = new URL(url)
+    return (
+      !parsed.username &&
+      !parsed.password &&
+      (parsed.origin === SOCIAL_ORIGIN ||
+        parsed.origin === 'https://www.baudeberries.com' ||
+        parsed.origin === 'https://baudeberries.com' ||
+        parsed.origin === 'https://loja.baudeberries.com')
+    )
+  } catch {
+    return false
+  }
 }
 
 export function isBskyPostUrl(url: string): boolean {
-  if (isBskyAppUrl(url)) {
+  if (isSocialUrl(url)) {
     try {
       const urlp = new URL(url)
       return /profile\/(?<name>[^/]+)\/post\/(?<rkey>[^/]+)/i.test(
@@ -168,7 +163,7 @@ export function isBskyPostUrl(url: string): boolean {
 }
 
 export function isBskyCustomFeedUrl(url: string): boolean {
-  if (isBskyAppUrl(url)) {
+  if (isSocialUrl(url)) {
     try {
       const urlp = new URL(url)
       return /profile\/(?<name>[^/]+)\/feed\/(?<rkey>[^/]+)/i.test(
@@ -180,7 +175,7 @@ export function isBskyCustomFeedUrl(url: string): boolean {
 }
 
 export function isBskyListUrl(url: string): boolean {
-  if (isBskyAppUrl(url)) {
+  if (isSocialUrl(url)) {
     try {
       const urlp = new URL(url)
       return /profile\/(?<name>[^/]+)\/lists\/(?<rkey>[^/]+)/i.test(
@@ -194,7 +189,7 @@ export function isBskyListUrl(url: string): boolean {
 }
 
 export function isBskyStartUrl(url: string): boolean {
-  if (isBskyAppUrl(url)) {
+  if (isSocialUrl(url)) {
     try {
       const urlp = new URL(url)
       return /start\/(?<name>[^/]+)\/(?<rkey>[^/]+)/i.test(urlp.pathname)
@@ -206,7 +201,7 @@ export function isBskyStartUrl(url: string): boolean {
 }
 
 export function isBskyStarterPackUrl(url: string): boolean {
-  if (isBskyAppUrl(url)) {
+  if (isSocialUrl(url)) {
     try {
       const urlp = new URL(url)
       return /starter-pack\/(?<name>[^/]+)\/(?<rkey>[^/]+)/i.test(urlp.pathname)
@@ -222,7 +217,7 @@ export const CHAT_INVITE_CODE_REGEX = /^\/chat\/([a-zA-Z0-9]{7,10})$/
 
 export function getChatInviteCodeFromUrl(url: string): string | undefined {
   let pathname: string
-  if (isBskyAppUrl(url)) {
+  if (isSocialUrl(url)) {
     try {
       pathname = new URL(url).pathname
     } catch {
@@ -247,8 +242,8 @@ export function isBskyDownloadUrl(url: string): boolean {
   return url === '/download' || url.startsWith('/download?')
 }
 
-export function convertBskyAppUrlIfNeeded(url: string): string {
-  if (isBskyAppUrl(url)) {
+export function convertSocialUrlIfNeeded(url: string): string {
+  if (isSocialUrl(url)) {
     try {
       const urlp = new URL(url)
 
@@ -258,7 +253,7 @@ export function convertBskyAppUrlIfNeeded(url: string): string {
 
       return urlp.pathname + urlp.search
     } catch (e) {
-      console.error('Unexpected error in convertBskyAppUrlIfNeeded()', e)
+      console.error('Unexpected error in convertSocialUrlIfNeeded()', e)
     }
   } else if (isShortLink(url)) {
     // We only want to do this on native, web handles the 301 for us
@@ -400,9 +395,9 @@ export function splitApexDomain(
   return [parsed.subdomain ? `${parsed.subdomain}.` : '', parsed.domain]
 }
 
-export function createBskyAppAbsoluteUrl(path: string): string {
-  const sanitizedPath = path.replace(BSKY_APP_HOST, '').replace(/^\/+/, '')
-  return `${BSKY_APP_HOST.replace(/\/$/, '')}/${sanitizedPath}`
+export function createSocialAbsoluteUrl(path: string): string {
+  const sanitizedPath = path.replace(SOCIAL_APP_HOST, '').replace(/^\/+/, '')
+  return `${SOCIAL_APP_HOST.replace(/\/$/, '')}/${sanitizedPath}`
 }
 
 export function createProxiedUrl(url: string): string {

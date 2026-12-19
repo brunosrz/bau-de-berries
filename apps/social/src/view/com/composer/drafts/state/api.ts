@@ -1,3 +1,4 @@
+import {SOCIAL_ORIGIN} from '#/lib/social-origin'
 /**
  * Type converters for Draft API - convert between ComposerState and server Draft types.
  */
@@ -607,7 +608,7 @@ export async function draftToComposerPosts(
       if (post.embedRecords && post.embedRecords.length > 0) {
         const record = post.embedRecords[0]
         const urip = new AtUri(record.record.uri)
-        const url = `https://bsky.app/profile/${urip.host}/post/${urip.rkey}`
+        const url = `${SOCIAL_ORIGIN}/profile/${urip.host}/post/${urip.rkey}`
         embed.quote = {type: 'link', uri: url as UriString}
       }
 

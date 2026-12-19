@@ -20,7 +20,7 @@ import {useOpenLink} from '#/lib/hooks/useOpenLink'
 import {type FlatNavigatorParams, type RouteParams} from '#/lib/routes/types'
 import {shareUrl} from '#/lib/sharing'
 import {
-  convertBskyAppUrlIfNeeded,
+  convertSocialUrlIfNeeded,
   createProxiedUrl,
   getChatInviteCodeFromUrl,
   isBskyDownloadUrl,
@@ -132,11 +132,11 @@ export function useLink({
   const navigation = useNavigationDeduped()
   const href = useMemo(() => {
     return typeof to === 'string'
-      ? convertBskyAppUrlIfNeeded(sanitizeUrl(to))
+      ? convertSocialUrlIfNeeded(sanitizeUrl(to))
       : to.screen
         ? router.matchName(to.screen)?.build(to.params)
         : to.href
-          ? convertBskyAppUrlIfNeeded(sanitizeUrl(to.href))
+          ? convertSocialUrlIfNeeded(sanitizeUrl(to.href))
           : undefined
   }, [to])
 

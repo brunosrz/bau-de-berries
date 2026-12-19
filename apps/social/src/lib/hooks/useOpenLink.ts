@@ -4,9 +4,9 @@ import * as WebBrowser from 'expo-web-browser'
 import {AppLink} from '@bsky.app/expo-bluesky-swiss-army'
 
 import {
-  createBskyAppAbsoluteUrl,
+  createSocialAbsoluteUrl,
   createProxiedUrl,
-  isBskyAppUrl,
+  isSocialUrl,
   isBskyRSSUrl,
   isRelativeUrl,
   toNiceDomain,
@@ -34,10 +34,10 @@ export function useOpenLink({
   const openLink = useCallback(
     (url: string, override?: boolean, shouldProxy?: boolean) => {
       if (isBskyRSSUrl(url) && isRelativeUrl(url)) {
-        url = createBskyAppAbsoluteUrl(url)
+        url = createSocialAbsoluteUrl(url)
       }
 
-      if (!isBskyAppUrl(url)) {
+      if (!isSocialUrl(url)) {
         ax.metric('link:clicked', {
           domain: toNiceDomain(url),
           url,
@@ -45,7 +45,7 @@ export function useOpenLink({
       }
 
       const openInBrowser = () => {
-        if (!isBskyAppUrl(url) && shouldProxy) {
+        if (!isSocialUrl(url) && shouldProxy) {
           url = createProxiedUrl(url)
         }
 
