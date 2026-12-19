@@ -24,6 +24,7 @@ import {
 } from '@tanstack/react-query'
 
 import {uploadBlob} from '#/lib/api'
+import {getSocialProfile} from '#/lib/baudeberries'
 import {until} from '#/lib/async/until'
 import {useToggleMutationQueue} from '#/lib/hooks/useToggleMutationQueue'
 import {updateProfileShadow} from '#/state/cache/profile-shadow'
@@ -73,7 +74,6 @@ export function useProfileQuery({
   did: string | undefined
   staleTime?: number
 }) {
-  const client = useAppviewClient()
   const {getUnstableProfile} = useUnstableProfileViewCache()
   return useQuery<app.bsky.actor.defs.ProfileViewDetailed>({
     // WARNING
@@ -84,9 +84,19 @@ export function useProfileQuery({
     refetchOnWindowFocus: true,
     queryKey: RQKEY(did ?? ''),
     queryFn: async () => {
-      return await client.call(app.bsky.actor.getProfile, {
-        actor: (did ?? '') as AtIdentifierString,
-      })
+      const {profile} = await getSocialProfile(did ?? '')
+      // O shell usa o identificador como chave opaca de navegação.
+      return {
+        did: profile.id as app.bsky.actor.defs.ProfileViewDetailed['did'],
+        handle: profile.handle as app.bsky.actor.defs.ProfileViewDetailed['handle'],
+        displayName: profile.displayName,
+        description: profile.bio,
+        avatar: profile.avatarUrl ? (profile.avatarUrl as NonNullable<app.bsky.actor.defs.ProfileViewDetailed['avatar']>) : undefined,
+        website: profile.websiteUrl ? (profile.websiteUrl as NonNullable<app.bsky.actor.defs.ProfileViewDetailed['website']>) : undefined,
+        postsCount: profile.postCount,
+        followersCount: profile.followerCount,
+        followsCount: profile.followingCount,
+      }
     },
     placeholderData: () => {
       if (!did) return

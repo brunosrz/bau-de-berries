@@ -10,7 +10,8 @@ import {cleanError} from '#/lib/strings/errors'
 import {isOverMaxGraphemeCount} from '#/lib/strings/helpers'
 import {logger} from '#/logger'
 import {type ImageMeta} from '#/state/gallery'
-import {useProfileUpdateMutation} from '#/state/queries/profile'
+import {useMutation} from '@tanstack/react-query'
+import {updateSocialProfile} from '#/lib/baudeberries'
 import {ErrorMessage} from '#/view/com/util/error/ErrorMessage'
 import {EditableUserAvatar} from '#/view/com/util/UserAvatar'
 import {UserBanner} from '#/view/com/util/UserBanner'
@@ -132,7 +133,7 @@ function DialogInner({
     mutateAsync: updateProfileMutation,
     error: updateProfileError,
     isError: isUpdateProfileError,
-  } = useProfileUpdateMutation()
+  } = useMutation({mutationFn: updateSocialProfile})
   /*
    * Covers the whole save, not just the profile mutation: links are written
    * first, and a second save started meanwhile would create every new link's
@@ -245,23 +246,16 @@ function DialogInner({
     setIsSaving(true)
     setImageError('')
     try {
-      const nextLinks = linksDirty ? editedLinks : undefined
-      // the profile can only point at link records that already exist
-      const written = nextLinks
-        ? await writeProfileLinks(profile.did, nextLinks, storedLinks ?? [])
-        : undefined
+      // A API atual ainda não oferece escrita de capa, avatar ou pronomes.
+      // Não confirme alterações que não possam ser persistidas.
+      if (newUserAvatar !== undefined || newUserBanner !== undefined ||
+          pronouns !== initialPronouns || linksDirty) {
+        throw new Error('SOCIAL_PROFILE_FIELD_UNSUPPORTED')
+      }
       await updateProfileMutation({
-        profile,
-        updates: {
-          displayName: displayName.trimEnd(),
-          description: description.trimEnd(),
-          ...(pronouns !== initialPronouns && {pronouns: pronouns.trim()}),
-          ...(written && {
-            links: written.refs.length ? written.refs : undefined,
-          }),
-        },
-        newUserAvatar,
-        newUserBanner,
+        displayName: displayName.trimEnd(),
+        bio: description.trimEnd(),
+        websiteUrl: profile.website ?? null,
       })
       const pronounsChange = describePronounsChange(
         initialPronouns,
@@ -270,15 +264,6 @@ function DialogInner({
       )
       if (pronounsChange) {
         ax.metric('profile:pronouns:save', pronounsChange)
-      }
-      if (nextLinks && written) {
-        logProfileLinkChanges(
-          ax,
-          storedLinks ?? [],
-          nextLinks.map((link, i) => ({...link, uri: written.refs[i].uri})),
-        )
-        setOwnProfileLinksCache(profile.did, nextLinks, written.refs)
-        await written.deleteRemoved()
       }
       control.close(() => onUpdate?.())
       Toast.show(_(msg({message: 'Profile updated', context: 'toast'})))

@@ -1,4 +1,6 @@
+import '#/platform/markBundleStartTime';
+import '#/platform/polyfills';
 import { registerRootComponent } from 'expo';
-import SocialApp from './native/SocialApp';
+import App from '#/App';
 
-registerRootComponent(SocialApp);
+registerRootComponent(App);

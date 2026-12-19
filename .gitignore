@@ -35,3 +35,4 @@ build/
 .vercel/
 apps/social/.expo/
 apps/social/.expo-export/
+.env*
