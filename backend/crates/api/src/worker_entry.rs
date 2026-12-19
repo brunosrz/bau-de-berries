@@ -933,6 +933,7 @@ struct OAuthStateRecord {
     return_path: String,
     client_type: String,
     mobile_app: Option<String>,
+    link_account_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1085,7 +1086,14 @@ pub async fn main(mut request: Request, env: Env, _context: Context) -> Result<R
         };
     }
     if let Some(provider) = OAuthProvider::from_path(&path, "start") {
-        return start_oauth(request, &env, provider).await;
+        return start_oauth(request, &env, provider, None).await;
+    }
+    if let Some(provider) = match path.as_str() {
+        "/auth/google/link" => Some(OAuthProvider::Google),
+        "/auth/github/link" => Some(OAuthProvider::Github),
+        _ => None,
+    } {
+        return link_oauth(request, &env, provider).await;
     }
     if let Some(provider) = OAuthProvider::from_path(&path, "callback") {
         return finish_oauth(request, &env, provider).await;
@@ -2189,8 +2197,70 @@ struct OAuthStartQuery {
     mobile_app: Option<String>,
 }
 
-async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Result<Response> {
-    if request.method() != Method::Get {
+async fn link_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !request_origin_allowed(origin.as_deref(), env) {
+        return api_error(
+            origin.as_deref(),
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "origem não permitida",
+        );
+    }
+    if request.method() == Method::Options {
+        return api_preflight(origin.as_deref(), "POST, OPTIONS");
+    }
+    if request.method() != Method::Post {
+        return api_error(
+            origin.as_deref(),
+            405,
+            "METHOD_NOT_ALLOWED",
+            "método não permitido",
+        );
+    }
+    let Some(user) = authenticated_user(&request, env).await? else {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "AUTH_REQUIRED",
+            "entre na sua conta",
+        );
+    };
+    if !user.active || !csrf_is_valid(&request, &user)? {
+        return api_error(origin.as_deref(), 403, "CSRF_INVALID", "sessão inválida");
+    }
+    let response = start_oauth(request, env, provider, Some(&user.account.id)).await?;
+    let Some(location) = response.headers().get("Location")? else {
+        let mut response = response;
+        api_cors_headers(&mut response, origin.as_deref())?;
+        return Ok(response);
+    };
+    if response.status_code() != 302 {
+        return api_error(
+            origin.as_deref(),
+            400,
+            "OAUTH_START_FAILED",
+            "não foi possível iniciar o vínculo",
+        );
+    }
+    let mut result = Response::from_json(&serde_json::json!({"authorizationUrl": location}))?;
+    if let Some(cookie) = response.headers().get("Set-Cookie")? {
+        result.headers_mut().append("Set-Cookie", &cookie)?;
+    }
+    api_cors_headers(&mut result, origin.as_deref())?;
+    result.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(result)
+}
+
+async fn start_oauth(
+    request: Request,
+    env: &Env,
+    provider: OAuthProvider,
+    link_account: Option<&str>,
+) -> Result<Response> {
+    if (link_account.is_none() && request.method() != Method::Get)
+        || (link_account.is_some() && request.method() != Method::Post)
+    {
         return Response::error("method not allowed", 405);
     }
     if !is_local(env) && !rate_limit_allowed(&request, env).await {
@@ -2222,10 +2292,16 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
         Some(_) => return oauth_failure_redirect(env, Some(&return_origin)),
         None => None,
     };
-    let client_id_name = match provider {
-        OAuthProvider::Google => "GOOGLE_OAUTH_CLIENT_ID",
-        OAuthProvider::Github => "GITHUB_OAUTH_CLIENT_ID",
+    let (client_id_name, client_secret_name) = match provider {
+        OAuthProvider::Google => ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"),
+        OAuthProvider::Github => ("GITHUB_OAUTH_CLIENT_ID", "GITHUB_OAUTH_CLIENT_SECRET"),
     };
+    if !env
+        .secret(client_secret_name)
+        .is_ok_and(|value| !value.to_string().trim().is_empty())
+    {
+        return Response::error("autenticação não configurada", 503);
+    }
     let client_id = match env.var(client_id_name) {
         Ok(value) if !value.to_string().trim().is_empty() => value.to_string(),
         _ => return Response::error("autenticação não configurada", 503),
@@ -2257,9 +2333,10 @@ async fn start_oauth(request: Request, env: &Env, provider: OAuthProvider) -> Re
         },
     );
     let mobile_app = worker::D1Type::Text(mobile_app.unwrap_or(""));
+    let link_account = worker::D1Type::Text(link_account.unwrap_or(""));
     if database
-        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, return_origin, return_path, expires_at, client_type, mobile_app) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now', '+10 minutes'), ?7, NULLIF(?8, ''))")
-        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version, &return_origin_value, &return_path_value, &client_type, &mobile_app])?
+        .prepare("INSERT INTO forum_oauth_states (state_hash, provider, code_verifier, terms_version, return_origin, return_path, expires_at, client_type, mobile_app, link_account_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now', '+10 minutes'), ?7, NULLIF(?8, ''), NULLIF(?9, ''))")
+        .bind_refs([&hash, &provider_name, &code_verifier, &terms_version, &return_origin_value, &return_path_value, &client_type, &mobile_app, &link_account])?
         .run()
         .await
         .is_err()
@@ -2328,7 +2405,7 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
     let hash = worker::D1Type::Text(&state_hash);
     let provider_name = worker::D1Type::Text(provider.name());
     let state_record = match database
-        .prepare("SELECT provider, code_verifier, coalesce(terms_version, '') AS terms_version, return_origin, return_path, client_type, mobile_app FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
+        .prepare("SELECT provider, code_verifier, coalesce(terms_version, '') AS terms_version, return_origin, return_path, client_type, mobile_app, link_account_id FROM forum_oauth_states WHERE state_hash = ?1 AND provider = ?2 AND expires_at > CURRENT_TIMESTAMP")
         .bind_refs([&hash, &provider_name])?
         .first::<OAuthStateRecord>(None)
         .await
@@ -2340,24 +2417,25 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         return oauth_failure_redirect(env, None);
     };
     if callback.error.is_some() {
-        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+        worker::console_warn!("OAuth {} authorization declined or failed", provider.name());
+        return oauth_state_failure(env, &state_record);
     }
     let Some(code) = callback.code.as_deref() else {
-        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+        return oauth_state_failure(env, &state_record);
     };
     let cookie_name = oauth_state_cookie(provider);
     let Some(cookie_state) = cookie_value(&request, cookie_name)? else {
-        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+        return oauth_state_failure(env, &state_record);
     };
     if !constant_time_eq(state.as_bytes(), cookie_state.as_bytes()) {
-        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+        return oauth_state_failure(env, &state_record);
     }
     if state_record.provider != provider.name() {
-        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+        return oauth_state_failure(env, &state_record);
     }
     if !state_record.terms_version.is_empty() && state_record.terms_version != CURRENT_TERMS_VERSION
     {
-        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+        return oauth_state_failure(env, &state_record);
     }
     if database
         .prepare("DELETE FROM forum_oauth_states WHERE state_hash = ?1")
@@ -2366,34 +2444,81 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         .await
         .is_err()
     {
-        return oauth_failure_redirect(env, Some(&state_record.return_origin));
+        return oauth_state_failure(env, &state_record);
     }
 
     let profile = match exchange_oauth_code(env, provider, code, &state_record.code_verifier).await
     {
         Ok(profile) => profile,
-        Err(_) => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
-    };
-    let account_id = if state_record.terms_version.is_empty() {
-        // A login without consent may only use an already registered account.
-        let provider_name = worker::D1Type::Text(provider.name());
-        let subject = worker::D1Type::Text(&profile.0);
-        match database
-            .prepare("SELECT id FROM forum_accounts WHERE provider = ?1 AND provider_subject = ?2 AND status = 'active'")
-            .bind_refs([&provider_name, &subject])?
-            .first::<String>(Some("id"))
-            .await
-        {
-            Ok(Some(id)) => id,
-            _ => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
+        Err(_) => {
+            worker::console_warn!("OAuth {} exchange or profile failed", provider.name());
+            return oauth_state_failure(env, &state_record);
         }
+    };
+    let provider_name = worker::D1Type::Text(provider.name());
+    let subject = worker::D1Type::Text(&profile.0);
+    let existing = database
+        .prepare(
+            "SELECT account_id FROM account_oauth_identities WHERE provider = ?1 AND subject = ?2",
+        )
+        .bind_refs([&provider_name, &subject])?
+        .first::<String>(Some("account_id"))
+        .await?;
+    let account_id = if let Some(link_id) = state_record.link_account_id.as_deref() {
+        let Some(user) = authenticated_user(&request, env).await? else {
+            return oauth_state_failure(env, &state_record);
+        };
+        if !user.active
+            || user.account.id != link_id
+            || existing.as_deref().is_some_and(|id| id != link_id)
+        {
+            return oauth_state_failure(env, &state_record);
+        }
+        let account = worker::D1Type::Text(link_id);
+        if database.prepare("INSERT OR IGNORE INTO account_oauth_identities (provider, subject, account_id) VALUES (?1, ?2, ?3)")
+            .bind_refs([&provider_name, &subject, &account])?.run().await.is_err() {
+            return oauth_state_failure(env, &state_record);
+        }
+        let owner = database.prepare("SELECT account_id FROM account_oauth_identities WHERE provider = ?1 AND subject = ?2")
+            .bind_refs([&provider_name, &subject])?.first::<String>(Some("account_id")).await?;
+        if owner.as_deref() != Some(link_id) {
+            return oauth_state_failure(env, &state_record);
+        }
+        link_id.to_owned()
+    } else if let Some(id) = existing {
+        let account = worker::D1Type::Text(&id);
+        let active = database
+            .prepare("SELECT id FROM forum_accounts WHERE id = ?1 AND status = 'active'")
+            .bind_refs([&account])?
+            .first::<String>(Some("id"))
+            .await?;
+        if active.is_none() {
+            return oauth_state_failure(env, &state_record);
+        }
+        id
+    } else if state_record.terms_version.is_empty() {
+        return oauth_failure_redirect_reason(env, Some(&state_record.return_origin), "unlinked");
     } else {
-        match persist_provider_account(&database, provider, profile, &state_record.terms_version)
-            .await
+        let id = match persist_provider_account(
+            &database,
+            provider,
+            profile.clone(),
+            &state_record.terms_version,
+        )
+        .await
         {
             Ok(id) => id,
-            Err(_) => return oauth_failure_redirect(env, Some(&state_record.return_origin)),
+            Err(_) => return oauth_state_failure(env, &state_record),
+        };
+        let account = worker::D1Type::Text(&id);
+        database.prepare("INSERT OR IGNORE INTO account_oauth_identities (provider, subject, account_id) VALUES (?1, ?2, ?3)")
+            .bind_refs([&provider_name, &subject, &account])?.run().await?;
+        let owner = database.prepare("SELECT account_id FROM account_oauth_identities WHERE provider = ?1 AND subject = ?2")
+            .bind_refs([&provider_name, &subject])?.first::<String>(Some("account_id")).await?;
+        if owner.as_deref() != Some(&id) {
+            return oauth_state_failure(env, &state_record);
         }
+        id
     };
     let mut response = if state_record.client_type == "mobile" {
         let code = new_token();
@@ -2429,7 +2554,14 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         let mut redirect = match worker::Url::parse(&state_record.return_origin) {
             Ok(mut url) => {
                 url.set_path(&state_record.return_path);
-                url.query_pairs_mut().append_pair("auth", "success");
+                url.query_pairs_mut().append_pair(
+                    "auth",
+                    if state_record.link_account_id.is_some() {
+                        "linked"
+                    } else {
+                        "success"
+                    },
+                );
                 url
             }
             Err(_) => return Response::error("autenticação não configurada", 503),
@@ -2591,6 +2723,11 @@ async fn exchange_oauth_code(
     let token_request = Request::new_with_init(token_endpoint, &init)?;
     let mut token_response = worker::Fetch::Request(token_request).send().await?;
     if !(200..300).contains(&token_response.status_code()) {
+        worker::console_warn!(
+            "OAuth {} token endpoint status {}",
+            provider.name(),
+            token_response.status_code()
+        );
         return Err(worker::Error::RustError(
             "OAuth token exchange failed".to_owned(),
         ));
@@ -2614,6 +2751,11 @@ async fn exchange_oauth_code(
     let profile_request = Request::new_with_init(profile_endpoint, &profile_init)?;
     let mut profile_response = worker::Fetch::Request(profile_request).send().await?;
     if !(200..300).contains(&profile_response.status_code()) {
+        worker::console_warn!(
+            "OAuth {} profile endpoint status {}",
+            provider.name(),
+            profile_response.status_code()
+        );
         return Err(worker::Error::RustError(
             "OAuth user profile request failed".to_owned(),
         ));
@@ -2838,7 +2980,28 @@ fn oauth_state_cookie(provider: OAuthProvider) -> &'static str {
     }
 }
 
+fn oauth_state_failure(env: &Env, state: &OAuthStateRecord) -> Result<Response> {
+    if state.link_account_id.is_some() {
+        let origin = site_return_origin(env, Some(&state.return_origin))
+            .ok_or_else(|| worker::Error::RustError("Origem OAuth inválida".to_owned()))?;
+        let target = worker::Url::parse(&format!("{origin}/dashboard?auth=link_failed"))
+            .map_err(|_| worker::Error::RustError("OAuth redirect inválido".to_owned()))?;
+        let mut response = redirect_response(&target)?;
+        response.headers_mut().set("Cache-Control", "no-store")?;
+        return Ok(response);
+    }
+    oauth_failure_redirect(env, Some(&state.return_origin))
+}
+
 fn oauth_failure_redirect(env: &Env, return_origin: Option<&str>) -> Result<Response> {
+    oauth_failure_redirect_reason(env, return_origin, "failed")
+}
+
+fn oauth_failure_redirect_reason(
+    env: &Env,
+    return_origin: Option<&str>,
+    reason: &str,
+) -> Result<Response> {
     let site_base = match return_origin
         .and_then(|origin| site_return_origin(env, Some(origin)))
         .or_else(|| configured_base_url(env, "PUBLIC_SITE_URL").ok())
@@ -2846,7 +3009,7 @@ fn oauth_failure_redirect(env: &Env, return_origin: Option<&str>) -> Result<Resp
         Some(url) => url,
         None => return Response::error("autenticação indisponível", 503),
     };
-    let target = worker::Url::parse(&format!("{site_base}/login?auth=failed"))
+    let target = worker::Url::parse(&format!("{site_base}/login?auth={reason}"))
         .map_err(|_| worker::Error::RustError("OAuth redirect inválido".to_owned()))?;
     let mut response = redirect_response(&target)?;
     response.headers_mut().set("Cache-Control", "no-store")?;

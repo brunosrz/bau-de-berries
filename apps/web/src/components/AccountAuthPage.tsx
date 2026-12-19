@@ -264,7 +264,11 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
                   : m.account_login_description()}
           </p>
 
-          {authStatus === 'failed' ? (
+          {authStatus === 'unlinked' ? (
+            <p role="alert" className="mt-4 text-sm text-amber-200">
+              {m.account_oauth_unlinked()}
+            </p>
+          ) : authStatus === 'failed' ? (
             <p role="alert" className="mt-4 text-sm text-rose-200">
               {m.account_oauth_failed()}
             </p>

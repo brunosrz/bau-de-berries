@@ -193,6 +193,30 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
       },
     },
   };
+  const incompleteEnv = { ...options.workers[0].config.env };
+  delete incompleteEnv.GOOGLE_OAUTH_CLIENT_SECRET;
+  delete incompleteEnv.GITHUB_OAUTH_CLIENT_SECRET;
+  const incomplete = new Miniflare({
+    ...options,
+    workers: [
+      {
+        ...options.workers[0],
+        config: { ...options.workers[0].config, env: incompleteEnv },
+      },
+    ],
+  });
+  try {
+    for (const provider of ['google', 'github']) {
+      const response = await incomplete.dispatchFetch(
+        `http://localhost/auth/${provider}/start?returnTo=http://localhost:5173`,
+        { redirect: 'manual' },
+      );
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get('location'), null);
+    }
+  } finally {
+    await incomplete.dispose();
+  }
   const mf = new Miniflare(options);
   try {
     const db = await mf.getD1Database('DB');
@@ -206,6 +230,7 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
         'forum_accounts',
         'forum_sessions',
         'forum_oauth_states',
+        'account_oauth_identities',
         'forum_mobile_auth_codes',
         'site_roles',
         'site_permissions',
@@ -347,11 +372,88 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
     }
     scenario = 'new';
     const unknown = await start('google');
-    failed(await callback('google', unknown.state, unknown.cookie));
+    assert.match(
+      (await callback('google', unknown.state, unknown.cookie)).headers.get(
+        'location',
+      ),
+      /auth=unlinked/,
+    );
     assert.equal(
       (await db.prepare('SELECT count(*) n FROM forum_accounts').first()).n,
       2,
     );
+    // A signed-in account can explicitly link a second provider with CSRF proof.
+    scenario = 'new';
+    const link = (cookie, csrf) =>
+      mf.dispatchFetch(
+        'http://localhost/auth/google/link?' +
+          new URLSearchParams({
+            returnTo: 'http://localhost:5173',
+            returnPath: '/dashboard',
+          }),
+        {
+          method: 'POST',
+          redirect: 'manual',
+          headers: {
+            Origin: 'http://localhost:5173',
+            Cookie: cookie,
+            'X-CSRF-Token': csrf,
+          },
+        },
+      );
+    assert.equal((await link(accountCookie, 'invalid')).status, 403);
+    const sessionRow = await db
+      .prepare('SELECT csrf_token FROM forum_sessions WHERE token_hash = ?')
+      .bind(
+        createHash('sha256').update(accountCookie.split('=')[1]).digest('hex'),
+      )
+      .first();
+    const linked = await link(accountCookie, sessionRow.csrf_token);
+    assert.equal(linked.status, 200);
+    const linkUrl = new URL((await linked.json()).authorizationUrl);
+    challenge = linkUrl.searchParams.get('code_challenge');
+    const linkCookie = linked.headers.get('set-cookie').split(';')[0];
+    const linkResult = await callback(
+      'google',
+      linkUrl.searchParams.get('state'),
+      linkCookie + '; ' + accountCookie,
+    );
+    assert.match(linkResult.headers.get('location'), /auth=linked/);
+    const linkedLogin = await start('google');
+    assert.match(
+      (
+        await callback('google', linkedLogin.state, linkedLogin.cookie)
+      ).headers.get('location'),
+      /auth=success/,
+    );
+    scenario = 'ok';
+    scenario = 'ok';
+    const original = await start('google');
+    const originalResult = await callback(
+      'google',
+      original.state,
+      original.cookie,
+    );
+    const originalCookie = originalResult.headers
+      .get('set-cookie')
+      .split(';')[0];
+    const originalSession = await db
+      .prepare('SELECT csrf_token FROM forum_sessions WHERE token_hash = ?')
+      .bind(
+        createHash('sha256').update(originalCookie.split('=')[1]).digest('hex'),
+      )
+      .first();
+    const conflict = await link(originalCookie, originalSession.csrf_token);
+    assert.equal(conflict.status, 200);
+    const conflictUrl = new URL((await conflict.json()).authorizationUrl);
+    challenge = conflictUrl.searchParams.get('code_challenge');
+    scenario = 'new';
+    const conflictResult = await callback(
+      'google',
+      conflictUrl.searchParams.get('state'),
+      conflict.headers.get('set-cookie').split(';')[0] + '; ' + originalCookie,
+    );
+    assert.match(conflictResult.headers.get('location'), /auth=link_failed/);
     scenario = 'ok';
     await db
       .prepare(
