@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./lingui/*": "./lingui/locales/*/messages.ts",
+    "./lingui-locales": "./lingui/locales.json"
   },
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json",

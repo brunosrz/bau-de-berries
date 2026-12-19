@@ -7,8 +7,17 @@ import {
 } from '@tanstack/react-query'
 
 import {STALE} from '#/state/queries'
-import {useAppviewClient} from '#/state/session'
+import {searchSocial} from '#/lib/baudeberries'
 import {app} from '#/lexicons'
+
+export function toSocialActor(person: Awaited<ReturnType<typeof searchSocial>>['people'][number]): app.bsky.actor.defs.ProfileView {
+  return {
+    did: person.id as app.bsky.actor.defs.ProfileView['did'],
+    handle: person.handle as app.bsky.actor.defs.ProfileView['handle'],
+    displayName: person.displayName,
+    avatar: person.avatarUrl ? person.avatarUrl as NonNullable<app.bsky.actor.defs.ProfileView['avatar']> : undefined,
+  }
+}
 
 export const RQKEY_ROOT = 'actor-search'
 export const RQKEY = (query: string, limit?: number) => [
@@ -28,7 +37,6 @@ export function useActorSearch({
   maintainData?: boolean
   limit?: number
 }) {
-  const client = useAppviewClient()
   return useInfiniteQuery<
     app.bsky.actor.searchActors.$OutputBody,
     Error,
@@ -39,11 +47,12 @@ export function useActorSearch({
     staleTime: STALE.MINUTES.FIVE,
     queryKey: RQKEY(query, limit),
     queryFn: async ({pageParam}) => {
-      return await client.call(app.bsky.actor.searchActors, {
-        q: query,
-        limit,
-        cursor: pageParam,
-      })
+      // A busca GraphQL atual devolve uma única página de pessoas.
+      if (pageParam) return {actors: []}
+      const result = await searchSocial(query)
+      return {
+        actors: result.people.slice(0, limit).map(toSocialActor),
+      }
     },
     enabled: enabled && !!query,
     initialPageParam: undefined,

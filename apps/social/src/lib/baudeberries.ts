@@ -1,6 +1,7 @@
 import type {
   SocialProfileQuery,
   SocialSessionQuery,
+  SocialSearchQuery,
   SocialUpdateProfileMutationVariables,
 } from '@baudeberries/types/graphql';
 
@@ -45,4 +46,9 @@ export async function updateSocialProfile(input: SocialUpdateProfileMutationVari
     throw new Error('SOCIAL_AUTHENTICATION_REQUIRED');
   }
   return socialRequest('SocialUpdateProfile', { input }, session.accountSession.csrfToken);
+}
+
+export async function searchSocial(query: string) {
+  const result = await socialRequest<SocialSearchQuery>('SocialSearch', { query });
+  return result.socialSearch;
 }
