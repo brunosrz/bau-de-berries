@@ -218,7 +218,9 @@ bucket_name = "bau-de-berries-local"
         '\n' +
         (await evaluate('document.body.innerText')) +
         '\n' +
-        (await evaluate('JSON.stringify(window.__socialRequests)')),
+        (await evaluate(
+          `JSON.stringify(Array.from(document.querySelectorAll('[contenteditable], [data-testid*=composer]')).map(e => e.outerHTML.slice(0, 900)))`,
+        )),
     );
   }
   const login = (account) =>
@@ -246,6 +248,53 @@ bucket_name = "bau-de-berries-local"
   );
   assert.ok(session.data?.accountSession.account?.id, JSON.stringify(session));
   const csrf = session.data.accountSession.csrfToken;
+  // Exercita o editor real antes dos testes diretos dos contratos GraphQL.
+  const composeButton = `Array.from(document.querySelectorAll('[aria-label]')).find(el => /^(Compose new post|Criar nova publicação|Escrever nova publicação)$/i.test(el.getAttribute('aria-label') || ''))`;
+  await until(`!!(${composeButton})`);
+  await evaluate(`(${composeButton}).click()`);
+  await until("!!document.querySelector('[contenteditable=true]')");
+  const browserPostText = 'Publicação criada pelo editor no navegador';
+  await evaluate("document.querySelector('[contenteditable=true]').focus()");
+  await until(
+    "document.activeElement === document.querySelector('[contenteditable=true]')",
+  );
+  await sleep(500);
+  await evaluate(
+    `document.execCommand('insertText', false, ${JSON.stringify(browserPostText)})`,
+  );
+  await until(
+    `document.querySelector('[contenteditable=true]')?.textContent === ${JSON.stringify(browserPostText)}`,
+  );
+  await sleep(300);
+  await until(
+    "!!document.querySelector('[data-testid=composerPublishBtn]:not([aria-disabled=true]):not([disabled])')",
+  );
+  await evaluate(
+    "document.querySelector('[data-testid=composerPublishBtn]').click()",
+  );
+  await until("!document.querySelector('[data-testid=composerPublishBtn]')");
+  let browserPost;
+  for (let i = 0; i < 40; i++) {
+    browserPost = await graphql(
+      'query($search: String!) { socialPosts(first: 10, search: $search) { nodes { id bodyMarkdown } } }',
+      { search: browserPostText },
+    );
+    if (
+      browserPost.data?.socialPosts?.nodes?.some((post) =>
+        post.bodyMarkdown.includes(browserPostText),
+      )
+    )
+      break;
+    await sleep(150);
+  }
+  assert.ok(
+    browserPost.data?.socialPosts?.nodes?.some((post) =>
+      post.bodyMarkdown.includes(browserPostText),
+    ),
+    JSON.stringify(browserPost) +
+      ' ' +
+      (await evaluate('document.body.innerText')),
+  );
   const ageAttestation = await graphql(
     'mutation($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }',
     { method: 'getAccountAgeAttestation', input: {} },
