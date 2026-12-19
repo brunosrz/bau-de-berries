@@ -45,6 +45,12 @@ CARDS = {
     },
     "social": {
         "asset": "social-feedback.png",
+        "es": (
+            "Las ideas crecen",
+            "con la conversación.",
+            "Comparte experiencias y proyectos",
+            "con otros desarrolladores.",
+        ),
         "accent": "#38bdf8",
         "pt": (
             "Ideias crescem",
@@ -199,6 +205,8 @@ def card_svg(page: str, locale: str, data: dict[str, object]) -> str:
     community_label = (
         "BRAZILIAN GAME DEVELOPMENT COMMUNITY"
         if locale == "en"
+        else "COMUNIDAD BRASILEÑA DE DESARROLLO DE JUEGOS"
+        if locale == "es"
         else "COMUNIDADE BRASILEIRA DE DESENVOLVIMENTO DE JOGOS"
     )
     title = escape(f"{line_one} {line_two}")

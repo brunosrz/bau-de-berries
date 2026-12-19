@@ -52,11 +52,14 @@ export const Route = createFileRoute('/contributions')({
   component: SupportPage,
 });
 
-function formatCurrency(amountInCents: number, locale: 'pt' | 'en') {
-  return new Intl.NumberFormat(locale === 'pt' ? 'pt-BR' : 'en-US', {
-    style: 'currency',
-    currency: 'BRL',
-  }).format(amountInCents / 100);
+function formatCurrency(amountInCents: number, locale: 'pt' | 'en' | 'es') {
+  return new Intl.NumberFormat(
+    locale === 'pt' ? 'pt-BR' : locale === 'es' ? 'es-ES' : 'en-US',
+    {
+      style: 'currency',
+      currency: 'BRL',
+    },
+  ).format(amountInCents / 100);
 }
 
 function SupportPage() {

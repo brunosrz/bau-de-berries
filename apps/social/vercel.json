@@ -24,12 +24,24 @@
       "destination": "/api/render?kind=profile&id=:id&locale=en"
     },
     {
+      "source": "/es/profile/:id",
+      "destination": "/api/render?kind=profile&id=:id&locale=es"
+    },
+    {
       "source": "/en/post/:id",
       "destination": "/api/render?kind=post&id=:id&locale=en"
     },
     {
+      "source": "/es/post/:id",
+      "destination": "/api/render?kind=post&id=:id&locale=es"
+    },
+    {
       "source": "/en",
       "destination": "/en/index.html"
+    },
+    {
+      "source": "/es",
+      "destination": "/es/index.html"
     },
     {
       "source": "/search",
@@ -40,6 +52,10 @@
       "destination": "/en/search/index.html"
     },
     {
+      "source": "/es/search",
+      "destination": "/es/search/index.html"
+    },
+    {
       "source": "/notifications",
       "destination": "/notifications/index.html"
     },
@@ -48,12 +64,20 @@
       "destination": "/en/notifications/index.html"
     },
     {
+      "source": "/es/notifications",
+      "destination": "/es/notifications/index.html"
+    },
+    {
       "source": "/saved",
       "destination": "/saved/index.html"
     },
     {
       "source": "/en/saved",
       "destination": "/en/saved/index.html"
+    },
+    {
+      "source": "/es/saved",
+      "destination": "/es/saved/index.html"
     },
     {
       "source": "/((?!.*\\.).*)",

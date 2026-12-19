@@ -2,9 +2,10 @@ export const SITE_ORIGIN = 'https://www.baudeberries.com';
 const SITE_NAME: Record<Locale, string> = {
   pt: 'Baú de Berries',
   en: 'Berries Bounty',
+  es: 'Baú de Berries',
 };
 
-type Locale = 'pt' | 'en';
+type Locale = 'pt' | 'en' | 'es';
 
 type SeoOptions = {
   locale: Locale;
@@ -39,12 +40,15 @@ export function createSeoHead({
   imageHeight = 630,
   breadcrumbs,
 }: SeoOptions) {
-  const canonicalUrl = absoluteUrl(canonicalPath);
+  const spanishPath = '/es' + (portuguesePath === '/' ? '' : portuguesePath);
+  const canonicalUrl = absoluteUrl(
+    locale === 'es' ? spanishPath : canonicalPath,
+  );
   const imageUrl = absoluteUrl(imagePath);
   const portugueseUrl = absoluteUrl(portuguesePath);
   const englishUrl = absoluteUrl(englishPath);
-  const language = locale === 'en' ? 'en' : 'pt-BR';
-  const alternateLanguage = locale === 'en' ? 'pt_BR' : 'en_US';
+  const language = locale === 'pt' ? 'pt-BR' : locale;
+  const alternateLanguage = locale === 'pt' ? 'en_US' : 'pt_BR';
   const pageId = `${canonicalUrl}#webpage`;
 
   const structuredData: Record<string, unknown>[] = [
@@ -53,7 +57,7 @@ export function createSeoHead({
       '@id': `${SITE_ORIGIN}/#website`,
       url: `${SITE_ORIGIN}/`,
       name: SITE_NAME[locale],
-      inLanguage: ['pt-BR', 'en'],
+      inLanguage: ['pt-BR', 'en', 'es'],
     },
     {
       '@type': 'WebPage',
@@ -99,7 +103,11 @@ export function createSeoHead({
       { property: 'og:image:width', content: String(imageWidth) },
       { property: 'og:image:height', content: String(imageHeight) },
       { property: 'og:image:alt', content: imageAlt },
-      { property: 'og:locale', content: locale === 'en' ? 'en_US' : 'pt_BR' },
+      {
+        property: 'og:locale',
+        content:
+          locale === 'en' ? 'en_US' : locale === 'es' ? 'es_ES' : 'pt_BR',
+      },
       { property: 'og:locale:alternate', content: alternateLanguage },
       { name: 'twitter:card', content: 'summary_large_image' },
       { name: 'twitter:title', content: title },
@@ -111,6 +119,7 @@ export function createSeoHead({
       { rel: 'canonical', href: canonicalUrl },
       { rel: 'alternate', hrefLang: 'pt-BR', href: portugueseUrl },
       { rel: 'alternate', hrefLang: 'en', href: englishUrl },
+      { rel: 'alternate', hrefLang: 'es', href: absoluteUrl(spanishPath) },
       { rel: 'alternate', hrefLang: 'x-default', href: portugueseUrl },
     ],
     scripts: [

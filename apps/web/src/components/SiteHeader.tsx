@@ -29,12 +29,14 @@ type SiteHeaderProps = {
 export function SiteHeader({ activePath }: SiteHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const locale = getLocale();
-  const nextLocale = locale === 'pt' ? 'en' : 'pt';
   const socialHomeUrl = getPublicAppUrl(
     'social',
-    locale === 'en' ? '/en' : '/',
+    locale === 'pt' ? '/' : '/' + locale,
   );
-  const storeHomeUrl = getPublicAppUrl('store', locale === 'en' ? '/en' : '/');
+  const storeHomeUrl = getPublicAppUrl(
+    'store',
+    locale === 'pt' ? '/' : '/' + locale,
+  );
   const loginHref = `${localizeHref('/login')}?returnTo=${encodeURIComponent(socialHomeUrl)}`;
   const registerHref = `${localizeHref('/register')}?returnTo=${encodeURIComponent(socialHomeUrl)}`;
   const session = useQuery({
@@ -104,11 +106,7 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
             {link.label}
           </a>
         ))}
-        <LanguageLink
-          activePath={activePath}
-          locale={locale}
-          nextLocale={nextLocale}
-        />
+        <LanguageLink activePath={activePath} locale={locale} />
         {isSignedIn ? (
           <a
             href={localizeHref('/dashboard')}
@@ -136,11 +134,7 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
       </nav>
 
       <div className="flex shrink-0 items-center gap-2 lg:hidden">
-        <LanguageLink
-          activePath={activePath}
-          locale={locale}
-          nextLocale={nextLocale}
-        />
+        <LanguageLink activePath={activePath} locale={locale} />
         <button
           type="button"
           aria-label={menuOpen ? m.nav_close_menu() : m.nav_open_menu()}
@@ -215,31 +209,31 @@ export function SiteHeader({ activePath }: SiteHeaderProps) {
 function LanguageLink({
   activePath,
   locale,
-  nextLocale,
 }: {
   activePath: SitePath;
-  locale: 'en' | 'pt';
-  nextLocale: 'en' | 'pt';
+  locale: 'en' | 'pt' | 'es';
 }) {
   return (
-    <a
-      href={localizeHref(activePath, { locale: nextLocale })}
-      lang={nextLocale === 'en' ? 'en' : 'pt-BR'}
-      aria-label={m.language_toggle_aria({
-        current: locale === 'en' ? 'English' : 'Português',
-        target: nextLocale === 'en' ? 'English' : 'Português',
-      })}
-      className="inline-flex h-[38px] items-center gap-1.5 rounded-[.6rem] border border-white/15 bg-zinc-900 px-2.5 font-mono text-[10px] font-medium tracking-wider uppercase transition hover:border-sky-300/50"
+    <select
+      aria-label={m.social_language()}
+      value={locale}
+      onChange={(event) => {
+        const next = event.currentTarget.value;
+        if (next === 'pt' || next === 'en' || next === 'es') {
+          window.location.assign(localizeHref(activePath, { locale: next }));
+        }
+      }}
+      className="h-[38px] rounded-lg border border-white/15 bg-zinc-900 px-2 text-xs text-white"
     >
-      <span className={locale === 'pt' ? 'text-sky-300' : 'text-white'}>
-        PT
-      </span>
-      <span aria-hidden="true" className="text-white/35">
-        /
-      </span>
-      <span className={locale === 'en' ? 'text-sky-300' : 'text-white'}>
-        EN
-      </span>
-    </a>
+      <option value="pt" lang="pt">
+        Português
+      </option>
+      <option value="en" lang="en">
+        English
+      </option>
+      <option value="es" lang="es">
+        Español
+      </option>
+    </select>
   );
 }

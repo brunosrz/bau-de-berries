@@ -18,6 +18,8 @@ import {
   Heart,
   MessageCircle,
   Repeat2,
+  Settings,
+  Globe,
 } from 'lucide-react';
 import {
   graphql,
@@ -46,6 +48,12 @@ import {
   type Notification,
 } from './api';
 import './style.css';
+import {
+  languageNames,
+  localizedPath,
+  withoutLocale,
+  type SocialLocale,
+} from './locale';
 
 const icons = {
   Home: House,
@@ -56,6 +64,7 @@ const icons = {
   Heart2: Heart,
   Bubble: MessageCircle,
   Repost: Repeat2,
+  Settings,
 };
 type IconName = keyof typeof icons;
 function Icon({ name }: { name: IconName }) {
@@ -73,9 +82,36 @@ function Avatar({ name, url }: { name: string; url?: string | null }) {
     </span>
   );
 }
+function LanguageSelect({
+  locale,
+  onChange,
+}: {
+  locale: SocialLocale;
+  onChange: (locale: SocialLocale) => void;
+}) {
+  return (
+    <label className="language-select">
+      <Globe className="icon" aria-hidden="true" />
+      <span>{m.social_language()}</span>
+      <select
+        value={locale}
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          if (value === 'pt' || value === 'en' || value === 'es')
+            onChange(value);
+        }}
+      >
+        {Object.entries(languageNames).map(([value, name]) => (
+          <option key={value} value={value} lang={value}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 function navigate(path: string) {
-  const localized =
-    getLocale() === 'en' ? '/en' + (path === '/' ? '' : path) : path;
+  const localized = localizedPath(path, getLocale());
   window.history.pushState(null, '', localized);
   window.dispatchEvent(new PopStateEvent('popstate'));
   window.scrollTo(0, 0);
@@ -91,7 +127,7 @@ function Link({
 }) {
   return (
     <a
-      href={getLocale() === 'en' ? '/en' + (to === '/' ? '' : to) : to}
+      href={localizedPath(to, getLocale())}
       className={className}
       onClick={(event) => {
         if (
@@ -204,9 +240,12 @@ function PostCard({
               post.authorDisplayName
             )}
             <time dateTime={post.publishedAt}>
-              {new Intl.DateTimeFormat(getLocale() === 'en' ? 'en' : 'pt-BR', {
-                dateStyle: 'medium',
-              }).format(new Date(post.publishedAt))}
+              {new Intl.DateTimeFormat(
+                getLocale() === 'pt' ? 'pt-BR' : getLocale(),
+                {
+                  dateStyle: 'medium',
+                },
+              ).format(new Date(post.publishedAt))}
             </time>
           </div>
           <Link className="post-title" to={'/post/' + post.id}>
@@ -585,10 +624,24 @@ function App() {
     }
   });
   const [locale, setCurrentLocale] = useState(getLocale());
+  const changeLocale = (next: SocialLocale) => {
+    void setLocale(next, { reload: false });
+    setCurrentLocale(next);
+    const url = new URL(window.location.href);
+    url.pathname = localizedPath(url.pathname, next);
+    window.history.replaceState(null, '', url);
+    setPath(url.pathname);
+  };
   const refresh = useCallback(() => setRevision((n) => n + 1), []);
-  const section = path.replace(/^\/en(?=\/|$)/, '').split('/')[1] || 'home';
+  const section = withoutLocale(path).split('/')[1] || 'home';
   useEffect(() => {
     const pop = () => {
+      const routeLocale =
+        window.location.pathname.match(/^\/(en|es)(?=\/|$)/)?.[1];
+      const next =
+        routeLocale === 'en' || routeLocale === 'es' ? routeLocale : 'pt';
+      if (getLocale() !== next) void setLocale(next, { reload: false });
+      setCurrentLocale(next);
       setPath(window.location.pathname);
       const query = new URLSearchParams(window.location.search).get('q') || '';
       setSearch(query);
@@ -620,7 +673,7 @@ function App() {
     const load = async () => {
       if (section === 'profile') {
         const handle = decodeURIComponent(
-          path.replace(/^\/en(?=\/|$)/, '').split('/')[2] || '',
+          withoutLocale(path).split('/')[2] || '',
         );
         const data = await graphql<{
           socialProfile: { profile: Profile; posts: Page };
@@ -644,7 +697,7 @@ function App() {
         }>(notificationsQuery);
         if (live) setNotifications(data.socialNotifications.nodes);
       } else if (section === 'post') {
-        const id = path.replace(/^\/en(?=\/|$)/, '').split('/')[2];
+        const id = withoutLocale(path).split('/')[2];
         const [post, data] = await Promise.all([
           graphql<{ socialPost: Post }>(postQuery, { id }),
           graphql<{ socialComments: Comment[] }>(commentsQuery, { id }),
@@ -675,7 +728,7 @@ function App() {
     };
   }, [path, section, feed, term, revision, session.account?.id]);
   useEffect(() => {
-    document.documentElement.lang = locale === 'en' ? 'en' : 'pt-BR';
+    document.documentElement.lang = locale === 'pt' ? 'pt-BR' : locale;
     document.title = m.social_title();
   }, [locale]);
   async function more() {
@@ -721,7 +774,7 @@ function App() {
     try {
       await graphql(
         commentMutation,
-        { id: path.replace(/^\/en(?=\/|$)/, '').split('/')[2], body },
+        { id: withoutLocale(path).split('/')[2], body },
         session.csrfToken,
       );
       form.reset();
@@ -736,6 +789,7 @@ function App() {
     ['/notifications', 'Bell', m.social_notifications()],
     ['/saved', 'Bookmark', m.social_saved()],
   ];
+  nav.push(['/settings', 'Settings', m.social_settings_navigation()]);
   if (session.account)
     nav.push(['/profile/' + session.account.id, 'Person', m.social_profile()]);
   return (
@@ -750,41 +804,15 @@ function App() {
             <Link
               key={url}
               to={url}
-              className={'nav-item' + (path === url ? ' selected' : '')}
+              className={
+                'nav-item' + (withoutLocale(path) === url ? ' selected' : '')
+              }
             >
               <Icon name={icon} />
               <span>{label}</span>
             </Link>
           ))}
         </nav>
-        <div className="sidebar-bottom">
-          <button
-            onClick={() => {
-              const next = locale === 'pt' ? 'en' : 'pt';
-              setLocale(next, { reload: false });
-              setCurrentLocale(next);
-              const current =
-                window.location.pathname.replace(/^\/en(?=\/|$)/, '') || '/';
-              window.history.replaceState(
-                null,
-                '',
-                next === 'en'
-                  ? '/en' + (current === '/' ? '' : current)
-                  : current,
-              );
-              setPath(window.location.pathname);
-            }}
-          >
-            {m.social_language()}: {locale.toUpperCase()}
-          </button>
-          <button onClick={() => setPrivacy(true)}>{m.social_privacy()}</button>
-          {session.account && (
-            <a href="https://www.baudeberries.com/dashboard">
-              {m.social_nav_account()}
-            </a>
-          )}
-          <a href="https://www.baudeberries.com/terms">{m.social_terms()}</a>
-        </div>
       </aside>
       <main>
         <header className="topbar">
@@ -820,7 +848,29 @@ function App() {
             </a>
           )}
         </header>
-        <Banner page={section} />
+        {section === 'settings' ? (
+          <section className="social-settings-page">
+            <h1>{m.social_settings_navigation()}</h1>
+            <h2>{m.social_language()}</h2>
+            <LanguageSelect locale={locale} onChange={changeLocale} />
+            <h2>{m.social_about()}</h2>
+            <p>
+              <a href="https://www.baudeberries.com/privacy">
+                {m.social_privacy()}
+              </a>
+            </p>
+            <p>
+              <a href="https://www.baudeberries.com/terms">
+                {m.social_terms()}
+              </a>
+            </p>
+            <button onClick={() => setPrivacy(true)}>
+              {m.social_privacy_preferences()}
+            </button>
+          </section>
+        ) : (
+          <Banner page={section} />
+        )}
         {section === 'home' && (
           <>
             <div className="tabs">
@@ -964,35 +1014,24 @@ function App() {
           <strong>{m.social_title()}</strong>
           <p>{m.social_description()}</p>
           {!session.account && (
-            <a className="primary" href={accountUrl(true)}>
+            <a className="primary" href={accountUrl()}>
               {m.social_register()}
             </a>
           )}
         </section>
+        <footer className="right-footer">
+          <div>
+            <a href="https://www.baudeberries.com/privacy">
+              {m.social_privacy()}
+            </a>
+            <span aria-hidden="true"> · </span>
+            <a href="https://www.baudeberries.com/terms">{m.social_terms()}</a>
+          </div>
+          {!session.account && (
+            <LanguageSelect locale={locale} onChange={changeLocale} />
+          )}
+        </footer>
       </aside>
-      <footer className="mobile-settings">
-        <button
-          onClick={() => {
-            const next = locale === 'pt' ? 'en' : 'pt';
-            setLocale(next, { reload: false });
-            setCurrentLocale(next);
-            const current =
-              window.location.pathname.replace(/^\/en(?=\/|$)/, '') || '/';
-            window.history.replaceState(
-              null,
-              '',
-              next === 'en'
-                ? '/en' + (current === '/' ? '' : current)
-                : current,
-            );
-            setPath(window.location.pathname);
-          }}
-        >
-          {m.social_language()}: {locale.toUpperCase()}
-        </button>
-        <button onClick={() => setPrivacy(true)}>{m.social_privacy()}</button>
-        <a href="https://www.baudeberries.com/terms">{m.social_terms()}</a>
-      </footer>
       {privacy && <Privacy onClose={() => setPrivacy(false)} />}
       <Analytics locale={locale} />
     </div>
@@ -1074,7 +1113,9 @@ function Analytics({ locale }: { locale: string }) {
   }, []);
   return null;
 }
-if (/^\/en(?=\/|$)/.test(window.location.pathname) && getLocale() !== 'en') {
-  void setLocale('en', { reload: false });
+const routeLocale = window.location.pathname.match(/^\/(en|es)(?=\/|$)/)?.[1];
+if (routeLocale === 'en' || routeLocale === 'es') {
+  if (getLocale() !== routeLocale)
+    void setLocale(routeLocale, { reload: false });
 }
 createRoot(document.getElementById('root')!).render(<App />);

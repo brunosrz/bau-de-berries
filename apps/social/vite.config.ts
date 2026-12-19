@@ -23,6 +23,7 @@ export default defineConfig(({ mode }) => {
           new URL('../../packages/i18n/project.inlang', import.meta.url),
         ),
         outdir: './src/paraglide',
+        outputStructure: 'message-modules',
         strategy: ['cookie', 'baseLocale'],
       }),
       react(),
