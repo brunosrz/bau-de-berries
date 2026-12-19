@@ -63,7 +63,7 @@ export default async function sitemap(request, response) {
       const urls = sitemap.entries
         .filter((entry) => uuid.test(entry.id))
         .flatMap((entry) =>
-          ['', '/en'].map(
+          ['', '/en', '/es'].map(
             (prefix) =>
               '<url><loc>' +
               origin +

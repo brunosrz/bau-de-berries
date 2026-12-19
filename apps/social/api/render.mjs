@@ -14,7 +14,8 @@ export default async function render(request, response) {
   const url = new URL(request.url, origin);
   const kind = url.searchParams.get('kind');
   const id = url.searchParams.get('id') ?? '';
-  const locale = url.searchParams.get('locale') === 'en' ? 'en' : 'pt';
+  const requested = url.searchParams.get('locale');
+  const locale = requested === 'en' || requested === 'es' ? requested : 'pt';
   const valid =
     kind === 'profile'
       ? /^(?:[a-z0-9_-]{1,32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(
@@ -62,7 +63,7 @@ export default async function render(request, response) {
       (kind === 'profile' ? item.bio : item.bodyMarkdown)?.slice(0, 180) ||
       'Baú de Berries Social';
     const path =
-      (locale === 'en' ? '/en' : '') +
+      (locale === 'pt' ? '' : '/' + locale) +
       '/' +
       kind +
       '/' +
@@ -87,6 +88,13 @@ export default async function render(request, response) {
       '<link rel="alternate" hreflang="en" href="' +
         origin +
         '/en/' +
+        kind +
+        '/' +
+        encodeURIComponent(id) +
+        '"/>',
+      '<link rel="alternate" hreflang="es" href="' +
+        origin +
+        '/es/' +
         kind +
         '/' +
         encodeURIComponent(id) +
@@ -125,7 +133,7 @@ export default async function render(request, response) {
       .replace(/<!-- social-seo:start -->[\s\S]*?<!-- social-seo:end -->/, '')
       .replace(
         /<html lang="[^"]*"/,
-        '<html lang="' + (locale === 'en' ? 'en' : 'pt-BR') + '"',
+        '<html lang="' + (locale === 'pt' ? 'pt-BR' : locale) + '"',
       )
       .replace(/<title>.*?<\/title>/, '<title>' + escape(title) + '</title>')
       .replace(

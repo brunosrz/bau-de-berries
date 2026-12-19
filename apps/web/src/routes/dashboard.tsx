@@ -346,12 +346,16 @@ function DashboardPage() {
                     value={getLocale()}
                     onChange={(event) => {
                       const locale = event.currentTarget.value;
-                      if (locale === 'pt' || locale === 'en') setLocale(locale);
+                      if (locale === 'pt' || locale === 'en' || locale === 'es')
+                        setLocale(locale);
                     }}
                     className="rounded-xl border border-white/15 bg-zinc-950 px-4 py-3 text-white outline-none focus:border-sky-300"
                   >
                     <option value="pt">{m.gallery_language_pt()}</option>
                     <option value="en">{m.gallery_language_en()}</option>
+                    <option value="es" lang="es">
+                      Español
+                    </option>
                   </select>
                 </label>
                 <form

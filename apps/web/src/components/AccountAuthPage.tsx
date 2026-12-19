@@ -581,19 +581,37 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
             </>
           )}
           <div className="mt-6 flex flex-wrap items-center gap-4 text-xs text-white/55">
-            <a
-              href={
-                localizeHref(isRegister ? '/register' : '/login', {
-                  locale: getLocale() === 'pt' ? 'en' : 'pt',
-                }) +
-                (returnTo ? '?returnTo=' + encodeURIComponent(returnTo) : '')
-              }
-              aria-label={m.account_flow_language()}
-              className="flex items-center gap-2 hover:text-white"
-            >
+            <label className="flex items-center gap-2">
               <Globe size={15} aria-hidden="true" />
-              {getLocale() === 'pt' ? 'Português' : 'English'}
-            </a>
+              <select
+                aria-label={m.account_flow_language()}
+                value={getLocale()}
+                onChange={(event) => {
+                  const locale = event.currentTarget.value;
+                  if (locale === 'pt' || locale === 'en' || locale === 'es') {
+                    window.location.assign(
+                      localizeHref(isRegister ? '/register' : '/login', {
+                        locale,
+                      }) +
+                        (returnTo
+                          ? '?returnTo=' + encodeURIComponent(returnTo)
+                          : ''),
+                    );
+                  }
+                }}
+                className="rounded border border-white/15 bg-zinc-900 px-2 py-1 text-white"
+              >
+                <option value="pt" lang="pt">
+                  Português
+                </option>
+                <option value="en" lang="en">
+                  English
+                </option>
+                <option value="es" lang="es">
+                  Español
+                </option>
+              </select>
+            </label>
             <Link to="/terms" className="hover:text-white">
               {m.terms_page_title()}
             </Link>
