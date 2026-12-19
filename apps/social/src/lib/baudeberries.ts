@@ -153,11 +153,11 @@ export async function getSocialComments(id: string) {
   return result.socialComments
 }
 
-export async function createSocialComment(id: string, body: string, parent?: string) {
+export async function createSocialComment(id: string, body: string, parent?: string, quote?: string) {
   const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
   if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
   const result = await socialRequest<import('@baudeberries/types/graphql').SocialCreateCommentMutation>(
-    'SocialCreateComment', {id, body, parent}, accountSession.csrfToken,
+    'SocialCreateComment', {id, body, parent, quote}, accountSession.csrfToken,
   )
   return result.createSocialComment as {id: string}
 }

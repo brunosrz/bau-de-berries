@@ -1948,7 +1948,7 @@ pub(crate) async fn execute(
                     identity,
                     &format!("/social/posts/{id}/comments"),
                     Method::Post,
-                    Some(json!({"bodyMarkdown": input["bodyMarkdown"], "parentCommentId": input["parentCommentId"]})),
+                    Some(json!({"bodyMarkdown": input["bodyMarkdown"], "parentCommentId": input["parentCommentId"], "quotePostId": input["quotePostId"]})),
                 )?,
                 env,
                 id,

@@ -635,11 +635,12 @@ impl MutationRoot {
         post_id: String,
         body_markdown: String,
         parent_comment_id: Option<String>,
+        quote_post_id: Option<String>,
     ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
         social_graphql::operation(
             ctx,
             "createComment",
-            serde_json::json!({"id": post_id, "bodyMarkdown": body_markdown, "parentCommentId": parent_comment_id}),
+            serde_json::json!({"id": post_id, "bodyMarkdown": body_markdown, "parentCommentId": parent_comment_id, "quotePostId": quote_post_id}),
         )
         .await
     }

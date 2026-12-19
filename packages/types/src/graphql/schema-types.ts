@@ -76,6 +76,7 @@ export type MutationRootCreateSocialCommentArgs = {
   bodyMarkdown: Scalars['String']['input'];
   parentCommentId?: InputMaybe<Scalars['String']['input']>;
   postId: Scalars['String']['input'];
+  quotePostId?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type MutationRootCreateSocialPostArgs = {
@@ -213,6 +214,12 @@ export type SocialCommentView = {
   id: Scalars['String']['output'];
   parentCommentId?: Maybe<Scalars['String']['output']>;
   postId: Scalars['String']['output'];
+  quotePostAuthorAccountId?: Maybe<Scalars['String']['output']>;
+  quotePostAuthorAvatarUrl?: Maybe<Scalars['String']['output']>;
+  quotePostAuthorDisplayName?: Maybe<Scalars['String']['output']>;
+  quotePostBodyMarkdown?: Maybe<Scalars['String']['output']>;
+  quotePostId?: Maybe<Scalars['String']['output']>;
+  quotePostTitle?: Maybe<Scalars['String']['output']>;
 };
 
 export type SocialNotificationPage = {

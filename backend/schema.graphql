@@ -56,6 +56,7 @@ type MutationRoot {
     postId: String!
     bodyMarkdown: String!
     parentCommentId: String
+    quotePostId: String
   ): JSON!
   setSocialInteraction(postId: String!, kind: String!, enabled: Boolean!): JSON!
   setSocialRelationship(
@@ -103,6 +104,12 @@ type SocialCommentView {
   authorAccountId: String!
   authorHandle: String!
   parentCommentId: String
+  quotePostId: String
+  quotePostTitle: String
+  quotePostBodyMarkdown: String
+  quotePostAuthorAccountId: String
+  quotePostAuthorDisplayName: String
+  quotePostAuthorAvatarUrl: String
   bodyMarkdown: String!
   authorDisplayName: String!
   authorAvatarUrl: String

@@ -241,6 +241,12 @@ export type SocialCommentsQuery = {
     authorAccountId: string;
     authorHandle: string;
     parentCommentId: string | null;
+    quotePostId: string | null;
+    quotePostTitle: string | null;
+    quotePostBodyMarkdown: string | null;
+    quotePostAuthorAccountId: string | null;
+    quotePostAuthorDisplayName: string | null;
+    quotePostAuthorAvatarUrl: string | null;
     bodyMarkdown: string;
     authorDisplayName: string;
     authorAvatarUrl: string | null;
@@ -264,6 +270,7 @@ export type SocialCreateCommentMutationVariables = Exact<{
   id: string;
   body: string;
   parent?: string | null | undefined;
+  quote?: string | null | undefined;
 }>;
 
 export type SocialCreateCommentMutation = { createSocialComment: unknown };

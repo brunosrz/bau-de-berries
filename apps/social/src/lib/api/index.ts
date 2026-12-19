@@ -98,10 +98,10 @@ export async function post(_queryClient: QueryClient, opts: PostOpts) {
     }
     const body = [text, ...images].filter(Boolean).join('\n\n')
     const quoted = draft.embed.quote ? socialTarget(draft.embed.quote.uri) : undefined
-    if (quoted?.parent || (target && quoted)) throw new Error('SOCIAL_COMMENT_QUOTE_UNSUPPORTED')
+    if (quoted?.parent) throw new Error('SOCIAL_COMMENT_QUOTE_UNSUPPORTED')
     if (!body && !quoted) throw new Error('SOCIAL_EMPTY_POST')
     if (target) {
-      const comment = await createSocialComment(target.postId, body, target.parent)
+      const comment = await createSocialComment(target.postId, body, target.parent, quoted?.postId)
       const uri = `at://${did}/app.bsky.feed.post/c_${target.postId}_${comment.id}`
       uris.push(uri)
       target = {postId: target.postId, parent: comment.id}

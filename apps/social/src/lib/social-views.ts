@@ -71,16 +71,7 @@ export function socialTextMedia(markdown: string) {
   }
 }
 
-export function socialPostView(post: SocialPostFieldsFragment): app.bsky.feed.defs.PostView {
-  const did = post.authorAccountId
-    ? socialActorDid(post.authorAccountId)
-    : (LEGACY_PREFIX + post.id)
-  const uri = `at://${did}${POST_COLLECTION}${post.id}`
-  const media = socialTextMedia(post.quotePostId && !post.bodyMarkdown.trim()
-    ? ''
-    : post.bodyMarkdown.startsWith(post.title + '\n') || post.bodyMarkdown === post.title
-    ? post.bodyMarkdown
-    : [post.title, post.bodyMarkdown].filter(Boolean).join('\n\n'))
+function socialQuote(post: Pick<SocialPostFieldsFragment, 'quotePostId' | 'quotePostTitle' | 'quotePostBodyMarkdown' | 'quotePostAuthorAccountId' | 'quotePostAuthorDisplayName' | 'quotePostAuthorAvatarUrl'>, date: string) {
   const quoteDid = post.quotePostAuthorAccountId ? socialActorDid(post.quotePostAuthorAccountId) : undefined
   const quote = post.quotePostId && post.quotePostTitle && quoteDid ? {
     $type: 'app.bsky.embed.record#view' as const,
@@ -91,10 +82,24 @@ export function socialPostView(post: SocialPostFieldsFragment): app.bsky.feed.de
       author: {did: quoteDid, handle: `member-${post.quotePostAuthorAccountId}.social.baudeberries.com`,
         displayName: post.quotePostAuthorDisplayName ?? undefined, avatar: post.quotePostAuthorAvatarUrl ?? undefined},
       value: {$type: 'app.bsky.feed.post', text: [post.quotePostTitle, post.quotePostBodyMarkdown].filter(Boolean).join('\n\n'),
-        createdAt: socialDateTime(post.publishedAt)},
-      indexedAt: socialDateTime(post.publishedAt),
+        createdAt: socialDateTime(date)},
+      indexedAt: socialDateTime(date),
     },
   } : undefined
+  return quote
+}
+
+export function socialPostView(post: SocialPostFieldsFragment): app.bsky.feed.defs.PostView {
+  const did = post.authorAccountId
+    ? socialActorDid(post.authorAccountId)
+    : (LEGACY_PREFIX + post.id)
+  const uri = `at://${did}${POST_COLLECTION}${post.id}`
+  const media = socialTextMedia(post.quotePostId && !post.bodyMarkdown.trim()
+    ? ''
+    : post.bodyMarkdown.startsWith(post.title + '\n') || post.bodyMarkdown === post.title
+    ? post.bodyMarkdown
+    : [post.title, post.bodyMarkdown].filter(Boolean).join('\n\n'))
+  const quote = socialQuote(post, post.publishedAt)
   const embed = quote
     ? media.embed ? {$type: 'app.bsky.embed.recordWithMedia#view', record: quote, media: media.embed} : quote
     : media.embed
@@ -142,8 +147,10 @@ export function socialCommentView(
   const did = socialActorDid(comment.authorAccountId)
   const uri = `at://${did}${POST_COLLECTION}c_${comment.postId}_${comment.id}`
   const media = socialTextMedia(comment.bodyMarkdown)
+  const quote = socialQuote(comment, comment.createdAt)
+  const embed = quote ? media.embed ? {$type: 'app.bsky.embed.recordWithMedia#view', record: quote, media: media.embed} : quote : media.embed
   return {
-    embed: media.embed,
+    embed,
     uri,
     cid: comment.id,
     author: {did, handle: comment.authorHandle, displayName: comment.authorDisplayName, avatar: comment.authorAvatarUrl ?? undefined},

@@ -837,6 +837,7 @@ fn default_post_topic() -> String {
 struct CreateCommentInput {
     body_markdown: String,
     parent_comment_id: Option<String>,
+    quote_post_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -857,6 +858,12 @@ struct SocialCommentRecord {
     author_account_id: String,
     author_handle: String,
     parent_comment_id: Option<String>,
+    quote_post_id: Option<String>,
+    quote_post_title: Option<String>,
+    quote_post_body_markdown: Option<String>,
+    quote_post_author_account_id: Option<String>,
+    quote_post_author_display_name: Option<String>,
+    quote_post_author_avatar_url: Option<String>,
     body_markdown: String,
     author_display_name: String,
     author_avatar_url: Option<String>,
@@ -9168,9 +9175,13 @@ async fn handle_list_comments(request: Request, env: &Env, post_id: &str) -> Res
     };
     let post = worker::D1Type::Text(post_id);
     let status = worker::D1Type::Text("published");
+    let viewer = authenticated_user(&request, env)
+        .await?
+        .filter(|u| u.active);
+    let viewer_id = worker::D1Type::Text(viewer.as_ref().map_or("", |u| u.account.id.as_str()));
     let result = database
-        .prepare("SELECT c.id, c.post_id, c.author_account_id, a.handle AS author_handle, c.parent_comment_id, c.body_markdown, a.display_name AS author_display_name, a.avatar_url AS author_avatar_url, c.created_at FROM forum_comments c JOIN forum_accounts a ON a.id = c.author_account_id WHERE c.post_id = ?1 AND c.status = ?2 ORDER BY c.created_at, c.id LIMIT 100")
-        .bind_refs([&post, &status])?
+        .prepare("SELECT c.id, c.post_id, c.author_account_id, a.handle AS author_handle, c.parent_comment_id, c.body_markdown, a.display_name AS author_display_name, a.avatar_url AS author_avatar_url, c.created_at, q.id AS quote_post_id, q.title AS quote_post_title, q.body_markdown AS quote_post_body_markdown, q.author_account_id AS quote_post_author_account_id, q.author_display_name AS quote_post_author_display_name, q.author_avatar_url AS quote_post_author_avatar_url FROM forum_comments c JOIN forum_accounts a ON a.id = c.author_account_id LEFT JOIN forum_posts q ON q.id=c.quote_post_id AND q.status='published' AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?3 AND b.target_account_id=q.author_account_id) OR (b.actor_account_id=q.author_account_id AND b.target_account_id=?3)) WHERE c.post_id = ?1 AND c.status = ?2 ORDER BY c.created_at, c.id LIMIT 100")
+        .bind_refs([&post, &status, &viewer_id])?
         .all()
         .await;
     let comments = match result.and_then(|result| result.results::<SocialCommentRecord>()) {
@@ -9259,7 +9270,9 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
             );
         }
     };
-    if crate::social_domain::validate_markdown(&input.body_markdown, 5000).is_err() {
+    if crate::social_domain::validate_markdown(&input.body_markdown, 5000).is_err()
+        && !(input.body_markdown.trim().is_empty() && input.quote_post_id.is_some())
+    {
         return api_error(
             origin.as_deref(),
             400,
@@ -9285,6 +9298,30 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
                 "serviço indisponível",
             );
         }
+    };
+    let quote_id = if let Some(value) = input.quote_post_id.as_deref() {
+        if !uuid::Uuid::parse_str(value).is_ok_and(|id| id.to_string() == value) {
+            return api_error(
+                origin.as_deref(),
+                400,
+                "INVALID_QUOTE",
+                "publicação citada inválida",
+            );
+        }
+        let visible = database.prepare("SELECT 1 AS visible FROM forum_posts p WHERE p.id=?1 AND p.status='published' AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=p.author_account_id) OR (b.actor_account_id=p.author_account_id AND b.target_account_id=?2)) AND NOT EXISTS(SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id=?2 AND m.target_account_id=p.author_account_id)")
+            .bind_refs([&worker::D1Type::Text(value), &worker::D1Type::Text(&user.account.id)])?
+            .first::<i64>(Some("visible")).await?;
+        if visible.is_none() {
+            return api_error(
+                origin.as_deref(),
+                404,
+                "QUOTE_NOT_FOUND",
+                "publicação citada não encontrada",
+            );
+        }
+        Some(value)
+    } else {
+        None
     };
     let parent_comment_id = match input.parent_comment_id.as_deref() {
         Some(value) => {
@@ -9328,15 +9365,22 @@ async fn handle_create_comment(mut request: Request, env: &Env, post_id: &str) -
     let id = worker::D1Type::Text(&comment_id);
     let post = worker::D1Type::Text(post_id);
     let account = worker::D1Type::Text(&user.account.id);
-    let markdown = worker::D1Type::Text(&input.body_markdown);
+    let markdown = worker::D1Type::Text(
+        if input.body_markdown.trim().is_empty() && quote_id.is_some() {
+            " "
+        } else {
+            &input.body_markdown
+        },
+    );
+    let quote = worker::D1Type::Text(quote_id.unwrap_or(""));
     let parent = worker::D1Type::Text(
         parent_comment_id
             .as_ref()
             .map(|(parent_id, _)| parent_id.as_str())
             .unwrap_or(""),
     );
-    let insert = database.prepare("INSERT INTO forum_comments (id, post_id, author_account_id, body_markdown, parent_comment_id) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''))")
-        .bind_refs([&id, &post, &account, &markdown, &parent])?;
+    let insert = database.prepare("INSERT INTO forum_comments (id, post_id, author_account_id, body_markdown, parent_comment_id, quote_post_id) VALUES (?1, ?2, ?3, ?4, NULLIF(?5, ''), NULLIF(?6, ''))")
+        .bind_refs([&id, &post, &account, &markdown, &parent, &quote])?;
     #[derive(Deserialize)]
     struct ReplyIdentity {
         actor_did: String,

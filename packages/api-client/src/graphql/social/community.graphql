@@ -131,6 +131,12 @@ query SocialComments($id: String!) {
     authorAccountId
     authorHandle
     parentCommentId
+    quotePostId
+    quotePostTitle
+    quotePostBodyMarkdown
+    quotePostAuthorAccountId
+    quotePostAuthorDisplayName
+    quotePostAuthorAvatarUrl
     bodyMarkdown
     authorDisplayName
     authorAvatarUrl
@@ -144,11 +150,12 @@ mutation SocialCreatePost($input: CreateSocialPostInput!) {
 mutation SocialDeletePost($id: String!) {
   deleteSocialPost(id: $id)
 }
-mutation SocialCreateComment($id: String!, $body: String!, $parent: String) {
+mutation SocialCreateComment($id: String!, $body: String!, $parent: String, $quote: String) {
   createSocialComment(
     postId: $id
     bodyMarkdown: $body
     parentCommentId: $parent
+    quotePostId: $quote
   )
 }
 mutation SocialInteraction($id: String!, $kind: String!, $enabled: Boolean!) {

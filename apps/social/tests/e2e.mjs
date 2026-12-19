@@ -919,6 +919,32 @@ bucket_name = "bau-de-berries-local"
     bobCsrf,
   );
   assert.ok(comment.data?.createSocialComment, JSON.stringify(comment));
+  const quotedComment = await graphql(
+    'mutation($id: String!, $quote: String!) { createSocialComment(postId: $id, bodyMarkdown: "", quotePostId: $quote) }',
+    { id, quote: id },
+    bobCsrf,
+  );
+  assert.ok(
+    quotedComment.data?.createSocialComment,
+    JSON.stringify(quotedComment),
+  );
+  const commentQuotes = await graphql(
+    'query($id: String!) { socialComments(postId: $id) { id quotePostId quotePostTitle } }',
+    { id },
+    bobCsrf,
+  );
+  assert.ok(
+    commentQuotes.data?.socialComments.some(
+      (c) => c.quotePostId === id && c.quotePostTitle,
+    ),
+    JSON.stringify(commentQuotes),
+  );
+  const invalidQuote = await graphql(
+    'mutation($id: String!) { createSocialComment(postId: $id, bodyMarkdown: "teste", quotePostId: "invalido") }',
+    { id },
+    bobCsrf,
+  );
+  assert.ok(invalidQuote.errors?.length, JSON.stringify(invalidQuote));
   const reaction = await graphql(
     'mutation($id: String!) { setSocialInteraction(postId: $id, kind: "reaction", enabled: true) }',
     { id },
