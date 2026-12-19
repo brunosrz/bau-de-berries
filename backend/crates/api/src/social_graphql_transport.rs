@@ -242,6 +242,30 @@ pub(crate) async fn execute(
         && matches!(
             input["method"].as_str(),
             Some(
+                "app.bsky.unspecced.getAtmosphereApps"
+                    | "app.bsky.unspecced.getAtmosphereExploreTab"
+            )
+        )
+    {
+        let language = input["input"]["langs"]
+            .as_array()
+            .and_then(|langs| langs.first())
+            .and_then(Value::as_str)
+            .unwrap_or("pt");
+        let apps = super::social_discovery::apps(language, input["input"]["category"].as_str());
+        return Ok(
+            if input["method"] == "app.bsky.unspecced.getAtmosphereApps" {
+                json!({"apps":apps})
+            } else {
+                json!({"apps":apps,"articles":{"items":[]},"publications":{"items":[]},
+                "photos":{"items":[]},"livestreams":{"items":[]}})
+            },
+        );
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some(
                 "app.bsky.unspecced.getAtmosphereRecordView"
                     | "app.bsky.unspecced.getAtmosphereRecordViews"
             )

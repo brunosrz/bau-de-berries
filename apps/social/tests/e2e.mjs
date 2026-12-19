@@ -348,6 +348,39 @@ bucket_name = "bau-de-berries-local"
     'mutation($method: String!, $input: JSON!) { socialRepository(method: $method, input: $input) }';
   const graph =
     'mutation($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }';
+  const discovery = await graphql(
+    graph,
+    {
+      method: 'app.bsky.unspecced.getAtmosphereExploreTab',
+      input: { langs: ['es'] },
+    },
+    '',
+    true,
+  );
+  assert.equal(
+    discovery.data?.socialGraph?.apps?.length,
+    3,
+    JSON.stringify(discovery),
+  );
+  assert.ok(
+    discovery.data.socialGraph.apps.some(
+      (app) => app.url === 'https://loja.baudeberries.com/',
+    ),
+  );
+  const gamesCatalog = await graphql(
+    graph,
+    {
+      method: 'app.bsky.unspecced.getAtmosphereApps',
+      input: { category: 'games' },
+    },
+    '',
+    true,
+  );
+  assert.equal(
+    gamesCatalog.data?.socialGraph?.apps?.length,
+    1,
+    JSON.stringify(gamesCatalog),
+  );
   const mediaLimits = await graphql(
     graph,
     { method: 'social.mediaLimits', input: {} },

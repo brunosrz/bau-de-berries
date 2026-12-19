@@ -14,6 +14,12 @@ function jsonResponse(value: unknown) {
 export async function socialApiFetch(path: `/${string}`, init: RequestInit) {
   const url = new URL(path, 'https://social.baudeberries.com')
   const nsid = url.pathname.slice('/xrpc/'.length)
+  if (nsid === 'app.bsky.unspecced.getAtmosphereApps' || nsid === 'app.bsky.unspecced.getAtmosphereExploreTab') {
+    const input: Record<string, unknown> = Object.fromEntries(url.searchParams)
+    if (url.searchParams.has('langs')) input.langs = url.searchParams.getAll('langs')
+    const result = await socialRequest<{socialGraph: unknown}>('SocialGraph', {method: nsid, input})
+    return jsonResponse(result.socialGraph)
+  }
   if (nsid === 'app.bsky.unspecced.getAtmosphereRecordView' || nsid === 'app.bsky.unspecced.getAtmosphereRecordViews') {
     const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
     if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')

@@ -24,6 +24,9 @@ mod age_assurance;
 mod chat_moderation;
 #[path = "external_records.rs"]
 mod external_records;
+#[cfg(target_arch = "wasm32")]
+#[path = "social_discovery.rs"]
+mod social_discovery;
 #[path = "tagged_suggestions.rs"]
 mod tagged_suggestions;
 
