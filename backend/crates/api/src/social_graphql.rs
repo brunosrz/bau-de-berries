@@ -203,6 +203,8 @@ pub struct AccountView {
 pub struct AccountSessionView {
     pub account: Option<AccountView>,
     pub csrf_token: Option<String>,
+    pub email: Option<String>,
+    pub email_verified: Option<bool>,
 }
 
 pub async fn typed<T: serde::de::DeserializeOwned>(

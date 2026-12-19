@@ -107,3 +107,40 @@ pub(super) async fn handle(mut request: Request, env: &Env, activate: bool) -> R
     }
     super::api_cors_response(Response::from_json(&json!({}))?, o)
 }
+
+/// Desativa a identidade compartilhada e revoga todas as sessões.
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn deactivate_shared(env: &Env, account: &str) -> Result<bool> {
+    let db = env.d1("DB")?;
+    let id = D1Type::Text(account);
+    let guard = "EXISTS(SELECT 1 FROM forum_accounts WHERE id=?1 AND status='active') AND (NOT EXISTS(SELECT 1 FROM site_account_roles WHERE account_id=?1 AND role_key='site_admin') OR (SELECT COUNT(DISTINCT r.account_id) FROM site_account_roles r JOIN forum_accounts a ON a.id=r.account_id WHERE r.role_key='site_admin' AND a.status='active')>1)";
+    let result = db.batch(vec![
+        db.prepare(format!("INSERT INTO atproto_account_deactivations(account_id,delete_after) SELECT ?1,NULL WHERE {guard} ON CONFLICT(account_id) DO NOTHING")).bind_refs([&id])?,
+        db.prepare("UPDATE forum_accounts SET status='suspended' WHERE id=?1 AND status='active' AND EXISTS(SELECT 1 FROM atproto_account_deactivations WHERE account_id=?1)").bind_refs([&id])?,
+        db.prepare("DELETE FROM forum_sessions WHERE account_id=?1 AND EXISTS(SELECT 1 FROM atproto_account_deactivations WHERE account_id=?1)").bind_refs([&id])?,
+        db.prepare("UPDATE atproto_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=?1 AND EXISTS(SELECT 1 FROM atproto_account_deactivations WHERE account_id=?1)").bind_refs([&id])?,
+        db.prepare("UPDATE atproto_oauth_sessions SET revoked=1 WHERE account_id=?1 AND EXISTS(SELECT 1 FROM atproto_account_deactivations WHERE account_id=?1)").bind_refs([&id])?,
+    ]).await?;
+    Ok(result
+        .first()
+        .and_then(|r| r.meta().ok().flatten())
+        .and_then(|m| m.changes)
+        .unwrap_or(0)
+        > 0)
+}
+
+/// Reativa somente contas suspensas pelo próprio titular após autenticação válida.
+pub(super) async fn reactivate_after_login(env: &Env, account: &str) -> Result<bool> {
+    let db = env.d1("DB")?;
+    let id = D1Type::Text(account);
+    let result = db.batch(vec![
+        db.prepare("UPDATE forum_accounts SET status='active' WHERE id=?1 AND status='suspended' AND EXISTS(SELECT 1 FROM atproto_account_deactivations WHERE account_id=?1) AND NOT EXISTS(SELECT 1 FROM atproto_subject_status WHERE subject_key=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND (takedown=1 OR deactivated=1))").bind_refs([&id])?,
+        db.prepare("DELETE FROM atproto_account_deactivations WHERE account_id=?1 AND EXISTS(SELECT 1 FROM forum_accounts WHERE id=?1 AND status='active')").bind_refs([&id])?,
+    ]).await?;
+    Ok(result
+        .first()
+        .and_then(|r| r.meta().ok().flatten())
+        .and_then(|m| m.changes)
+        .unwrap_or(0)
+        > 0)
+}

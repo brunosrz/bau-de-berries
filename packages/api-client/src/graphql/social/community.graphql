@@ -1,6 +1,8 @@
 query SocialSession {
   accountSession {
     csrfToken
+    email
+    emailVerified
     account {
       id
       displayName

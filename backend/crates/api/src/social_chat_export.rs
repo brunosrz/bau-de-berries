@@ -31,6 +31,34 @@ const PAGES: [&str; 4] = [
      FROM atproto_chat_notification_preferences WHERE account_id=?1 AND rowid>CAST(?2 AS INTEGER) ORDER BY rowid LIMIT 100",
 ];
 
+/// Uma página privada de exportação para o cliente GraphQL.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn export_page(
+    env: &Env,
+    account: &str,
+    stage: usize,
+    cursor: i64,
+) -> Result<serde_json::Value> {
+    let Some(sql) = PAGES.get(stage) else {
+        return Ok(json!({"lines": [], "stage": null, "cursor": null}));
+    };
+    let position = cursor.to_string();
+    let rows = env
+        .d1("DB")?
+        .prepare(*sql)
+        .bind_refs([&D1Type::Text(account), &D1Type::Text(&position)])?
+        .all()
+        .await?
+        .results::<ExportRow>()?;
+    if let Some(last) = rows.last() {
+        return Ok(
+            json!({"lines": rows.iter().map(|r| &r.line).collect::<Vec<_>>(),
+            "stage": stage, "cursor": last.position.to_string()}),
+        );
+    }
+    Ok(json!({"lines": [], "stage": stage + 1, "cursor": "0"}))
+}
+
 pub(crate) async fn export_account_data(request: Request, env: &Env) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     let error = |name: &str, status| -> Result<Response> {

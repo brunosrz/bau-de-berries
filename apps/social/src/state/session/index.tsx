@@ -69,6 +69,8 @@ export function Provider({children}: React.PropsWithChildren) {
       handle: profile.profile.handle,
       service: 'https://api.baudeberries.com',
       active: accountSession.account.active,
+      email: accountSession.email ?? undefined,
+      emailConfirmed: accountSession.emailVerified ?? false,
     }
     setAccount(next)
     return next

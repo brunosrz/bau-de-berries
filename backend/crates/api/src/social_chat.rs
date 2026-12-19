@@ -3,6 +3,8 @@
 mod export;
 #[path = "social_chat_groups.rs"]
 mod groups;
+#[cfg(target_arch = "wasm32")]
+pub(super) use export::export_page;
 pub(super) use export::{delete_account, export_account_data};
 pub(super) use groups::handle_group;
 #[cfg(target_arch = "wasm32")]

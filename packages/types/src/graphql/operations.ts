@@ -41,6 +41,8 @@ export type SocialSessionQueryVariables = Exact<{ [key: string]: never }>;
 export type SocialSessionQuery = {
   accountSession: {
     csrfToken: string | null;
+    email: string | null;
+    emailVerified: boolean | null;
     account: {
       id: string;
       displayName: string;

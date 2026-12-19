@@ -1,6 +1,8 @@
 type AccountSessionView {
   account: AccountView
   csrfToken: String
+  email: String
+  emailVerified: Boolean
 }
 
 type AccountView {

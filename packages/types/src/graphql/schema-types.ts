@@ -15,6 +15,8 @@ export type AccountSessionView = {
   __typename?: 'AccountSessionView';
   account?: Maybe<AccountView>;
   csrfToken?: Maybe<Scalars['String']['output']>;
+  email?: Maybe<Scalars['String']['output']>;
+  emailVerified?: Maybe<Scalars['Boolean']['output']>;
 };
 
 export type AccountView = {

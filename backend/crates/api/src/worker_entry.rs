@@ -2637,6 +2637,8 @@ async fn finish_oauth(request: Request, env: &Env, provider: OAuthProvider) -> R
         link_id.to_owned()
     } else if let Some(id) = existing {
         let account = worker::D1Type::Text(&id);
+        // O provedor confirmou a identidade. Reative apenas a suspensão voluntária.
+        account_lifecycle::reactivate_after_login(env, &id).await?;
         let active = database
             .prepare("SELECT id FROM forum_accounts WHERE id = ?1 AND status = 'active'")
             .bind_refs([&account])?
@@ -3526,12 +3528,22 @@ async fn login_email_account(mut request: Request, env: &Env) -> Result<Response
             "e-mail ou senha inválidos",
         );
     };
-    if account.status != "active"
+    if (account.status != "active" && account.status != "suspended")
         || account.email_verified_at.is_none()
         || !account
             .password_hash
             .as_deref()
             .is_some_and(|hash| verify_password(&input.password, hash))
+    {
+        return api_error(
+            origin.as_deref(),
+            401,
+            "INVALID_CREDENTIALS",
+            "e-mail ou senha inválidos",
+        );
+    }
+    if account.status == "suspended"
+        && !account_lifecycle::reactivate_after_login(env, &account.id).await?
     {
         return api_error(
             origin.as_deref(),

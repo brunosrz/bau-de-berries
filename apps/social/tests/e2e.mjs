@@ -869,6 +869,21 @@ bucket_name = "bau-de-berries-local"
     'Mensagem E2E',
     JSON.stringify(messages),
   );
+  const exportChat = (stage, cursor, token) =>
+    graphql(
+      'mutation($input: JSON!) { socialGraph(method: "account.exportChatPage", input: $input) }',
+      { input: { stage, cursor } },
+      token,
+    );
+  assert.ok((await exportChat(0, '0', '')).errors?.length);
+  assert.ok((await exportChat(99, '0', bobCsrf)).errors?.length);
+  const exportedMessages = await exportChat(1, '0', bobCsrf);
+  assert.ok(
+    exportedMessages.data?.socialGraph?.lines?.some(
+      (line) => JSON.parse(line).input?.text === 'Mensagem E2E',
+    ),
+    JSON.stringify(exportedMessages),
+  );
   const follow = await graphql(
     'mutation($id: String!) { setSocialRelationship(accountId: $id, kind: "follow", enabled: true) }',
     { id: session.data.accountSession.account.id },
@@ -1072,6 +1087,172 @@ bucket_name = "bau-de-berries-local"
   );
   assert.equal(await emailLogin(oldPassword), false);
   assert.equal(await emailLogin(newPassword), true);
+  const handleSession = await graphql(
+    'query { accountSession { csrfToken account { id } } }',
+  );
+  const changeHandle = (handle, csrf) =>
+    graphql(
+      'mutation($input: JSON!) { socialGraph(method: "account.updateHandle", input: $input) }',
+      { input: { handle } },
+      csrf,
+    );
+  const newHandle = 'conta-e2e.social.baudeberries.com';
+  assert.ok((await changeHandle(newHandle, '')).errors?.length);
+  assert.ok(
+    (
+      await changeHandle(
+        'admin.social.baudeberries.com',
+        handleSession.data.accountSession.csrfToken,
+      )
+    ).errors?.length,
+  );
+  assert.ok(
+    (await changeHandle(newHandle, handleSession.data.accountSession.csrfToken))
+      .data?.socialGraph,
+  );
+  const renamed = await graphql(
+    'query($id: String!) { socialProfile(handle: $id) { profile { handle } } }',
+    { id: handleSession.data.accountSession.account.id },
+  );
+  assert.equal(
+    renamed.data.socialProfile.profile.handle,
+    newHandle.split('.')[0],
+  );
+  const emailSession = await graphql(
+    'query { accountSession { csrfToken email emailVerified } }',
+  );
+  assert.equal(emailSession.data.accountSession.email, email);
+  assert.equal(emailSession.data.accountSession.emailVerified, true);
+  const emailCsrf = emailSession.data.accountSession.csrfToken;
+  const emailAction = (method, input, csrf = emailCsrf) =>
+    graphql(
+      'mutation($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }',
+      { method, input },
+      csrf,
+    );
+  assert.ok((await emailAction('requestEmailUpdate', {}, '')).errors?.length);
+  const oldChallenge = await emailAction('requestEmailUpdate', {});
+  assert.ok(
+    oldChallenge.data?.socialGraph?.localToken,
+    JSON.stringify(oldChallenge),
+  );
+  const newEmail = 'email-change@example.com';
+  assert.ok(
+    (await emailAction('updateEmail', { email: newEmail, token: 'invalid' }))
+      .errors?.length,
+  );
+  const newChallenge = await emailAction('updateEmail', {
+    email: newEmail,
+    token: oldChallenge.data.socialGraph.localToken,
+  });
+  assert.ok(
+    newChallenge.data?.socialGraph?.localToken,
+    JSON.stringify(newChallenge),
+  );
+  assert.ok(
+    (await emailAction('confirmEmail', { email: newEmail, token: 'invalid' }))
+      .errors?.length,
+  );
+  assert.ok(
+    (
+      await emailAction('confirmEmail', {
+        email: newEmail,
+        token: newChallenge.data.socialGraph.localToken,
+      })
+    ).data?.socialGraph,
+  );
+  assert.equal(
+    (await graphql('query { accountSession { account { id } email } }')).data
+      .accountSession.account,
+    null,
+  );
+  assert.ok(
+    (
+      await emailAction('confirmEmail', {
+        email: newEmail,
+        token: newChallenge.data.socialGraph.localToken,
+      })
+    ).errors?.length,
+  );
+
+  const loginChanged = (password) =>
+    evaluate(`fetch(${JSON.stringify(api + '/auth/email/login')}, {
+    method:'POST', credentials:'include', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(${JSON.stringify({ email: newEmail, password })})
+  }).then(r => r.ok)`);
+  assert.equal(await loginChanged(newPassword), true);
+  const lifecycleSession = await graphql(
+    'query { accountSession { csrfToken } }',
+  );
+  const lifecycle = (method, input, csrf) =>
+    graphql(
+      'mutation($method:String!, $input:JSON!) { socialGraph(method:$method,input:$input) }',
+      { method, input },
+      csrf,
+    );
+  const lifeCsrf = lifecycleSession.data.accountSession.csrfToken;
+  assert.ok((await lifecycle('account.deactivate', {}, '')).errors?.length);
+  assert.ok(
+    (await lifecycle('account.deactivate', {}, lifeCsrf)).data?.socialGraph,
+  );
+  assert.equal(await loginChanged(oldPassword), false);
+  assert.equal(await loginChanged(newPassword), true);
+  const restored = await graphql('query { accountSession { csrfToken } }');
+  const restoredCsrf = restored.data.accountSession.csrfToken;
+  const deletion = await lifecycle('account.requestDeletion', {}, restoredCsrf);
+  assert.ok(deletion.data?.socialGraph?.localToken, JSON.stringify(deletion));
+  const deleteToken = deletion.data.socialGraph.localToken;
+  assert.ok(
+    (
+      await lifecycle(
+        'account.delete',
+        { token: deleteToken, password: oldPassword },
+        restoredCsrf,
+      )
+    ).errors?.length,
+  );
+  assert.ok(
+    (
+      await lifecycle(
+        'account.delete',
+        { token: deleteToken, password: newPassword },
+        restoredCsrf,
+      )
+    ).data?.socialGraph,
+  );
+  assert.equal(await loginChanged(newPassword), false);
+  assert.equal(await login('alice'), true);
+  const initialSession = await graphql(
+    'query { accountSession { csrfToken email } }',
+  );
+  assert.equal(initialSession.data.accountSession.email, null);
+  const initialCsrf = initialSession.data.accountSession.csrfToken;
+  const initialEmail = 'alice-verified@example.com';
+  assert.ok(
+    (await lifecycle('requestInitialEmail', { email: initialEmail }, '')).errors
+      ?.length,
+  );
+  const initialChallenge = await lifecycle(
+    'requestInitialEmail',
+    { email: initialEmail },
+    initialCsrf,
+  );
+  assert.ok(
+    initialChallenge.data?.socialGraph?.localToken,
+    JSON.stringify(initialChallenge),
+  );
+  assert.ok(
+    (
+      await lifecycle(
+        'confirmEmail',
+        {
+          email: initialEmail,
+          token: initialChallenge.data.socialGraph.localToken,
+        },
+        initialCsrf,
+      )
+    ).data?.socialGraph,
+  );
   console.log(
     'Social web e API: sessão, leitura pública, publicação, comentário, reação, autorização e exclusão validados.',
   );

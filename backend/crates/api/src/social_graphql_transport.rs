@@ -238,6 +238,117 @@ pub(crate) async fn execute(
     if !request_origin_allowed(identity.origin.as_deref(), env) {
         return Err(graphql_error("ORIGIN_NOT_ALLOWED"));
     }
+    if name == "graph" && input["method"] == "account.deactivate" {
+        let request = request_for(identity, "/auth/account/deactivate", Method::Post, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|user| user.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !csrf_is_valid(&request, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        if !is_local(env) && !rate_limit_allowed(&request, env).await {
+            return Err(graphql_error("RATE_LIMITED"));
+        }
+        return if super::account_lifecycle::deactivate_shared(env, &user.account.id)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+        {
+            Ok(json!({}))
+        } else {
+            Err(graphql_error("ACCOUNT_DEACTIVATION_CONFLICT"))
+        };
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some("account.requestDeletion" | "account.delete")
+        )
+    {
+        let request = request_for(identity, "/auth/account/delete", Method::Post, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|user| user.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !csrf_is_valid(&request, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        if !is_local(env) && !rate_limit_allowed(&request, env).await {
+            return Err(graphql_error("RATE_LIMITED"));
+        }
+        if input["method"] == "account.requestDeletion" {
+            return super::account_deletion::request_shared(env, &user.account.id)
+                .await
+                .map_err(|_| graphql_error("EMAIL_DELIVERY_FAILED"));
+        }
+        let token = input["input"]["token"]
+            .as_str()
+            .filter(|v| (32..=128).contains(&v.len()))
+            .ok_or_else(|| graphql_error("INVALID_TOKEN"))?;
+        let password = input["input"]["password"].as_str().unwrap_or("");
+        if password.len() > 1024 {
+            return Err(graphql_error("INVALID_INPUT"));
+        }
+        let result = super::account_deletion::delete_shared(env, &user.account.id, token, password)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        return if result == "OK" {
+            Ok(json!({}))
+        } else {
+            Err(graphql_error(result))
+        };
+    }
+    if name == "graph" && input["method"] == "account.exportChatPage" {
+        let request = request_for(identity, "/auth/account/export", Method::Post, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|user| user.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !csrf_is_valid(&request, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        let stage = input["input"]["stage"]
+            .as_u64()
+            .filter(|n| *n <= 4)
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))? as usize;
+        let cursor = input["input"]["cursor"]
+            .as_str()
+            .and_then(|v| v.parse::<i64>().ok())
+            .filter(|v| *v >= 0)
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        return social_chat::export_page(env, &user.account.id, stage, cursor)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"));
+    }
+    if name == "graph" && input["method"] == "account.updateHandle" {
+        let request = request_for(identity, "/auth/account/handle", Method::Post, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|user| user.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !csrf_is_valid(&request, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        if !is_local(env) && !rate_limit_allowed(&request, env).await {
+            return Err(graphql_error("RATE_LIMITED"));
+        }
+        let label = input["input"]["handle"]
+            .as_str()
+            .and_then(social_handles::managed_label)
+            .ok_or_else(|| graphql_error("INVALID_HANDLE"))?;
+        return match social_handles::change(env, &user.account.id, label, None)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+        {
+            social_handles::Change::Done => Ok(json!({})),
+            social_handles::Change::Unavailable => Err(graphql_error("HANDLE_UNAVAILABLE")),
+            social_handles::Change::Pending => Err(graphql_error("HANDLE_UPDATE_PENDING")),
+        };
+    }
     if name == "graph" && input["method"] == "account.changePassword" {
         let request = request_for(identity, "/auth/account/password", Method::Post, None)?;
         let user = authenticated_user(&request, env)
@@ -298,6 +409,47 @@ pub(crate) async fn execute(
             return Err(graphql_error("CONFLICT"));
         }
         return Ok(json!({}));
+    }
+    if name == "graph"
+        && matches!(
+            input["method"].as_str(),
+            Some(
+                "requestEmailUpdate"
+                    | "requestEmailConfirmation"
+                    | "requestInitialEmail"
+                    | "updateEmail"
+                    | "confirmEmail"
+            )
+        )
+    {
+        let method = input["method"]
+            .as_str()
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let request = request_for(
+            identity,
+            "/auth/account/email",
+            Method::Post,
+            Some(input["input"].clone()),
+        )?;
+        let response = account_email_challenges::handle_shared(request, env, method)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        let status = response.status_code();
+        let mut response = response;
+        let body = response
+            .json::<Value>()
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if status >= 400 {
+            return Err(match body["error"].as_str() {
+                Some("InvalidToken") => graphql_error("INVALID_TOKEN"),
+                Some("EmailUnavailable") => graphql_error("EMAIL_UNAVAILABLE"),
+                Some("EmailDeliveryFailed") => graphql_error("EMAIL_DELIVERY_FAILED"),
+                Some("AuthenticationRequired" | "Forbidden") => graphql_error("UNAUTHENTICATED"),
+                _ => graphql_error("INVALID_INPUT"),
+            });
+        }
+        return Ok(body);
     }
     if name == "preferences" {
         let request = request_for(identity, "/social/preferences", Method::Post, None)?;
@@ -2082,8 +2234,28 @@ pub(crate) async fn execute(
     if response.status_code() == 204 {
         return Ok(json!({"success": true}));
     }
-    response
+    let mut body = response
         .json::<Value>()
         .await
-        .map_err(|_| graphql_error("INVALID_RESPONSE"))
+        .map_err(|_| graphql_error("INVALID_RESPONSE"))?;
+    if name == "session" {
+        if let Some(id) = body["account"]["id"].as_str() {
+            let db = env
+                .d1("DB")
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            let row = db
+                .prepare("SELECT email, email_verified_at FROM forum_accounts WHERE id=?1")
+                .bind_refs([&worker::D1Type::Text(id)])
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .first::<Value>(None)
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+            body["email"] = row.as_ref().map_or(Value::Null, |r| r["email"].clone());
+            body["emailVerified"] = json!(
+                row.as_ref()
+                    .is_some_and(|r| !r["email_verified_at"].is_null())
+            );
+        }
+    }
+    Ok(body)
 }
