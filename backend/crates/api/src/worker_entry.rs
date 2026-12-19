@@ -11157,6 +11157,19 @@ async fn handle_social_notifications(
         },
         None => None,
     };
+    let feed = query.feed.as_deref().unwrap_or("all");
+    if ![
+        "all",
+        "followers",
+        "conversations",
+        "activity",
+        "people-i-follow",
+    ]
+    .contains(&feed)
+    {
+        return api_error(origin.as_deref(), 400, "INVALID_INPUT", "feed inválido");
+    }
+    let feed = worker::D1Type::Text(feed);
     let all_filter = worker::D1Type::Text(filter);
     let cursor_timestamp = worker::D1Type::Text(
         cursor
@@ -11171,8 +11184,32 @@ async fn handle_social_notifications(
             .unwrap_or(""),
     );
     let limit = worker::D1Type::Integer(first as i32 + 1);
-    let rows = database.prepare("SELECT n.id, n.kind, n.created_at, n.read_at, COALESCE(n.post_id, c.post_id) AS post_id, n.comment_id, a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name, a.avatar_url AS actor_avatar_url, EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id=a.id) AS actor_followed_by_viewer FROM atproto_visible_notifications n LEFT JOIN forum_comments c ON c.id = n.comment_id LEFT JOIN forum_accounts a ON a.id = n.actor_account_id WHERE n.recipient_account_id = ?1 AND (n.actor_account_id IS NULL OR NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = a.id) OR (b.actor_account_id = a.id AND b.target_account_id = ?1))) AND (?2 = 'all' OR (?2 = 'unread' AND n.read_at IS NULL) OR (?2 = 'history' AND n.read_at IS NOT NULL)) AND (?3 = '' OR n.created_at < ?3 OR (n.created_at = ?3 AND n.id < ?4)) ORDER BY n.created_at DESC, n.id DESC LIMIT ?5")
-        .bind_refs([&account, &all_filter, &cursor_timestamp, &cursor_id, &limit])?.all().await?.results::<SocialNotificationRow>()?;
+    let rows = database.prepare("
+      SELECT n.id, n.kind, n.created_at, n.read_at,
+        COALESCE(n.post_id, c.post_id) AS post_id, n.comment_id,
+        a.id AS actor_id, a.handle AS actor_handle, a.display_name AS actor_display_name,
+        a.avatar_url AS actor_avatar_url,
+        EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id=a.id) AS actor_followed_by_viewer
+      FROM atproto_visible_notifications n
+      LEFT JOIN forum_comments c ON c.id=n.comment_id
+      LEFT JOIN forum_accounts a ON a.id=n.actor_account_id
+      WHERE n.recipient_account_id=?1
+        AND (n.actor_account_id IS NULL OR NOT EXISTS (
+          SELECT 1 FROM atproto_effective_blocks b WHERE
+          (b.actor_account_id=?1 AND b.target_account_id=a.id) OR
+          (b.actor_account_id=a.id AND b.target_account_id=?1)
+        ))
+        AND (?2='all' OR (?2='unread' AND n.read_at IS NULL) OR (?2='history' AND n.read_at IS NOT NULL))
+        AND (?6='all' OR (?6='followers' AND n.kind='follow')
+          OR (?6='conversations' AND n.kind IN ('comment','mention'))
+          OR (?6='activity' AND n.kind='subscribed-post')
+          OR (?6='people-i-follow' AND EXISTS (
+            SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id=n.actor_account_id
+          )))
+        AND (?3='' OR n.created_at<?3 OR (n.created_at=?3 AND n.id<?4))
+      ORDER BY n.created_at DESC,n.id DESC LIMIT ?5
+    ")
+        .bind_refs([&account, &all_filter, &cursor_timestamp, &cursor_id, &limit, &feed])?.all().await?.results::<SocialNotificationRow>()?;
     let has_next_page = rows.len() > first;
     let end_cursor = rows.get(first.saturating_sub(1)).map(|row| {
         encode_cursor(&SocialCursor {

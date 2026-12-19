@@ -4,7 +4,7 @@ import type {GroupedNotificationsFeed, NotificationView} from '#/state/queries/n
 import type {app} from '#/lexicons'
 
 export async function loadSocialNotificationPage(feed: GroupedNotificationsFeed, after?: string) {
-  const page = await getSocialNotifications(after)
+  const page = await getSocialNotifications(after, feed)
   const posts = new Map<string, ReturnType<typeof getSocialPost>>()
   const comments = new Map<string, ReturnType<typeof getSocialComments>>()
   const notifications = await Promise.all(page.nodes.map(async (node): Promise<NotificationView | undefined> => {

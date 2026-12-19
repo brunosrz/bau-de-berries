@@ -223,9 +223,9 @@ export async function uploadSocialImage(uri: string, mime: string, csrf: string)
   return result.url
 }
 
-export async function getSocialNotifications(after?: string) {
+export async function getSocialNotifications(after?: string, feed?: string) {
   const result = await socialRequest<import('@baudeberries/types/graphql').SocialNotificationsQuery>(
-    'SocialNotifications', {after},
+    'SocialNotifications', {after, feed},
   )
   return result.socialNotifications
 }

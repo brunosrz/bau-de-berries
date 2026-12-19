@@ -178,6 +178,7 @@ export type SocialSearchQuery = {
 
 export type SocialNotificationsQueryVariables = Exact<{
   after?: string | null | undefined;
+  feed?: string | null | undefined;
 }>;
 
 export type SocialNotificationsQuery = {

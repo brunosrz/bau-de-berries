@@ -95,8 +95,8 @@ query SocialSearch($query: String!) {
   }
 }
 
-query SocialNotifications($after: String) {
-  socialNotifications(after: $after) {
+query SocialNotifications($after: String, $feed: String) {
+  socialNotifications(after: $after, feed: $feed) {
     nodes {
       id
       kind

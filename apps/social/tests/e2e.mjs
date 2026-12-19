@@ -610,7 +610,7 @@ bucket_name = "bau-de-berries-local"
   const bob = await graphql(
     'query { accountSession { csrfToken account { id } } }',
   );
-  const bobCsrf = bob.data.accountSession.csrfToken;
+  let bobCsrf = bob.data.accountSession.csrfToken;
   const listKey = listUri.split('/').at(-1);
   const unauthorizedListDelete = await graphql(
     repository,
@@ -995,6 +995,31 @@ bucket_name = "bau-de-berries-local"
     bobCsrf,
   );
   assert.ok(repost.data?.setSocialInteraction, JSON.stringify(repost));
+  assert.equal(await login('alice'), true);
+  const notificationFeed = (feed) =>
+    graphql(
+      'query($feed: String!) { socialNotifications(feed: $feed) { nodes { kind } pageInfo { hasNextPage } } }',
+      { feed },
+      csrf,
+    );
+  const conversations = await notificationFeed('conversations');
+  assert.ok(
+    conversations.data?.socialNotifications.nodes.some(
+      (node) => node.kind === 'comment' || node.kind === 'mention',
+    ),
+    JSON.stringify(conversations),
+  );
+  const followerNotifications = await notificationFeed('followers');
+  assert.ok(
+    followerNotifications.data?.socialNotifications.nodes.every(
+      (node) => node.kind === 'follow',
+    ),
+    JSON.stringify(followerNotifications),
+  );
+  assert.ok((await notificationFeed('invalid')).errors?.length);
+  assert.equal(await login('bob'), true);
+  const refreshedBob = await graphql('query { accountSession { csrfToken } }');
+  bobCsrf = refreshedBob.data.accountSession.csrfToken;
   for (const kind of ['likes', 'reposts']) {
     const actors = await graphql(
       'query($id: String!, $kind: String!) { socialPeople(actor: $id, kind: $kind, first: 10) { nodes { id } pageInfo { hasNextPage } } }',

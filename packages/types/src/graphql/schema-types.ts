@@ -171,6 +171,7 @@ export type QueryRootSocialCommentsArgs = {
 
 export type QueryRootSocialNotificationsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
+  feed?: InputMaybe<Scalars['String']['input']>;
   filter?: InputMaybe<Scalars['String']['input']>;
 };
 

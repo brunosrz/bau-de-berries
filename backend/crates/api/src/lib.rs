@@ -295,11 +295,12 @@ impl QueryRoot {
         ctx: &async_graphql::Context<'_>,
         filter: Option<String>,
         after: Option<String>,
+        feed: Option<String>,
     ) -> async_graphql::Result<social_graphql::SocialNotificationPage> {
         social_graphql::typed(
             ctx,
             "notifications",
-            serde_json::json!({"filter": filter, "after": after}),
+            serde_json::json!({"filter": filter, "after": after, "feed": feed}),
         )
         .await
     }
