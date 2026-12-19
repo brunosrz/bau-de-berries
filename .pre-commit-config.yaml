@@ -48,6 +48,12 @@ repos:
         language: system
         files: ^(apps/social/(native/|src/|index\.ts|app\.json|metro\.config\.cjs|babel\.config\.cjs|tsconfig\.native\.json)|packages/api-client/src/graphql/social/|utils/(generate_social_native_operations|validate_social_native)\.mjs)
         pass_filenames: false
+      - id: social-discovery-tests
+        name: Testar descoberta e atividade do Social
+        entry: pnpm --filter @baudeberries/social test:discovery
+        language: system
+        files: ^apps/social/(jest/|package\.json|src/screens/Atmosphere/)
+        pass_filenames: false
       - id: typecheck
         name: TypeScript typecheck
         entry: pnpm run typecheck

@@ -53,7 +53,6 @@ import * as Layout from '#/components/Layout'
 import {ScreenHider} from '#/components/moderation/ScreenHider'
 import {ProfileStarterPacks} from '#/components/StarterPack/ProfileStarterPacks'
 import {type app} from '#/lexicons'
-import {navigate} from '#/Navigation'
 
 interface SectionRef {
   scrollToTop: () => void
@@ -118,16 +117,6 @@ function ProfileScreenInner({route}: Props) {
       void refetchProfile()
     }
   }, [resolveError, refetchDid, refetchProfile])
-
-  // Apply hard-coded redirects as need
-  useEffect(() => {
-    if (resolveError) {
-      if (name === 'lulaoficial.bsky.social') {
-        console.log('Applying redirect to lula.com.br')
-        void navigate({name: 'Profile', params: {name: 'lula.com.br'}})
-      }
-    }
-  }, [name, resolveError])
 
   // When we open the profile, we want to reset the posts query if we are blocked.
   useEffect(() => {

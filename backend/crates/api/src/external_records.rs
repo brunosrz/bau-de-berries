@@ -241,6 +241,62 @@ pub(super) async fn activity_for_account(
     Ok(Some(result))
 }
 
+/// Descoberta pública de artigos, publicações e transmissões indexados.
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn explore(env: &Env, viewer: &str) -> Result<Value> {
+    let rows = env.d1("DB")?.prepare("WITH records AS (
+      SELECT a.atproto_did AS did,r.collection,r.rkey,r.cid,r.value_json
+        FROM atproto_visible_repo_records r JOIN forum_accounts a ON a.id=r.account_id WHERE a.status='active'
+      UNION ALL SELECT did,collection,rkey,cid,value_json FROM atproto_federated_records r
+        WHERE NOT EXISTS(SELECT 1 FROM forum_accounts a WHERE a.atproto_did=r.did)
+    ), ranked AS (
+      SELECT r.did,r.collection,r.rkey,r.cid,
+        ROW_NUMBER() OVER (PARTITION BY r.collection ORDER BY
+          COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(r.value_json,'$.createdAt')),a.created_at) DESC,
+          r.did,r.rkey) AS position
+      FROM records r JOIN atproto_public_actors a ON a.did=r.did
+      WHERE r.collection IN ('site.standard.document','site.standard.publication','place.stream.livestream')
+        AND NOT EXISTS(SELECT 1 FROM atproto_public_blocks b WHERE ?1<>'' AND
+          ((b.actor_did=?1 AND b.target_did=r.did) OR (b.actor_did=r.did AND b.target_did=?1)))
+        AND NOT EXISTS(SELECT 1 FROM atproto_subject_status s WHERE (s.takedown=1 OR s.deactivated=1)
+          AND (s.subject_key=r.did OR s.subject_key='at://' || r.did || '/' || r.collection || '/' || r.rkey))
+    ) SELECT did,collection,rkey,cid FROM ranked WHERE position<=4 ORDER BY collection,position")
+      .bind_refs([&D1Type::Text(viewer)])?.all().await?.results::<Value>()?;
+    let mut articles = Vec::new();
+    let mut publications = Vec::new();
+    let mut livestreams = Vec::new();
+    for row in rows {
+        let (Some(did), Some(collection), Some(rkey)) = (
+            row["did"].as_str(),
+            row["collection"].as_str(),
+            row["rkey"].as_str(),
+        ) else {
+            continue;
+        };
+        let hydrated = hydrate(
+            env,
+            &format!("at://{did}/{collection}/{rkey}"),
+            row["cid"].as_str(),
+            viewer,
+        )
+        .await?;
+        let Some(view) = hydrated.get("view") else {
+            continue;
+        };
+        let item = json!({"featured":false,"view":view});
+        match collection {
+            "site.standard.document" => articles.push(item),
+            "site.standard.publication" => publications.push(item),
+            "place.stream.livestream" if view["active"] == true => livestreams.push(item),
+            _ => (),
+        }
+    }
+    Ok(
+        json!({"articles":{"items":articles},"publications":{"items":publications},
+      "photos":{"items":[]},"livestreams":{"items":livestreams}}),
+    )
+}
+
 /// Resolve referências para a conta autenticada pelo GraphQL.
 #[cfg(target_arch = "wasm32")]
 pub(super) async fn views_for_account(

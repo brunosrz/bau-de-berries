@@ -1,23 +1,18 @@
 import {mergeModUIResults} from '@bsky/sdk/moderation'
 import {type QueryClient, useQuery} from '@tanstack/react-query'
 
-import {
-  aggregateUserInterests,
-  createBskyAppviewHeaders,
-  createBskyTopicsHeader,
-} from '#/lib/api/feed/utils'
 import {moderateExternalView} from '#/lib/moderation/moderateExternalView'
 import {useApplyProfileShadow} from '#/state/cache/profile-shadow'
 import {useLanguagePrefs} from '#/state/preferences/languages'
 import {useModerationOpts} from '#/state/preferences/moderation-opts'
 import {STALE} from '#/state/queries'
-import {usePreferencesQuery} from '#/state/queries/preferences'
 import {createQueryKey} from '#/state/queries/util'
 import {useAppviewClient} from '#/state/session'
 import {
   findProfiles,
   mapViewProfiles,
 } from '#/screens/Atmosphere/data/mapProfiles'
+import {getSocialDiscovery, type SocialDiscovery} from '#/screens/Atmosphere/data/discovery'
 import {type AtmosphereContent} from '#/components/atmosphere/content'
 import {isModerationHidden} from '#/components/atmosphere/moderation'
 import {app} from '#/lexicons'
@@ -26,8 +21,7 @@ import {type RecommendedItem} from '../mix'
 
 const useRecommendedPublicationsQueryRoot = 'useRecommendedPublicationsQuery'
 
-type Recommendations =
-  app.bsky.unspecced.getAtmosphereRecommendations.$OutputBody
+type Recommendations = SocialDiscovery
 
 export type RecommendedPublication = RecommendedItem & {
   content: Extract<AtmosphereContent, {type: 'publication'}>
@@ -37,9 +31,7 @@ export type RecommendedPublication = RecommendedItem & {
 export function useRecommendedPublicationsQuery() {
   const client = useAppviewClient()
   const {contentLanguages} = useLanguagePrefs()
-  const {data: preferences} = usePreferencesQuery()
   const acceptLanguage = contentLanguages.join(',')
-  const userInterests = aggregateUserInterests(preferences)
   const applyProfileShadow = useApplyProfileShadow()
   const moderationOpts = useModerationOpts()
 
@@ -47,28 +39,11 @@ export function useRecommendedPublicationsQuery() {
     queryKey: createQueryKey(useRecommendedPublicationsQueryRoot, {
       did: client.did,
       acceptLanguage,
-      userInterests,
     }),
     enabled: !!moderationOpts,
     retry: 1,
     staleTime: STALE.SECONDS.FIFTEEN,
-    queryFn: ({signal}) =>
-      client.call(
-        app.bsky.unspecced.getAtmosphereRecommendations,
-        {
-          kind: 'publications',
-          limit: 5,
-          ...(contentLanguages.length ? {langs: contentLanguages} : {}),
-        },
-        {
-          signal,
-          headers: {
-            ...createBskyAppviewHeaders(),
-            ...createBskyTopicsHeader(userInterests),
-            'Accept-Language': acceptLanguage,
-          },
-        },
-      ),
+    queryFn: ({signal}) => getSocialDiscovery(client, contentLanguages, signal, true),
     select: data => {
       const seen = new Set<string>()
       const items: RecommendedPublication[] = []

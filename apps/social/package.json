@@ -45,6 +45,7 @@
     "i18n:compile": "paraglide-js compile --project ../../packages/i18n/project.inlang --outdir src/paraglide --emit-ts-declarations",
     "banners:generate": "node scripts/generate-banners.mjs",
     "test:e2e": "node tests/e2e.mjs",
+    "test:discovery": "jest --reporters=default --runInBand --runTestsByPath src/screens/Atmosphere/ActivityTab/__tests__/useActivityFeedQuery.test.tsx src/screens/Atmosphere/ActivityTab/interstitials/__tests__/useRecommendedPublicationsQuery.test.tsx",
     "native:generate": "node ../../utils/generate_social_native_operations.mjs",
     "native:check": "node ../../utils/generate_social_native_operations.mjs --check && pnpm typecheck && node ../../utils/validate_social_native.mjs",
     "native:bundle": "pnpm native:check && expo export --platform android --output-dir .expo-export/android && expo export --platform ios --output-dir .expo-export/ios",
@@ -323,7 +324,7 @@
       "^cborg$": "<rootDir>/node_modules/cborg/cborg.js"
     },
     "transformIgnorePatterns": [
-      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|nanoid|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|native-base|normalize-url|react-native-svg|@sentry/.*|sentry-expo|bcp-47-match|@atproto/.*|@bsky/sdk|tlds|multiformats|uint8arrays|@ipld/.*|cborg|await-lock)"
+      "node_modules/(?!\\.pnpm/|((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|nanoid|@react-navigation/.*|@unimodules/.*|unimodules|sentry-expo|native-base|normalize-url|react-native-svg|@sentry/.*|sentry-expo|bcp-47-match|@atproto/.*|@bsky/sdk|tlds|multiformats|uint8arrays|@ipld/.*|cborg|await-lock)"
     ],
     "modulePathIgnorePatterns": [
       "__tests__/.*/__mocks__",

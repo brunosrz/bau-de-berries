@@ -31,13 +31,13 @@ jest.mock('#/screens/Atmosphere/activity/components/LivestreamCard', () => ({
 jest.mock('#/env', () => ({IS_WEB: false}))
 jest.mock('#/storage', () => ({device: {get: jest.fn()}}))
 
-const response: app.bsky.unspecced.getAtmosphereRecommendedActivity.$OutputBody =
-  {
-    items: [{view: article(), feedContext: 'activity:opaque:context'}],
-    recIdStr: '18446744073709551615',
-    feedUri: 'at://did:web:recommendations.test/app.bsky.feed.generator/mixed',
-    feedDid: 'did:web:activity-feedback.test',
-  }
+const response = {
+  articles: {items: [{view: article(), featured: false}]},
+  publications: {items: []},
+  photos: {items: []},
+  livestreams: {items: []},
+  apps: [],
+}
 
 function wrapper({children}: {children: React.ReactNode}) {
   const queryClient = new QueryClient({
@@ -58,28 +58,23 @@ beforeEach(() => {
   })
 })
 
-it('keeps the mixed request free of kind and carries its response destination to feedback', async () => {
-  const endpoint = app.bsky.unspecced.getAtmosphereRecommendedActivity
-  expect(endpoint.$output.schema.parse(response)).toEqual(response)
-  expect(() =>
-    endpoint.$output.schema.parse({...response, feedDid: undefined}),
-  ).toThrow()
-
+it('uses local discovery without an external feedback destination', async () => {
+  const endpoint = app.bsky.unspecced.getAtmosphereExploreTab
   const {result} = renderHook(() => useActivityFeedQuery(), {wrapper})
   await waitFor(() => expect(result.current.isSuccess).toBe(true))
   expect(mockCall).toHaveBeenCalledWith(
     endpoint,
-    {limit: 50, langs: ['en']},
-    expect.anything(),
+    {langs: ['en']},
+    {signal: expect.any(AbortSignal)},
   )
   expect(result.current.data?.recommendations).toMatchObject({
-    recIdStr: response.recIdStr,
-    feedUri: response.feedUri,
-    feedDid: response.feedDid,
+    recIdStr: '',
+    feedUri: '',
+    feedDid: '',
     items: [
       {
-        reqId: response.recIdStr,
-        feedContext: 'activity:opaque:context',
+        reqId: '',
+        feedContext: undefined,
         content: {type: 'article'},
       },
     ],

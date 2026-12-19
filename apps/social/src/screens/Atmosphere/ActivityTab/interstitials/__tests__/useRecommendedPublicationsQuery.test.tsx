@@ -1,4 +1,3 @@
-import {Platform} from 'react-native'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {renderHook, waitFor} from '@testing-library/react-native'
 
@@ -39,7 +38,6 @@ jest.mock('#/storage', () => ({device: {get: jest.fn()}}))
 
 jest.unmock('multiformats/cid')
 
-const recIdStr = '18446744073709551615'
 const first = {
   ...publication(),
   description: '',
@@ -56,15 +54,12 @@ const second = {
   uri: 'https://second.test' as const,
   description: 'A much longer description that must not affect Iris ordering.',
 }
-const response: app.bsky.unspecced.getAtmosphereRecommendations.$OutputBody = {
-  items: [
-    {view: first, feedContext: 'iris:opaque:first'},
-    {view: second, feedContext: 'iris:opaque:second'},
-  ],
-  recIdStr,
-  feedUri:
-    'at://did:web:recommendations.test/app.bsky.feed.generator/publications',
-  feedDid: 'did:web:publication-feedback.test',
+const response = {
+  publications: {items: [{view: first, featured: false}, {view: second, featured: false}]},
+  articles: {items: []},
+  photos: {items: []},
+  livestreams: {items: []},
+  apps: [],
 }
 
 function setup() {
@@ -100,65 +95,30 @@ beforeEach(() => {
     >)
 })
 
-it('requests only publications and retains Iris order and feedback context', async () => {
+it('uses local publications in discovery order without external feedback', async () => {
   const {client, wrapper} = setup()
-  const endpoint = app.bsky.unspecced.getAtmosphereRecommendations
-  expect(endpoint.$params.parse({kind: 'publications', limit: 5}).kind).toBe(
-    'publications',
-  )
-  expect(() => endpoint.$params.parse({})).toThrow()
-  expect(endpoint.$output.schema.parse(response)).toEqual(response)
-
-  const {result} = renderHook(() => useRecommendedPublicationsQuery(), {
-    wrapper,
-  })
+  const {result} = renderHook(() => useRecommendedPublicationsQuery(), {wrapper})
   await waitFor(() => expect(result.current.isSuccess).toBe(true))
-
   expect(client.call).toHaveBeenCalledWith(
-    endpoint,
-    {kind: 'publications', limit: 5, langs: ['en', 'fr']},
-    {
-      signal: expect.any(AbortSignal),
-      headers: {
-        'Accept-Language': 'en,fr',
-        'x-atproto-bsky-platform': Platform.OS,
-        'x-atproto-bsky-topics': '',
-      },
-    },
+    app.bsky.unspecced.getAtmosphereExploreTab,
+    {langs: ['en', 'fr']},
+    {signal: expect.any(AbortSignal)},
   )
-  expect(result.current.data).toMatchObject({
-    feedUri: response.feedUri,
-    feedDid: response.feedDid,
-  })
-  expect(
-    result.current.data?.items.map(item => ({
-      uri: item.content.view.uri,
-      reqId: item.reqId,
-      feedContext: item.feedContext,
-    })),
-  ).toEqual([
-    {uri: first.uri, reqId: recIdStr, feedContext: 'iris:opaque:first'},
-    {uri: second.uri, reqId: recIdStr, feedContext: 'iris:opaque:second'},
-  ])
+  expect(result.current.data).toMatchObject({recIdStr: '', feedUri: '', feedDid: ''})
+  expect(result.current.data?.items.map(item => item.content.view.uri)).toEqual([first.uri, second.uri])
 })
 
 it('drops duplicates, non-publications, and publications that would need a blur', async () => {
   const {client, wrapper} = setup()
   client.call.mockResolvedValue({
     ...response,
-    items: [
-      response.items[0],
-      response.items[0],
+    publications: {items: [
+      response.publications.items[0],
+      response.publications.items[0],
       {view: article()},
-      {
-        view: {
-          ...publication(),
-          uri: 'https://hidden.test',
-          labels: [label('porn')],
-        },
-      },
-      response.items[1],
-    ],
+      {view: {...publication(), uri: 'https://hidden.test', labels: [label('porn')]}},
+      response.publications.items[1],
+    ]},
   })
   const {result} = renderHook(() => useRecommendedPublicationsQuery(), {
     wrapper,

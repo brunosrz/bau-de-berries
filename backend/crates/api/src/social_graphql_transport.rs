@@ -283,15 +283,36 @@ pub(crate) async fn execute(
             .and_then(|langs| langs.first())
             .and_then(Value::as_str)
             .unwrap_or("pt");
+        let request = request_for(identity, "/social/discovery", Method::Get, None)?;
+        if !is_local(env) && !rate_limit_allowed(&request, env).await {
+            return Err(graphql_error("RATE_LIMITED"));
+        }
         let apps = super::social_discovery::apps(language, input["input"]["category"].as_str());
-        return Ok(
-            if input["method"] == "app.bsky.unspecced.getAtmosphereApps" {
-                json!({"apps":apps})
-            } else {
-                json!({"apps":apps,"articles":{"items":[]},"publications":{"items":[]},
-                "photos":{"items":[]},"livestreams":{"items":[]}})
-            },
-        );
+        if input["method"] == "app.bsky.unspecced.getAtmosphereApps" {
+            return Ok(json!({"apps":apps}));
+        }
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|u| u.active);
+        let viewer = if let Some(user) = user {
+            env.d1("DB")
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .prepare("SELECT atproto_did FROM forum_accounts WHERE id=?1")
+                .bind_refs([&worker::D1Type::Text(&user.account.id)])
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .first::<String>(Some("atproto_did"))
+                .await
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let mut result = super::external_records::explore(env, &viewer)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        result["apps"] = json!(apps);
+        return Ok(result);
     }
     if name == "graph"
         && matches!(

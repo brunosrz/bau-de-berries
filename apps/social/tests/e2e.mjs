@@ -467,6 +467,24 @@ bucket_name = "bau-de-berries-local"
   );
   const documentUri = document.data?.socialRepository?.uri;
   assert.ok(documentUri, JSON.stringify(document));
+  const atmosphereDiscovery = await graphql(
+    graph,
+    {
+      method: 'app.bsky.unspecced.getAtmosphereExploreTab',
+      input: { langs: ['pt'] },
+    },
+    '',
+    true,
+  );
+  assert.ok(
+    atmosphereDiscovery.data?.socialGraph?.articles?.items?.some(
+      (item) => item.view?.uri === 'https://example.com/artigo',
+    ),
+    JSON.stringify(atmosphereDiscovery),
+  );
+  assert.ok(
+    atmosphereDiscovery.data.socialGraph.apps.some((app) => app.id === 'store'),
+  );
   const activity = await graphql(
     graph,
     { method: activityMethod, input: {} },
