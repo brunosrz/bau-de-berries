@@ -11,7 +11,7 @@ import {MultipartUploadError} from '#/lib/media/video/multipart/api'
 import {type VideoTelemetry} from '#/lib/media/video/telemetry'
 import {type CompressedVideo} from '#/lib/media/video/types'
 import {isNetworkError} from '#/lib/strings/errors'
-import {socialRequest, uploadSocialVideo} from '#/lib/baudeberries'
+import {SocialVideoSizeError, socialRequest, uploadSocialVideo} from '#/lib/baudeberries'
 import {type SocialSessionQuery} from '@baudeberries/types/graphql'
 import {logger} from '#/logger'
 import {app} from '#/lexicons'
@@ -375,6 +375,12 @@ function getCompressErrorMessage(e: unknown, i18n: I18n): string | null {
 function getUploadErrorMessage(e: unknown, i18n: I18n): string | null {
   if (e instanceof AbortError) {
     return null
+  }
+  if (e instanceof SocialVideoSizeError) {
+    const maxMb = Math.floor(e.maxBytes / (1024 * 1024))
+    return i18n._(
+      msg`The selected video is larger than ${maxMb} MB. Please try again with a smaller file.`,
+    )
   }
   if (e instanceof MultipartUploadError || e instanceof UploadLimitError) {
     // https://github.com/bluesky-social/tango/blob/lumi/lumi/worker/permissions.go#L77
