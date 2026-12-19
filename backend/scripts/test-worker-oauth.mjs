@@ -132,6 +132,10 @@ export async function testWorkerOAuth({ coverage, saveProfile }) {
         const form = new URLSearchParams(await request.text());
         assert.equal(form.get('client_secret'), expectedProvider + '-secret');
         assert.equal(
+          form.get('redirect_uri'),
+          `http://localhost:8787/auth/${expectedProvider}/callback`,
+        );
+        assert.equal(
           createHash('sha256')
             .update(form.get('code_verifier'))
             .digest('base64url'),
@@ -189,16 +193,17 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
       },
     },
   };
-  // Uma configuração parcial deve falhar antes de enviar o usuário ao provedor.
   const incompleteEnv = { ...options.workers[0].config.env };
   delete incompleteEnv.GOOGLE_OAUTH_CLIENT_SECRET;
   delete incompleteEnv.GITHUB_OAUTH_CLIENT_SECRET;
   const incomplete = new Miniflare({
     ...options,
-    workers: [{
-      ...options.workers[0],
-      config: { ...options.workers[0].config, env: incompleteEnv },
-    }],
+    workers: [
+      {
+        ...options.workers[0],
+        config: { ...options.workers[0].config, env: incompleteEnv },
+      },
+    ],
   });
   try {
     for (const provider of ['google', 'github']) {
@@ -225,6 +230,7 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
         'forum_accounts',
         'forum_sessions',
         'forum_oauth_states',
+        'account_oauth_identities',
         'forum_mobile_auth_codes',
         'site_roles',
         'site_permissions',
@@ -270,6 +276,15 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
       );
       assert.equal(response.status, 302);
       const target = new URL(response.headers.get('location'));
+      assert.equal(target.searchParams.get('client_id'), provider + '-client');
+      assert.equal(
+        target.searchParams.get('redirect_uri'),
+        `http://localhost:8787/auth/${provider}/callback`,
+      );
+      if (provider === 'google') {
+        assert.equal(target.searchParams.get('scope'), 'openid profile');
+        assert.equal(target.searchParams.get('prompt'), 'select_account');
+      }
       challenge = target.searchParams.get('code_challenge');
       assert(challenge);
       assert.equal(target.searchParams.get('code_challenge_method'), 'S256');
@@ -357,11 +372,88 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
     }
     scenario = 'new';
     const unknown = await start('google');
-    failed(await callback('google', unknown.state, unknown.cookie));
+    assert.match(
+      (await callback('google', unknown.state, unknown.cookie)).headers.get(
+        'location',
+      ),
+      /auth=unlinked/,
+    );
     assert.equal(
       (await db.prepare('SELECT count(*) n FROM forum_accounts').first()).n,
       2,
     );
+    // A signed-in account can explicitly link a second provider with CSRF proof.
+    scenario = 'new';
+    const link = (cookie, csrf) =>
+      mf.dispatchFetch(
+        'http://localhost/auth/google/link?' +
+          new URLSearchParams({
+            returnTo: 'http://localhost:5173',
+            returnPath: '/dashboard',
+          }),
+        {
+          method: 'POST',
+          redirect: 'manual',
+          headers: {
+            Origin: 'http://localhost:5173',
+            Cookie: cookie,
+            'X-CSRF-Token': csrf,
+          },
+        },
+      );
+    assert.equal((await link(accountCookie, 'invalid')).status, 403);
+    const sessionRow = await db
+      .prepare('SELECT csrf_token FROM forum_sessions WHERE token_hash = ?')
+      .bind(
+        createHash('sha256').update(accountCookie.split('=')[1]).digest('hex'),
+      )
+      .first();
+    const linked = await link(accountCookie, sessionRow.csrf_token);
+    assert.equal(linked.status, 200);
+    const linkUrl = new URL((await linked.json()).authorizationUrl);
+    challenge = linkUrl.searchParams.get('code_challenge');
+    const linkCookie = linked.headers.get('set-cookie').split(';')[0];
+    const linkResult = await callback(
+      'google',
+      linkUrl.searchParams.get('state'),
+      linkCookie + '; ' + accountCookie,
+    );
+    assert.match(linkResult.headers.get('location'), /auth=linked/);
+    const linkedLogin = await start('google');
+    assert.match(
+      (
+        await callback('google', linkedLogin.state, linkedLogin.cookie)
+      ).headers.get('location'),
+      /auth=success/,
+    );
+    scenario = 'ok';
+    scenario = 'ok';
+    const original = await start('google');
+    const originalResult = await callback(
+      'google',
+      original.state,
+      original.cookie,
+    );
+    const originalCookie = originalResult.headers
+      .get('set-cookie')
+      .split(';')[0];
+    const originalSession = await db
+      .prepare('SELECT csrf_token FROM forum_sessions WHERE token_hash = ?')
+      .bind(
+        createHash('sha256').update(originalCookie.split('=')[1]).digest('hex'),
+      )
+      .first();
+    const conflict = await link(originalCookie, originalSession.csrf_token);
+    assert.equal(conflict.status, 200);
+    const conflictUrl = new URL((await conflict.json()).authorizationUrl);
+    challenge = conflictUrl.searchParams.get('code_challenge');
+    scenario = 'new';
+    const conflictResult = await callback(
+      'google',
+      conflictUrl.searchParams.get('state'),
+      conflict.headers.get('set-cookie').split(';')[0] + '; ' + originalCookie,
+    );
+    assert.match(conflictResult.headers.get('location'), /auth=link_failed/);
     scenario = 'ok';
     await db
       .prepare(

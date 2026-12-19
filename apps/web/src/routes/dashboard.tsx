@@ -4,6 +4,7 @@ import { LogOut, MapPin, Settings, Shield, UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SiteHeader } from '../components/SiteHeader.js';
 import {
+  beginAccountOAuthLink,
   deleteSiteAccount,
   getAccountSession,
   getSiteAccounts,
@@ -49,6 +50,27 @@ function DashboardPage() {
     retry: false,
   });
   const account = session.data?.account?.active ? session.data.account : null;
+  const [oauthResult, setOauthResult] = useState('');
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get('auth');
+    if (result === 'link_failed' || result === 'linked') {
+      setOauthResult(result);
+      url.searchParams.delete('auth');
+      window.history.replaceState(null, '', url);
+    }
+  }, []);
+  const linkProvider = useMutation({
+    mutationFn: (provider: 'google' | 'github') => {
+      if (!session.data?.csrfToken) throw new Error('Missing session');
+      return beginAccountOAuthLink(
+        provider,
+        session.data.csrfToken,
+        window.location.origin,
+      );
+    },
+    onSuccess: (url) => window.location.assign(url),
+  });
   const isSiteAdmin = account?.roles.includes('site_admin') === true;
   const csrfToken = session.data?.csrfToken ?? null;
   useEffect(() => {
@@ -280,6 +302,37 @@ function DashboardPage() {
                   </p>
                 ) : null}
               </form>
+              <div className="mt-8 border-t border-white/10 pt-6">
+                <h3 className="font-semibold">{m.dashboard_oauth_title()}</h3>
+                <p className="mt-2 text-sm text-white/55">
+                  {m.dashboard_oauth_description()}
+                </p>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  {(['google', 'github'] as const).map((provider) => (
+                    <button
+                      key={provider}
+                      type="button"
+                      disabled={linkProvider.isPending}
+                      onClick={() => linkProvider.mutate(provider)}
+                      className="rounded-full border border-white/20 px-4 py-2 text-sm disabled:opacity-45"
+                    >
+                      {m.dashboard_oauth_link({
+                        provider: provider === 'google' ? 'Google' : 'GitHub',
+                      })}
+                    </button>
+                  ))}
+                </div>
+                {linkProvider.isError || oauthResult === 'link_failed' ? (
+                  <p role="alert" className="mt-3 text-sm text-rose-200">
+                    {m.dashboard_oauth_error()}
+                  </p>
+                ) : null}
+                {oauthResult === 'linked' ? (
+                  <p role="status" className="mt-3 text-sm text-emerald-200">
+                    {m.dashboard_oauth_success()}
+                  </p>
+                ) : null}
+              </div>
             </section>
           ) : section === 'settings' ? (
             <section className="mt-8 rounded-2xl border border-white/10 bg-white/[.025] p-5 sm:p-7">

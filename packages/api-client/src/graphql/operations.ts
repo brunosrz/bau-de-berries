@@ -938,3 +938,33 @@ async function passwordRecoveryRequest(
   );
   if (!response.ok) throw await apiError(response);
 }
+
+export async function beginAccountOAuthLink(
+  provider: 'google' | 'github',
+  csrfToken: string,
+  returnTo: string,
+): Promise<string> {
+  const query = new URLSearchParams({ returnTo, returnPath: '/dashboard' });
+  const response = await fetch(
+    `${apiBase()}${apiPathPrefix()}/auth/${provider}/link?${query}`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-CSRF-Token': csrfToken },
+    },
+  );
+  if (!response.ok) throw new Error(`OAuth link failed: ${response.status}`);
+  const value: unknown = await response.json();
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('authorizationUrl' in value) ||
+    typeof value.authorizationUrl !== 'string'
+  )
+    throw new Error('Invalid OAuth response');
+  const url = new URL(value.authorizationUrl);
+  const expected = provider === 'google' ? 'accounts.google.com' : 'github.com';
+  if (url.protocol !== 'https:' || url.hostname !== expected)
+    throw new Error('Invalid OAuth destination');
+  return url.href;
+}
