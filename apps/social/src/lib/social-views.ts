@@ -1,3 +1,4 @@
+import {RichText} from '@bsky/sdk/richtext'
 import type {SocialPostFieldsFragment} from '@baudeberries/types/graphql'
 
 import type {app} from '#/lexicons'
@@ -89,6 +90,16 @@ function socialQuote(post: Pick<SocialPostFieldsFragment, 'quotePostId' | 'quote
   return quote
 }
 
+// Links e hashtags são reconstruídos a partir do texto armazenado no Baú.
+// Menções sem identificador resolvido permanecem texto simples.
+export function socialFacets(text: string) {
+  const richText = new RichText({text})
+  richText.detectFacetsWithoutResolution()
+  return richText.facets?.filter(facet =>
+    facet.features.every(feature => !feature.$type.endsWith('#mention')),
+  )
+}
+
 export function socialPostView(post: SocialPostFieldsFragment): app.bsky.feed.defs.PostView {
   const did = post.authorAccountId
     ? socialActorDid(post.authorAccountId)
@@ -117,6 +128,7 @@ export function socialPostView(post: SocialPostFieldsFragment): app.bsky.feed.de
     record: {
       $type: 'app.bsky.feed.post',
       text: media.text,
+      facets: socialFacets(media.text),
       createdAt: socialDateTime(post.publishedAt),
     },
     indexedAt: socialDateTime(post.publishedAt),
@@ -157,6 +169,7 @@ export function socialCommentView(
     record: {
       $type: 'app.bsky.feed.post',
       text: media.text,
+      facets: socialFacets(media.text),
       createdAt: socialDateTime(comment.createdAt),
       reply: {
         root: {uri: rootUri, cid: comment.postId},
