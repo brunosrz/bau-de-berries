@@ -18429,3 +18429,15 @@ msgstr "Seu nome de usuário e senha serão compartilhados com <0>{host}</0>. Se
 #: src/components/verification/VerificationsDialog.tsx:67
 msgid "Your verifications"
 msgstr "Suas verificações"
+
+msgid "Current password"
+msgstr "Senha atual"
+
+msgid "Invalid password."
+msgstr "Senha inválida."
+
+msgid "Unable to change password. Please try again."
+msgstr "Não foi possível alterar a senha. Tente novamente."
+
+msgid "Password must be at least 12 characters long."
+msgstr "A senha deve ter pelo menos 12 caracteres."

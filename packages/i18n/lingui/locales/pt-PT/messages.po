@@ -18429,3 +18429,15 @@ msgstr "O seu nome de utilizador e palavra-passe serão partilhados com <0>{host
 #: src/components/verification/VerificationsDialog.tsx:67
 msgid "Your verifications"
 msgstr "As suas verificações"
+
+msgid "Current password"
+msgstr "Palavra-passe atual"
+
+msgid "Invalid password."
+msgstr "Palavra-passe inválida."
+
+msgid "Unable to change password. Please try again."
+msgstr "Não foi possível alterar a palavra-passe. Tente novamente."
+
+msgid "Password must be at least 12 characters long."
+msgstr "A palavra-passe deve ter pelo menos 12 caracteres."

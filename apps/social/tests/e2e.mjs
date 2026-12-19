@@ -1014,6 +1014,64 @@ bucket_name = "bau-de-berries-local"
     alice.data.accountSession.csrfToken,
   );
   assert.ok(deleted.data?.deleteSocialPost, JSON.stringify(deleted));
+  const email = 'password-change@example.com';
+  const oldPassword = 'senha antiga segura 123';
+  const newPassword = 'senha nova segura 456';
+  const registration = await fetch(api + '/auth/email/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: site },
+    body: JSON.stringify({
+      email,
+      password: oldPassword,
+      displayName: 'Conta Senha',
+      ageConfirmed: true,
+      termsAccepted: true,
+      termsVersion: '2026-12-08',
+      confirmationSubject: 'Confirmação',
+      confirmationBody: '{verificationUrl}',
+    }),
+  }).then((r) => r.json());
+  assert.ok(registration.localVerifyUrl, JSON.stringify(registration));
+  await fetch(registration.localVerifyUrl, { redirect: 'manual' });
+  const emailLogin = (password) =>
+    evaluate(`fetch(${JSON.stringify(api + '/auth/email/login')}, {
+    method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(${JSON.stringify({ email, password })})
+  }).then(r => r.ok)`);
+  assert.equal(await emailLogin(oldPassword), true);
+  const passwordSession = await graphql(
+    'query { accountSession { csrfToken } }',
+  );
+  const changePassword = (currentPassword, csrf) =>
+    graphql(
+      'mutation($input: JSON!) { socialGraph(method: "account.changePassword", input: $input) }',
+      { input: { currentPassword, password: newPassword } },
+      csrf,
+    );
+  assert.ok((await changePassword(oldPassword, '')).errors?.length);
+  assert.ok(
+    (
+      await changePassword(
+        'incorreta',
+        passwordSession.data.accountSession.csrfToken,
+      )
+    ).errors?.length,
+  );
+  assert.ok(
+    (
+      await changePassword(
+        oldPassword,
+        passwordSession.data.accountSession.csrfToken,
+      )
+    ).data?.socialGraph,
+  );
+  assert.equal(
+    (await graphql('query { accountSession { account { id } } }')).data
+      .accountSession.account,
+    null,
+  );
+  assert.equal(await emailLogin(oldPassword), false);
+  assert.equal(await emailLogin(newPassword), true);
   console.log(
     'Social web e API: sessão, leitura pública, publicação, comentário, reação, autorização e exclusão validados.',
   );

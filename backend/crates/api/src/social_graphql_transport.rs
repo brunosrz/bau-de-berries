@@ -238,6 +238,67 @@ pub(crate) async fn execute(
     if !request_origin_allowed(identity.origin.as_deref(), env) {
         return Err(graphql_error("ORIGIN_NOT_ALLOWED"));
     }
+    if name == "graph" && input["method"] == "account.changePassword" {
+        let request = request_for(identity, "/auth/account/password", Method::Post, None)?;
+        let user = authenticated_user(&request, env)
+            .await
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .filter(|user| user.active)
+            .ok_or_else(|| graphql_error("UNAUTHENTICATED"))?;
+        if !csrf_is_valid(&request, &user).map_err(|_| graphql_error("INVALID_REQUEST"))? {
+            return Err(graphql_error("INVALID_CSRF"));
+        }
+        if !is_local(env) && !rate_limit_allowed(&request, env).await {
+            return Err(graphql_error("RATE_LIMITED"));
+        }
+        let current = input["input"]["currentPassword"]
+            .as_str()
+            .filter(|p| p.len() <= 1024)
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let password = input["input"]["password"]
+            .as_str()
+            .filter(|p| (12..=1024).contains(&p.len()) && !p.chars().any(char::is_control))
+            .ok_or_else(|| graphql_error("INVALID_INPUT"))?;
+        let db = env
+            .d1("DB")
+            .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        let account = worker::D1Type::Text(&user.account.id);
+        #[derive(serde::Deserialize)]
+        struct Credential {
+            password_hash: Option<String>,
+        }
+        let credential = db.prepare("SELECT password_hash FROM forum_accounts WHERE id=?1 AND status='active' AND provider='email'")
+            .bind_refs([&account]).map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .first::<Credential>(None).await.map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?
+            .and_then(|row| row.password_hash).ok_or_else(|| graphql_error("PASSWORD_UNAVAILABLE"))?;
+        if !crate::account_auth::verify_password(current, &credential) {
+            return Err(graphql_error("INVALID_PASSWORD"));
+        }
+        let hash = crate::account_auth::hash_password(password, &new_token());
+        let results = db.batch(vec![
+            db.prepare("UPDATE forum_accounts SET password_hash=?1 WHERE id=?2 AND password_hash=?3 AND status='active'")
+                .bind_refs([&worker::D1Type::Text(&hash), &account, &worker::D1Type::Text(&credential)])
+                .map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?,
+            db.prepare("DELETE FROM forum_sessions WHERE account_id=?1 AND EXISTS(SELECT 1 FROM forum_accounts WHERE id=?1 AND password_hash=?2)")
+                .bind_refs([&account, &worker::D1Type::Text(&hash)]).map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?,
+            db.prepare("UPDATE atproto_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=?1 AND EXISTS(SELECT 1 FROM forum_accounts WHERE id=?1 AND password_hash=?2)")
+                .bind_refs([&account, &worker::D1Type::Text(&hash)]).map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?,
+            db.prepare("UPDATE atproto_oauth_sessions SET revoked=1 WHERE account_id=?1 AND EXISTS(SELECT 1 FROM forum_accounts WHERE id=?1 AND password_hash=?2)")
+                .bind_refs([&account, &worker::D1Type::Text(&hash)]).map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?,
+            db.prepare("DELETE FROM account_password_reset_tokens WHERE account_id=?1 AND EXISTS(SELECT 1 FROM forum_accounts WHERE id=?1 AND password_hash=?2)")
+                .bind_refs([&account, &worker::D1Type::Text(&hash)]).map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?,
+        ]).await.map_err(|_| graphql_error("INTERNAL_SERVER_ERROR"))?;
+        if results
+            .first()
+            .and_then(|r| r.meta().ok().flatten())
+            .and_then(|m| m.changes)
+            .unwrap_or(0)
+            == 0
+        {
+            return Err(graphql_error("CONFLICT"));
+        }
+        return Ok(json!({}));
+    }
     if name == "preferences" {
         let request = request_for(identity, "/social/preferences", Method::Post, None)?;
         let user = authenticated_user(&request, env)
