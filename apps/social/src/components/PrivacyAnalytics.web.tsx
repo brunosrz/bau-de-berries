@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react'
 
 import * as messages from '#/paraglide/messages.js'
-import {useLanguagePrefs} from '#/state/preferences'
+import {useSocialMessageLocale} from '#/lib/social-message-locale'
 
 const storageKey = 'desenvolvedores-privacy-preferences-v1'
 const measurement = process.env.EXPO_PUBLIC_GA_MEASUREMENT_ID
@@ -22,8 +22,7 @@ function readConsent(): boolean {
 }
 
 export function PrivacyAnalytics() {
-  const {appLanguage} = useLanguagePrefs()
-  const locale = appLanguage.startsWith('pt') ? 'pt' : appLanguage.startsWith('es') ? 'es' : 'en'
+  const locale = useSocialMessageLocale()
   const [allowed, setAllowed] = useState(false)
   const [open, setOpen] = useState(false)
 
