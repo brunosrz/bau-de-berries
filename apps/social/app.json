@@ -22,7 +22,8 @@
           "cameraPermission": false,
           "microphonePermission": false
         }
-      ]
+      ],
+      "./plugins/with-bitdrift-maven.cjs"
     ]
   }
 }
