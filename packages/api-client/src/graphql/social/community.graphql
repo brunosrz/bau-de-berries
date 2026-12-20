@@ -152,7 +152,12 @@ mutation SocialCreatePost($input: CreateSocialPostInput!) {
 mutation SocialDeletePost($id: String!) {
   deleteSocialPost(id: $id)
 }
-mutation SocialCreateComment($id: String!, $body: String!, $parent: String, $quote: String) {
+mutation SocialCreateComment(
+  $id: String!
+  $body: String!
+  $parent: String
+  $quote: String
+) {
   createSocialComment(
     postId: $id
     bodyMarkdown: $body

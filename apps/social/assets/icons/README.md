@@ -7,12 +7,12 @@ The user-interface glyphs in [`ui/`](./ui/) come from their [Central icon system
 This notice covers the SVG files in `ui/`, plus any Central glyphs deliberately kept as raw
 multi-path artwork in `custom/`. It does not cover:
 
-| Not covered here | Rights holder | See |
-|---|---|---|
-| `flags/` | @catamphetamine, MIT licensed | [`flags/README.md`](./flags/README.md) |
-| `community/` | Third-party services | [`community/README.md`](./community/README.md) |
-| `brands/` | Bluesky Social PBC, Apple Inc., and Google LLC | [`ASSETS.md`](../../ASSETS.md#3-bluesky-trademarks-and-brand-assets) and [`ASSETS.md`](../../ASSETS.md#5-third-party-trademarks) |
-| Non-Central artwork in `custom/` | Its respective rights holder | [`ASSETS.md`](../../ASSETS.md) |
+| Not covered here                 | Rights holder                                  | See                                                                                                                              |
+| -------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `flags/`                         | @catamphetamine, MIT licensed                  | [`flags/README.md`](./flags/README.md)                                                                                           |
+| `community/`                     | Third-party services                           | [`community/README.md`](./community/README.md)                                                                                   |
+| `brands/`                        | Bluesky Social PBC, Apple Inc., and Google LLC | [`ASSETS.md`](../../ASSETS.md#3-bluesky-trademarks-and-brand-assets) and [`ASSETS.md`](../../ASSETS.md#5-third-party-trademarks) |
+| Non-Central artwork in `custom/` | Its respective rights holder                   | [`ASSETS.md`](../../ASSETS.md)                                                                                                   |
 
 Adding an icon? Give the SVG its exact TypeScript export name, place it in the policy directory
 that describes it, and run `pnpm icons:generate`. Names in `ui/` must include their style tokens,
