@@ -1,5 +1,6 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { socialBrandHead } from './seo-brand.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const messages = Object.fromEntries(
@@ -51,6 +52,8 @@ for (const locale of ['pt', 'en', 'es']) {
     const canonical = origin + path;
     const image = origin + '/banners/' + page.image + '-' + locale + '.png';
     const meta = [
+      socialBrandHead,
+      '<meta name="description" content="' + escape(description) + '"/>',
       '<link rel="canonical" href="' + canonical + '"/>',
       '<link rel="alternate" hreflang="pt-BR" href="' +
         origin +
@@ -67,6 +70,8 @@ for (const locale of ['pt', 'en', 'es']) {
         (page.path === '/' ? '' : page.path) +
         '"/>',
       '<meta property="og:type" content="website"/>',
+      '<meta property="og:site_name" content="Baú de Berries Social"/>',
+      '<meta property="og:image:type" content="image/png"/>',
       '<meta property="og:title" content="' + escape(title) + '"/>',
       '<meta property="og:description" content="' + escape(description) + '"/>',
       '<meta property="og:url" content="' + canonical + '"/>',
@@ -78,6 +83,10 @@ for (const locale of ['pt', 'en', 'es']) {
         (locale === 'pt' ? 'pt_BR' : locale === 'es' ? 'es_ES' : 'en_US') +
         '"/>',
       '<meta name="twitter:card" content="summary_large_image"/>',
+      '<meta name="twitter:title" content="' + escape(title) + '"/>',
+      '<meta name="twitter:description" content="' +
+        escape(description) +
+        '"/>',
       '<meta name="twitter:image" content="' + image + '"/>',
       '<meta name="twitter:image:alt" content="' + escape(title) + '"/>',
       ...(page.noindex
@@ -100,10 +109,7 @@ for (const locale of ['pt', 'en', 'es']) {
         '<html lang="' + (locale === 'pt' ? 'pt-BR' : locale) + '"',
       )
       .replace(/<title>.*?<\/title>/, '<title>' + escape(title) + '</title>')
-      .replace(
-        /<meta name="description"[^>]*>/,
-        '<meta name="description" content="' + escape(description) + '"/>',
-      )
+      .replace(/<meta name="description"[^>]*>/g, '')
       .replace(
         '</head>',
         '<!-- social-seo:start -->\n' +

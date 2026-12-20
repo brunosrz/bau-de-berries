@@ -13,7 +13,7 @@ from generate_seo_assets import CARDS, PUBLIC, ROOT, card_svg, render_png
 APPS = {
     "social": {
         "asset": "social-feedback.png",
-        "accent": "#c084fc",
+        "accent": "#8bb5da",
         "pages": {
             "home": None,
             "search": "social_search_banner",
@@ -68,7 +68,12 @@ def generate(app):
             svg = svg.replace('href="brand/favicon-options/favicon-option-3-128.png"', 'href="assets/logo.png"')
             svg = svg.replace('href="images/platform/' + config["asset"] + '"', 'href="assets/illustration.png"')
             if app == "social":
-                circles = '<g fill="none" stroke="#c084fc" stroke-opacity=".3" stroke-width="3"><circle cx="1060" cy="110" r="150"/><circle cx="1060" cy="110" r="205"/><circle cx="1150" cy="430" r="155"/></g>'
+                svg = svg.replace("Berries Bounty", "Baú de Berries")
+                svg = svg.replace("BERRIES BOUNTY", "BAÚ DE BERRIES · SOCIAL")
+                svg = svg.replace(">BAÚ DE BERRIES</text>", ">BAÚ DE BERRIES · SOCIAL</text>")
+                svg = svg.replace(" | Baú de Berries</title>", " | Baú de Berries Social</title>")
+                svg = svg.replace("#15121a", "#1c1917").replace("#fda4af", "#b6b6d8")
+                circles = '<g fill="none" stroke="#8bb5da" stroke-opacity=".3" stroke-width="3"><circle cx="1060" cy="110" r="150"/><circle cx="1060" cy="110" r="205"/><circle cx="1150" cy="430" r="155"/></g>'
                 svg = svg.replace('<image href="assets/illustration.png"', circles + '\n  <image href="assets/illustration.png"')
             path = destination / f"{page}-{locale}.svg"
             path.write_text(svg, encoding="utf-8")
