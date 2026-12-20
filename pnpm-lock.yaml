@@ -5,6 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  expo-modules-jsi@58.0.24: d8e9a9528fee75aa7a599f1e8ba3534106d102903f67c89815011b38c108dd40
   react-native-svg@15.16.0: ff404c031ff8a5d4ae26dcd41c3b59ddbad9953e4fabfc1df7368cb969e5032e
 
 importers:
@@ -22278,7 +22279,7 @@ snapshots:
 
   expo-modules-core@58.0.30(react-native-worklets@0.13.0(@babel/core@7.29.19)(@react-native/metro-config@0.88.1(@babel/core@7.29.19))(react-native@0.88.1(@babel/core@7.29.19)(@react-native/metro-config@0.88.1(@babel/core@7.29.19))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.19)(@react-native/metro-config@0.88.1(@babel/core@7.29.19))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0):
     dependencies:
-      expo-modules-jsi: 58.0.24(react-native@0.88.1(@babel/core@7.29.19)(@react-native/metro-config@0.88.1(@babel/core@7.29.19))(@types/react@19.3.3)(react@19.3.0))
+      expo-modules-jsi: 58.0.24(patch_hash=d8e9a9528fee75aa7a599f1e8ba3534106d102903f67c89815011b38c108dd40)(react-native@0.88.1(@babel/core@7.29.19)(@react-native/metro-config@0.88.1(@babel/core@7.29.19))(@types/react@19.3.3)(react@19.3.0))
       expo-modules-macros: 0.29.0
       invariant: 2.2.4
       react: 19.3.0
@@ -22286,7 +22287,7 @@ snapshots:
     optionalDependencies:
       react-native-worklets: 0.13.0(@babel/core@7.29.19)(@react-native/metro-config@0.88.1(@babel/core@7.29.19))(react-native@0.88.1(@babel/core@7.29.19)(@react-native/metro-config@0.88.1(@babel/core@7.29.19))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
 
-  expo-modules-jsi@58.0.24(react-native@0.88.1(@babel/core@7.29.19)(@react-native/metro-config@0.88.1(@babel/core@7.29.19))(@types/react@19.3.3)(react@19.3.0)):
+  expo-modules-jsi@58.0.24(patch_hash=d8e9a9528fee75aa7a599f1e8ba3534106d102903f67c89815011b38c108dd40)(react-native@0.88.1(@babel/core@7.29.19)(@react-native/metro-config@0.88.1(@babel/core@7.29.19))(@types/react@19.3.3)(react@19.3.0)):
     dependencies:
       react-native: 0.88.1(@babel/core@7.29.19)(@react-native/metro-config@0.88.1(@babel/core@7.29.19))(@types/react@19.3.3)(react@19.3.0)
 

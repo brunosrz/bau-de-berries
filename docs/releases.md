@@ -21,3 +21,5 @@ A publicação requer permissão de escrita de conteúdo para o GITHUB_TOKEN e p
 Para recuperar uma publicação interrompida, execute **Publish approved release** manualmente com o número do PR integrado. Na primeira instalação deste fluxo, execute-o manualmente caso o evento do próprio merge não esteja disponível. Os artefatos precisam continuar disponíveis no run original.
 
 Os deploys existentes de Vercel e Cloudflare continuam independentes. A release oferece arquivos para distribuição, e o deploy da API em produção continua seguindo as verificações de segurança do backend.
+
+O build iOS do Social usa Xcode 26.2. O patch fixado de expo-modules-jsi 58.0.24 corrige uma captura de ponteiro rejeitada pelo Swift 6. Ao atualizar Expo, confira se a correção já está na dependência e remova o patch quando possível.
