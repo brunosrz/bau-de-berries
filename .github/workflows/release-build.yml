@@ -33,7 +33,7 @@ jobs:
           - target: ios-loja
             os: macos-15-intel
           - target: ios-social
-            os: macos-15-intel
+            os: macos-26
           - target: desktop-linux
             os: ubuntu-latest
           - target: desktop-windows
@@ -69,13 +69,20 @@ jobs:
         if: startsWith(matrix.target, 'android-')
         with:
           packages: platform-tools platforms;android-37.2 build-tools;37.0.0
-      - name: Selecionar Xcode para Swift 6.2
+      - name: Selecionar Xcode com SDK iOS 26.4
         if: matrix.target == 'ios-social'
         shell: bash
         run: |
-          test -d /Applications/Xcode_26.2.app/Contents/Developer
-          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
-      - run: pnpm install --frozen-lockfile
+          test -d /Applications/Xcode_26.4.1.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.4.1.app/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Instalar dependências
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if pnpm install --frozen-lockfile; then exit 0; fi
+            sleep "$((attempt * 30))"
+          done
+          exit 1
       - name: Build and record provenance
         shell: bash
         env:

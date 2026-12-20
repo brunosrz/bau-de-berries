@@ -22,4 +22,4 @@ Para recuperar uma publicação interrompida, execute **Publish approved release
 
 Os deploys existentes de Vercel e Cloudflare continuam independentes. A release oferece arquivos para distribuição, e o deploy da API em produção continua seguindo as verificações de segurança do backend.
 
-O build iOS do Social usa Xcode 26.2. O patch fixado de expo-modules-jsi 58.0.24 corrige uma captura de ponteiro rejeitada pelo Swift 6. Ao atualizar Expo, confira se a correção já está na dependência e remova o patch quando possível.
+O build iOS do Social usa Xcode 26.4.1 e o SDK iOS 26.4. O patch fixado de expo-modules-jsi 58.0.24 corrige uma captura de ponteiro rejeitada pelo Swift 6. Ao atualizar Expo, confira se a correção já está na dependência e remova o patch quando possível.

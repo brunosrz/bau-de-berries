@@ -36,6 +36,7 @@ case "$target" in
       "apps/$app/android/app/build/outputs/bundle/release/app-release.aab"
     ;;
   android-social)
+    pnpm --filter @baudeberries/social i18n:compile
     pnpm --filter @baudeberries/social exec expo prebuild --platform android --no-install
     node utils/release-android-unsigned.mjs apps/social/android/app/build.gradle
     gradle_release apps/social/android
@@ -46,6 +47,7 @@ case "$target" in
   ios-site|ios-loja|ios-social)
     derived="$tmp/$target-derived"
     if [[ "$target" == ios-social ]]; then
+      pnpm --filter @baudeberries/social i18n:compile
       pnpm --filter @baudeberries/social exec expo prebuild --platform ios --no-install
       (cd apps/social/ios && pod install)
       workspace="$(find apps/social/ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
