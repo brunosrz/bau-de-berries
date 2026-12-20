@@ -93,7 +93,11 @@ type QueryRoot {
   socialProfile(handle: String!): SocialProfilePage!
   socialSearch(query: String!): SocialSearchPage!
   socialComments(postId: String!): [SocialCommentView!]!
-  socialNotifications(filter: String, after: String, feed: String): SocialNotificationPage!
+  socialNotifications(
+    filter: String
+    after: String
+    feed: String
+  ): SocialNotificationPage!
   accountSession: AccountSessionView!
   foundationStatus: String!
   backendCapabilities: BackendCapabilities!
