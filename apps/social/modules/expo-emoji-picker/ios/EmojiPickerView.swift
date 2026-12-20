@@ -1,3 +1,4 @@
+import UIKit
 import ExpoModulesCore
 import MCEmojiPicker
 
@@ -17,11 +18,20 @@ class EmojiPickerView: ExpoView, MCEmojiPickerDelegate {
 
   func presentEmojiPicker() {
     let emojiPicker = MCEmojiPickerViewController()
-    let reactRootVC = reactViewController()
     emojiPicker.sourceView = self
     emojiPicker.delegate = self
     emojiPicker.arrowDirection = preferredArrowDirection()
-    reactRootVC?.present(emojiPicker, animated: true)
+    var responder: UIResponder? = self
+    while let current = responder {
+      if var presenter = current as? UIViewController {
+        while let presented = presenter.presentedViewController {
+          presenter = presented
+        }
+        presenter.present(emojiPicker, animated: true)
+        return
+      }
+      responder = current.next
+    }
   }
 
   /// If the trigger sits in the bottom third of the screen there isn't enough
