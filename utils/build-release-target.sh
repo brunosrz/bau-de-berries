@@ -52,7 +52,7 @@ case "$target" in
       [[ -n "$workspace" ]]
       scheme="$(basename "$workspace" .xcworkspace)"
       xcodebuild -workspace "$workspace" -scheme "$scheme" -sdk iphoneos -configuration Release \
-        -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO build
+        -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO SWIFT_VERSION=5 build
     else
       app=mobile
       if [[ "$target" == ios-loja ]]; then app=loja-mobile; fi
