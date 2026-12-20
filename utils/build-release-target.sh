@@ -34,7 +34,7 @@ case "$target" in
     derived="$tmp/$target-derived"
     if [[ "$target" == ios-social ]]; then
       pnpm --filter @baudeberries/social exec expo prebuild --platform ios --no-install
-      pod install --project-directory=apps/social/ios
+      (cd apps/social/ios && pod install)
       workspace="$(find apps/social/ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
       [[ -n "$workspace" ]]
       scheme="$(basename "$workspace" .xcworkspace)"
