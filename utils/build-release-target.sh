@@ -3,6 +3,19 @@ set -euo pipefail
 target="$1"
 tmp="$RUNNER_TEMP"
 
+gradle_release() {
+  local project="$1" attempt log="$tmp/gradle-release.log"
+  for attempt in 1 2 3; do
+    if "$project/gradlew" --no-daemon --max-workers=2 --project-dir "$project" :app:assembleRelease :app:bundleRelease > "$log" 2>&1; then
+      cat "$log"
+      return 0
+    fi
+    cat "$log"
+    if ! grep -qE '429|Too Many Requests' "$log" || [[ "$attempt" == 3 ]]; then return 1; fi
+    sleep "$((attempt * 30))"
+  done
+}
+
 case "$target" in
   web)
     pnpm --filter @baudeberries/web build:release
@@ -17,7 +30,7 @@ case "$target" in
     app=mobile
     if [[ "$target" == android-loja ]]; then app=loja-mobile; fi
     pnpm --filter "@baudeberries/$app" capacitor:build
-    "apps/$app/android/gradlew" --no-daemon --project-dir "apps/$app/android" :app:assembleRelease :app:bundleRelease
+    gradle_release "apps/$app/android"
     node utils/package-release.mjs "$target" \
       "apps/$app/android/app/build/outputs/apk/release/app-release-unsigned.apk" \
       "apps/$app/android/app/build/outputs/bundle/release/app-release.aab"
@@ -25,7 +38,7 @@ case "$target" in
   android-social)
     pnpm --filter @baudeberries/social exec expo prebuild --platform android --no-install
     node utils/release-android-unsigned.mjs apps/social/android/app/build.gradle
-    apps/social/android/gradlew --no-daemon --project-dir apps/social/android :app:assembleRelease :app:bundleRelease
+    gradle_release apps/social/android
     node utils/package-release.mjs "$target" \
       apps/social/android/app/build/outputs/apk/release/app-release-unsigned.apk \
       apps/social/android/app/build/outputs/bundle/release/app-release.aab
