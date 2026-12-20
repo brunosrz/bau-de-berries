@@ -1,3 +1,4 @@
+import {SOCIAL_ORIGIN} from '#/lib/social-origin'
 import {
   getActionFromState as getActionFromStateDefault,
   type LinkingOptions,
@@ -28,9 +29,7 @@ const NATIVE_LINK_ACTION_CONFIG = {
 }
 
 export const LINKING = {
-  // TODO figure out what we are going to use
-  // note: `bluesky://` is what is used in app.config.js
-  prefixes: ['bsky://', 'bluesky://', 'https://bsky.app'],
+  prefixes: [SOCIAL_ORIGIN],
 
   getPathFromState(state: State) {
     // find the current node in the navigation tree

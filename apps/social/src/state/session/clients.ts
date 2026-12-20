@@ -7,6 +7,7 @@ import {
   PUBLIC_BSKY_SERVICE,
 } from '#/lib/constants'
 import {createLexClient} from '#/lib/lexClient'
+import {socialApiFetch} from '#/lib/social-api'
 import {networkAwareFetch} from './network'
 
 /**
@@ -152,11 +153,7 @@ let publicLexClient: Client | undefined
  * building the bundle.
  */
 export function getPublicAppviewClient(): Client {
-  return (publicLexClient ??= createLexClient(
-    {
-      service: PUBLIC_BSKY_SERVICE,
-      fetch: networkAwareFetch,
-    },
-    {includeDeviceSessionHeaders: true},
-  ))
+  return (publicLexClient ??= createLexClient({
+    fetchHandler: socialApiFetch,
+  }))
 }

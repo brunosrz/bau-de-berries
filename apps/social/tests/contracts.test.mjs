@@ -27,6 +27,11 @@ test('operações sociais correspondem ao schema Rust', async () => {
   for (const name of [
     'SocialFeed',
     'SocialSession',
+    'SocialChat',
+    'SocialGraph',
+    'SocialRepository',
+    'SocialNotificationPreferences',
+    'SocialPreferences',
     'SocialProfile',
     'SocialSearch',
     'SocialPost',

@@ -1,6 +1,6 @@
 import {useMemo} from 'react'
+import {SOCIAL_MODERATION_DID} from '#/lib/social-moderation'
 import {View} from 'react-native'
-import {api} from '@bsky/sdk'
 import {type ModerationCause} from '@bsky/sdk/moderation'
 import {Trans, useLingui} from '@lingui/react/macro'
 
@@ -67,7 +67,7 @@ export function Label({
   const desc = useModerationCauseDescription(cause)
   const isLabeler = Boolean(desc.sourceType && desc.sourceDid)
   const isBlueskyLabel =
-    desc.sourceType === 'labeler' && desc.sourceDid === api.moderation.did
+    desc.sourceType === 'labeler' && desc.sourceDid === SOCIAL_MODERATION_DID
   const avi = size === 'lg' ? 16 : 12
 
   return (

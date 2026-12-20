@@ -198,10 +198,10 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
                 if !row["end_at"].is_null() {
                     item["endAt"] = row["end_at"].clone();
                 }
-                if let Some(did) = row["moderator_did"].as_str() {
-                    if let Some(member) = super::ozone_team::member_by_did(&db, did).await? {
-                        item["moderator"] = member;
-                    }
+                if let Some(did) = row["moderator_did"].as_str()
+                    && let Some(member) = super::ozone_team::member_by_did(&db, did).await?
+                {
+                    item["moderator"] = member;
                 }
                 assignments.push(item);
             }
@@ -236,7 +236,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
                 .collect::<Vec<_>>()
         )
         .to_string();
-        let rows=db.prepare(&format!("{SELECT} WHERE q.id>?1 AND q.deleted_at IS NULL AND (?2=-1 OR q.enabled=?2)
+        let rows=db.prepare(format!("{SELECT} WHERE q.id>?1 AND q.deleted_at IS NULL AND (?2=-1 OR q.enabled=?2)
           AND (?3=1 OR q.strict_access=0 OR EXISTS(SELECT 1 FROM moderation_queue_assignments a WHERE a.queue_id=q.id AND a.moderator_did=?4 AND a.end_at IS NULL))
           AND (?5='' OR coalesce(json_array_length(q.config_json,'$.subjectTypes'),0)=0 OR ?5 IN (SELECT value FROM json_each(q.config_json,'$.subjectTypes')))
           AND (?6='' OR json_extract(q.config_json,'$.collection') IS NULL OR json_extract(q.config_json,'$.collection')=?6)
@@ -311,7 +311,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         return reply(o, json!({"error":"InvalidRequest"}), 400);
     };
     let row = db
-        .prepare(&format!("{SELECT} WHERE q.id=?1 AND q.deleted_at IS NULL"))
+        .prepare(format!("{SELECT} WHERE q.id=?1 AND q.deleted_at IS NULL"))
         .bind_refs([&D1Type::Integer(id)])?
         .first::<Queue>(None)
         .await?;
@@ -428,7 +428,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
 
 async fn queue_response(db: &worker::D1Database, id: i32, o: Option<&str>) -> Result<Response> {
     let q = db
-        .prepare(&format!("{SELECT} WHERE q.id=?1"))
+        .prepare(format!("{SELECT} WHERE q.id=?1"))
         .bind_refs([&D1Type::Integer(id)])?
         .first::<Queue>(None)
         .await?;
@@ -446,7 +446,7 @@ pub(super) async fn views(
         return Ok(Default::default());
     }
     let rows = db
-        .prepare(&format!(
+        .prepare(format!(
             "{SELECT} WHERE q.id IN (SELECT value FROM json_each(?1))"
         ))
         .bind_refs([&D1Type::Text(&json!(ids).to_string())])?

@@ -132,9 +132,7 @@ fn validate(event: &Value) -> Option<&str> {
     }
     if typ == "modEventTag" {
         for field in ["add", "remove"] {
-            if event.get(field).is_none() {
-                return None;
-            }
+            event.get(field)?;
             strings(event.get(field), 25)?;
         }
     }
@@ -215,7 +213,7 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
                 return reply(o, json!({"error":"InvalidRequest"}), 400);
             };
             let event = db
-                .prepare(&format!("{SELECT} WHERE id=?1 AND state='applied'"))
+                .prepare(format!("{SELECT} WHERE id=?1 AND state='applied'"))
                 .bind_refs([&D1Type::Integer(id)])?
                 .first::<Event>(None)
                 .await?;
@@ -502,14 +500,14 @@ pub(super) async fn emit(
         {
             return Ok(Err(("InvalidRequest", 400)));
         }
-        if let Some(subjects) = action.get("subjects") {
-            if subjects.as_array().is_none_or(|a| {
+        if let Some(subjects) = action.get("subjects")
+            && subjects.as_array().is_none_or(|a| {
                 a.len() > 100
                     || a.iter()
                         .any(|s| super::moderation_subjects::subject_key(s).is_none())
-            }) {
-                return Ok(Err(("InvalidRequest", 400)));
-            }
+            })
+        {
+            return Ok(Err(("InvalidRequest", 400)));
         }
     }
     let external = match input.get("externalId") {
@@ -546,13 +544,14 @@ pub(super) async fn emit(
         return Ok(Err(e));
     }
     let row = db
-        .prepare(&format!("{SELECT} WHERE id=?1 AND state='applied'"))
+        .prepare(format!("{SELECT} WHERE id=?1 AND state='applied'"))
         .bind_refs([&D1Type::Integer(id)])?
         .first::<Event>(None)
         .await?;
     Ok(row.and_then(view).ok_or(("EventUnavailable", 503)))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn apply(
     db: &worker::D1Database,
     env: &Env,
@@ -639,7 +638,7 @@ async fn apply(
             } else {
                 0
             };
-            statements.push(db.prepare(&format!("INSERT INTO ozone_subject_state(subject_key,{column}) VALUES (?1,CASE WHEN ?2=0 THEN NULL ELSE datetime('now','+' || ?2 || ' hours') END) ON CONFLICT(subject_key) DO UPDATE SET {column}=excluded.{column}"))
+            statements.push(db.prepare(format!("INSERT INTO ozone_subject_state(subject_key,{column}) VALUES (?1,CASE WHEN ?2=0 THEN NULL ELSE datetime('now','+' || ?2 || ' hours') END) ON CONFLICT(subject_key) DO UPDATE SET {column}=excluded.{column}"))
               .bind_refs([&D1Type::Text(key),&D1Type::Integer(duration)])?);
         }
         "modEventPriorityScore" => {
@@ -836,7 +835,7 @@ pub(super) async fn maintain(env: &Env) -> Result<()> {
 
 pub(super) async fn views_by_ids(db: &worker::D1Database, ids: &str) -> Result<Vec<Value>> {
     let rows = db
-        .prepare(&format!(
+        .prepare(format!(
             "{SELECT} WHERE state='applied' AND id IN (SELECT value FROM json_each(?1))"
         ))
         .bind_refs([&D1Type::Text(ids)])?

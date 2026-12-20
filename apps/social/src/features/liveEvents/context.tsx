@@ -5,7 +5,7 @@ import {QueryClient, useQuery} from '@tanstack/react-query'
 import {useOnAppStateChange} from '#/lib/appState'
 import {useIsBskyTeam} from '#/lib/hooks/useIsBskyTeam'
 import {
-  convertBskyAppUrlIfNeeded,
+  convertSocialUrlIfNeeded,
   isBskyCustomFeedUrl,
   makeRecordUri,
 } from '#/lib/strings/url-helpers'
@@ -127,7 +127,7 @@ export function useActiveLiveEventFeedUris() {
       // insurance
       .filter(f => isBskyCustomFeedUrl(f.url))
       .map(f => {
-        const uri = convertBskyAppUrlIfNeeded(f.url)
+        const uri = convertSocialUrlIfNeeded(f.url)
         const [_0, did, _1, rkey] = uri.split('/').filter(Boolean)
         const urip = makeRecordUri(did, 'app.bsky.feed.generator', rkey)
         return urip.toString()

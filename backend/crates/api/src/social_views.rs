@@ -449,6 +449,15 @@ async fn post_versions(
 }
 
 pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
+    handle_for_account(request, env, method, None).await
+}
+
+pub(super) async fn handle_for_account(
+    request: Request,
+    env: &Env,
+    method: &str,
+    account: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     let accepted = request.headers().get("atproto-accept-labelers")?;
     if !request_origin_allowed(origin.as_deref(), env) {
@@ -519,7 +528,9 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         {
             return error("InvalidRequest", 400);
         }
-        if params.get("following").is_some_and(|v| v == "true") && bearer_token(&request)?.is_none()
+        if params.get("following").is_some_and(|v| v == "true")
+            && account.is_none()
+            && bearer_token(&request)?.is_none()
         {
             return error("AuthenticationRequired", 401);
         }
@@ -560,7 +571,9 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
             return error("BadQueryString", 400);
         }
     }
-    let viewer = if let Some(token) = bearer_token(&request)? {
+    let viewer = if let Some(id) = account {
+        Some(id.to_owned())
+    } else if let Some(token) = bearer_token(&request)? {
         let Some(session) = atproto_session_from_token(&token, env, "com.atproto.access").await?
         else {
             return error("InvalidToken", 401);
@@ -666,19 +679,46 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
         .filter(|(key, _)| key == "uris")
         .map(|(_, v)| v.clone())
         .collect();
+    if method == "getAuthorFeed"
+        && let Some(actor) = params.get("actor")
+        && let Some(feed) = super::atproto_federation::author_feed(
+            env,
+            actor,
+            limit,
+            params.get("cursor").map_or("", String::as_str),
+        )
+        .await?
+    {
+        return labeled_response(env, feed, accepted.as_deref(), origin.as_deref()).await;
+    }
     if method == "getAuthorFeed" {
-        if let Some(actor) = params.get("actor") {
-            if let Some(feed) = super::atproto_federation::author_feed(
-                env,
-                actor,
-                limit,
-                params.get("cursor").map_or("", String::as_str),
-            )
-            .await?
-            {
-                return labeled_response(env, feed, accepted.as_deref(), origin.as_deref()).await;
-            }
+        if !params.contains_key("actor")
+            || params.get("filter").is_some_and(|filter| {
+                !matches!(
+                    filter.as_str(),
+                    "posts_with_replies"
+                        | "posts_and_replies_only"
+                        | "posts_no_replies"
+                        | "posts_with_media"
+                        | "posts_with_video"
+                        | "posts_and_author_threads"
+                )
+            })
+        {
+            return error("InvalidRequest", 400);
         }
+        return federated_search(
+            env,
+            &params,
+            &pairs,
+            viewer.as_deref().unwrap_or(""),
+            limit,
+            false,
+            method,
+            accepted.as_deref(),
+            origin.as_deref(),
+        )
+        .await;
     }
     if method == "getPosts" && (uris.is_empty() || uris.len() > 25) {
         return error("InvalidRequest", 400);
@@ -935,7 +975,8 @@ async fn federated_search(
         "null".to_owned()
     };
     let timeline = method == "getTimeline";
-    let (events, projection, source, cursor_filter, order) = if timeline {
+    let author_feed = method == "getAuthorFeed";
+    let (events, projection, source, cursor_filter, order) = if timeline || author_feed {
         (
             ", reposts AS (
                 SELECT a.atproto_did AS actor,json_extract(r.value_json,'$.subject.uri') AS uri,
@@ -952,15 +993,18 @@ async fn federated_search(
                 WHERE r.collection='app.bsky.feed.repost'
              ), timeline_events AS (
                 SELECT c.uri,c.published_at AS sort_at,c.uri AS sort_id,NULL AS reason
-                FROM candidates c WHERE c.account_id=?1 OR EXISTS (
-                  SELECT 1 FROM atproto_public_follows f WHERE f.follower_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND f.target_did=c.did)
+                FROM candidates c WHERE
+                  (?2='getAuthorFeed' AND (c.did=?4 OR c.handle=?4 OR c.handle || '.social.baudeberries.com'=?4))
+                  OR (?2='getTimeline' AND (c.account_id=?1 OR EXISTS (
+                    SELECT 1 FROM atproto_public_follows f WHERE f.follower_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND f.target_did=c.did)))
                 UNION ALL
                 SELECT c.uri,r.at,r.event_id,json_object('$type','app.bsky.feed.defs#reasonRepost',
                   'by',json_object('did',a.did,'handle',a.handle,'displayName',a.display_name),'indexedAt',r.at)
                 FROM reposts r JOIN candidates c ON c.uri=r.uri AND c.cid=r.cid
                 JOIN atproto_public_actors a ON a.did=r.actor
-                WHERE (a.id=?1 OR EXISTS (SELECT 1 FROM atproto_public_follows f
-                  WHERE f.follower_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND f.target_did=a.did))
+                WHERE (((?2='getAuthorFeed' AND (a.did=?4 OR a.handle=?4 OR a.handle || '.social.baudeberries.com'=?4))
+                  OR (?2='getTimeline' AND (a.id=?1 OR EXISTS (SELECT 1 FROM atproto_public_follows f
+                    WHERE f.follower_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND f.target_did=a.did)))))
                   AND NOT EXISTS (SELECT 1 FROM atproto_actor_mutes m WHERE m.account_id=?1 AND m.target_did=a.did
                     AND (m.only_reposts=1 OR (m.only_reposts=0 AND m.only_quoteposts=0)))
                   AND NOT EXISTS (SELECT 1 FROM atproto_public_blocks b WHERE
@@ -998,6 +1042,26 @@ async fn federated_search(
     } else {
         ""
     };
+    let author_filter = if author_feed {
+        match params.get("filter").map(String::as_str) {
+            Some("posts_no_replies") => "AND json_extract(c.value_json,'$.reply') IS NULL",
+            Some("posts_and_replies_only") => {
+                "AND json_extract(c.value_json,'$.reply') IS NOT NULL"
+            }
+            Some("posts_with_video") => {
+                "AND (json_extract(c.value_json,'$.embed.video') IS NOT NULL OR json_extract(c.value_json,'$.embed.media.video') IS NOT NULL)"
+            }
+            Some("posts_with_media") => {
+                "AND (json_extract(c.value_json,'$.embed.images') IS NOT NULL OR json_extract(c.value_json,'$.embed.video') IS NOT NULL OR json_extract(c.value_json,'$.embed.media') IS NOT NULL)"
+            }
+            Some("posts_and_author_threads") => {
+                "AND (json_extract(c.value_json,'$.reply') IS NULL OR substr(json_extract(c.value_json,'$.reply.parent.uri'),6,length(c.did)+1)=c.did || '/')"
+            }
+            _ => "",
+        }
+    } else {
+        ""
+    };
     let sql = format!("WITH candidates AS (
       SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AS uri,
         r.cid,r.value_json,a.atproto_did AS did,a.handle,a.display_name,a.avatar_url AS avatar,
@@ -1016,6 +1080,22 @@ async fn federated_search(
       JOIN forum_accounts a ON a.id=l.account_id
       JOIN atproto_visible_repo_records r ON r.account_id=l.account_id AND r.rkey=l.rkey AND r.collection='app.bsky.feed.post'
       WHERE p.status='published' AND a.status='active'
+        AND (?1='' OR NOT EXISTS (SELECT 1 FROM atproto_public_blocks b WHERE
+          (b.actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND b.target_did=a.atproto_did)
+          OR (b.actor_did=a.atproto_did AND b.target_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1))))
+      UNION ALL
+      SELECT 'at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey,
+        r.cid,r.value_json,a.atproto_did,a.handle,a.display_name,a.avatar_url,
+        strftime('%Y-%m-%dT%H:%M:%fZ',c.created_at),strftime('%Y-%m-%dT%H:%M:%fZ',c.created_at),
+        c.id,a.id,'',c.body_markdown,0,NULL,NULL,
+        (SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AND x.collection='app.bsky.feed.like'),
+        (SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AND x.kind='reply'),
+        (SELECT COUNT(*) FROM atproto_public_engagements x WHERE x.subject_uri='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AND x.collection='app.bsky.feed.repost'),
+        (SELECT COUNT(*) FROM atproto_public_post_edges x WHERE x.subject_uri='at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey AND x.kind='quote')
+      FROM atproto_native_comments l JOIN forum_comments c ON c.id=l.comment_id
+      JOIN forum_posts p ON p.id=c.post_id JOIN forum_accounts a ON a.id=l.account_id
+      JOIN atproto_visible_repo_records r ON r.account_id=l.account_id AND r.rkey=l.rkey AND r.collection='app.bsky.feed.post'
+      WHERE ?2 IN ('getAuthorFeed','getTimeline') AND c.status='published' AND p.status='published' AND a.status='active'
         AND (?1='' OR NOT EXISTS (SELECT 1 FROM atproto_public_blocks b WHERE
           (b.actor_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1) AND b.target_did=a.atproto_did)
           OR (b.actor_did=a.atproto_did AND b.target_did=(SELECT atproto_did FROM forum_accounts WHERE id=?1))))
@@ -1039,11 +1119,11 @@ async fn federated_search(
     SELECT {projection} FROM {source}
     WHERE instr(lower(c.title || ' ' || c.body_markdown),lower(?12))>0
       AND {cursor_filter}
-      {mute_filter} {quote_filter} {filter_sql} {extra}
+      {author_filter} {mute_filter} {quote_filter} {filter_sql} {extra}
     ORDER BY {order} LIMIT ?8");
     let time = cursor.as_ref().map_or("", |c| c.0.as_str());
     let id = cursor.as_ref().map_or("", |c| c.1.as_str());
-    let sort = if timeline {
+    let sort = if timeline || author_feed {
         ""
     } else {
         params.get("sort").map_or("", String::as_str)
@@ -1055,7 +1135,12 @@ async fn federated_search(
             &D1Type::Text(viewer),
             &D1Type::Text(method),
             &D1Type::Text(&quote_gate),
-            &D1Type::Text(params.get("uri").map_or("", String::as_str)),
+            &D1Type::Text(
+                params
+                    .get("actor")
+                    .or_else(|| params.get("uri"))
+                    .map_or("", String::as_str),
+            ),
             &D1Type::Text(q),
             &D1Type::Text(time),
             &D1Type::Text(id),
@@ -1090,7 +1175,7 @@ async fn federated_search(
         json!({"posts":posts.iter().map(|p|json!({"uri":p["uri"]})).collect::<Vec<_>>(),"cursor":next})
     } else if method == "getQuotes" {
         json!({"uri":params.get("uri"),"cid":params.get("cid"),"posts":posts,"cursor":next})
-    } else if timeline {
+    } else if timeline || author_feed {
         let feed: Vec<_> = posts
             .into_iter()
             .zip(rows.iter())
@@ -1315,6 +1400,7 @@ pub(super) async fn thread_v2(request: Request, env: &Env, other_only: bool) -> 
             "moreReplies":more,"opThread":op,"hiddenByThreadgate":hidden,"mutedByViewer":false
         }})
     }
+    #[allow(clippy::too_many_arguments)]
     fn descend(
         node: &Value,
         depth: i32,

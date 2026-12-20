@@ -34,11 +34,7 @@ import {type ProfileLink} from './types'
 export function useProfileViewLinks(
   profile: app.bsky.actor.defs.ProfileViewDetailed,
 ): ProfileLink[] {
-  const moderationOpts = useModerationOpts()
-  if (!moderationOpts) return []
-  return linksFromProfileView(
-    filterModeratedLinkViews(profile.links, moderationOpts),
-  )
+  return linksFromProfileView(profile.links)
 }
 
 /**
@@ -67,33 +63,15 @@ export function useOwnProfileLinksQuery(did: DidString, {enabled = true} = {}) {
     enabled,
     staleTime: STALE.MINUTES.ONE,
     queryFn: async (): Promise<ProfileLink[]> => {
-      let refs: StrongRef[] | undefined
-      try {
-        const res = await pdsClient.get(app.bsky.actor.profile, {repo: did})
-        refs = res.value.links
-      } catch (e) {
-        if (isRecordNotFoundError(e)) return []
-        throw e
-      }
-      const records = await Promise.all(
-        (refs ?? []).map(async ref => {
-          try {
-            const res = await pdsClient.get(app.bsky.actor.link, {
-              repo: did,
-              rkey: new AtUri(ref.uri).rkey,
-            })
-            return {uri: res.uri, cid: res.cid as string, value: res.value}
-          } catch (e) {
-            // the profile can point at a record that was since deleted
-            if (isRecordNotFoundError(e)) return undefined
-            throw e
-          }
-        }),
-      )
-      return linksFromRecords(
-        refs,
-        records.filter(record => record !== undefined),
-      )
+      const {getSocialProfile} = await import('#/lib/baudeberries')
+      const {socialActorId} = await import('#/lib/social-views')
+      const {profile} = await getSocialProfile(socialActorId(did))
+      return profile.links.map((link, index) => ({
+        url: link.url,
+        title: link.title ?? undefined,
+        uri: `at://${did}/app.bsky.actor.link/${index}`,
+        cid: `local-${index}`,
+      }))
     },
   })
 }
@@ -219,7 +197,8 @@ export function useUploadLinkIcon() {
         `${LINK_FAVICON_PROXY()}${encodeURIComponent(url)}&fresh=true`,
         {signal: controller.signal, cache: 'no-store'},
       )
-      if (!res.ok || res.headers.get('content-type') !== 'image/png') {
+      const mime = res.headers.get('content-type')?.split(';')[0] || ''
+      if (!res.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(mime)) {
         return undefined
       }
       icon = await res.blob()

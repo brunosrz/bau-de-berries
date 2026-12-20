@@ -3,12 +3,12 @@ import {useLingui} from '@lingui/react'
 import {useMutation, useQueryClient} from '@tanstack/react-query'
 
 import {logger} from '#/logger'
+import {setSocialPinnedPost} from '#/lib/baudeberries'
 import {RQKEY as FEED_RQKEY} from '#/state/queries/post-feed'
 import * as Toast from '#/components/Toast'
-import {app, type com} from '#/lexicons'
+import {app} from '#/lexicons'
 import {updatePostShadow} from '../cache/post-shadow'
 import {useAppviewClient, useSession} from '../session'
-import {useProfileUpdateMutation} from './profile'
 
 /**
  * Out of the hook because React Compiler cannot lower a `throw` inside a `try`.
@@ -34,7 +34,6 @@ export function usePinnedPostMutation() {
   const {currentAccount} = useSession()
   const client = useAppviewClient()
   const queryClient = useQueryClient()
-  const {mutateAsync: profileUpdateMutate} = useProfileUpdateMutation()
 
   return useMutation({
     mutationFn: async ({
@@ -67,25 +66,11 @@ export function usePinnedPostMutation() {
           }
         }
 
-        await profileUpdateMutate({
-          profile,
-          updates: existing => {
-            existing.pinnedPost = pinCurrentPost
-              ? // the mutation takes the uri/cid as plain strings
-                ({
-                  uri: postUri,
-                  cid: postCid,
-                } as com.atproto.repo.strongRef.Main)
-              : undefined
-            return existing
-          },
-          checkCommitted: profile => {
-            if (!profile) return false
-            return pinCurrentPost
-              ? profile.pinnedPost?.uri === postUri
-              : !profile.pinnedPost
-          },
-        })
+        await setSocialPinnedPost(
+          currentAccount.did,
+          pinCurrentPost ? {uri: postUri, cid: postCid} : undefined,
+        )
+        await queryClient.invalidateQueries({queryKey: ['profile']})
 
         if (pinCurrentPost) {
           Toast.show(_(msg({message: 'Post pinned', context: 'toast'})))

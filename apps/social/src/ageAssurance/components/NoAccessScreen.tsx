@@ -349,10 +349,7 @@ export function NoAccessScreen() {
 
       <BirthDateSettingsDialog control={birthdateControl} />
       <DeactivateAccountDialog control={deactivateAccountControl} />
-      <DeleteAccountDialog
-        control={deleteAccountControl}
-        deactivateDialogControl={deactivateAccountControl}
-      />
+      <DeleteAccountDialog control={deleteAccountControl} />
 
       {/*
        * While this blocking overlay is up, other dialogs in the shell

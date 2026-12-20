@@ -1,5 +1,5 @@
 import {type Client} from '@atproto/lex'
-import {api} from '@bsky/sdk'
+import {SOCIAL_MODERATION_DID} from '#/lib/social-moderation'
 import {beforeEach, describe, expect, it, jest} from '@jest/globals'
 
 jest.mock('#/storage', () => ({
@@ -28,7 +28,7 @@ describe('configureModerationForAccount', () => {
     const chatClient = {setLabelers: jest.fn()} as unknown as Client
     jest
       .mocked(account.get)
-      .mockReturnValue(['did:plc:account-labeler', api.moderation.did])
+      .mockReturnValue(['did:plc:account-labeler', SOCIAL_MODERATION_DID])
 
     configureModerationForAccount(
       {appviewClient, chatClient},

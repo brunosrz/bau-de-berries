@@ -6,16 +6,10 @@ import {
   useInfiniteQuery,
 } from '@tanstack/react-query'
 
-import {
-  aggregateUserInterests,
-  createBskyAppviewHeaders,
-  createBskyTopicsHeader,
-} from '#/lib/api/feed/utils'
 import {useApplyProfileShadow} from '#/state/cache/profile-shadow'
 import {useLanguagePrefs} from '#/state/preferences/languages'
 import {useModerationOpts} from '#/state/preferences/moderation-opts'
 import {STALE} from '#/state/queries'
-import {usePreferencesQuery} from '#/state/queries/preferences'
 import {createQueryKey} from '#/state/queries/util'
 import {useAppviewClient, useSession} from '#/state/session'
 import {isLive} from '#/screens/Atmosphere/activity/components/LivestreamCard'
@@ -32,6 +26,7 @@ import {
   type ProfileMapper,
 } from '#/screens/Atmosphere/data/mapProfiles'
 import {usePageCache} from '#/screens/Atmosphere/data/pageCache'
+import {getSocialDiscovery, type SocialDiscovery} from '#/screens/Atmosphere/data/discovery'
 import {
   type AtmosphereContent,
   getAssociatedProfile,
@@ -55,11 +50,7 @@ const INTERSTITIALS: ActivityFeedInterstitial[] = [
 
 export type Livestream = Extract<AtmosphereContent, {type: 'livestream'}>
 
-/** How many recommendations to fetch; the endpoint has no further pages. */
-const RECOMMENDATION_LIMIT = 50
-
-type Recommendations =
-  app.bsky.unspecced.getAtmosphereRecommendedActivity.$OutputBody
+type Recommendations = SocialDiscovery
 
 type ActivityFeedPage = {
   timeline: app.bsky.unspecced.getAtmosphereTimelineV2.$OutputBody
@@ -87,9 +78,7 @@ export function useActivityFeedQuery() {
   const {currentAccount} = useSession()
   const viewer = currentAccount?.did
   const {contentLanguages} = useLanguagePrefs()
-  const {data: preferences} = usePreferencesQuery()
   const acceptLanguage = contentLanguages.join(',')
-  const userInterests = aggregateUserInterests(preferences)
   const moderationOpts = useModerationOpts()
   const applyProfileShadow = useApplyProfileShadow()
   const cachedActivityRows = usePageCache(toPageActivityRows)
@@ -106,27 +95,12 @@ export function useActivityFeedQuery() {
   )
 
   const fetchRecommendations = (signal: AbortSignal) =>
-    client.call(
-      app.bsky.unspecced.getAtmosphereRecommendedActivity,
-      {
-        limit: RECOMMENDATION_LIMIT,
-        ...(contentLanguages.length ? {langs: contentLanguages} : {}),
-      },
-      {
-        signal,
-        headers: {
-          ...createBskyAppviewHeaders(),
-          ...createBskyTopicsHeader(userInterests),
-          'Accept-Language': acceptLanguage,
-        },
-      },
-    )
+    getSocialDiscovery(client, contentLanguages, signal)
 
   return useInfiniteQuery({
     queryKey: createQueryKey(useActivityFeedQueryRoot, {
       viewer,
       acceptLanguage,
-      userInterests,
     }),
     // Wait for moderation opts so hidden cards never flash in.
     enabled: !!viewer && !!moderationOpts,

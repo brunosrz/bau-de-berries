@@ -1,11 +1,18 @@
 fragment SocialPostFields on SocialPostView {
   id
   authorAccountId
+  authorHandle
   title
   bodyMarkdown
   authorDisplayName
   authorAvatarUrl
   projectUrl
+  quotePostId
+  quotePostTitle
+  quotePostBodyMarkdown
+  quotePostAuthorAccountId
+  quotePostAuthorDisplayName
+  quotePostAuthorAvatarUrl
   publishedAt
   reactionCount
   replyCount
@@ -15,8 +22,20 @@ fragment SocialPostFields on SocialPostView {
   viewerHasReposted
 }
 
-query SocialFeed($first: Int, $after: String, $feed: String, $search: String) {
-  socialPosts(first: $first, after: $after, feed: $feed, search: $search) {
+query SocialFeed(
+  $first: Int
+  $after: String
+  $feed: String
+  $search: String
+  $author: String
+) {
+  socialPosts(
+    first: $first
+    after: $after
+    feed: $feed
+    search: $search
+    author: $author
+  ) {
     nodes {
       ...SocialPostFields
     }

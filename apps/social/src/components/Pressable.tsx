@@ -5,7 +5,7 @@ import {
   type ViewStyle,
 } from 'react-native'
 
-export interface PressableStateCallbackType extends NativePressableStateCallbackType {
+export type PressableStateCallbackType = Omit<NativePressableStateCallbackType, 'focused' | 'hovered'> & {
   /** Provided by react-native-web. */
   readonly focused?: boolean
   /** Provided by react-native-web. */

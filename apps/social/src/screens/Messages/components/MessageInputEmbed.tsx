@@ -13,7 +13,7 @@ import {
   type NavigationProp,
 } from '#/lib/routes/types'
 import {
-  convertBskyAppUrlIfNeeded,
+  convertSocialUrlIfNeeded,
   getChatInviteCodeFromUrl,
   isBskyChatInviteUrl,
   isBskyPostUrl,
@@ -101,7 +101,7 @@ export function useMessageEmbed() {
         }
 
         if (isBskyPostUrl(embedUrl)) {
-          const url = convertBskyAppUrlIfNeeded(embedUrl)
+          const url = convertSocialUrlIfNeeded(embedUrl)
           const [_0, user, _1, rkey] = url.split('/').filter(Boolean)
           const uri = makeRecordUri(user, 'app.bsky.feed.post', rkey)
           setEmbed({type: 'post', uri})

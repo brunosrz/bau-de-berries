@@ -101,7 +101,7 @@ struct Repo {
 const REPO: &str = "SELECT atproto_did,handle,email,strftime('%Y-%m-%dT%H:%M:%fZ',email_verified_at) email_confirmed_at,strftime('%Y-%m-%dT%H:%M:%fZ',created_at) indexed_at FROM forum_accounts";
 async fn repo_view(db: &worker::D1Database, r: Repo, detail: bool) -> Result<Value> {
     let status = db
-        .prepare(&format!("{STATUS} WHERE i.subject_key=?1"))
+        .prepare(format!("{STATUS} WHERE i.subject_key=?1"))
         .bind_refs([&D1Type::Text(&r.atproto_did)])?
         .first::<Status>(None)
         .await?
@@ -145,7 +145,7 @@ async fn subject_view(db: &worker::D1Database, key: &str, detail: bool) -> Resul
         (p.authority, Some((p.collection, p.rkey)))
     };
     let Some(repo) = db
-        .prepare(&format!("{REPO} WHERE atproto_did=?1"))
+        .prepare(format!("{REPO} WHERE atproto_did=?1"))
         .bind_refs([&D1Type::Text(&did)])?
         .first::<Repo>(None)
         .await?
@@ -153,7 +153,7 @@ async fn subject_view(db: &worker::D1Database, key: &str, detail: bool) -> Resul
         return Ok(None);
     };
     let status = db
-        .prepare(&format!("{STATUS} WHERE i.subject_key=?1"))
+        .prepare(format!("{STATUS} WHERE i.subject_key=?1"))
         .bind_refs([&D1Type::Text(key)])?
         .first::<Status>(None)
         .await?
@@ -302,7 +302,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
             return reply(o, json!({"error":"InvalidRequest"}), 400);
         };
         let row = db
-            .prepare(&format!("{REPO} WHERE atproto_did=?1"))
+            .prepare(format!("{REPO} WHERE atproto_did=?1"))
             .bind_refs([&D1Type::Text(did)])?
             .first::<Repo>(None)
             .await?;
@@ -319,7 +319,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
         let mut out = Vec::new();
         for did in dids {
             let row = db
-                .prepare(&format!("{REPO} WHERE atproto_did=?1"))
+                .prepare(format!("{REPO} WHERE atproto_did=?1"))
                 .bind_refs([&D1Type::Text(did)])?
                 .first::<Repo>(None)
                 .await?;
@@ -339,7 +339,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
     if method == "searchRepos" {
         let q = one("q").or(one("term")).unwrap_or("");
         let cursor = one("cursor").unwrap_or("");
-        let rows=db.prepare(&format!("{REPO} WHERE atproto_did>?1 AND (?2='' OR instr(lower(handle),lower(?2))>0 OR instr(lower(atproto_did),lower(?2))>0 OR (?4=1 AND instr(lower(coalesce(email,'')),lower(?2))>0)) ORDER BY atproto_did LIMIT ?3"))
+        let rows=db.prepare(format!("{REPO} WHERE atproto_did>?1 AND (?2='' OR instr(lower(handle),lower(?2))>0 OR instr(lower(atproto_did),lower(?2))>0 OR (?4=1 AND instr(lower(coalesce(email,'')),lower(?2))>0)) ORDER BY atproto_did LIMIT ?3"))
         .bind_refs([&D1Type::Text(cursor),&D1Type::Text(q),&D1Type::Integer(limit+1),&D1Type::Integer(i32::from(can_read_accounts))])?.all().await?.results::<Repo>()?;
         let more = rows.len() > limit as usize;
         let mut out = Vec::new();
@@ -389,8 +389,7 @@ pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<
         let collections = json!(many("collections")).to_string();
         let queue_count = one("queueCount").map_or(0, |v| v.parse::<i32>().unwrap_or(-1));
         let queue_index = one("queueIndex").map_or(0, |v| v.parse::<i32>().unwrap_or(-1));
-        if queue_count < 0
-            || queue_count > 1000
+        if !(0..=1000).contains(&queue_count)
             || queue_index < 0
             || (queue_count > 0 && queue_index >= queue_count)
         {

@@ -1,2 +1,1 @@
-const { getDefaultConfig } = require('expo/metro-config');
-module.exports = getDefaultConfig(__dirname);
+module.exports = require('./legacy-metro.config.ts').default;

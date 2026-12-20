@@ -1,5 +1,6 @@
 import '#/logger/sentry/setup' // must be near top
 import './style.css'
+import {PrivacyAnalytics} from '#/components/PrivacyAnalytics'
 
 import {Fragment, useEffect, useState} from 'react'
 import {KeyboardProvider as KeyboardControllerProvider} from 'react-native-keyboard-controller'
@@ -17,7 +18,6 @@ import {Sentry} from '#/logger/sentry/lib'
 import {identifyDevice} from '#/logger/sentry/user'
 import {Provider as A11yProvider} from '#/state/a11y'
 import {
-  prefetchAppConfig,
   Provider as AppConfigProvider,
 } from '#/state/appConfig'
 import {Provider as MutedThreadsProvider} from '#/state/cache/thread-mutes'
@@ -62,7 +62,6 @@ import {Provider as VideoVolumeProvider} from '#/components/Post/Embed/VideoEmbe
 import * as Toast from '#/components/Toast'
 import {ToastOutlet} from '#/components/Toast'
 import {
-  prefetchAgeAssuranceConfig,
   Provider as AgeAssuranceV2Provider,
 } from '#/ageAssurance'
 import {
@@ -74,7 +73,6 @@ import {
 import {getDeviceId} from '#/analytics/identifiers'
 import {useSessionActivity} from '#/analytics/useSessionActivity'
 import {
-  prefetchLiveEvents,
   Provider as LiveEventsProvider,
 } from '#/features/liveEvents/context'
 import * as Geo from '#/geolocation'
@@ -87,9 +85,6 @@ void identifyDevice(getDeviceId(), setupDeviceId)
  * Begin geolocation ASAP
  */
 void Geo.resolve()
-void prefetchAgeAssuranceConfig()
-void prefetchLiveEvents()
-void prefetchAppConfig()
 
 function InnerApp() {
   const [isReady, setIsReady] = useState(false)
@@ -231,6 +226,7 @@ function App() {
                             <PortalProvider>
                               <LandingProvider>
                                 <InnerApp />
+                                <PrivacyAnalytics />
                               </LandingProvider>
                             </PortalProvider>
                           </LightboxStateProvider>

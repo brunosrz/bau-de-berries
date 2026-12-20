@@ -582,7 +582,7 @@ pub(super) async fn blob_query(
             cid: String,
         }
         let rows = db
-            .prepare(&format!(
+            .prepare(format!(
                 "SELECT DISTINCT b.cid {references} AND b.cid>?3 ORDER BY b.cid LIMIT ?4"
             ))
             .bind_refs([
@@ -619,7 +619,7 @@ pub(super) async fn blob_query(
         mime_type: String,
     }
     let Some(row) = db
-        .prepare(&format!(
+        .prepare(format!(
             "SELECT DISTINCT b.object_key,b.mime_type {references} AND b.cid=?3 LIMIT 1"
         ))
         .bind_refs([

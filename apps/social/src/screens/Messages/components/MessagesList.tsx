@@ -31,7 +31,7 @@ import {mergeRefs} from '#/lib/merge-refs'
 import {ScrollProvider} from '#/lib/ScrollContext'
 import {shortenLinks, stripInvalidMentions} from '#/lib/strings/rich-text-manip'
 import {
-  convertBskyAppUrlIfNeeded,
+  convertSocialUrlIfNeeded,
   getChatInviteCodeFromUrl,
   isBskyPostUrl,
 } from '#/lib/strings/url-helpers'
@@ -598,7 +598,7 @@ export function MessagesList({
 
             stripLinkFacet(uri => {
               if (!isBskyPostUrl(uri)) return false
-              const url = convertBskyAppUrlIfNeeded(uri)
+              const url = convertSocialUrlIfNeeded(uri)
               const [_0, _1, _2, rkey] = url.split('/').filter(Boolean)
               /*
                * this might have a handle instead of a DID so just compare the

@@ -25,3 +25,6 @@ pnpm-lock.yaml
 apps/social/src/
 apps/social/modules/
 apps/social/native/operations.generated.ts
+apps/social/lexicons/
+packages/i18n/lingui/locales/
+apps/social/src/lexicons/

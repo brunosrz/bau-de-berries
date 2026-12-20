@@ -1,3 +1,4 @@
+import {SOCIAL_ORIGIN} from '#/lib/social-origin'
 import {useCallback, useMemo, useState} from 'react'
 import {type ListRenderItemInfo, View} from 'react-native'
 import {useLingui} from '@lingui/react/macro'
@@ -43,7 +44,7 @@ export default function TopicScreen({
   }, [topic])
 
   const onShare = useCallback(() => {
-    const url = new URL('https://bsky.app')
+    const url = new URL(SOCIAL_ORIGIN)
     url.pathname = `/topic/${topic}`
     void shareUrl(url.toString())
   }, [topic])

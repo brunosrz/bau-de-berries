@@ -39,6 +39,65 @@ pub fn detect_image_format(bytes: &[u8]) -> Option<ImageFormat> {
     None
 }
 
+/// Aceita legendas WebVTT UTF-8 com tamanho limitado.
+pub fn detect_caption_format(bytes: &[u8]) -> Option<ImageFormat> {
+    if bytes.len() > 256 * 1024 {
+        return None;
+    }
+    let text = std::str::from_utf8(bytes)
+        .ok()?
+        .trim_start_matches('\u{feff}');
+    let header = text.lines().next()?;
+    if header != "WEBVTT" && !header.starts_with("WEBVTT ") {
+        return None;
+    }
+    Some(ImageFormat {
+        content_type: "text/vtt",
+        extension: "vtt",
+    })
+}
+
+pub fn detect_video_format(bytes: &[u8]) -> Option<ImageFormat> {
+    if bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && matches!(
+            &bytes[8..12],
+            b"isom" | b"iso2" | b"mp41" | b"mp42" | b"avc1" | b"M4V "
+        )
+    {
+        return Some(ImageFormat {
+            content_type: "video/mp4",
+            extension: "mp4",
+        });
+    }
+    if bytes.starts_with(b"\x1a\x45\xdf\xa3") && bytes.windows(4).take(4096).any(|w| w == b"webm") {
+        return Some(ImageFormat {
+            content_type: "video/webm",
+            extension: "webm",
+        });
+    }
+    None
+}
+
+/// Interpreta um único intervalo HTTP de bytes, inclusive intervalos de sufixo.
+pub fn byte_range(value: &str, size: u64) -> Option<(u64, u64)> {
+    if size == 0 {
+        return None;
+    }
+    let (start, end) = value.strip_prefix("bytes=")?.split_once('-')?;
+    if start.is_empty() {
+        let suffix = end.parse::<u64>().ok()?.min(size);
+        return (suffix > 0).then_some((size - suffix, size - 1));
+    }
+    let start = start.parse::<u64>().ok()?;
+    let end = if end.is_empty() {
+        size - 1
+    } else {
+        end.parse::<u64>().ok()?.min(size - 1)
+    };
+    (start <= end && start < size).then_some((start, end))
+}
+
 pub fn safe_original_name(value: &str) -> String {
     let leaf = value.rsplit(['/', '\\']).next().unwrap_or_default();
     let name: String = leaf
@@ -86,6 +145,29 @@ pub fn media_ids_in_markdown(value: &str) -> Result<Vec<String>, MediaMarkdownEr
 #[cfg(test)]
 mod tests {
     use super::{detect_image_format, media_ids_in_markdown, safe_original_name, sha256_hex};
+
+    #[test]
+    fn validates_webvtt_captions() {
+        assert!(
+            super::detect_caption_format(b"WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nOla").is_some()
+        );
+        assert!(super::detect_caption_format(b"not a caption").is_none());
+        assert!(super::detect_caption_format(b"WEBVTT\n\xff").is_none());
+        assert!(super::detect_caption_format(&vec![b'x'; 262145]).is_none());
+    }
+
+    #[test]
+    fn video_signatures_and_ranges() {
+        assert!(super::detect_video_format(b"\0\0\0\x18ftypmp42video").is_some());
+        assert!(super::detect_video_format(b"\x1a\x45\xdf\xa3webm").is_some());
+        assert!(super::detect_video_format(b"\0\0\0\x18ftypavif").is_none());
+        assert_eq!(super::byte_range("bytes=2-5", 10), Some((2, 5)));
+        assert_eq!(super::byte_range("bytes=7-", 10), Some((7, 9)));
+        assert_eq!(super::byte_range("bytes=-3", 10), Some((7, 9)));
+        assert_eq!(super::byte_range("bytes=10-20", 10), None);
+        assert_eq!(super::byte_range("bytes=5-2", 10), None);
+        assert_eq!(super::byte_range("bytes=0-1,3-4", 10), None);
+    }
 
     #[test]
     fn detects_supported_image_signatures() {

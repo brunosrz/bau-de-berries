@@ -1,4 +1,6 @@
 minimum_pre_commit_version: '4.0.0'
+# Catálogos, esquemas e recursos importados devem permanecer íntegros.
+exclude: ^(apps/social/(lexicons|assets|modules|src/lexicons)/|packages/i18n/lingui/locales/|patches/)
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -39,12 +41,18 @@ repos:
         entry: pnpm exec oxlint --deny-warnings
         language: system
         files: \.(ts|tsx|js|jsx|cjs)$
-        exclude: ^(apps/(web|social|loja)/src/paraglide/|apps/social/native/operations\.generated\.ts$|apps/(web|social|loja)/src/routeTree\.gen\.ts$)
+        exclude: ^(apps/(web|social|loja)/src/paraglide/|apps/social/native/operations\.generated\.ts$|apps/(web|social|loja)/src/routeTree\.gen\.ts$|apps/social/src/(?!lib/(social-|baudeberries)|components/PrivacyAnalytics))
       - id: social-native
         name: Validar Social React Native, Expo e Metro
         entry: pnpm --filter @baudeberries/social native:check
         language: system
-        files: ^(apps/social/(native/|index\.ts|app\.json|metro\.config\.cjs|babel\.config\.cjs|tsconfig\.native\.json)|packages/api-client/src/graphql/social/|utils/(generate_social_native_operations|validate_social_native)\.mjs)
+        files: ^(apps/social/(native/|src/|index\.ts|app\.json|metro\.config\.cjs|babel\.config\.cjs|tsconfig\.native\.json)|packages/api-client/src/graphql/social/|utils/(generate_social_native_operations|validate_social_native)\.mjs)
+        pass_filenames: false
+      - id: social-discovery-tests
+        name: Testar descoberta e atividade do Social
+        entry: pnpm --filter @baudeberries/social test:discovery
+        language: system
+        files: ^apps/social/(jest/|package\.json|src/screens/Atmosphere/)
         pass_filenames: false
       - id: typecheck
         name: TypeScript typecheck
@@ -70,6 +78,7 @@ repos:
         language: node
         additional_dependencies: [svgo@4.1.0]
         files: \.svg$
+        exclude: ^apps/(social|loja)/public/banners/
 
       - id: rustfmt
         name: Rust formatting

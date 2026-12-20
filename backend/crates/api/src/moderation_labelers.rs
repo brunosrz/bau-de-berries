@@ -102,16 +102,16 @@ pub(super) async fn services(request: Request, env: &Env) -> Result<Response> {
             if let Some(name) = profile.get("displayName") {
                 creator["displayName"] = name.clone();
             }
-            if let Some(cid) = profile["avatar"]["ref"]["$link"].as_str() {
-                if let Some(pds) = row["pds"].as_str() {
-                    let mut url = url::Url::parse(pds)
-                        .map_err(|e| worker::Error::RustError(e.to_string()))?;
-                    url.set_path("/xrpc/com.atproto.sync.getBlob");
-                    url.query_pairs_mut()
-                        .append_pair("did", &did)
-                        .append_pair("cid", cid);
-                    creator["avatar"] = json!(url.as_str());
-                }
+            if let Some(cid) = profile["avatar"]["ref"]["$link"].as_str()
+                && let Some(pds) = row["pds"].as_str()
+            {
+                let mut url =
+                    url::Url::parse(pds).map_err(|e| worker::Error::RustError(e.to_string()))?;
+                url.set_path("/xrpc/com.atproto.sync.getBlob");
+                url.query_pairs_mut()
+                    .append_pair("did", &did)
+                    .append_pair("cid", cid);
+                creator["avatar"] = json!(url.as_str());
             }
         }
         let uri = format!("at://{did}/app.bsky.labeler.service/self");

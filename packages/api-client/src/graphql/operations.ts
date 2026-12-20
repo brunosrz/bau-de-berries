@@ -230,7 +230,7 @@ export async function registerEmailAccount(input: {
   confirmationSubject: string;
   confirmationBody: string;
   mobile?: boolean;
-  mobileApp?: 'site' | 'store';
+  mobileApp?: 'site' | 'store' | 'social';
   returnTo?: string;
 }): Promise<{ localVerifyUrl: string | null }> {
   const response = await fetch(
@@ -967,4 +967,21 @@ export async function beginAccountOAuthLink(
   if (url.protocol !== 'https:' || url.hostname !== expected)
     throw new Error('Invalid OAuth destination');
   return url.href;
+}
+
+export async function authorizeSocialMobileSession(
+  csrfToken: string,
+): Promise<string> {
+  const response = await fetch(
+    `${apiBase()}${apiPathPrefix()}/auth/mobile/authorize`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-CSRF-Token': csrfToken, Accept: 'application/json' },
+    },
+  );
+  if (!response.ok) throw await apiError(response);
+  const value: { code?: string } = await response.json();
+  if (!value.code) throw new Error('Código de acesso móvel inválido');
+  return value.code;
 }

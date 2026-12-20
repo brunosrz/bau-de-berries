@@ -1,3 +1,4 @@
+import {Linking} from 'react-native'
 import {createWidget, type WidgetEnvironment} from 'expo-widgets'
 import {
   Box,
@@ -51,7 +52,7 @@ function TrendingTopicsWidget(
   const secondaryTextColor = isDark ? '#AEBBC9' : '#536471'
   const borderColor = isDark ? '#2E4052' : '#E5E7EB'
   // Explore, tagged for `trendingWidget:explore:click` (see links.ts)
-  const rootDestination = 'https://bsky.app/search?ref_src=widget'
+  const rootDestination = 'https://social.baudeberries.com/search'
 
   return (
     <Column
@@ -61,7 +62,7 @@ function TrendingTopicsWidget(
         background(backgroundColor),
         paddingAll(16),
       ]}>
-      <Button url={rootDestination} modifiers={[fillMaxWidth()]}>
+      <Button onClick={() => void Linking.openURL(rootDestination)} modifiers={[fillMaxWidth()]}>
         <Row
           verticalAlignment="center"
           modifiers={[fillMaxWidth(), padding(0, 0, 0, 6)]}>
@@ -75,7 +76,7 @@ function TrendingTopicsWidget(
             color={textColor}
             maxLines={1}
             style={{fontSize: 15, fontWeight: 'bold'}}>
-            {props.title ?? 'Trending on Bluesky'}
+            {props.title ?? 'Em alta no Baú de Berries'}
           </Text>
         </Row>
       </Button>
@@ -84,7 +85,7 @@ function TrendingTopicsWidget(
         <LazyColumn modifiers={[fillMaxSize()]}>
           {topics.map((topic, index) => (
             <Column key={topic.destination} modifiers={[fillMaxWidth()]}>
-              <Button url={topic.destination} modifiers={[fillMaxWidth()]}>
+              <Button onClick={() => void Linking.openURL(topic.destination)} modifiers={[fillMaxWidth()]}>
                 <Row modifiers={[fillMaxWidth(), padding(0, 5, 0, 5)]}>
                   <Text
                     color={secondaryTextColor}
@@ -123,13 +124,13 @@ function TrendingTopicsWidget(
           ))}
         </LazyColumn>
       ) : (
-        <Button url={rootDestination} modifiers={[fillMaxSize()]}>
+        <Button onClick={() => void Linking.openURL(rootDestination)} modifiers={[fillMaxSize()]}>
           <Column modifiers={[fillMaxSize(), padding(0, 12, 0, 0)]}>
             <Text
               color={secondaryTextColor}
               maxLines={3}
               style={{fontSize: 13}}>
-              {props.emptyMessage ?? 'Open Bluesky to load trending topics.'}
+              {props.emptyMessage ?? 'Abra o Social para carregar os assuntos em alta.'}
             </Text>
             {/* the whole card opens the app, this just makes that obvious */}
             {props.topics ? null : (

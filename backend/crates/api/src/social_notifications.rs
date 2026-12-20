@@ -27,7 +27,7 @@ fn error(name: &str, status: u16) -> Result<Response> {
     Ok(Response::from_json(&json!({"error":name,"message":name}))?.with_status(status))
 }
 
-pub(super) async fn activity(mut request: Request, env: &Env, put: bool) -> Result<Response> {
+pub(super) async fn activity(request: Request, env: &Env, put: bool) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return error("OriginNotAllowed", 403);
@@ -46,6 +46,22 @@ pub(super) async fn activity(mut request: Request, env: &Env, put: bool) -> Resu
     };
     if actor.status != "active" {
         return error("AccountTakedown", 403);
+    }
+    activity_for_account(request, env, put, &actor.account_id).await
+}
+
+pub(super) async fn activity_for_account(
+    mut request: Request,
+    env: &Env,
+    put: bool,
+    account_id: &str,
+) -> Result<Response> {
+    let origin = request.headers().get("Origin")?;
+    if !super::request_origin_allowed(origin.as_deref(), env) {
+        return error("OriginNotAllowed", 403);
+    }
+    if request.method() != if put { Method::Post } else { Method::Get } {
+        return error("MethodNotAllowed", 405);
     }
     if put && !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
         return error("RateLimitExceeded", 429);
@@ -84,26 +100,49 @@ pub(super) async fn activity(mut request: Request, env: &Env, put: bool) -> Resu
             id: String,
         }
         let subject = db.prepare("SELECT a.id FROM forum_accounts a WHERE a.atproto_did=?1 AND a.status='active' AND a.id<>?2 AND EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?2 AND f.followed_account_id=a.id) AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=a.id) OR (b.actor_account_id=a.id AND b.target_account_id=?2))")
-            .bind_refs([&worker::D1Type::Text(&input.subject), &worker::D1Type::Text(&actor.account_id)])?
+            .bind_refs([&worker::D1Type::Text(&input.subject), &worker::D1Type::Text(account_id)])?
             .first::<Subject>(None).await?;
         let Some(subject) = subject else {
             return error("InvalidSubject", 400);
         };
         let post = i32::from(input.activity_subscription.post);
         let reply = i32::from(input.activity_subscription.reply);
+        if post != 0 || reply != 0 {
+            let declaration = super::social_chat::declaration(
+                env,
+                &subject.id,
+                "app.bsky.notification.declaration",
+            )
+            .await?;
+            match declaration["allowSubscriptions"]
+                .as_str()
+                .unwrap_or("followers")
+            {
+                "followers" => {}
+                "mutuals" => {
+                    let mutual = db.prepare("SELECT 1 AS found FROM forum_follows WHERE follower_account_id=?1 AND followed_account_id=?2")
+                        .bind_refs([&worker::D1Type::Text(&subject.id), &worker::D1Type::Text(account_id)])?
+                        .first::<i32>(Some("found")).await?;
+                    if mutual.is_none() {
+                        return error("SubscriptionsDisabled", 403);
+                    }
+                }
+                _ => return error("SubscriptionsDisabled", 403),
+            }
+        }
         if post == 0 && reply == 0 {
             db.prepare(
                 "DELETE FROM atproto_activity_subscriptions WHERE account_id=?1 AND subject_id=?2",
             )
             .bind_refs([
-                &worker::D1Type::Text(&actor.account_id),
+                &worker::D1Type::Text(account_id),
                 &worker::D1Type::Text(&subject.id),
             ])?
             .run()
             .await?;
         } else {
             db.prepare("INSERT INTO atproto_activity_subscriptions(account_id,subject_id,posts,replies) VALUES (?1,?2,?3,?4) ON CONFLICT(account_id,subject_id) DO UPDATE SET posts=excluded.posts,replies=excluded.replies")
-                .bind_refs([&worker::D1Type::Text(&actor.account_id), &worker::D1Type::Text(&subject.id), &worker::D1Type::Integer(post), &worker::D1Type::Integer(reply)])?.run().await?;
+                .bind_refs([&worker::D1Type::Text(account_id), &worker::D1Type::Text(&subject.id), &worker::D1Type::Integer(post), &worker::D1Type::Integer(reply)])?.run().await?;
         }
         json!({"subject":input.subject,"activitySubscription":{"post":post!=0,"reply":reply!=0}})
     } else {
@@ -124,7 +163,7 @@ pub(super) async fn activity(mut request: Request, env: &Env, put: bool) -> Resu
             avatar_url: Option<String>,
         }
         let rows = db.prepare("SELECT a.atproto_did AS did,a.handle,a.display_name,a.avatar_url FROM atproto_activity_subscriptions s JOIN forum_accounts a ON a.id=s.subject_id WHERE s.account_id=?1 AND a.status='active' AND a.atproto_did>?2 AND EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id=a.id) ORDER BY a.atproto_did LIMIT ?3")
-            .bind_refs([&worker::D1Type::Text(&actor.account_id), &worker::D1Type::Text(cursor), &worker::D1Type::Integer(limit+1)])?
+            .bind_refs([&worker::D1Type::Text(account_id), &worker::D1Type::Text(cursor), &worker::D1Type::Integer(limit+1)])?
             .all().await?.results::<Subject>()?;
         let next = (rows.len() > limit as usize).then(|| rows[limit as usize - 1].did.clone());
         let subjects:Vec<_> = rows.into_iter().take(limit as usize).map(|s| {
@@ -223,7 +262,7 @@ async fn list_mode(request: Request, env: &Env, grouped: bool) -> Result<Respons
         return error("InvalidRequest", 400);
     }
     let limit = if grouped {
-        if params.get("limit").is_none() {
+        if !params.contains_key("limit") {
             30
         } else {
             limit

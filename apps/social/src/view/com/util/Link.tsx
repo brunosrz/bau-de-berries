@@ -21,7 +21,7 @@ import {
 import {useOpenLink} from '#/lib/hooks/useOpenLink'
 import {getTabState, TabState} from '#/lib/routes/helpers'
 import {
-  convertBskyAppUrlIfNeeded,
+  convertSocialUrlIfNeeded,
   getChatInviteCodeFromUrl,
   isExternalUrl,
   linkRequiresWarning,
@@ -285,7 +285,7 @@ export const TextLink = memo(function TextLink({
       hrefAttrs={hrefAttrs} // hack to get open in new tab to work on safari. without this, safari will open in a new window
       onPress={onPress}
       accessibilityRole="link"
-      href={convertBskyAppUrlIfNeeded(sanitizeUrl(href))}
+      href={convertSocialUrlIfNeeded(sanitizeUrl(href))}
       {...props}>
       {text}
     </Text>
@@ -406,7 +406,7 @@ function onPressInner(
   }
 
   if (shouldHandle) {
-    href = convertBskyAppUrlIfNeeded(href)
+    href = convertSocialUrlIfNeeded(href)
     const chatInviteCode = getChatInviteCodeFromUrl(href)
     if (chatInviteCode) {
       groupChatJoinIntent(chatInviteCode, href)

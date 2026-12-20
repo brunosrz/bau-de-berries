@@ -213,6 +213,21 @@ pub struct QueryRoot;
 
 #[Object]
 impl QueryRoot {
+    async fn social_people(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        actor: String,
+        kind: String,
+        first: Option<i32>,
+        after: Option<String>,
+    ) -> async_graphql::Result<social_graphql::SocialPeoplePage> {
+        social_graphql::typed(
+            ctx,
+            "people",
+            serde_json::json!({"actor": actor, "kind": kind, "first": first, "after": after}),
+        )
+        .await
+    }
     async fn social_sitemap(
         &self,
         ctx: &async_graphql::Context<'_>,
@@ -228,11 +243,12 @@ impl QueryRoot {
         after: Option<String>,
         search: Option<String>,
         feed: Option<String>,
+        author: Option<String>,
     ) -> async_graphql::Result<social_graphql::SocialPostPage> {
         social_graphql::posts(
             ctx,
             serde_json::json!({
-                "first": first, "after": after, "q": search, "feed": feed
+                "first": first, "after": after, "q": search, "feed": feed, "author": author
             }),
         )
         .await
@@ -279,11 +295,12 @@ impl QueryRoot {
         ctx: &async_graphql::Context<'_>,
         filter: Option<String>,
         after: Option<String>,
+        feed: Option<String>,
     ) -> async_graphql::Result<social_graphql::SocialNotificationPage> {
         social_graphql::typed(
             ctx,
             "notifications",
-            serde_json::json!({"filter": filter, "after": after}),
+            serde_json::json!({"filter": filter, "after": after, "feed": feed}),
         )
         .await
     }
@@ -496,6 +513,74 @@ pub struct MutationRoot;
 
 #[Object]
 impl MutationRoot {
+    async fn social_preferences(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        input: Option<async_graphql::Json<serde_json::Value>>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "preferences",
+            serde_json::json!({"input": input.map(|value| value.0)}),
+        )
+        .await
+    }
+
+    async fn social_notification_preferences(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        scope: String,
+        input: Option<async_graphql::Json<serde_json::Value>>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "notificationPreferences",
+            serde_json::json!({"scope": scope, "patch": input.map(|value| value.0)}),
+        )
+        .await
+    }
+
+    async fn social_repository(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        method: String,
+        input: async_graphql::Json<serde_json::Value>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "repository",
+            serde_json::json!({"method": method, "input": input.0}),
+        )
+        .await
+    }
+
+    async fn social_graph(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        method: String,
+        input: async_graphql::Json<serde_json::Value>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "graph",
+            serde_json::json!({"method": method, "input": input.0}),
+        )
+        .await
+    }
+
+    async fn social_chat(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        method: String,
+        input: async_graphql::Json<serde_json::Value>,
+    ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
+        social_graphql::operation(
+            ctx,
+            "chat",
+            serde_json::json!({"method": method, "input": input.0}),
+        )
+        .await
+    }
     async fn update_social_profile(
         &self,
         ctx: &async_graphql::Context<'_>,
@@ -550,11 +635,13 @@ impl MutationRoot {
         ctx: &async_graphql::Context<'_>,
         post_id: String,
         body_markdown: String,
+        parent_comment_id: Option<String>,
+        quote_post_id: Option<String>,
     ) -> async_graphql::Result<async_graphql::Json<serde_json::Value>> {
         social_graphql::operation(
             ctx,
             "createComment",
-            serde_json::json!({"id": post_id, "bodyMarkdown": body_markdown}),
+            serde_json::json!({"id": post_id, "bodyMarkdown": body_markdown, "parentCommentId": parent_comment_id, "quotePostId": quote_post_id}),
         )
         .await
     }

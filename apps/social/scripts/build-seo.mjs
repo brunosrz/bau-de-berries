@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..');
 const messages = Object.fromEntries(
   await Promise.all(
-    ['pt', 'en'].map(async (locale) => [
+    ['pt', 'en', 'es'].map(async (locale) => [
       locale,
       JSON.parse(
         await readFile(
@@ -39,14 +39,14 @@ const pages = [
   { path: '/saved', key: 'social_saved', image: 'home', noindex: true },
 ];
 await mkdir(resolve(root, 'dist/banners'), { recursive: true });
-for (const locale of ['pt', 'en']) {
+for (const locale of ['pt', 'en', 'es']) {
   for (const page of pages) {
     const title =
       messages[locale][page.key] + ' | ' + messages[locale].social_title;
     const description = messages[locale].social_description;
     const path =
-      locale === 'en'
-        ? '/en' + (page.path === '/' ? '' : page.path)
+      locale !== 'pt'
+        ? '/' + locale + (page.path === '/' ? '' : page.path)
         : page.path;
     const canonical = origin + path;
     const image = origin + '/banners/' + page.image + '-' + locale + '.png';
@@ -61,6 +61,11 @@ for (const locale of ['pt', 'en']) {
         '/en' +
         (page.path === '/' ? '' : page.path) +
         '"/>',
+      '<link rel="alternate" hreflang="es" href="' +
+        origin +
+        '/es' +
+        (page.path === '/' ? '' : page.path) +
+        '"/>',
       '<meta property="og:type" content="website"/>',
       '<meta property="og:title" content="' + escape(title) + '"/>',
       '<meta property="og:description" content="' + escape(description) + '"/>',
@@ -70,7 +75,7 @@ for (const locale of ['pt', 'en']) {
       '<meta property="og:image:height" content="630"/>',
       '<meta property="og:image:alt" content="' + escape(title) + '"/>',
       '<meta property="og:locale" content="' +
-        (locale === 'pt' ? 'pt_BR' : 'en_US') +
+        (locale === 'pt' ? 'pt_BR' : locale === 'es' ? 'es_ES' : 'en_US') +
         '"/>',
       '<meta name="twitter:card" content="summary_large_image"/>',
       '<meta name="twitter:image" content="' + image + '"/>',
@@ -92,7 +97,7 @@ for (const locale of ['pt', 'en']) {
     const document = html
       .replace(
         /<html lang="[^"]*"/,
-        '<html lang="' + (locale === 'pt' ? 'pt-BR' : 'en') + '"',
+        '<html lang="' + (locale === 'pt' ? 'pt-BR' : locale) + '"',
       )
       .replace(/<title>.*?<\/title>/, '<title>' + escape(title) + '</title>')
       .replace(
@@ -113,7 +118,7 @@ for (const locale of ['pt', 'en']) {
 await writeFile(
   resolve(root, 'dist/sitemap-pages.xml'),
   '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">' +
-    ['/', '/en']
+    ['/', '/en', '/es']
       .map(
         (path) =>
           '<url><loc>' +
@@ -123,7 +128,9 @@ await writeFile(
           origin +
           '/"/><xhtml:link rel="alternate" hreflang="en" href="' +
           origin +
-          '/en"/></url>',
+          '/en"/><xhtml:link rel="alternate" hreflang="es" href="' +
+          origin +
+          '/es"/></url>',
       )
       .join('') +
     '</urlset>\n',

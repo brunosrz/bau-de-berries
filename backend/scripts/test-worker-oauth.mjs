@@ -244,6 +244,8 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
         'atproto_oauth_sessions',
         'atproto_permission_set_cache',
         'atproto_repo_records',
+        'atproto_account_deactivations',
+        'atproto_subject_status',
       ]) {
         const row = schema
           .prepare(
@@ -341,6 +343,7 @@ export default { fetch(request, env, ctx) { return new Worker(ctx, env).fetch(re
       failed(await callback(provider, session.state, session.cookie));
       session = await start(provider);
       result = await callback(provider, session.state, session.cookie);
+      assert.equal(result.status, 302, await result.clone().text());
       assert.match(result.headers.get('location'), /auth=success/);
       session = await start(provider, { ...consent, mobileApp: 'store' });
       result = await callback(provider, session.state, session.cookie);

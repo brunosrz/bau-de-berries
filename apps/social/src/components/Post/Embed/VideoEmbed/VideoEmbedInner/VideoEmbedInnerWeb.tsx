@@ -52,6 +52,7 @@ export function VideoEmbedInnerWeb({
   const {t: l} = useLingui()
   const [isFullscreen] = useFullscreen(containerRef)
   const isGif = embed.presentation === 'gif'
+  const captions = (embed as typeof embed & {captions?: {lang: string; url: string}[]}).captions ?? []
   const reportDialogMetadata = useReportDialogMetadataContext()
   const playbackStartTrackedRef = useRef(false)
 
@@ -85,6 +86,7 @@ export function VideoEmbedInnerWeb({
           <video
             ref={videoRef}
             poster={embed.thumbnail}
+            crossOrigin={captions.length ? 'anonymous' : undefined}
             style={{width: '100%', height: '100%', objectFit: 'contain'}}
             playsInline
             preload="none"
@@ -119,8 +121,13 @@ export function VideoEmbedInnerWeb({
               }
             }}
             onEnded={onPlaybackEnd}
-            loop={loop}
-          />
+            loop={loop}>
+            {captions.map((caption, index) => (
+              <track key={caption.url} kind="subtitles" src={caption.url}
+                srcLang={caption.lang} label={caption.lang} default={index === 0}
+                onLoad={() => setHasSubtitleTrack(true)} />
+            ))}
+          </video>
           {embed.alt && (
             <figcaption id={figId} style={a.sr_only}>
               {embed.alt}
@@ -194,6 +201,10 @@ function useHLS({
   const [Hls, setHls] = useState<typeof HlsTypes.default | undefined>(undefined)
   useEffect(() => {
     let cancelled = false
+    if (/\.(mp4|webm)(?:[?#]|$)/i.test(playlist) || playlist.includes('/social/media/')) {
+      setHlsLoading(false)
+      return
+    }
     setHlsLoading(true)
     void loadHls().then(
       loadedHls => {
@@ -214,7 +225,7 @@ function useHLS({
     return () => {
       cancelled = true
     }
-  }, [setError, setHlsLoading])
+  }, [playlist, setError, setHlsLoading])
 
   const hlsRef = useRef<HlsTypes.default | undefined>(undefined)
   const controlsVisibleRef = useRef(false)
@@ -314,6 +325,11 @@ function useHLS({
 
   useEffect(() => {
     if (!videoRef.current) return
+    if (/\.(mp4|webm)(?:[?#]|$)/i.test(playlist) || playlist.includes('/social/media/')) {
+      const video = videoRef.current
+      video.src = playlist
+      return () => { video.removeAttribute('src'); video.load() }
+    }
     if (!Hls) return
     if (!Hls.isSupported() || !canPlayBskyVideoCodecs()) {
       throw new HLSUnsupportedError()

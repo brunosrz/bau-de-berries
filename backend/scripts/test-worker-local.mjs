@@ -5025,6 +5025,90 @@ ${workerOutput}`,
   const authorFeed = await xrpcRequest(
     `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: repoDid, limit: '50' })}`,
   );
+  const graphqlAuthorResponse = await fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query:
+        'mutation SocialGraph($method: String!, $input: JSON!) { socialGraph(method: $method, input: $input) }',
+      variables: {
+        method: 'app.bsky.feed.getAuthorFeed',
+        input: { actor: repoDid, limit: 50 },
+      },
+    }),
+  });
+  const graphqlAuthor = await graphqlAuthorResponse.json();
+  const profileRepository = (method, input, authenticated = true) =>
+    jsonRequest(
+      '/graphql',
+      {
+        query:
+          'mutation Repo($method: String!, $input: JSON!) { socialRepository(method: $method, input: $input) }',
+        variables: { method, input },
+      },
+      authenticated
+        ? { cookie: aliceCookie, csrfToken: aliceSession.csrfToken }
+        : {},
+    );
+  const profileRecord = {
+    repo: repoDid,
+    collection: 'app.bsky.actor.profile',
+    rkey: 'self',
+    record: {
+      $type: 'app.bsky.actor.profile',
+      pinnedPost: {
+        uri: protocolPost.body.uri,
+        cid: protocolPost.body.cid,
+      },
+    },
+  };
+  const deniedProfileWrite = await profileRepository(
+    'putRecord',
+    profileRecord,
+    false,
+  );
+  const savedProfilePin = await profileRepository('putRecord', profileRecord);
+  const readProfilePin = await profileRepository(
+    'getRecord',
+    {
+      repo: repoDid,
+      collection: 'app.bsky.actor.profile',
+      rkey: 'self',
+    },
+    false,
+  );
+  if (
+    !deniedProfileWrite.body.errors ||
+    savedProfilePin.body.errors ||
+    readProfilePin.body.data?.socialRepository?.value?.pinnedPost?.uri !==
+      `at://did:web:social.baudeberries.com:accounts:00000000-0000-4000-8000-000000000101/app.bsky.feed.post/${protocolPost.body.uri.split('/').at(-1)}`
+  ) {
+    throw new Error(
+      'Profile pin authorization or persistence failed: ' +
+        JSON.stringify([
+          deniedProfileWrite.body,
+          savedProfilePin.body,
+          readProfilePin.body,
+        ]),
+    );
+  }
+  const removedProfilePin = await profileRepository('deleteRecord', {
+    repo: repoDid,
+    collection: 'app.bsky.actor.profile',
+    rkey: 'self',
+  });
+  if (removedProfilePin.body.errors)
+    throw new Error('Profile pin cleanup failed');
+  if (
+    !graphqlAuthor.data?.socialGraph?.feed?.some(
+      (item) => item.post.cid === protocolPost.body.cid,
+    )
+  ) {
+    throw new Error(
+      'GraphQL author feed did not return the account publication: ' +
+        JSON.stringify(graphqlAuthor),
+    );
+  }
   const timelineWithoutAuth = await xrpcRequest(
     '/xrpc/app.bsky.feed.getTimeline',
   );
@@ -5468,6 +5552,30 @@ ${workerOutput}`,
   ) {
     throw new Error(
       'AppView thread did not preserve reply and parent references',
+    );
+  }
+  const authorWithReplies = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: repoDid, filter: 'posts_with_replies', limit: '100' })}`,
+  );
+  const authorWithoutReplies = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: repoDid, filter: 'posts_no_replies', limit: '100' })}`,
+  );
+  const authorRepliesOnly = await xrpcRequest(
+    `/xrpc/app.bsky.feed.getAuthorFeed?${new URLSearchParams({ actor: repoDid, filter: 'posts_and_replies_only', limit: '100' })}`,
+  );
+  if (
+    !authorWithReplies.body.feed?.some(
+      (item) => item.post.uri === protocolReply.body.uri,
+    ) ||
+    !authorRepliesOnly.body.feed?.some(
+      (item) => item.post.uri === protocolReply.body.uri,
+    ) ||
+    authorWithoutReplies.body.feed?.some(
+      (item) => item.post.uri === protocolReply.body.uri,
+    )
+  ) {
+    throw new Error(
+      'Author feed reply filter did not preserve the selected tab',
     );
   }
   const deleteReply = await xrpcRequest('/xrpc/com.atproto.repo.deleteRecord', {
@@ -5967,6 +6075,30 @@ ${workerOutput}`,
       csrfToken: bobSession.csrfToken,
     },
   );
+  const hotPage = await (
+    await fetch(`${baseUrl}/social/posts?feed=hot&first=2`)
+  ).json();
+  const hotFirst = await (
+    await fetch(`${baseUrl}/social/posts?feed=hot&first=1`)
+  ).json();
+  const hotNext = await (
+    await fetch(
+      `${baseUrl}/social/posts?feed=hot&first=1&after=${encodeURIComponent(hotFirst.pageInfo.endCursor)}`,
+    )
+  ).json();
+  if (
+    hotFirst.nodes[0]?.id !== hotPage.nodes[0]?.id ||
+    hotNext.nodes[0]?.id !== hotPage.nodes[1]?.id ||
+    hotFirst.nodes[0]?.id === hotNext.nodes[0]?.id
+  ) {
+    throw new Error('Hot feed cursor does not preserve ranking across pages');
+  }
+  const mismatchedCursor = await fetch(
+    `${baseUrl}/social/posts?feed=recent&after=${encodeURIComponent(hotFirst.pageInfo.endCursor)}`,
+  );
+  if (mismatchedCursor.status !== 400) {
+    throw new Error('A hot cursor was accepted by the recent feed');
+  }
   const bobPassword = await accountRequest(
     '/xrpc/com.atproto.server.createAppPassword',
     {
@@ -6926,6 +7058,34 @@ ${workerOutput}`,
   if (!chatToken)
     throw new Error(`Chat session failed: ${JSON.stringify(chatSession.body)}`);
   const chat = '/xrpc/chat.bsky.convo.';
+  // A conta destinatária aceita apenas pessoas seguidas por padrão.
+  const chatMembersPath =
+    chat +
+    'getConvoForMembers?' +
+    new URLSearchParams([
+      ['members', repoDid],
+      ['members', bobAtprotoSession.body.did],
+    ]);
+  const defaultChat = await xrpcRequest(chatMembersPath, { token: chatToken });
+  assert.equal(defaultChat.response.status, 403);
+  const chatDeclaration = await xrpcRequest(
+    '/xrpc/com.atproto.repo.putRecord',
+    {
+      method: 'POST',
+      token: bobAtprotoSession.body.accessJwt,
+      payload: {
+        repo: bobAtprotoSession.body.did,
+        collection: 'chat.bsky.actor.declaration',
+        rkey: 'self',
+        record: { $type: 'chat.bsky.actor.declaration', allowIncoming: 'all' },
+      },
+    },
+  );
+  assert.equal(
+    chatDeclaration.response.status,
+    200,
+    JSON.stringify(chatDeclaration.body),
+  );
   const convo = await xrpcRequest(
     `${chat}getConvoForMembers?${new URLSearchParams([
       ['members', repoDid],

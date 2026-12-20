@@ -3,6 +3,14 @@ use serde_json::json;
 use worker::{D1Type, Env, Method, Request, Response, Result};
 
 pub(super) async fn follows(request: Request, env: &Env) -> Result<Response> {
+    follows_for_account(request, env, None).await
+}
+
+pub(super) async fn follows_for_account(
+    request: Request,
+    env: &Env,
+    account: Option<&str>,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return super::api_error(
@@ -40,7 +48,9 @@ pub(super) async fn follows(request: Request, env: &Env) -> Result<Response> {
             "Ator não encontrado",
         );
     };
-    let viewer = if let Some(token) = super::bearer_token(&request)? {
+    let viewer = if let Some(id) = account {
+        id.to_owned()
+    } else if let Some(token) = super::bearer_token(&request)? {
         let Some(session) =
             super::atproto_session_from_token(&token, env, "com.atproto.access").await?
         else {
@@ -63,7 +73,7 @@ pub(super) async fn follows(request: Request, env: &Env) -> Result<Response> {
       (SELECT COUNT(*) FROM forum_follows f WHERE f.follower_account_id=?1 AND f.followed_account_id=a.id) AS direct,
       (SELECT COUNT(*) FROM forum_follows f JOIN forum_follows t ON t.follower_account_id=f.follower_account_id
        WHERE f.followed_account_id=a.id AND t.followed_account_id=?1) AS shared
-      FROM forum_accounts a WHERE a.status='active' AND a.id<>?1 AND a.id<>?2
+      FROM forum_accounts a WHERE a.status='active' AND NOT EXISTS(SELECT 1 FROM atproto_visible_repo_records visibility WHERE visibility.account_id=a.id AND visibility.collection='app.bsky.actor.contentVisibilityDeclaration' AND visibility.rkey='self' AND json_extract(visibility.value_json,'$.hideFromAlgorithmicRecommendations')=1) AND a.id<>?1 AND a.id<>?2
       AND (?2='' OR (NOT EXISTS(SELECT 1 FROM forum_follows f WHERE f.follower_account_id=?2 AND f.followed_account_id=a.id)
       AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=a.id) OR (b.actor_account_id=a.id AND b.target_account_id=?2))
       AND NOT EXISTS(SELECT 1 FROM atproto_effective_mutes m WHERE m.actor_account_id=?2 AND m.target_account_id=a.id)))
@@ -87,6 +97,15 @@ pub(super) async fn unspecced_users(
     request: Request,
     env: &Env,
     skeleton: bool,
+) -> Result<Response> {
+    unspecced_users_for_account(request, env, skeleton, None).await
+}
+
+pub(super) async fn unspecced_users_for_account(
+    request: Request,
+    env: &Env,
+    skeleton: bool,
+    account_id: Option<&str>,
 ) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
@@ -135,7 +154,7 @@ pub(super) async fn unspecced_users(
             );
         }
     }
-    let mut result = super::handle_atproto_actor_suggestions(request, env).await?;
+    let mut result = super::actor_suggestions_for_account(request, env, account_id).await?;
     if result.status_code() != 200 {
         return Ok(result);
     }

@@ -49,7 +49,7 @@ def generate(app):
         "-vf", "scale=520:450:force_original_aspect_ratio=decrease:flags=lanczos",
         "-frames:v", "1", str(assets / "illustration.png"),
     ], check=True)
-    for locale in ("pt", "en"):
+    for locale in (("pt", "en", "es") if app == "social" else ("pt", "en")):
         messages = json.loads((ROOT / "packages/i18n/messages" / (locale + ".json")).read_text())
         for page, title_key in config["pages"].items():
             if title_key is None:

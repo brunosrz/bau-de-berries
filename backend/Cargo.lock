@@ -52,6 +52,7 @@ dependencies = [
  "multibase",
  "p256",
  "pbkdf2",
+ "regex",
  "serde",
  "serde_ipld_dagcbor",
  "serde_json",

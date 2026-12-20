@@ -32,18 +32,16 @@ declare global {
 async function checkIsOnline(): Promise<boolean> {
   try {
     const controller = new AbortController()
-    setTimeout(() => {
-      controller.abort()
-    }, 15e3)
-    const res = await fetch('https://public.api.bsky.app/xrpc/_health', {
-      cache: 'no-store',
-      signal: controller.signal,
-    })
-    const json = await res.json()
-    if (json.version) {
-      return true
-    } else {
-      return false
+    const timeout = setTimeout(() => controller.abort(), 15e3)
+    try {
+      const api = (process.env.EXPO_PUBLIC_API_URL || 'https://api.baudeberries.com').replace(/\/$/, '')
+      const res = await fetch(api + '/social/config', {
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+      return res.ok
+    } finally {
+      clearTimeout(timeout)
     }
   } catch (e) {
     return false

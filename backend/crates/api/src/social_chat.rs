@@ -3,8 +3,12 @@
 mod export;
 #[path = "social_chat_groups.rs"]
 mod groups;
+#[cfg(target_arch = "wasm32")]
+pub(super) use export::export_page;
 pub(super) use export::{delete_account, export_account_data};
 pub(super) use groups::handle_group;
+#[cfg(target_arch = "wasm32")]
+pub(super) use groups::handle_group_for_account;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use worker::{D1Type, Env, Method, Request, Response, Result};
@@ -60,10 +64,58 @@ pub(super) async fn notification_preferences(
         return error("RateLimitExceeded", 429);
     }
     let db = env.d1("DB")?;
-    let default = json!({"include":"all","push":false});
+    let patch = if write {
+        let bytes = request.bytes().await?;
+        if bytes.len() > 4096 {
+            return error("PayloadTooLarge", 413);
+        }
+        let Ok(patch) = serde_json::from_slice::<Value>(&bytes) else {
+            return error("InvalidRequest", 400);
+        };
+        if !valid_chat_notification_patch(&patch) {
+            return error("InvalidRequest", 400);
+        }
+        Some(patch)
+    } else {
+        None
+    };
+    let prefs = account_notification_preferences(&db, &actor.account_id, patch.as_ref()).await?;
+    let mut response = response(json!({"preferences":prefs}), origin.as_deref())?;
+    response
+        .headers_mut()
+        .set("Cache-Control", "private, no-store")?;
+    Ok(response)
+}
+fn valid_chat_notification_patch(patch: &Value) -> bool {
+    patch.as_object().is_some_and(|fields| {
+        fields.iter().all(|(key, value)| {
+            matches!(key.as_str(), "chat" | "chatRequest")
+                && value.as_object().is_some_and(|fields| {
+                    fields
+                        .get("include")
+                        .and_then(Value::as_str)
+                        .is_some_and(|v| matches!(v, "all" | "follows"))
+                        && fields.get("push").is_some_and(Value::is_boolean)
+                        && fields
+                            .keys()
+                            .all(|key| matches!(key.as_str(), "include" | "push"))
+                })
+        })
+    })
+}
+
+pub(super) async fn account_notification_preferences(
+    db: &worker::D1Database,
+    account_id: &str,
+    patch: Option<&Value>,
+) -> Result<Value> {
+    if patch.is_some_and(|value| !valid_chat_notification_patch(value)) {
+        return Err(worker::Error::RustError("Preferências inválidas".into()));
+    }
     let row = db.prepare("SELECT chat_json,chat_request_json FROM atproto_chat_notification_preferences WHERE account_id=?1")
-      .bind_refs([&D1Type::Text(&actor.account_id)])?.first::<Value>(None).await?;
-    let mut prefs = json!({"chat":default,"chatRequest":{"include":"all","push":false}});
+        .bind_refs([&D1Type::Text(account_id)])?.first::<Value>(None).await?;
+    let mut prefs =
+        json!({"chat":{"include":"all","push":false},"chatRequest":{"include":"all","push":false}});
     if let Some(row) = row {
         for (key, column) in [("chat", "chat_json"), ("chatRequest", "chat_request_json")] {
             if let Some(v) = row[column]
@@ -74,37 +126,18 @@ pub(super) async fn notification_preferences(
             }
         }
     }
-    if write {
-        let bytes = request.bytes().await?;
-        if bytes.len() > 4096 {
-            return error("PayloadTooLarge", 413);
-        }
-        let Ok(patch) = serde_json::from_slice::<Value>(&bytes) else {
-            return error("InvalidRequest", 400);
-        };
-        if !patch.is_object() {
-            return error("InvalidRequest", 400);
-        }
+    if let Some(patch) = patch {
         for key in ["chat", "chatRequest"] {
-            if let Some(v) = patch.get(key) {
-                if !matches!(v["include"].as_str(), Some("all" | "follows"))
-                    || !v["push"].is_boolean()
-                {
-                    return error("InvalidRequest", 400);
-                }
-                prefs[key] = json!({"include":v["include"],"push":v["push"]});
+            if let Some(value) = patch.get(key) {
+                prefs[key] = value.clone();
             }
         }
         let chat = prefs["chat"].to_string();
         let request = prefs["chatRequest"].to_string();
         db.prepare("INSERT INTO atproto_chat_notification_preferences(account_id,chat_json,chat_request_json) VALUES (?1,?2,?3) ON CONFLICT(account_id) DO UPDATE SET chat_json=excluded.chat_json,chat_request_json=excluded.chat_request_json")
-          .bind_refs([&D1Type::Text(&actor.account_id),&D1Type::Text(&chat),&D1Type::Text(&request)])?.run().await?;
+            .bind_refs([&D1Type::Text(account_id), &D1Type::Text(&chat), &D1Type::Text(&request)])?.run().await?;
     }
-    let mut response = response(json!({"preferences":prefs}), origin.as_deref())?;
-    response
-        .headers_mut()
-        .set("Cache-Control", "private, no-store")?;
-    Ok(response)
+    Ok(prefs)
 }
 #[derive(Deserialize)]
 struct Member {
@@ -166,10 +199,10 @@ pub(super) async fn message(
     };
     let row = env.d1("DB")?.prepare("SELECT json_extract(input_json,'$.replyTo.messageId') AS reply_id FROM atproto_chat_messages WHERE convo_id=?1 AND id=?2")
       .bind_refs([&D1Type::Text(convo),&D1Type::Text(id)])?.first::<Value>(None).await?;
-    if let Some(reply) = row.as_ref().and_then(|r| r["reply_id"].as_str()) {
-        if let Some(parent) = message_base(env, convo, reply, viewer).await? {
-            view["replyTo"] = parent;
-        }
+    if let Some(reply) = row.as_ref().and_then(|r| r["reply_id"].as_str())
+        && let Some(parent) = message_base(env, convo, reply, viewer).await?
+    {
+        view["replyTo"] = parent;
     }
     Ok(Some(view))
 }
@@ -184,10 +217,10 @@ async fn convo_view(env: &Env, id: &str, viewer: &str) -> Result<Option<Value>> 
     if let Some(kind) = groups::group_kind(env, id).await? {
         view["kind"] = kind;
     }
-    if let Some(last) = row["last_id"].as_str() {
-        if let Some(m) = message(env, id, last, viewer).await? {
-            view["lastMessage"] = m;
-        }
+    if let Some(last) = row["last_id"].as_str()
+        && let Some(m) = message(env, id, last, viewer).await?
+    {
+        view["lastMessage"] = m;
     }
     Ok(Some(view))
 }
@@ -198,6 +231,46 @@ fn valid_message(input: &Value) -> bool {
         && serde_json::to_vec(input).is_ok_and(|v| v.len() <= 65536)
         && input.get("facets").is_none_or(Value::is_array)
 }
+/// Reads the account's public declaration from the shared repository.
+pub(super) async fn declaration(env: &Env, account_id: &str, collection: &str) -> Result<Value> {
+    let raw = env.d1("DB")?
+        .prepare("SELECT value_json FROM atproto_visible_repo_records WHERE account_id=?1 AND collection=?2 AND rkey='self'")
+        .bind_refs([&D1Type::Text(account_id), &D1Type::Text(collection)])?
+        .first::<String>(Some("value_json")).await?;
+    Ok(raw
+        .and_then(|value| serde_json::from_str(&value).ok())
+        .unwrap_or_else(|| json!({})))
+}
+
+/// Checks the recipient's declared chat policy against the same follow graph.
+pub(super) async fn recipient_allowed(
+    env: &Env,
+    sender: &str,
+    recipient: &str,
+    group: bool,
+) -> Result<bool> {
+    if sender == recipient {
+        return Ok(true);
+    }
+    let declaration = declaration(env, recipient, "chat.bsky.actor.declaration").await?;
+    let rule = if group {
+        declaration["allowGroupInvites"]
+            .as_str()
+            .or_else(|| declaration["allowIncoming"].as_str())
+    } else {
+        declaration["allowIncoming"].as_str()
+    }
+    .unwrap_or("following");
+    match rule {
+        "all" => Ok(true),
+        "following" => Ok(env.d1("DB")?.prepare(
+            "SELECT 1 AS found FROM forum_follows WHERE follower_account_id=?1 AND followed_account_id=?2"
+        ).bind_refs([&D1Type::Text(recipient), &D1Type::Text(sender)])?
+         .first::<i32>(Some("found")).await?.is_some()),
+        _ => Ok(false),
+    }
+}
+
 fn pair_key(a: &str, b: &str) -> String {
     if a < b {
         format!("{a}:{b}")
@@ -206,7 +279,28 @@ fn pair_key(a: &str, b: &str) -> String {
     }
 }
 
-pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Result<Response> {
+pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
+    let Some(token) = super::bearer_token(&request)? else {
+        return error("AuthenticationRequired", 401);
+    };
+    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+    else {
+        return error("InvalidToken", 401);
+    };
+    if actor.status != "active" || (actor.privileged == 0 && !token.starts_with("bdbat_")) {
+        return error("Forbidden", 403);
+    }
+    handle_for_account(request, env, method, &actor.account_id, &actor.atproto_did).await
+}
+
+// O chamador deve autenticar a conta antes de entrar neste serviço.
+pub(super) async fn handle_for_account(
+    mut request: Request,
+    env: &Env,
+    method: &str,
+    account_id: &str,
+    account_did: &str,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return error("OriginNotAllowed", 403);
@@ -245,23 +339,13 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     if request.method() != if read { Method::Get } else { Method::Post } {
         return error("MethodNotAllowed", 405);
     }
-    let Some(token) = super::bearer_token(&request)? else {
-        return error("AuthenticationRequired", 401);
-    };
-    let Some(actor) = super::atproto_session_from_token(&token, env, "com.atproto.access").await?
-    else {
-        return error("InvalidToken", 401);
-    };
-    if actor.status != "active" || (actor.privileged == 0 && !token.starts_with("bdbat_")) {
-        return error("Forbidden", 403);
-    }
-    if !access_allowed(env, &actor.account_id).await? {
+    if !access_allowed(env, account_id).await? {
         return error("ChatDisabled", 403);
     }
     if !read && !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
         return error("RateLimitExceeded", 429);
     }
-    let viewer = actor.account_id.as_str();
+    let viewer = account_id;
     let input: Value = if read {
         let pairs: Vec<_> = request.url()?.query_pairs().into_owned().collect();
         let mut value = json!({});
@@ -330,14 +414,11 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         let Some(other_did) = members
             .iter()
             .filter_map(Value::as_str)
-            .find(|s| *s != actor.atproto_did)
+            .find(|s| *s != account_did)
         else {
             return error("InvalidRequest", 400);
         };
-        if !members
-            .iter()
-            .any(|m| m.as_str() == Some(&actor.atproto_did))
-        {
+        if !members.iter().any(|m| m.as_str() == Some(account_did)) {
             return error("InvalidRequest", 400);
         }
         let other = db.prepare("SELECT id FROM forum_accounts WHERE atproto_did=?1 AND status='active' AND NOT EXISTS(SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id=?2 AND b.target_account_id=forum_accounts.id) OR (b.target_account_id=?2 AND b.actor_account_id=forum_accounts.id))")
@@ -355,6 +436,14 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
             .bind_refs([&D1Type::Text(&pair)])?
             .first::<Value>(None)
             .await?;
+        let allowed = existing.is_some() || recipient_allowed(env, viewer, other_id, false).await?;
+        if !allowed {
+            return if method == "getConvoAvailability" {
+                response(json!({"canChat":false}), origin.as_deref())
+            } else {
+                error("RecipientUnavailable", 403)
+            };
+        }
         if method == "getConvoAvailability" {
             let convo = if let Some(id) = existing.as_ref().and_then(|v| v["id"].as_str()) {
                 convo_view(env, id, viewer).await?

@@ -1,8 +1,8 @@
 import {type Insets, Platform} from 'react-native'
+import {SOCIAL_MODERATION_DID} from '#/lib/social-moderation'
 import {type Service} from '@atproto/lex'
-import {api} from '@bsky/sdk'
 
-import {BLUESKY_PROXY_DID, CHAT_PROXY_DID, IS_DEV, MOD_PROXY_DID} from '#/env'
+import {BLUESKY_PROXY_DID, CHAT_PROXY_DID, MOD_PROXY_DID} from '#/env'
 import {type app} from '#/lexicons'
 
 export const LOCAL_DEV_SERVICE =
@@ -12,8 +12,8 @@ export const BSKY_SERVICE = 'https://bsky.social'
 export const BSKY_SERVICE_DID = 'did:web:bsky.social'
 export const PUBLIC_BSKY_SERVICE = 'https://public.api.bsky.app'
 export const DEFAULT_SERVICE = BSKY_SERVICE
-const HELP_DESK_LANG = 'en-us'
-export const HELP_DESK_URL = `https://blueskyweb.zendesk.com/hc/${HELP_DESK_LANG}`
+export const SITE_SUPPORT_URL = 'https://www.baudeberries.com/terms#contact'
+export const HELP_DESK_URL = SITE_SUPPORT_URL
 export const CHAT_SERVICE = 'https://api.bsky.chat'
 export const EMBED_SERVICE = 'https://embed.bsky.app'
 export const EMBED_SCRIPT = `${EMBED_SERVICE}/static/embed.js`
@@ -42,22 +42,11 @@ export const DISCOVER_DEBUG_DIDS: Record<string, true> = {
   'did:plc:2dzyut5lxna5ljiaasgeuffz': true, // darrin.bsky.team
 }
 
-const BASE_FEEDBACK_FORM_URL = `${HELP_DESK_URL}/requests/new`
-export function FEEDBACK_FORM_URL({
-  email,
-  handle,
-}: {
+export function FEEDBACK_FORM_URL(_details: {
   email?: string
   handle?: string
 }): string {
-  let str = BASE_FEEDBACK_FORM_URL
-  if (email) {
-    str += `?tf_anonymous_requester_email=${encodeURIComponent(email)}`
-    if (handle) {
-      str += `&tf_17205412673421=${encodeURIComponent(handle)}`
-    }
-  }
-  return str
+  return 'mailto:bruno.soarxz@gmail.com?subject=' + encodeURIComponent('Baú de Berries Social')
 }
 
 export const MAX_DISPLAY_NAME = 64
@@ -119,27 +108,16 @@ export const IMAGE_SIZE_CONFIG_2K_1MB = {
   maxSize: 1000000,
 }
 
-export const STAGING_LINK_META_PROXY =
-  'https://cardyb.staging.bsky.dev/v1/extract?url='
-
-export const PROD_LINK_META_PROXY = 'https://cardyb.bsky.app/v1/extract?url='
+const LINK_PREVIEW_ENDPOINT = (
+  process.env.EXPO_PUBLIC_API_URL || 'https://api.baudeberries.com'
+).replace(/\/$/, '') + '/social/link-preview'
 
 export function LINK_META_PROXY(_serviceUrl: string) {
-  if (IS_DEV) {
-    return STAGING_LINK_META_PROXY
-  }
-
-  return PROD_LINK_META_PROXY
+  return LINK_PREVIEW_ENDPOINT + '?mode=meta&url='
 }
 
-export const STAGING_LINK_FAVICON_PROXY =
-  'https://cardyb.staging.bsky.dev/v1/favicon?url='
-
-export const PROD_LINK_FAVICON_PROXY = 'https://cardyb.bsky.app/v1/favicon?url='
-
-/** Serves a page's favicon as a PNG, at most 64px. */
 export function LINK_FAVICON_PROXY() {
-  return IS_DEV ? STAGING_LINK_FAVICON_PROXY : PROD_LINK_FAVICON_PROXY
+  return LINK_PREVIEW_ENDPOINT + '?mode=icon&url='
 }
 
 export const STATUS_PAGE_URL = 'https://status.bsky.app/'
@@ -288,7 +266,7 @@ export const CHAT_PROXY_SERVICE: Service = `${CHAT_PROXY_DID}#bsky_chat`
  * that labeler's creator did instead, so this is a per-call option rather than a
  * client-level one like {@link CHAT_PROXY_SERVICE}.
  */
-export const MOD_PROXY_SERVICE: Service = `${MOD_PROXY_DID || api.moderation.did}#atproto_labeler`
+export const MOD_PROXY_SERVICE: Service = `${MOD_PROXY_DID || SOCIAL_MODERATION_DID}#atproto_labeler`
 
 /**
  * The notification service's proxy target, in the `did#service_id` form a lex
@@ -300,8 +278,8 @@ export const MOD_PROXY_SERVICE: Service = `${MOD_PROXY_DID || api.moderation.did
 export const NOTIF_SERVICE: Service = `${BLUESKY_PROXY_DID}#bsky_notif`
 
 export const webLinks = {
-  tos: `https://bsky.social/about/support/tos`,
-  privacy: `https://bsky.social/about/support/privacy-policy`,
-  community: `https://bsky.social/about/support/community-guidelines`,
-  communityDeprecated: `https://bsky.social/about/support/community-guidelines-deprecated`,
+  tos: 'https://www.baudeberries.com/terms',
+  privacy: 'https://www.baudeberries.com/privacy',
+  community: 'https://www.baudeberries.com/terms#rules',
+  communityDeprecated: 'https://www.baudeberries.com/terms#rules',
 }

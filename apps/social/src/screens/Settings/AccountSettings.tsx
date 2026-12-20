@@ -1,4 +1,5 @@
 import {Trans, useLingui} from '@lingui/react/macro'
+import {useState} from 'react'
 import {type NativeStackScreenProps} from '@react-navigation/native-stack'
 
 import {type CommonNavigatorParams} from '#/lib/routes/types'
@@ -10,10 +11,6 @@ import {AgeAssuranceAccountCard} from '#/components/ageAssurance/AgeAssuranceAcc
 import {isBotAccount} from '#/components/BotBadge'
 import {useDialogControl} from '#/components/Dialog'
 import {BirthDateSettingsDialog} from '#/components/dialogs/BirthDateSettings'
-import {
-  EmailDialogScreenID,
-  useEmailDialogControl,
-} from '#/components/dialogs/EmailDialog'
 import {At_Stroke2_Corner2_Rounded as AtIcon} from '#/components/icons/At'
 import {BirthdayCake_Stroke2_Corner2_Rounded as BirthdayCakeIcon} from '#/components/icons/BirthdayCake'
 import {Bot_Stroke2_Corner0_Rounded as RobotIcon} from '#/components/icons/Bot'
@@ -25,6 +22,7 @@ import {PencilLine_Stroke2_Corner2_Rounded as PencilIcon} from '#/components/ico
 import {ShieldCheck_Stroke2_Corner0_Rounded as ShieldIcon} from '#/components/icons/Shield'
 import {Trash_Stroke2_Corner2_Rounded} from '#/components/icons/Trash'
 import * as Layout from '#/components/Layout'
+import {ChangeEmailDialog} from './components/ChangeEmailDialog'
 import {ChangeHandleDialog} from './components/ChangeHandleDialog'
 import {ChangePasswordDialog} from './components/ChangePasswordDialog'
 import {DeactivateAccountDialog} from './components/DeactivateAccountDialog'
@@ -37,7 +35,8 @@ export function AccountSettingsScreen({}: Props) {
   const {t: l} = useLingui()
   const {currentAccount} = useSession()
   const {data: profile} = useProfileQuery({did: currentAccount?.did})
-  const emailDialogControl = useEmailDialogControl()
+  const emailDialogControl = useDialogControl()
+  const [verifyEmail, setVerifyEmail] = useState(false)
   const birthdayControl = useDialogControl()
   const changeHandleControl = useDialogControl()
   const changePasswordControl = useDialogControl()
@@ -82,11 +81,10 @@ export function AccountSettingsScreen({}: Props) {
           {currentAccount && !currentAccount.emailConfirmed && (
             <SettingsList.PressableItem
               label={l`Verify your email`}
-              onPress={() =>
-                emailDialogControl.open({
-                  id: EmailDialogScreenID.Verify,
-                })
-              }
+              onPress={() => {
+                setVerifyEmail(!!currentAccount.email)
+                emailDialogControl.open()
+              }}
               style={[
                 a.my_xs,
                 a.mx_lg,
@@ -108,11 +106,10 @@ export function AccountSettingsScreen({}: Props) {
           )}
           <SettingsList.PressableItem
             label={l`Update email`}
-            onPress={() =>
-              emailDialogControl.open({
-                id: EmailDialogScreenID.Update,
-              })
-            }>
+            onPress={() => {
+              setVerifyEmail(false)
+              emailDialogControl.open()
+            }}>
             <SettingsList.ItemIcon icon={PencilIcon} />
             <SettingsList.ItemText>
               <Trans>Update email</Trans>
@@ -195,15 +192,13 @@ export function AccountSettingsScreen({}: Props) {
           </SettingsList.PressableItem>
         </SettingsList.Container>
       </Layout.Content>
+      <ChangeEmailDialog control={emailDialogControl} verify={verifyEmail} />
       <BirthDateSettingsDialog control={birthdayControl} />
       <ChangeHandleDialog control={changeHandleControl} />
       <ChangePasswordDialog control={changePasswordControl} />
       <ExportCarDialog control={exportCarControl} />
       <DeactivateAccountDialog control={deactivateAccountControl} />
-      <DeleteAccountDialog
-        control={deleteAccountControl}
-        deactivateDialogControl={deactivateAccountControl}
-      />
+      <DeleteAccountDialog control={deleteAccountControl} />
     </Layout.Screen>
   )
 }

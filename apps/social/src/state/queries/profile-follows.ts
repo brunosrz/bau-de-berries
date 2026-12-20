@@ -6,7 +6,7 @@ import {
 } from '@tanstack/react-query'
 
 import {STALE} from '#/state/queries'
-import {useAppviewClient} from '#/state/session'
+import {getSocialPeople} from '#/lib/baudeberries'
 import {useAnalytics} from '#/analytics'
 import {app} from '#/lexicons'
 
@@ -34,7 +34,6 @@ export function useProfileFollowsQuery(
 ) {
   const ax = useAnalytics()
   const isSortEnabled = ax.features.enabled(ax.features.FollowSortEnable)
-  const client = useAppviewClient()
 
   const sortParam = isSortEnabled ? sort || DEFAULT_SORT : undefined
 
@@ -48,18 +47,8 @@ export function useProfileFollowsQuery(
     staleTime: STALE.MINUTES.ONE,
     queryKey: RQKEY(did || '', sortParam),
     async queryFn({pageParam}: {pageParam: RQPageParam}) {
-      /*
-       * The vendored lexicon does not declare `sort`, so it is spread in only
-       * when set and the whole params object is asserted. lex forwards
-       * undeclared params verbatim but rejects an undeclared key whose value
-       * is `undefined`, hence the conditional spread.
-       */
-      return await client.call(app.bsky.graph.getFollows, {
-        actor: did || '',
-        limit: limit || PAGE_SIZE,
-        cursor: pageParam,
-        ...(sortParam ? {sort: sortParam} : {}),
-      } as app.bsky.graph.getFollows.$Params)
+      const page = await getSocialPeople(did || '', 'following', limit || PAGE_SIZE, pageParam)
+      return {subject: page.subject, follows: page.people, cursor: page.cursor}
     },
     initialPageParam: undefined,
     getNextPageParam: lastPage => lastPage.cursor,

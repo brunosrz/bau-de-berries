@@ -1,4 +1,5 @@
 import {type Client} from '@atproto/lex'
+import {loadSocialNotificationPage} from '#/lib/social-notifications'
 import {AtUri} from '@atproto/syntax'
 import {
   type InfiniteData,
@@ -128,11 +129,8 @@ export async function peekGroupedNotifications(
   feed: GroupedNotificationsFeed,
 ): Promise<GroupedNotificationsPeek> {
   const requestedAt = Date.now()
-  const res = await client.call(app.bsky.notification.getGroupedNotifications, {
-    feed,
-    limit: 1,
-  })
-  return {requestedAt, newestAt: getNewestAt(res.groups)}
+  const {newestAt} = await loadSocialNotificationPage(feed)
+  return {requestedAt, newestAt}
 }
 
 /**
@@ -173,15 +171,7 @@ export function useGroupedNotificationsQuery({
     queryKey: createGroupedNotificationsQueryKey({feed}),
     async queryFn({pageParam}): Promise<LoadedGroupedNotificationsPage> {
       const requestedAt = Date.now()
-      const res = await client.call(
-        app.bsky.notification.getGroupedNotifications,
-        {
-          feed,
-          limit: PAGE_SIZE,
-          cursor: pageParam,
-        },
-      )
-      return {...hydratePage(res, {viewerDid}), requestedAt}
+      return {...await loadSocialNotificationPage(feed, pageParam), requestedAt}
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (_lastPage, pages) => getNextCursor(pages),

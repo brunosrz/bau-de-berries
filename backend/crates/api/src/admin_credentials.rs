@@ -73,5 +73,5 @@ pub(super) async fn handle(mut req: Request, env: &Env) -> Result<Response> {
         db.prepare("INSERT INTO atproto_admin_audit(id,actor_account_id,target_did,action) VALUES (?1,?2,?3,'revokeAccountCredentials')")
             .bind_refs([&D1Type::Text(&audit), &D1Type::Text(&actor.account_id), &D1Type::Text(did)])?,
     ]).await?;
-    Ok(Response::empty()?)
+    Response::empty()
 }

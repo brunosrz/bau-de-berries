@@ -102,19 +102,16 @@ pub(super) async fn access(
             crate::atproto_oauth::space_permission(s)
                 .is_some_and(|p| p.collections.is_empty() && p.space_type == kind)
         })
+        && let Some((_, _, schema)) = super::atproto_lexicons::resolve_schema(kind, env).await
+        && schema["defs"]["main"]["type"] == "space"
+        && let Some(values) = schema["defs"]["main"]["collections"].as_array()
     {
-        if let Some((_, _, schema)) = super::atproto_lexicons::resolve_schema(kind, env).await {
-            if schema["defs"]["main"]["type"] == "space" {
-                if let Some(values) = schema["defs"]["main"]["collections"].as_array() {
-                    declared = values
-                        .iter()
-                        .filter_map(|v| v.as_str())
-                        .filter(|v| crate::atproto_data::valid_nsid(v))
-                        .map(str::to_owned)
-                        .collect();
-                }
-            }
-        }
+        declared = values
+            .iter()
+            .filter_map(|v| v.as_str())
+            .filter(|v| crate::atproto_data::valid_nsid(v))
+            .map(str::to_owned)
+            .collect();
     }
     Ok(crate::atproto_oauth::permits_space(
         &grant.scope,

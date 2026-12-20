@@ -12,7 +12,8 @@ import {
   embedViewRecordToPostView,
   getEmbeddedPost,
 } from '#/state/queries/util'
-import {useAppviewClient} from '#/state/session'
+import {getSocialFeed} from '#/lib/baudeberries'
+import {socialPostView} from '#/lib/social-views'
 import {app} from '#/lexicons'
 import * as bsky from '#/types/bsky'
 
@@ -20,7 +21,6 @@ export const bookmarksQueryKeyRoot = 'bookmarks'
 export const createBookmarksQueryKey = () => [bookmarksQueryKeyRoot]
 
 export function useBookmarksQuery() {
-  const client = useAppviewClient()
 
   return useInfiniteQuery<
     app.bsky.bookmark.getBookmarks.$OutputBody,
@@ -31,9 +31,14 @@ export function useBookmarksQuery() {
   >({
     queryKey: createBookmarksQueryKey(),
     async queryFn({pageParam}) {
-      return await client.call(app.bsky.bookmark.getBookmarks, {
-        cursor: pageParam,
-      })
+      const page = await getSocialFeed(25, pageParam, 'bookmarks')
+      return {
+        cursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor ?? undefined : undefined,
+        bookmarks: page.nodes.map(post => {
+          const item = socialPostView(post)
+          return {subject: {uri: item.uri, cid: item.cid}, item, createdAt: post.publishedAt}
+        }),
+      } as app.bsky.bookmark.getBookmarks.$OutputBody
     },
     initialPageParam: undefined,
     getNextPageParam: lastPage => lastPage.cursor,

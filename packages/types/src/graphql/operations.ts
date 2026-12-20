@@ -41,6 +41,8 @@ export type SocialSessionQueryVariables = Exact<{ [key: string]: never }>;
 export type SocialSessionQuery = {
   accountSession: {
     csrfToken: string | null;
+    email: string | null;
+    emailVerified: boolean | null;
     account: {
       id: string;
       displayName: string;
@@ -48,6 +50,33 @@ export type SocialSessionQuery = {
       active: boolean;
       roles: Array<string>;
     } | null;
+  };
+};
+
+export type SocialChatMutationVariables = Exact<{
+  method: string;
+  input: unknown;
+}>;
+
+export type SocialChatMutation = { socialChat: unknown };
+
+export type SocialPeopleQueryVariables = Exact<{
+  actor: string;
+  kind: string;
+  first?: number | null | undefined;
+  after?: string | null | undefined;
+}>;
+
+export type SocialPeopleQuery = {
+  socialPeople: {
+    nodes: Array<{
+      id: string;
+      handle: string;
+      displayName: string;
+      avatarUrl: string | null;
+      followedByViewer: boolean;
+    }>;
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
   };
 };
 
@@ -62,6 +91,8 @@ export type SocialProfileQuery = {
       handle: string;
       displayName: string;
       avatarUrl: string | null;
+      bannerUrl: string | null;
+      pronouns: string;
       bio: string;
       location: string;
       websiteUrl: string | null;
@@ -69,16 +100,27 @@ export type SocialProfileQuery = {
       followerCount: number;
       followingCount: number;
       followedByViewer: boolean;
+      mutedByViewer: boolean;
+      blockedByViewer: boolean;
+      blockedByTarget: boolean;
+      links: Array<{ url: string; title: string | null }>;
     };
     posts: {
       nodes: Array<{
         id: string;
         authorAccountId: string | null;
+        authorHandle: string | null;
         title: string;
         bodyMarkdown: string;
         authorDisplayName: string;
         authorAvatarUrl: string | null;
         projectUrl: string | null;
+        quotePostId: string | null;
+        quotePostTitle: string | null;
+        quotePostBodyMarkdown: string | null;
+        quotePostAuthorAccountId: string | null;
+        quotePostAuthorDisplayName: string | null;
+        quotePostAuthorAvatarUrl: string | null;
         publishedAt: string;
         reactionCount: number;
         replyCount: number;
@@ -109,11 +151,18 @@ export type SocialSearchQuery = {
       nodes: Array<{
         id: string;
         authorAccountId: string | null;
+        authorHandle: string | null;
         title: string;
         bodyMarkdown: string;
         authorDisplayName: string;
         authorAvatarUrl: string | null;
         projectUrl: string | null;
+        quotePostId: string | null;
+        quotePostTitle: string | null;
+        quotePostBodyMarkdown: string | null;
+        quotePostAuthorAccountId: string | null;
+        quotePostAuthorDisplayName: string | null;
+        quotePostAuthorAvatarUrl: string | null;
         publishedAt: string;
         reactionCount: number;
         replyCount: number;
@@ -127,7 +176,10 @@ export type SocialSearchQuery = {
   };
 };
 
-export type SocialNotificationsQueryVariables = Exact<{ [key: string]: never }>;
+export type SocialNotificationsQueryVariables = Exact<{
+  after?: string | null | undefined;
+  feed?: string | null | undefined;
+}>;
 
 export type SocialNotificationsQuery = {
   socialNotifications: {
@@ -159,11 +211,18 @@ export type SocialPostQuery = {
   socialPost: {
     id: string;
     authorAccountId: string | null;
+    authorHandle: string | null;
     title: string;
     bodyMarkdown: string;
     authorDisplayName: string;
     authorAvatarUrl: string | null;
     projectUrl: string | null;
+    quotePostId: string | null;
+    quotePostTitle: string | null;
+    quotePostBodyMarkdown: string | null;
+    quotePostAuthorAccountId: string | null;
+    quotePostAuthorDisplayName: string | null;
+    quotePostAuthorAvatarUrl: string | null;
     publishedAt: string;
     reactionCount: number;
     replyCount: number;
@@ -182,7 +241,15 @@ export type SocialCommentsQuery = {
   socialComments: Array<{
     id: string;
     postId: string;
+    authorAccountId: string;
+    authorHandle: string;
     parentCommentId: string | null;
+    quotePostId: string | null;
+    quotePostTitle: string | null;
+    quotePostBodyMarkdown: string | null;
+    quotePostAuthorAccountId: string | null;
+    quotePostAuthorDisplayName: string | null;
+    quotePostAuthorAvatarUrl: string | null;
     bodyMarkdown: string;
     authorDisplayName: string;
     authorAvatarUrl: string | null;
@@ -205,6 +272,8 @@ export type SocialDeletePostMutation = { deleteSocialPost: unknown };
 export type SocialCreateCommentMutationVariables = Exact<{
   id: string;
   body: string;
+  parent?: string | null | undefined;
+  quote?: string | null | undefined;
 }>;
 
 export type SocialCreateCommentMutation = { createSocialComment: unknown };
@@ -246,14 +315,50 @@ export type SocialReportPostMutationVariables = Exact<{
 
 export type SocialReportPostMutation = { reportSocialPost: unknown };
 
+export type SocialNotificationPreferencesMutationVariables = Exact<{
+  scope: string;
+  input?: unknown;
+}>;
+
+export type SocialNotificationPreferencesMutation = {
+  socialNotificationPreferences: unknown;
+};
+
+export type SocialPreferencesMutationVariables = Exact<{
+  input?: unknown;
+}>;
+
+export type SocialPreferencesMutation = { socialPreferences: unknown };
+
+export type SocialGraphMutationVariables = Exact<{
+  method: string;
+  input: unknown;
+}>;
+
+export type SocialGraphMutation = { socialGraph: unknown };
+
+export type SocialRepositoryMutationVariables = Exact<{
+  method: string;
+  input: unknown;
+}>;
+
+export type SocialRepositoryMutation = { socialRepository: unknown };
+
 export type SocialPostFieldsFragment = {
   id: string;
   authorAccountId: string | null;
+  authorHandle: string | null;
   title: string;
   bodyMarkdown: string;
   authorDisplayName: string;
   authorAvatarUrl: string | null;
   projectUrl: string | null;
+  quotePostId: string | null;
+  quotePostTitle: string | null;
+  quotePostBodyMarkdown: string | null;
+  quotePostAuthorAccountId: string | null;
+  quotePostAuthorDisplayName: string | null;
+  quotePostAuthorAvatarUrl: string | null;
   publishedAt: string;
   reactionCount: number;
   replyCount: number;
@@ -268,6 +373,7 @@ export type SocialFeedQueryVariables = Exact<{
   after?: string | null | undefined;
   feed?: string | null | undefined;
   search?: string | null | undefined;
+  author?: string | null | undefined;
 }>;
 
 export type SocialFeedQuery = {
@@ -275,11 +381,18 @@ export type SocialFeedQuery = {
     nodes: Array<{
       id: string;
       authorAccountId: string | null;
+      authorHandle: string | null;
       title: string;
       bodyMarkdown: string;
       authorDisplayName: string;
       authorAvatarUrl: string | null;
       projectUrl: string | null;
+      quotePostId: string | null;
+      quotePostTitle: string | null;
+      quotePostBodyMarkdown: string | null;
+      quotePostAuthorAccountId: string | null;
+      quotePostAuthorDisplayName: string | null;
+      quotePostAuthorAvatarUrl: string | null;
       publishedAt: string;
       reactionCount: number;
       replyCount: number;

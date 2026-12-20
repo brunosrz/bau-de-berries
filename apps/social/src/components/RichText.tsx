@@ -1,4 +1,5 @@
 import {useMemo} from 'react'
+import {useProfileQuery} from '#/state/queries/profile'
 import {type StyleProp, type TextStyle} from 'react-native'
 import {RichText as RichTextAPI} from '@bsky/sdk/richtext'
 
@@ -54,6 +55,27 @@ export type RichTextProps = TextStyleProp &
      */
     disableMentionFacetValidation?: true
   }
+
+// Handles vindos de textos locais são convertidos para o identificador do Baú.
+function LocalMention({
+  handle, children, selectable, style, onPress,
+}: {
+  handle: string
+  children: React.ReactNode
+  selectable?: boolean
+  style?: StyleProp<TextStyle>
+  onPress?: LinkProps['onPress']
+}) {
+  const {data: profile} = useProfileQuery({did: handle})
+  if (!profile) return <Text selectable={selectable}>{children}</Text>
+  return (
+    <ProfileHoverCard did={profile.did}>
+      <InlineLinkText label={handle} selectable={selectable} to={`/profile/${profile.did}`} style={style} onPress={onPress}>
+        {children}
+      </InlineLinkText>
+    </ProfileHoverCard>
+  )
+}
 
 export function RichText({
   testID,
@@ -140,7 +162,14 @@ export function RichText({
     const mention = segment.mention
     const tag = segment.tag
 
-    if (
+    if (mention && !mention.did.startsWith('did:') && !disableLinks) {
+      els.push(
+        <LocalMention key={key} handle={mention.did} selectable={selectable}
+          style={interactiveStyles} onPress={onLinkPress}>
+          {segment.text}
+        </LocalMention>,
+      )
+    } else if (
       mention &&
       (disableMentionFacetValidation ||
         bsky.matches(app.bsky.richtext.facet.mention, mention)) &&

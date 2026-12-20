@@ -1,4 +1,4 @@
-import {type AtUriString} from '@atproto/syntax'
+import {type app} from '#/lexicons'
 import {useMutation, useQueryClient} from '@tanstack/react-query'
 
 import {isNetworkError} from '#/lib/strings/errors'
@@ -8,8 +8,8 @@ import {
   optimisticallyDeleteBookmark,
   optimisticallySaveBookmark,
 } from '#/state/queries/bookmarks/useBookmarksQuery'
-import {useAppviewClient} from '#/state/session'
-import {app} from '#/lexicons'
+import {setSocialInteraction} from '#/lib/baudeberries'
+import {socialPostId} from '#/lib/social-views'
 
 type MutationArgs =
   | {action: 'create'; post: app.bsky.feed.defs.PostView}
@@ -24,21 +24,15 @@ type MutationArgs =
 
 export function useBookmarkMutation() {
   const qc = useQueryClient()
-  const client = useAppviewClient()
 
   return useMutation({
     async mutationFn(args: MutationArgs) {
       if (args.action === 'create') {
         updatePostShadow(qc, args.post.uri, {bookmarked: true})
-        await client.call(app.bsky.bookmark.createBookmark, {
-          uri: args.post.uri,
-          cid: args.post.cid,
-        })
+        await setSocialInteraction(socialPostId(args.post.uri), 'bookmark', true)
       } else if (args.action === 'delete') {
         updatePostShadow(qc, args.uri, {bookmarked: false})
-        await client.call(app.bsky.bookmark.deleteBookmark, {
-          uri: args.uri as AtUriString,
-        })
+        await setSocialInteraction(socialPostId(args.uri), 'bookmark', false)
       }
     },
     onSuccess(_, args) {

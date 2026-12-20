@@ -8,11 +8,18 @@ use serde_json::Value;
 pub struct SocialPostView {
     pub id: String,
     pub author_account_id: Option<String>,
+    pub author_handle: Option<String>,
     pub title: String,
     pub body_markdown: String,
     pub author_display_name: String,
     pub author_avatar_url: Option<String>,
     pub project_url: Option<String>,
+    pub quote_post_id: Option<String>,
+    pub quote_post_title: Option<String>,
+    pub quote_post_body_markdown: Option<String>,
+    pub quote_post_author_account_id: Option<String>,
+    pub quote_post_author_display_name: Option<String>,
+    pub quote_post_author_avatar_url: Option<String>,
     pub published_at: String,
     pub reaction_count: i64,
     pub reply_count: i64,
@@ -93,6 +100,8 @@ pub struct SocialProfileView {
     pub handle: String,
     pub display_name: String,
     pub avatar_url: Option<String>,
+    pub banner_url: Option<String>,
+    pub pronouns: String,
     pub bio: String,
     pub location: String,
     pub website_url: Option<String>,
@@ -100,6 +109,22 @@ pub struct SocialProfileView {
     pub follower_count: i64,
     pub following_count: i64,
     pub followed_by_viewer: bool,
+    pub muted_by_viewer: bool,
+    pub blocked_by_viewer: bool,
+    pub blocked_by_target: bool,
+    pub links: Vec<SocialProfileLink>,
+}
+
+#[derive(SimpleObject, serde::Serialize, Deserialize, Clone)]
+pub struct SocialProfileLink {
+    pub url: String,
+    pub title: Option<String>,
+}
+
+#[derive(async_graphql::InputObject, serde::Serialize, serde::Deserialize)]
+pub struct SocialProfileLinkInput {
+    pub url: String,
+    pub title: Option<String>,
 }
 
 #[derive(SimpleObject, Deserialize)]
@@ -118,10 +143,25 @@ pub struct SocialSearchPage {
 
 #[derive(SimpleObject, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SocialPeoplePage {
+    pub nodes: Vec<SocialPersonView>,
+    pub page_info: SocialPageInfo,
+}
+
+#[derive(SimpleObject, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SocialCommentView {
     pub id: String,
     pub post_id: String,
+    pub author_account_id: String,
+    pub author_handle: String,
     pub parent_comment_id: Option<String>,
+    pub quote_post_id: Option<String>,
+    pub quote_post_title: Option<String>,
+    pub quote_post_body_markdown: Option<String>,
+    pub quote_post_author_account_id: Option<String>,
+    pub quote_post_author_display_name: Option<String>,
+    pub quote_post_author_avatar_url: Option<String>,
     pub body_markdown: String,
     pub author_display_name: String,
     pub author_avatar_url: Option<String>,
@@ -163,6 +203,8 @@ pub struct AccountView {
 pub struct AccountSessionView {
     pub account: Option<AccountView>,
     pub csrf_token: Option<String>,
+    pub email: Option<String>,
+    pub email_verified: Option<bool>,
 }
 
 pub async fn typed<T: serde::de::DeserializeOwned>(
@@ -215,4 +257,12 @@ pub struct UpdateSocialProfileInput {
     pub location: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub website_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub banner_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pronouns: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub links: Option<Vec<SocialProfileLinkInput>>,
 }

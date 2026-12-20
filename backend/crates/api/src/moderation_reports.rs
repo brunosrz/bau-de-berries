@@ -140,7 +140,7 @@ pub(super) async fn create(mut request: Request, env: &Env) -> Result<Response> 
     if let Some(reason) = reason {
         result["reason"] = json!(reason);
     }
-    Ok(Response::from_json(&result)?)
+    Response::from_json(&result)
 }
 
 pub(super) async fn review(mut request: Request, env: &Env, path: &str) -> Result<Response> {

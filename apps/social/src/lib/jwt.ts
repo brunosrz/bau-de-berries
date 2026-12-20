@@ -22,8 +22,12 @@ export function isJwtExpired(token: string) {
   }
 }
 
-export function isAppPassword(token: string) {
-  const payload = jwtDecode(token)
-  // @ts-expect-error
-  return payload.scope === 'com.atproto.appPass'
+export function isAppPassword(token?: string) {
+  if (!token) return false
+  try {
+    const payload = jwtDecode<{scope?: string}>(token)
+    return payload.scope === 'com.atproto.appPass'
+  } catch {
+    return false
+  }
 }

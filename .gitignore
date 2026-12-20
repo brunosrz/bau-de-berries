@@ -35,3 +35,7 @@ build/
 .vercel/
 apps/social/.expo/
 apps/social/.expo-export/
+.env*
+
+# Relatórios locais de testes
+**/junit.xml

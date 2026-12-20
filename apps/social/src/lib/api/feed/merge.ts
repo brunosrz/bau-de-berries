@@ -2,10 +2,11 @@ import {type Client} from '@atproto/lex'
 import {type AtUriString} from '@atproto/syntax'
 import shuffle from 'lodash.shuffle'
 
+import {getSocialFeed, getSocialGeneratedFeed} from '#/lib/baudeberries'
+import {socialPostView} from '#/lib/social-views'
 import {bundleAsync} from '#/lib/async/bundle'
 import {timeout} from '#/lib/async/timeout'
 import {feedUriToHref} from '#/lib/strings/url-helpers'
-import {getContentLanguages} from '#/state/preferences/languages'
 import {type FeedParams} from '#/state/queries/post-feed'
 import {app} from '#/lexicons'
 import {FeedTuner} from '../feed-manip'
@@ -15,11 +16,6 @@ import {
   type FeedAPIResponse,
   type ReasonFeedSource,
 } from './types'
-import {
-  createBskyFeedHeaders,
-  createBskyTopicsHeader,
-  isBlueskyOwnedFeed,
-} from './utils'
 
 const REQUEST_WAIT_MS = 500 // 500ms
 const POST_AGE_CUTOFF = 60e3 * 60 * 24 // 24hours
@@ -93,10 +89,9 @@ export class MergeFeedAPI implements FeedAPI {
   }
 
   async peekLatest(): Promise<app.bsky.feed.defs.FeedViewPost> {
-    const data = await this.client.call(app.bsky.feed.getTimeline, {
-      limit: 1,
-    })
-    return data.feed[0]
+    const page = await getSocialFeed(1, undefined, 'following')
+    if (!page.nodes[0]) throw new Error('SOCIAL_FEED_EMPTY')
+    return {post: socialPostView(page.nodes[0])}
   }
 
   async fetch({
@@ -268,10 +263,11 @@ class MergeFeedSource_Following extends MergeFeedSource {
     cursor: string | undefined,
     limit: number,
   ): Promise<MergeFeedPage> {
-    const data = await this.client.call(app.bsky.feed.getTimeline, {
-      cursor,
-      limit,
-    })
+    const page = await getSocialFeed(limit, cursor, 'following')
+    const data = {
+      cursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor ?? undefined : undefined,
+      feed: page.nodes.map(post => ({post: socialPostView(post)})),
+    }
     // run the tuner pre-emptively to ensure better mixing
     const slices = this.tuner.tune(data.feed, {
       dryRun: false,
@@ -318,35 +314,9 @@ class MergeFeedSource_Custom extends MergeFeedSource {
     limit: number,
   ): Promise<MergeFeedPage> {
     try {
-      const contentLangs = getContentLanguages().join(',')
-      const isBlueskyOwned = isBlueskyOwnedFeed(this.feedUri)
-      const data = await this.client.call(
-        app.bsky.feed.getFeed,
-        {
-          cursor,
-          limit,
-          feed: this.feedUri as AtUriString,
-        },
-        {
-          headers: {
-            ...createBskyFeedHeaders(this.feedUri),
-            ...(isBlueskyOwned
-              ? createBskyTopicsHeader(this.userInterests)
-              : {}),
-            'Accept-Language': contentLangs,
-          },
-        },
-      )
-      // NOTE
-      // some custom feeds fail to enforce the pagination limit
-      // so we manually truncate here
-      // -prf
-      let feed: app.bsky.feed.defs.FeedViewPost[] =
-        limit && data.feed.length > limit
-          ? data.feed.slice(0, limit)
-          : data.feed
+      const data = await getSocialGeneratedFeed(this.feedUri, limit, cursor)
       // filter out older posts
-      feed = feed.filter(post => new Date(post.post.indexedAt) > this.minDate)
+      const feed = data.feed.filter(post => new Date(post.post.indexedAt) > this.minDate)
       // attach source info
       for (const post of feed) {
         // @ts-expect-error

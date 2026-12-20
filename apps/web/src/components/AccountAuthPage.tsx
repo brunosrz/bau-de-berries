@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   ApiError,
+  authorizeSocialMobileSession,
   getAccountSession,
   loginEmailAccount,
   registerEmailAccount,
@@ -38,6 +39,9 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
   const queryClient = useQueryClient();
   const isRegister = mode === 'register';
   const capacitorApp = import.meta.env.VITE_CAPACITOR_APP === 'site';
+  const socialMobile =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('mobileApp') === 'social';
   const [origin, setOrigin] = useState('');
   const [returnTo, setReturnTo] = useState('');
   const [authStatus, setAuthStatus] = useState('');
@@ -100,7 +104,11 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
     mutationFn: loginEmailAccount,
     onSuccess: (value) => {
       queryClient.setQueryData<AccountSession>(['account-session'], value);
-      goToReturnTarget(returnTo);
+      if (socialMobile && value.csrfToken) {
+        void returnToSocialApp(value.csrfToken);
+      } else {
+        goToReturnTarget(returnTo);
+      }
     },
   });
   const register = useMutation({
@@ -127,6 +135,7 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
     returnPath: localizeHref('/login'),
   });
   if (capacitorApp) oauthParameters.set('mobileApp', 'site');
+  if (socialMobile) oauthParameters.set('mobileApp', 'social');
   if (isRegister) {
     oauthParameters.set('ageConfirmed', '1');
     oauthParameters.set('termsVersion', TERMS_VERSION);
@@ -192,12 +201,17 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
       confirmationBody: m.social_email_confirmation_body({
         verificationUrl: '{verificationUrl}',
       }),
-      ...(capacitorApp
+      ...(socialMobile
         ? {
-            mobileApp: 'site' as const,
+            mobileApp: 'social' as const,
             returnTo: 'https://www.baudeberries.com',
           }
-        : {}),
+        : capacitorApp
+          ? {
+              mobileApp: 'site' as const,
+              returnTo: 'https://www.baudeberries.com',
+            }
+          : {}),
     });
   };
 
@@ -291,7 +305,17 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
               </p>
               <p className="mt-2 font-semibold">{account.displayName}</p>
               <div className="mt-5 flex flex-wrap gap-3">
-                {returnTo ? (
+                {socialMobile && session.data?.csrfToken ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void returnToSocialApp(session.data!.csrfToken!)
+                    }
+                    className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950"
+                  >
+                    {m.account_continue()}
+                  </button>
+                ) : returnTo ? (
                   <a
                     href={returnTo}
                     className="rounded-full bg-white px-5 py-3 text-sm font-semibold text-zinc-950"
@@ -567,9 +591,11 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
                 <a
                   href={
                     localizeHref(isRegister ? '/login' : '/register') +
-                    (returnTo
-                      ? '?returnTo=' + encodeURIComponent(returnTo)
-                      : '')
+                    (socialMobile
+                      ? '?mobileApp=social'
+                      : returnTo
+                        ? '?returnTo=' + encodeURIComponent(returnTo)
+                        : '')
                   }
                   className="text-sky-200 underline underline-offset-4"
                 >
@@ -581,19 +607,39 @@ export function AccountAuthPage({ mode }: { mode: AuthMode }) {
             </>
           )}
           <div className="mt-6 flex flex-wrap items-center gap-4 text-xs text-white/55">
-            <a
-              href={
-                localizeHref(isRegister ? '/register' : '/login', {
-                  locale: getLocale() === 'pt' ? 'en' : 'pt',
-                }) +
-                (returnTo ? '?returnTo=' + encodeURIComponent(returnTo) : '')
-              }
-              aria-label={m.account_flow_language()}
-              className="flex items-center gap-2 hover:text-white"
-            >
+            <label className="flex items-center gap-2">
               <Globe size={15} aria-hidden="true" />
-              {getLocale() === 'pt' ? 'Português' : 'English'}
-            </a>
+              <select
+                aria-label={m.account_flow_language()}
+                value={getLocale()}
+                onChange={(event) => {
+                  const locale = event.currentTarget.value;
+                  if (locale === 'pt' || locale === 'en' || locale === 'es') {
+                    window.location.assign(
+                      localizeHref(isRegister ? '/register' : '/login', {
+                        locale,
+                      }) +
+                        (socialMobile
+                          ? '?mobileApp=social'
+                          : returnTo
+                            ? '?returnTo=' + encodeURIComponent(returnTo)
+                            : ''),
+                    );
+                  }
+                }}
+                className="rounded border border-white/15 bg-zinc-900 px-2 py-1 text-white"
+              >
+                <option value="pt" lang="pt">
+                  Português
+                </option>
+                <option value="en" lang="en">
+                  English
+                </option>
+                <option value="es" lang="es">
+                  Español
+                </option>
+              </select>
+            </label>
             <Link to="/terms" className="hover:text-white">
               {m.terms_page_title()}
             </Link>
@@ -873,4 +919,17 @@ function describeAuthError(error: unknown): string {
   }
   if (error instanceof TypeError) return m.social_email_network_error();
   return m.social_email_unexpected_error();
+}
+
+async function returnToSocialApp(csrfToken: string) {
+  try {
+    const code = await authorizeSocialMobileSession(csrfToken);
+    window.location.assign(
+      `baudeberries-social://auth/callback?code=${encodeURIComponent(code)}`,
+    );
+  } catch {
+    window.location.assign(
+      localizeHref('/login') + '?mobileApp=social&auth=failed',
+    );
+  }
 }

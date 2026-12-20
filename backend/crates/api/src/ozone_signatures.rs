@@ -20,12 +20,11 @@ pub(super) async fn record(req: &worker::Request, env: &worker::Env, account: &s
     let Some(value) = fingerprint(&secret, &ip) else {
         return;
     };
-    if let Ok(db) = env.d1("DB") {
-        if let Ok(statement) = db.prepare("INSERT INTO ozone_threat_signatures(account_id,property,value) VALUES (?1,'loginIpHmacV1',?2) ON CONFLICT(account_id,property,value) DO UPDATE SET observed_at=unixepoch()")
+    if let Ok(db) = env.d1("DB")
+        && let Ok(statement) = db.prepare("INSERT INTO ozone_threat_signatures(account_id,property,value) VALUES (?1,'loginIpHmacV1',?2) ON CONFLICT(account_id,property,value) DO UPDATE SET observed_at=unixepoch()")
             .bind_refs([&worker::D1Type::Text(account), &worker::D1Type::Text(&value)]) {
             let _ = statement.run().await;
         }
-    }
 }
 
 pub(super) async fn maintain(env: &worker::Env) -> worker::Result<()> {
@@ -155,7 +154,7 @@ pub(super) async fn handle(
         }
         _ => return reply(json!({"error":"MethodNotAllowed"}), 404),
     };
-    let rows = db.prepare(&format!("SELECT a.id,a.atproto_did,a.handle,a.email,strftime('%Y-%m-%dT%H:%M:%fZ',a.created_at) indexed_at,strftime('%Y-%m-%dT%H:%M:%fZ',a.email_verified_at) email_confirmed_at FROM forum_accounts a WHERE a.id>?2 AND {condition} ORDER BY a.id LIMIT ?3"))
+    let rows = db.prepare(format!("SELECT a.id,a.atproto_did,a.handle,a.email,strftime('%Y-%m-%dT%H:%M:%fZ',a.created_at) indexed_at,strftime('%Y-%m-%dT%H:%M:%fZ',a.email_verified_at) email_confirmed_at FROM forum_accounts a WHERE a.id>?2 AND {condition} ORDER BY a.id LIMIT ?3"))
       .bind_refs([&D1Type::Text(&filter),&D1Type::Text(cursor),&D1Type::Integer(limit+1)])?.all().await?.results::<Value>()?;
     let next = (rows.len() > limit as usize).then(|| rows[limit as usize - 1]["id"].clone());
     let mut accounts = Vec::new();

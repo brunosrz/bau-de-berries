@@ -111,7 +111,8 @@ export class FeedViewPostsSlice {
     }
     if (
       !bsky.isType(app.bsky.feed.post, post.record) ||
-      !bsky.matches(app.bsky.feed.post, post.record)
+      (!post.uri.startsWith('at://did:web:social.baudeberries.com:') &&
+        !bsky.matches(app.bsky.feed.post, post.record))
     ) {
       return
     }

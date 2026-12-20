@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.check.json",
+  "compilerOptions": { "moduleSuffixes": [".android", ".native", ""] },
+  "exclude": ["node_modules", "src/platform/*.web-check.d.ts"]
+}

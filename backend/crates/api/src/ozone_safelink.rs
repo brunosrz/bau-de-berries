@@ -303,7 +303,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
             _ => return reply(json!({"error":"InvalidRequest"}), 400),
         };
         let rows = db
-            .prepare(&format!(
+            .prepare(format!(
                 "SELECT * FROM ozone_safelink_events
             WHERE (json_array_length(?1)=0 OR url IN (SELECT value FROM json_each(?1)))
             AND (?2='' OR pattern=?2) ORDER BY id {order} LIMIT ?3 OFFSET ?4"

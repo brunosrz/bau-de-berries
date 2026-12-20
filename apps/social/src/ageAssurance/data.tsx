@@ -2,6 +2,8 @@ import {createContext, useCallback, useContext, useEffect, useMemo} from 'react'
 import * as AgeRange from 'expo-age-range'
 import {type Client} from '@atproto/lex'
 import {getPreferences} from '@bsky/sdk'
+import {socialRequest} from '#/lib/baudeberries'
+import {type SocialSessionQuery} from '@baudeberries/types/graphql'
 import {createAsyncStoragePersister} from '@tanstack/query-async-storage-persister'
 import {focusManager, QueryClient, useQuery} from '@tanstack/react-query'
 import {persistQueryClient} from '@tanstack/react-query-persist-client'
@@ -344,6 +346,7 @@ export function useServerStateQuery() {
  */
 
 export type OtherRequiredData = {
+  declaredAge?: number
   birthdate: string | undefined
   actorDeclaration?: chat.bsky.actor.declaration.Main
 }
@@ -367,7 +370,13 @@ async function getOtherRequiredData({
     accountClient.call(getPreferences),
     fetchActorDeclarationRecord({did, client: accountClient}),
   ])
+  const {accountSession} = await socialRequest<SocialSessionQuery>('SocialSession')
+  const attestation = accountSession.account && accountSession.csrfToken
+    ? await socialRequest<{socialGraph: {isOverAge16: boolean}}>('SocialGraph',
+        {method: 'getAccountAgeAttestation', input: {}}, accountSession.csrfToken)
+    : undefined
   const data: OtherRequiredData = {
+    declaredAge: attestation?.socialGraph.isOverAge16 ? 16 : undefined,
     birthdate: prefs.birthDate ? prefs.birthDate.toISOString() : undefined,
     actorDeclaration,
   }
@@ -790,7 +799,7 @@ export function AgeAssuranceServerDataProvider({
         accountCreatedAt: metadata?.accountCreatedAt,
         declaredAge: data?.birthdate
           ? getAge(new Date(data.birthdate))
-          : undefined,
+          : data?.declaredAge,
         birthdate: data?.birthdate,
       },
       otherRequiredDataStatus,

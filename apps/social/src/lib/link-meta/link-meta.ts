@@ -2,7 +2,7 @@ import {LINK_META_PROXY} from '#/lib/constants'
 import {getGiphyMetaUri} from '#/lib/strings/embed-player'
 import {parseStarterPackUri} from '#/lib/strings/starter-pack'
 import {type app} from '#/lexicons'
-import {isBskyAppUrl} from '../strings/url-helpers'
+import {isSocialUrl} from '../strings/url-helpers'
 
 export enum LikelyType {
   HTML,
@@ -51,7 +51,7 @@ export async function getLinkMeta(
   /** Called only when starting a metadata request for an external HTTP(S) URL. */
   onFetchStart?: () => void,
 ): Promise<LinkMeta> {
-  if (isBskyAppUrl(url) && !parseStarterPackUri(url)) {
+  if (isSocialUrl(url) && !parseStarterPackUri(url)) {
     return {
       likelyType: LikelyType.AtpData,
       url,

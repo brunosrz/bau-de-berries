@@ -61,144 +61,57 @@ interface PostOpts {
   pdsClient: Client
 }
 
-export async function post(queryClient: QueryClient, opts: PostOpts) {
-  const thread = opts.thread
-  opts.onStateChange?.(t`Processing...`)
-
-  let replyPromise:
-    | Promise<app.bsky.feed.post.Main['reply']>
-    | app.bsky.feed.post.Main['reply']
-    | undefined
-  if (opts.replyTo) {
-    // Not awaited to avoid waterfalls.
-    replyPromise = resolveReply(opts.appviewClient, opts.replyTo)
-  }
-
-  // add top 3 languages from user preferences if langs is provided
-  let langs = opts.langs
-  if (opts.langs) {
-    langs = opts.langs.slice(0, 3)
-  }
-
-  const did = opts.pdsClient.assertDid
-  const writes: com.atproto.repo.applyWrites.$InputBody['writes'] = []
+export async function post(_queryClient: QueryClient, opts: PostOpts) {
+  const {createSocialPost, createSocialComment, socialRequest, uploadSocialImage, uploadSocialCaption} = await import('#/lib/baudeberries')
+  const {socialActorDid, socialTarget} = await import('#/lib/social-views')
+  const {accountSession} = await socialRequest<import('@baudeberries/types/graphql').SocialSessionQuery>('SocialSession')
+  if (!accountSession.account || !accountSession.csrfToken) throw new Error('SOCIAL_AUTHENTICATION_REQUIRED')
+  const did = socialActorDid(accountSession.account.id)
   const uris: string[] = []
-
-  let now = new Date()
-  let tid: TID | undefined
-
-  for (let i = 0; i < thread.posts.length; i++) {
-    const draft = thread.posts[i]
-
-    // Not awaited to avoid waterfalls.
-    const rtPromise = resolveRT(opts.appviewClient, draft.richtext)
-    const embedPromise = resolveEmbed(
-      opts.appviewClient,
-      opts.chatClient,
-      opts.pdsClient,
-      queryClient,
-      draft,
-      opts.onStateChange,
-    )
-    let labels: $Typed<com.atproto.label.defs.SelfLabels> | undefined
-    if (draft.labels.length) {
-      labels = {
-        $type: 'com.atproto.label.defs#selfLabels',
-        values: draft.labels.map(val => ({val})),
+  let target = opts.replyTo ? socialTarget(opts.replyTo) : undefined
+  opts.onStateChange?.(t`Processing...`)
+  for (const draft of opts.thread.posts) {
+    const text = draft.richtext.text.trim()
+    const media = draft.embed.media
+    const images: string[] = []
+    if (media?.type === 'images' || media?.type === 'gallery') {
+      for (const image of media.images) {
+        const source = image.transformed ?? image.source
+        const url = await uploadSocialImage(source.path, source.mime, accountSession.csrfToken)
+        const alt = image.alt.replace(/[\[\]]/g, '')
+        images.push(`![${alt}](${url})`)
       }
+    } else if (media?.type === 'gif') {
+      const url = new URL(media.gif.media_formats.gif.url)
+      if (url.protocol !== 'https:' || /[()\s]/.test(url.href)) throw new Error('SOCIAL_INVALID_GIF_URL')
+      images.push(`![${media.alt.replace(/[\[\]]/g, '')}](${url.href})`)
+    } else if (media?.type === 'video' && media.video.status === 'done' && media.video.pendingPublish.localUrl) {
+      const alt = media.video.altText.replace(/[\[\]]/g, '')
+      images.push(`[video:${alt}](${media.video.pendingPublish.localUrl})`)
+      for (const caption of media.video.captions) {
+        if (!/^[a-zA-Z0-9-]{2,35}$/.test(caption.lang)) throw new Error('SOCIAL_INVALID_CAPTION_LANGUAGE')
+        const url = await uploadSocialCaption(caption.file, accountSession.csrfToken)
+        images.push(`[caption:${caption.lang}](${url})`)
+      }
+    } else if (media) {
+      throw new Error('SOCIAL_MEDIA_TYPE_UNSUPPORTED')
     }
-
-    // The sorting behavior for multiple posts sharing the same createdAt time is
-    // undefined, so what we'll do here is increment the time by 1 for every post
-    now.setMilliseconds(now.getMilliseconds() + 1)
-    tid = TID.next(tid)
-    const rkey = tid.toString()
-    const uri = `at://${did}/app.bsky.feed.post/${rkey}` as AtUriString
-    uris.push(uri)
-
-    const rt = await rtPromise
-    const embed = await embedPromise
-    const reply = await replyPromise
-    const record: app.bsky.feed.post.Main = {
-      // IMPORTANT: $type has to exist, CID is calculated with the `$type` field
-      // present and will produce the wrong CID if you omit it.
-      $type: 'app.bsky.feed.post',
-      createdAt: toDatetimeString(now),
-      text: rt.text,
-      facets: rt.facets,
-      reply,
-      embed,
-      langs,
-      labels,
-    }
-    writes.push({
-      $type: 'com.atproto.repo.applyWrites#create',
-      collection: 'app.bsky.feed.post',
-      rkey: rkey,
-      value: record,
-    })
-
-    if (i === 0 && thread.threadgate.some(tg => tg.type !== 'everybody')) {
-      writes.push({
-        $type: 'com.atproto.repo.applyWrites#create',
-        collection: 'app.bsky.feed.threadgate',
-        rkey: rkey,
-        value: createThreadgateRecord({
-          createdAt: toDatetimeString(now),
-          post: uri,
-          allow: threadgateAllowUISettingToAllowRecordValue(thread.threadgate),
-        }),
-      })
-    }
-
-    if (
-      thread.postgate.embeddingRules?.length ||
-      thread.postgate.detachedEmbeddingUris?.length
-    ) {
-      writes.push({
-        $type: 'com.atproto.repo.applyWrites#create',
-        collection: 'app.bsky.feed.postgate',
-        rkey: rkey,
-        value: {
-          ...thread.postgate,
-          $type: 'app.bsky.feed.postgate',
-          createdAt: toDatetimeString(now),
-          post: uri,
-        },
-      })
-    }
-
-    // Prepare a ref to the current post for the next post in the thread.
-    const ref = {
-      cid: await computeCid(record),
-      uri,
-    }
-    replyPromise = {
-      root: reply?.root ?? ref,
-      parent: ref,
-    }
-  }
-
-  try {
-    await opts.pdsClient.call(com.atproto.repo.applyWrites, {
-      repo: did,
-      writes: writes,
-      validate: true,
-    })
-  } catch (err) {
-    const e = err as Error
-    logger.error(`Failed to create post`, {
-      safeMessage: e.message,
-    })
-    if (isNetworkError(e)) {
-      throw new Error(
-        t`Post failed to upload. Please check your Internet connection and try again.`,
-      )
+    const body = [text, ...images].filter(Boolean).join('\n\n')
+    const quoted = draft.embed.quote ? socialTarget(draft.embed.quote.uri) : undefined
+    if (quoted?.parent) throw new Error('SOCIAL_COMMENT_QUOTE_UNSUPPORTED')
+    if (!body && !quoted) throw new Error('SOCIAL_EMPTY_POST')
+    if (target) {
+      const comment = await createSocialComment(target.postId, body, target.parent, quoted?.postId)
+      const uri = `at://${did}/app.bsky.feed.post/c_${target.postId}_${comment.id}`
+      uris.push(uri)
+      target = {postId: target.postId, parent: comment.id}
     } else {
-      throw e
+      const title = Array.from((text.split('\n')[0] || (quoted ? 'Citação' : 'Imagem')).trim()).slice(0, 120).join('')
+      const created = await createSocialPost(title, body, quoted?.postId)
+      uris.push(`at://${did}/app.bsky.feed.post/${created.id}`)
+      target = {postId: created.id, parent: undefined}
     }
   }
-
   return {uris}
 }
 
@@ -418,6 +331,7 @@ async function resolveMedia(
       )
     }
 
+    if (!videoDraft.pendingPublish.blobRef) throw new Error('SOCIAL_LOCAL_VIDEO_REQUIRES_PUBLICATION')
     return {
       $type: 'app.bsky.embed.video',
       /*

@@ -57,7 +57,7 @@ pub(super) fn references(value: &Value) -> Option<Vec<(String, String, i32)>> {
     Some(out)
 }
 
-pub(super) async fn upload(mut request: Request, env: &Env) -> Result<Response> {
+pub(super) async fn upload(request: Request, env: &Env) -> Result<Response> {
     if request.method() != Method::Post {
         return error("MethodNotAllowed", 405);
     }
@@ -99,12 +99,22 @@ pub(super) async fn upload(mut request: Request, env: &Env) -> Result<Response> 
             return error("InsufficientScope", 403);
         }
     }
+    upload_for_account(request, env, &actor.account_id, &mime).await
+}
+
+/// Binary transport shared by authenticated site uploads and repository uploads.
+pub(super) async fn upload_for_account(
+    mut request: Request,
+    env: &Env,
+    account_id: &str,
+    mime: &str,
+) -> Result<Response> {
     let bytes = request.bytes().await?;
-    if bytes.is_empty() || bytes.len() > MAX_BLOB || !mime_matches(&bytes, &mime) {
+    if bytes.is_empty() || bytes.len() > MAX_BLOB || !mime_matches(&bytes, mime) {
         return error("InvalidBlob", 400);
     }
-    let blob = store(env, &actor.account_id, bytes, &mime).await?;
-    Ok(Response::from_json(&json!({"blob":blob}))?)
+    let blob = store(env, account_id, bytes, mime).await?;
+    Response::from_json(&json!({"blob":blob}))
 }
 
 pub(super) async fn store(env: &Env, account: &str, bytes: Vec<u8>, mime: &str) -> Result<Value> {
@@ -169,7 +179,7 @@ pub(super) async fn get(request: Request, env: &Env, list: bool) -> Result<Respo
             .map(|r| r.cid)
             .collect();
         let next = if more { cids.last().cloned() } else { None };
-        return Ok(Response::from_json(&json!({"cids":cids,"cursor":next}))?);
+        return Response::from_json(&json!({"cids":cids,"cursor":next}));
     }
     let Some(cid) = params
         .get("cid")

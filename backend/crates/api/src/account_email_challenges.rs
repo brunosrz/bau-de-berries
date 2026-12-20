@@ -14,6 +14,41 @@ fn error(origin: Option<&str>, name: &str, status: u16) -> Result<Response> {
     reply(origin, json!({"error":name,"message":name}), status)
 }
 
+/// Envia um código de uso único sem registrar o valor nos logs.
+pub(super) async fn deliver_code(
+    env: &Env,
+    email: &str,
+    token: &str,
+    hash: &str,
+    subject: &str,
+) -> Result<()> {
+    let from = env.var("EMAIL_FROM")?.to_string();
+    let key = env.secret("RESEND_API_KEY")?.to_string();
+    let headers = worker::Headers::new();
+    headers.set("Authorization", &format!("Bearer {key}"))?;
+    headers.set("Content-Type", "application/json")?;
+    headers.set("Idempotency-Key", hash)?;
+    let text = format!(
+        "Seu código de confirmação do Baú de Berries é {token}. Ele expira em 15 minutos. Se você não solicitou esta ação, ignore esta mensagem."
+    );
+    let html = format!(
+        "<p>Seu código de confirmação do Baú de Berries é <strong>{token}</strong>.</p><p>Ele expira em 15 minutos. Se você não solicitou esta ação, ignore esta mensagem.</p>"
+    );
+    let body = crate::resend_confirmation_payload(&from, email, subject, &text, &html);
+    let mut init = worker::RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(worker::wasm_bindgen::JsValue::from_str(
+            &body.to_string(),
+        )));
+    let request = Request::new_with_init("https://api.resend.com/emails", &init)?;
+    let response = worker::Fetch::Request(request).send().await?;
+    if !crate::resend_request_succeeded(response.status_code()) {
+        return Err(worker::Error::RustError("Email delivery failed".into()));
+    }
+    Ok::<(), worker::Error>(())
+}
+
 async fn challenge(env: &Env, id: &str, purpose: &str, email: &str) -> Result<Option<String>> {
     let db = env.d1("DB")?;
     let token = super::new_token();
@@ -27,26 +62,14 @@ async fn challenge(env: &Env, id: &str, purpose: &str, email: &str) -> Result<Op
     if super::is_local(env) {
         return Ok(Some(token));
     }
-    let sent = async {
-        let from = env.var("EMAIL_FROM")?.to_string();
-        let key = env.secret("RESEND_API_KEY")?.to_string();
-        let headers = worker::Headers::new();
-        headers.set("Authorization", &format!("Bearer {key}"))?;
-        headers.set("Content-Type", "application/json")?;
-        headers.set("Idempotency-Key", &hash)?;
-        let text = format!("Seu código de confirmação do Baú de Berries é {token}. Ele expira em 15 minutos. Se você não solicitou esta ação, ignore esta mensagem.");
-        let html = format!("<p>Seu código de confirmação do Baú de Berries é <strong>{token}</strong>.</p><p>Ele expira em 15 minutos. Se você não solicitou esta ação, ignore esta mensagem.</p>");
-        let body = crate::resend_confirmation_payload(&from, email, "Confirmação de e-mail do Baú de Berries", &text, &html);
-        let mut init = worker::RequestInit::new();
-        init.with_method(Method::Post).with_headers(headers)
-            .with_body(Some(worker::wasm_bindgen::JsValue::from_str(&body.to_string())));
-        let request = Request::new_with_init("https://api.resend.com/emails", &init)?;
-        let response = worker::Fetch::Request(request).send().await?;
-        if !crate::resend_request_succeeded(response.status_code()) {
-            return Err(worker::Error::RustError("Email delivery failed".into()));
-        }
-        Ok::<(), worker::Error>(())
-    }.await;
+    let sent = deliver_code(
+        env,
+        email,
+        &token,
+        &hash,
+        "Confirmação de e-mail do Baú de Berries",
+    )
+    .await;
     if sent.is_err() {
         db.prepare("DELETE FROM account_email_challenges WHERE token_hash=?1")
             .bind_refs([&D1Type::Text(&hash)])?
@@ -57,7 +80,22 @@ async fn challenge(env: &Env, id: &str, purpose: &str, email: &str) -> Result<Op
     Ok(None)
 }
 
-pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Result<Response> {
+pub(super) async fn handle(request: Request, env: &Env, method: &str) -> Result<Response> {
+    handle_with_session(request, env, method, false).await
+}
+
+// O GraphQL usa a sessão compartilhada e a mesma política de desafios.
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn handle_shared(request: Request, env: &Env, method: &str) -> Result<Response> {
+    handle_with_session(request, env, method, true).await
+}
+
+async fn handle_with_session(
+    mut request: Request,
+    env: &Env,
+    method: &str,
+    shared: bool,
+) -> Result<Response> {
     let origin = request.headers().get("Origin")?;
     if !super::request_origin_allowed(origin.as_deref(), env) {
         return error(origin.as_deref(), "OriginNotAllowed", 403);
@@ -71,30 +109,51 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
     if !super::is_local(env) && !super::rate_limit_allowed(&request, env).await {
         return error(origin.as_deref(), "RateLimitExceeded", 429);
     }
-    let Some(token) = super::bearer_token(&request)? else {
-        return error(origin.as_deref(), "AuthenticationRequired", 401);
-    };
-    let Some(session) =
-        super::atproto_session_from_token(&token, env, "com.atproto.access").await?
-    else {
-        return error(origin.as_deref(), "AuthenticationRequired", 401);
-    };
-    if session.status != "active" {
-        return error(origin.as_deref(), "Forbidden", 403);
-    }
-    if token.starts_with("bdbat_") {
-        let hash = super::hash_token(&token);
-        let grant = env.d1("DB")?.prepare("SELECT coalesce(effective_scope,scope) AS scope FROM atproto_oauth_sessions WHERE access_hash=?1 AND revoked=0 AND access_expires_at>?2")
+    let (account_id, account_email) = if shared {
+        let Some(user) = super::authenticated_user(&request, env).await? else {
+            return error(origin.as_deref(), "AuthenticationRequired", 401);
+        };
+        if !user.active || !super::csrf_is_valid(&request, &user)? {
+            return error(origin.as_deref(), "Forbidden", 403);
+        }
+        let row = env
+            .d1("DB")?
+            .prepare("SELECT email FROM forum_accounts WHERE id=?1 AND status='active'")
+            .bind_refs([&D1Type::Text(&user.account.id)])?
+            .first::<Value>(None)
+            .await?;
+        let email = row
+            .as_ref()
+            .and_then(|r| r["email"].as_str())
+            .map(str::to_owned);
+        (user.account.id, email)
+    } else {
+        let Some(token) = super::bearer_token(&request)? else {
+            return error(origin.as_deref(), "AuthenticationRequired", 401);
+        };
+        let Some(session) =
+            super::atproto_session_from_token(&token, env, "com.atproto.access").await?
+        else {
+            return error(origin.as_deref(), "AuthenticationRequired", 401);
+        };
+        if session.status != "active" {
+            return error(origin.as_deref(), "Forbidden", 403);
+        }
+        if token.starts_with("bdbat_") {
+            let hash = super::hash_token(&token);
+            let grant = env.d1("DB")?.prepare("SELECT coalesce(effective_scope,scope) AS scope FROM atproto_oauth_sessions WHERE access_hash=?1 AND revoked=0 AND access_expires_at>?2")
             .bind_refs([&D1Type::Text(&hash), &D1Type::Integer(super::unix_timestamp() as i32)])?
             .first::<super::atproto_oauth_worker::ResourceGrant>(None).await?;
-        if !grant
-            .is_some_and(|g| crate::atproto_oauth::permits_account(&g.scope, "email", "manage"))
-        {
-            return error(origin.as_deref(), "InsufficientScope", 403);
+            if !grant
+                .is_some_and(|g| crate::atproto_oauth::permits_account(&g.scope, "email", "manage"))
+            {
+                return error(origin.as_deref(), "InsufficientScope", 403);
+            }
+        } else if session.privileged != 1 || session.app_password_id.is_some() {
+            return error(origin.as_deref(), "Forbidden", 403);
         }
-    } else if session.privileged != 1 || session.app_password_id.is_some() {
-        return error(origin.as_deref(), "Forbidden", 403);
-    }
+        (session.account_id, session.email)
+    };
     let bytes = request.bytes().await?;
     if bytes.len() > 2048 {
         return error(origin.as_deref(), "PayloadTooLarge", 413);
@@ -108,10 +167,10 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
         }
     };
     let db = env.d1("DB")?;
-    let id = &session.account_id;
+    let id = &account_id;
     match method {
         "requestEmailConfirmation" | "requestEmailUpdate" => {
-            let Some(email) = session.email.as_deref() else {
+            let Some(email) = account_email.as_deref() else {
                 return error(origin.as_deref(), "EmailNotFound", 400);
             };
             let purpose = if method == "requestEmailUpdate" {
@@ -128,6 +187,34 @@ pub(super) async fn handle(mut request: Request, env: &Env, method: &str) -> Res
             } else {
                 json!({})
             };
+            if let Some(token) = local {
+                body["localToken"] = json!(token);
+            }
+            reply(origin.as_deref(), body, 200)
+        }
+        "requestInitialEmail" if shared => {
+            if account_email.is_some() {
+                return error(origin.as_deref(), "EmailAlreadySet", 409);
+            }
+            let Some(email) = input["email"]
+                .as_str()
+                .and_then(crate::account_auth::normalize_email)
+            else {
+                return error(origin.as_deref(), "InvalidEmail", 400);
+            };
+            let taken = db
+                .prepare("SELECT id FROM forum_accounts WHERE email=?1 AND id<>?2")
+                .bind_refs([&D1Type::Text(&email), &D1Type::Text(id)])?
+                .first::<Value>(None)
+                .await?;
+            if taken.is_some() {
+                return error(origin.as_deref(), "EmailUnavailable", 409);
+            }
+            let local = match challenge(env, id, "confirm", &email).await {
+                Ok(v) => v,
+                Err(_) => return error(origin.as_deref(), "EmailDeliveryFailed", 502),
+            };
+            let mut body = json!({});
             if let Some(token) = local {
                 body["localToken"] = json!(token);
             }

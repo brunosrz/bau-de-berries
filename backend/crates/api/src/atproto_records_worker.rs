@@ -772,6 +772,7 @@ pub async fn handle(request: Request, env: &Env, method: &str) -> Result<Respons
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn write_records(
     env: &Env,
     account_id: &str,
@@ -852,7 +853,14 @@ pub(super) async fn write_records(
             }
             None => return error("InvalidRequest", 400),
         };
-        if !valid_path(collection, &rkey) {
+        if !valid_path(collection, &rkey)
+            || (matches!(
+                collection,
+                "app.bsky.actor.contentVisibilityDeclaration"
+                    | "app.bsky.notification.declaration"
+                    | "chat.bsky.actor.declaration"
+            ) && rkey != "self")
+        {
             return error("InvalidRequest", 400);
         }
         let path = format!("{collection}/{rkey}");
@@ -904,11 +912,11 @@ pub(super) async fn write_records(
                 if let Some(facets) = value["facets"].as_array() {
                     for facet in facets {
                         for feature in facet["features"].as_array().into_iter().flatten() {
-                            if feature["$type"] == "app.bsky.richtext.facet#link" {
-                                if let Some(uri) = feature["uri"].as_str() {
-                                    text.push(' ');
-                                    text.push_str(uri);
-                                }
+                            if feature["$type"] == "app.bsky.richtext.facet#link"
+                                && let Some(uri) = feature["uri"].as_str()
+                            {
+                                text.push(' ');
+                                text.push_str(uri);
                             }
                         }
                     }
@@ -1030,25 +1038,25 @@ pub(super) async fn write_records(
     if extra.is_empty() {
         let projection = &mutations;
         statements.push(db.prepare("INSERT INTO forum_posts (id, title, body_markdown, author_display_name, author_avatar_url, author_account_id, status, published_at, post_type, topic) SELECT json_extract(m.value, '$.nativeId'), substr(replace(COALESCE(NULLIF(trim(json_extract(m.value, '$.value.text')), ''), 'Mídia'), char(10), ' '), 1, 120), COALESCE(NULLIF(trim(json_extract(m.value, '$.value.text')), ''), 'Mídia'), a.display_name, a.avatar_url, a.id, 'published', CURRENT_TIMESTAMP, 'discussion', 'games' FROM json_each(?2) m JOIN forum_accounts a ON a.id = ?1 WHERE json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.operation') = 'create' AND json_type(m.value, '$.value.reply') IS NULL ")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("INSERT INTO atproto_native_posts (post_id, account_id, rkey) SELECT p.id, ?1, json_extract(m.value, '$.rkey') FROM json_each(?2) m JOIN forum_posts p ON p.id = json_extract(m.value, '$.nativeId') WHERE json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.operation') = 'create'")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("UPDATE forum_posts SET body_markdown = json_extract(m.value, '$.value.text'), updated_at = CURRENT_TIMESTAMP FROM atproto_native_posts l, json_each(?2) m WHERE forum_posts.id = l.post_id AND l.account_id = ?1 AND l.rkey = json_extract(m.value, '$.rkey') AND json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.operation') = 'update' AND forum_posts.status = 'published' ")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("UPDATE forum_posts SET status = 'deleted', updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT l.post_id FROM atproto_native_posts l JOIN json_each(?2) m ON l.rkey = json_extract(m.value, '$.rkey') WHERE l.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.action') = 'delete') AND status = 'published'")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("DELETE FROM atproto_native_posts WHERE account_id = ?1 AND rkey IN (SELECT json_extract(value, '$.rkey') FROM json_each(?2) WHERE json_extract(value, '$.collection') = 'app.bsky.feed.post' AND json_extract(value, '$.action') = 'delete')")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("INSERT INTO forum_comments (id, post_id, author_account_id, body_markdown, parent_comment_id) SELECT json_extract(m.value, '$.nativeId'), l.post_id, ?1, COALESCE(NULLIF(trim(json_extract(m.value, '$.value.text')), ''), 'Mídia'), parent.comment_id FROM json_each(?2) m JOIN atproto_native_posts l JOIN forum_accounts a ON a.id = l.account_id JOIN forum_posts p ON p.id = l.post_id LEFT JOIN atproto_native_comments parent ON ('at://' || (SELECT atproto_did FROM forum_accounts WHERE id = parent.account_id) || '/app.bsky.feed.post/' || parent.rkey) = json_extract(m.value, '$.value.reply.parent.uri') LEFT JOIN forum_comments pc ON pc.id = parent.comment_id WHERE json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.operation') = 'create' AND ('at://' || a.atproto_did || '/app.bsky.feed.post/' || l.rkey) = json_extract(m.value, '$.value.reply.root.uri') AND (json_extract(m.value, '$.value.reply.parent.uri') = json_extract(m.value, '$.value.reply.root.uri') OR pc.post_id = l.post_id) AND p.status = 'published'")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("INSERT INTO atproto_native_comments (comment_id, account_id, rkey) SELECT c.id, ?1, json_extract(m.value, '$.rkey') FROM json_each(?2) m JOIN forum_comments c ON c.id = json_extract(m.value, '$.nativeId') WHERE json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.operation') = 'create'")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("UPDATE forum_comments SET body_markdown = COALESCE(NULLIF(trim(json_extract(m.value, '$.value.text')), ''), 'Mídia') FROM atproto_native_comments l, json_each(?2) m WHERE forum_comments.id = l.comment_id AND l.account_id = ?1 AND l.rkey = json_extract(m.value, '$.rkey') AND json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.operation') = 'update' AND forum_comments.status = 'published'")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("UPDATE forum_comments SET status = 'deleted' WHERE id IN (SELECT l.comment_id FROM atproto_native_comments l JOIN json_each(?2) m ON l.rkey = json_extract(m.value, '$.rkey') WHERE l.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.feed.post' AND json_extract(m.value, '$.action') = 'delete')")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("DELETE FROM atproto_native_comments WHERE account_id = ?1 AND rkey IN (SELECT json_extract(value, '$.rkey') FROM json_each(?2) WHERE json_extract(value, '$.collection') = 'app.bsky.feed.post' AND json_extract(value, '$.action') = 'delete')")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         for (kind, collection, table, column, value) in [
             (
                 "like",
@@ -1065,21 +1073,21 @@ pub(super) async fn write_records(
             );
             statements.push(
                 db.prepare(&delete_native)
-                    .bind_refs([&id, &D1Type::Text(&projection)])?,
+                    .bind_refs([&id, &D1Type::Text(projection)])?,
             );
             let delete_mapping = format!(
                 "DELETE FROM atproto_native_engagement WHERE account_id = ?1 AND kind = '{kind}' AND rkey IN (SELECT json_extract(value, '$.rkey') FROM json_each(?2) WHERE json_extract(value, '$.collection') = '{collection}' AND json_extract(value, '$.action') = 'delete')"
             );
             statements.push(
                 db.prepare(&delete_mapping)
-                    .bind_refs([&id, &D1Type::Text(&projection)])?,
+                    .bind_refs([&id, &D1Type::Text(projection)])?,
             );
             let insert_mapping = format!(
                 "INSERT INTO atproto_native_engagement (account_id, post_id, kind, rkey) SELECT ?1, p.post_id, '{kind}', json_extract(m.value, '$.rkey') FROM json_each(?2) m JOIN forum_accounts a JOIN atproto_native_posts p ON p.account_id = a.id JOIN atproto_repo_records r ON r.account_id = p.account_id AND r.collection = 'app.bsky.feed.post' AND r.rkey = p.rkey WHERE json_extract(m.value, '$.collection') = '{collection}' AND json_extract(m.value, '$.operation') = 'create' AND ('at://' || a.atproto_did || '/app.bsky.feed.post/' || p.rkey) = json_extract(m.value, '$.value.subject.uri') AND r.cid = json_extract(m.value, '$.value.subject.cid') AND EXISTS (SELECT 1 FROM forum_posts fp WHERE fp.id = p.post_id AND fp.status = 'published' AND NOT EXISTS (SELECT 1 FROM atproto_effective_blocks b WHERE (b.actor_account_id = ?1 AND b.target_account_id = fp.author_account_id) OR (b.actor_account_id = fp.author_account_id AND b.target_account_id = ?1)))"
             );
             statements.push(
                 db.prepare(&insert_mapping)
-                    .bind_refs([&id, &D1Type::Text(&projection)])?,
+                    .bind_refs([&id, &D1Type::Text(projection)])?,
             );
             let insert_native = if column.is_empty() {
                 format!(
@@ -1092,27 +1100,27 @@ pub(super) async fn write_records(
             };
             statements.push(
                 db.prepare(&insert_native)
-                    .bind_refs([&id, &D1Type::Text(&projection)])?,
+                    .bind_refs([&id, &D1Type::Text(projection)])?,
             );
         }
         statements.push(db.prepare("DELETE FROM forum_blocks WHERE actor_account_id = ?1 AND target_account_id IN (SELECT b.target_id FROM atproto_native_blocks b JOIN json_each(?2) m ON b.rkey = json_extract(m.value, '$.rkey') WHERE b.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.block' AND json_extract(m.value, '$.action') = 'delete')")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("DELETE FROM atproto_native_blocks WHERE account_id = ?1 AND rkey IN (SELECT json_extract(value, '$.rkey') FROM json_each(?2) WHERE json_extract(value, '$.collection') = 'app.bsky.graph.block' AND json_extract(value, '$.action') = 'delete')")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("INSERT INTO atproto_native_blocks (account_id, target_id, rkey) SELECT ?1, a.id, json_extract(m.value, '$.rkey') FROM json_each(?2) m JOIN forum_accounts a ON a.atproto_did = json_extract(m.value, '$.value.subject') AND a.status = 'active' WHERE json_extract(m.value, '$.collection') = 'app.bsky.graph.block' AND json_extract(m.value, '$.operation') = 'create' AND a.id <> ?1")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("INSERT OR IGNORE INTO forum_blocks (actor_account_id, target_account_id) SELECT b.account_id, b.target_id FROM atproto_native_blocks b JOIN json_each(?2) m ON b.rkey = json_extract(m.value, '$.rkey') WHERE b.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.block' AND json_extract(m.value, '$.operation') = 'create'")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("DELETE FROM forum_follows WHERE follower_account_id = ?1 AND followed_account_id IN (SELECT l.target_id FROM atproto_native_follows l JOIN json_each(?2) m ON l.rkey = json_extract(m.value, '$.rkey') WHERE l.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(m.value, '$.action') = 'delete')")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("DELETE FROM atproto_native_follows WHERE account_id = ?1 AND rkey IN (SELECT json_extract(value, '$.rkey') FROM json_each(?2) WHERE json_extract(value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(value, '$.action') = 'delete')")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("INSERT INTO atproto_native_follows (account_id, target_id, rkey) SELECT ?1, a.id, json_extract(m.value, '$.rkey') FROM json_each(?2) m JOIN forum_accounts a ON a.atproto_did = json_extract(m.value, '$.value.subject') AND a.status = 'active' WHERE json_extract(m.value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(m.value, '$.operation') = 'create' AND a.id <> ?1")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("INSERT INTO forum_notifications (id, recipient_account_id, actor_account_id, kind) SELECT lower(hex(randomblob(16))), l.target_id, ?1, 'follow' FROM atproto_native_follows l JOIN json_each(?2) m ON l.rkey = json_extract(m.value, '$.rkey') WHERE l.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(m.value, '$.operation') = 'create' AND NOT EXISTS (SELECT 1 FROM forum_follows f WHERE f.follower_account_id = ?1 AND f.followed_account_id = l.target_id) AND COALESCE((SELECT follows_enabled FROM forum_notification_preferences WHERE account_id = l.target_id), 1) = 1")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
         statements.push(db.prepare("INSERT OR IGNORE INTO forum_follows (follower_account_id, followed_account_id) SELECT l.account_id, l.target_id FROM atproto_native_follows l JOIN json_each(?2) m ON l.rkey = json_extract(m.value, '$.rkey') WHERE l.account_id = ?1 AND json_extract(m.value, '$.collection') = 'app.bsky.graph.follow' AND json_extract(m.value, '$.operation') = 'create'")
-            .bind_refs([&id, &D1Type::Text(&projection)])?);
+            .bind_refs([&id, &D1Type::Text(projection)])?);
     }
     statements.extend(extra);
 

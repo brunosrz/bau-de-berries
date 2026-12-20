@@ -1,9 +1,10 @@
+import {SOCIAL_ORIGIN} from '#/lib/social-origin'
 /**
  * URL helpers for the logged-out "get the app" QR card.
  *
- * The QR payload is the canonical bsky.app URL of the page being viewed, so a
+ * The QR payload is the canonical Social URL of the page being viewed, so a
  * phone with the app installed opens it in-app via universal/app links. A
- * phone without it requests the URL from bskyweb, which sees the `ref` param
+ * phone without it requests the URL from the web server, which sees the `ref` param
  * and redirects to the phone's app store (see `AppQrStoreRedirect` in
  * bskyweb/cmd/bskyweb/server.go). Keep the `ref` value and URL shapes in sync
  * with it.
@@ -43,7 +44,7 @@ export function getAppQrUrl(context: AppQrContext): string {
     context.type === 'post'
       ? `/profile/${context.name}/post/${context.rkey}`
       : `/profile/${context.name}`
-  return `https://bsky.app${path}?ref=${APP_QR_REF}`
+  return `${SOCIAL_ORIGIN}${path}?ref=${APP_QR_REF}`
 }
 
 /**
@@ -57,7 +58,7 @@ export function getAppQrOpenType(url: string): 'post' | 'profile' | null {
   } catch {
     return null
   }
-  if (parsed.searchParams.get('ref') !== APP_QR_REF) return null
+  if (parsed.origin !== SOCIAL_ORIGIN || parsed.searchParams.get('ref') !== APP_QR_REF) return null
   return getPathType(parsed.pathname)
 }
 
@@ -65,7 +66,7 @@ export function getAppQrOpenType(url: string): 'post' | 'profile' | null {
  * Returns the QR context type if the app was installed from the QR card, so
  * the install can be logged. Returns null for any other install.
  *
- * `referrer` is the Play Store install referrer, a query string. bskyweb sets
+ * `referrer` is the Play Store install referrer, a query string. the web server sets
  * it when it sends a phone that scanned the card to the Play Store, with the
  * scanned path in `utm_content`.
  */

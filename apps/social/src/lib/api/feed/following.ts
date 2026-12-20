@@ -1,42 +1,24 @@
 import {type Client} from '@atproto/lex'
 
-import {app} from '#/lexicons'
+import {getSocialFeed} from '#/lib/baudeberries'
+import {socialPostView} from '#/lib/social-views'
+import {type app} from '#/lexicons'
 import {type FeedAPI, type FeedAPIResponse} from './types'
 
 export class FollowingFeedAPI implements FeedAPI {
-  client: Client
-
-  constructor({client}: {client: Client}) {
-    this.client = client
-  }
+  constructor(private options: {client: Client}) {}
 
   async peekLatest(): Promise<app.bsky.feed.defs.FeedViewPost> {
-    const data = await this.client.call(app.bsky.feed.getTimeline, {
-      limit: 1,
-    })
-    return data.feed[0]
+    const page = await getSocialFeed(1, undefined, this.options.client.did ? 'following' : 'recent')
+    if (!page.nodes[0]) throw new Error('SOCIAL_FEED_EMPTY')
+    return {post: socialPostView(page.nodes[0])}
   }
 
-  async fetch({
-    cursor,
-    limit,
-  }: {
-    cursor: string | undefined
-    limit: number
-  }): Promise<FeedAPIResponse> {
-    /*
-     * A failed request rejects rather than resolving, so the error propagates
-     * to the query and drives the feed error UI. The agent behaved the same
-     * way - its `success` flag was only ever true - so the empty-page branch
-     * this replaces was unreachable.
-     */
-    const data = await this.client.call(app.bsky.feed.getTimeline, {
-      cursor,
-      limit,
-    })
+  async fetch({cursor, limit}: {cursor: string | undefined; limit: number}): Promise<FeedAPIResponse> {
+    const page = await getSocialFeed(limit, cursor, this.options.client.did ? 'following' : 'recent')
     return {
-      cursor: data.cursor,
-      feed: data.feed,
+      cursor: page.pageInfo.hasNextPage ? page.pageInfo.endCursor ?? undefined : undefined,
+      feed: page.nodes.map(post => ({post: socialPostView(post)})),
     }
   }
 }

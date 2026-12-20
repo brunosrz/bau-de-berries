@@ -14,48 +14,59 @@ import {enUS as defaultLocale} from 'date-fns/locale/en-US'
 
 import {sanitizeAppLanguageSetting} from '#/locale/helpers'
 import {AppLanguage} from '#/locale/languages'
-import {messages as messagesAn} from '#/locale/locales/an/messages'
-import {messages as messagesAst} from '#/locale/locales/ast/messages'
-import {messages as messagesCa} from '#/locale/locales/ca/messages'
-import {messages as messagesCs} from '#/locale/locales/cs/messages'
-import {messages as messagesCy} from '#/locale/locales/cy/messages'
-import {messages as messagesDa} from '#/locale/locales/da/messages'
-import {messages as messagesDe} from '#/locale/locales/de/messages'
-import {messages as messagesEl} from '#/locale/locales/el/messages'
-import {messages as messagesEn} from '#/locale/locales/en/messages'
-import {messages as messagesEn_GB} from '#/locale/locales/en-GB/messages'
-import {messages as messagesEo} from '#/locale/locales/eo/messages'
-import {messages as messagesEs} from '#/locale/locales/es/messages'
-import {messages as messagesEu} from '#/locale/locales/eu/messages'
-import {messages as messagesFi} from '#/locale/locales/fi/messages'
-import {messages as messagesFr} from '#/locale/locales/fr/messages'
-import {messages as messagesFy} from '#/locale/locales/fy/messages'
-import {messages as messagesGa} from '#/locale/locales/ga/messages'
-import {messages as messagesGd} from '#/locale/locales/gd/messages'
-import {messages as messagesGl} from '#/locale/locales/gl/messages'
-import {messages as messagesHi} from '#/locale/locales/hi/messages'
-import {messages as messagesHu} from '#/locale/locales/hu/messages'
-import {messages as messagesIa} from '#/locale/locales/ia/messages'
-import {messages as messagesId} from '#/locale/locales/id/messages'
-import {messages as messagesIt} from '#/locale/locales/it/messages'
-import {messages as messagesJa} from '#/locale/locales/ja/messages'
-import {messages as messagesKm} from '#/locale/locales/km/messages'
-import {messages as messagesKo} from '#/locale/locales/ko/messages'
-import {messages as messagesNe} from '#/locale/locales/ne/messages'
-import {messages as messagesNl} from '#/locale/locales/nl/messages'
-import {messages as messagesPl} from '#/locale/locales/pl/messages'
-import {messages as messagesPt_BR} from '#/locale/locales/pt-BR/messages'
-import {messages as messagesPt_PT} from '#/locale/locales/pt-PT/messages'
-import {messages as messagesRo} from '#/locale/locales/ro/messages'
-import {messages as messagesRu} from '#/locale/locales/ru/messages'
-import {messages as messagesSv} from '#/locale/locales/sv/messages'
-import {messages as messagesTh} from '#/locale/locales/th/messages'
-import {messages as messagesTr} from '#/locale/locales/tr/messages'
-import {messages as messagesUk} from '#/locale/locales/uk/messages'
-import {messages as messagesVi} from '#/locale/locales/vi/messages'
-import {messages as messagesZh_CN} from '#/locale/locales/zh-CN/messages'
-import {messages as messagesZh_HK} from '#/locale/locales/zh-HK/messages'
-import {messages as messagesZh_TW} from '#/locale/locales/zh-TW/messages'
+import {messages as messages_ar} from '@baudeberries/i18n/lingui/ar'
+import {messages as messages_az} from '@baudeberries/i18n/lingui/az'
+import {messages as messages_bn} from '@baudeberries/i18n/lingui/bn'
+import {messages as messages_br} from '@baudeberries/i18n/lingui/br'
+import {messages as messages_en_CA} from '@baudeberries/i18n/lingui/en-CA'
+import {messages as messages_fr_CA} from '@baudeberries/i18n/lingui/fr-CA'
+import {messages as messages_haw} from '@baudeberries/i18n/lingui/haw'
+import {messages as messages_kab} from '@baudeberries/i18n/lingui/kab'
+import {messages as messages_kw} from '@baudeberries/i18n/lingui/kw'
+import {messages as messages_lt} from '@baudeberries/i18n/lingui/lt'
+import {messages as messages_lv} from '@baudeberries/i18n/lingui/lv'
+import {messages as messagesAn} from '@baudeberries/i18n/lingui/an'
+import {messages as messagesAst} from '@baudeberries/i18n/lingui/ast'
+import {messages as messagesCa} from '@baudeberries/i18n/lingui/ca'
+import {messages as messagesCs} from '@baudeberries/i18n/lingui/cs'
+import {messages as messagesCy} from '@baudeberries/i18n/lingui/cy'
+import {messages as messagesDa} from '@baudeberries/i18n/lingui/da'
+import {messages as messagesDe} from '@baudeberries/i18n/lingui/de'
+import {messages as messagesEl} from '@baudeberries/i18n/lingui/el'
+import {messages as messagesEn} from '@baudeberries/i18n/lingui/en'
+import {messages as messagesEn_GB} from '@baudeberries/i18n/lingui/en-GB'
+import {messages as messagesEo} from '@baudeberries/i18n/lingui/eo'
+import {messages as messagesEs} from '@baudeberries/i18n/lingui/es'
+import {messages as messagesEu} from '@baudeberries/i18n/lingui/eu'
+import {messages as messagesFi} from '@baudeberries/i18n/lingui/fi'
+import {messages as messagesFr} from '@baudeberries/i18n/lingui/fr'
+import {messages as messagesFy} from '@baudeberries/i18n/lingui/fy'
+import {messages as messagesGa} from '@baudeberries/i18n/lingui/ga'
+import {messages as messagesGd} from '@baudeberries/i18n/lingui/gd'
+import {messages as messagesGl} from '@baudeberries/i18n/lingui/gl'
+import {messages as messagesHi} from '@baudeberries/i18n/lingui/hi'
+import {messages as messagesHu} from '@baudeberries/i18n/lingui/hu'
+import {messages as messagesIa} from '@baudeberries/i18n/lingui/ia'
+import {messages as messagesId} from '@baudeberries/i18n/lingui/id'
+import {messages as messagesIt} from '@baudeberries/i18n/lingui/it'
+import {messages as messagesJa} from '@baudeberries/i18n/lingui/ja'
+import {messages as messagesKm} from '@baudeberries/i18n/lingui/km'
+import {messages as messagesKo} from '@baudeberries/i18n/lingui/ko'
+import {messages as messagesNe} from '@baudeberries/i18n/lingui/ne'
+import {messages as messagesNl} from '@baudeberries/i18n/lingui/nl'
+import {messages as messagesPl} from '@baudeberries/i18n/lingui/pl'
+import {messages as messagesPt_BR} from '@baudeberries/i18n/lingui/pt-BR'
+import {messages as messagesPt_PT} from '@baudeberries/i18n/lingui/pt-PT'
+import {messages as messagesRo} from '@baudeberries/i18n/lingui/ro'
+import {messages as messagesRu} from '@baudeberries/i18n/lingui/ru'
+import {messages as messagesSv} from '@baudeberries/i18n/lingui/sv'
+import {messages as messagesTh} from '@baudeberries/i18n/lingui/th'
+import {messages as messagesTr} from '@baudeberries/i18n/lingui/tr'
+import {messages as messagesUk} from '@baudeberries/i18n/lingui/uk'
+import {messages as messagesVi} from '@baudeberries/i18n/lingui/vi'
+import {messages as messagesZh_CN} from '@baudeberries/i18n/lingui/zh-CN'
+import {messages as messagesZh_HK} from '@baudeberries/i18n/lingui/zh-HK'
+import {messages as messagesZh_TW} from '@baudeberries/i18n/lingui/zh-TW'
 import {useLanguagePrefs} from '#/state/preferences'
 
 /**
@@ -471,6 +482,50 @@ export async function dynamicActivate(locale: AppLanguage) {
         import('@formatjs/intl-displaynames/locale-data/zh-Hant.js'),
       ])
       return dateLocale
+    }
+    case AppLanguage.ar: {
+      i18n.loadAndActivate({locale, messages: messages_ar})
+      return defaultLocale
+    }
+    case AppLanguage.az: {
+      i18n.loadAndActivate({locale, messages: messages_az})
+      return defaultLocale
+    }
+    case AppLanguage.bn: {
+      i18n.loadAndActivate({locale, messages: messages_bn})
+      return defaultLocale
+    }
+    case AppLanguage.br: {
+      i18n.loadAndActivate({locale, messages: messages_br})
+      return defaultLocale
+    }
+    case AppLanguage.en_CA: {
+      i18n.loadAndActivate({locale, messages: messages_en_CA})
+      return defaultLocale
+    }
+    case AppLanguage.fr_CA: {
+      i18n.loadAndActivate({locale, messages: messages_fr_CA})
+      return defaultLocale
+    }
+    case AppLanguage.haw: {
+      i18n.loadAndActivate({locale, messages: messages_haw})
+      return defaultLocale
+    }
+    case AppLanguage.kab: {
+      i18n.loadAndActivate({locale, messages: messages_kab})
+      return defaultLocale
+    }
+    case AppLanguage.kw: {
+      i18n.loadAndActivate({locale, messages: messages_kw})
+      return defaultLocale
+    }
+    case AppLanguage.lt: {
+      i18n.loadAndActivate({locale, messages: messages_lt})
+      return defaultLocale
+    }
+    case AppLanguage.lv: {
+      i18n.loadAndActivate({locale, messages: messages_lv})
+      return defaultLocale
     }
     default: {
       i18n.loadAndActivate({locale, messages: messagesEn})

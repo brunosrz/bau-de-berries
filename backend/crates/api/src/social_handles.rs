@@ -119,28 +119,6 @@ pub(super) async fn resolve_host(
     Ok(response)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::managed_label;
-    #[test]
-    fn validates_managed_namespace() {
-        assert_eq!(
-            managed_label("alice-2.social.baudeberries.com"),
-            Some("alice-2")
-        );
-        for invalid in [
-            "admin.social.baudeberries.com",
-            "a.social.baudeberries.com",
-            "-alice.social.baudeberries.com",
-            "alice.other.social.baudeberries.com",
-            "Alice.social.baudeberries.com",
-            "alice.example.com",
-        ] {
-            assert_eq!(managed_label(invalid), None);
-        }
-    }
-}
-
 /// Return the public DID credentials recommended when migrating to this PDS.
 #[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn recommended_credentials(
@@ -217,7 +195,7 @@ pub(super) async fn availability(
     env: &worker::Env,
 ) -> worker::Result<worker::Response> {
     use serde_json::{Value, json};
-    use worker::{D1Type, Method, Response};
+    use worker::{Method, Response};
     let origin = request.headers().get("Origin")?;
     let reply = |value: Value, status| {
         super::api_cors_response(
@@ -251,6 +229,27 @@ pub(super) async fn availability(
     let Some(label) = managed_label(handle) else {
         return reply(json!({"error":"InvalidHandle"}), 400);
     };
+    let result = availability_result(env, handle, label).await?;
+    reply(result, 200)
+}
+
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
+pub(super) enum Change {
+    Done,
+    Unavailable,
+    Pending,
+}
+
+/// Publish the signed directory operation before changing the local handle.
+/// The reservation and operation survive a worker restart.
+#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
+pub(super) async fn availability_result(
+    env: &worker::Env,
+    handle: &str,
+    label: &str,
+) -> worker::Result<serde_json::Value> {
+    use serde_json::{Value, json};
+    use worker::D1Type;
     let db = env.d1("DB")?;
     let existing: Option<String> = db
         .prepare("SELECT handle FROM forum_accounts WHERE handle=?1 UNION ALL SELECT handle FROM atproto_reserved_handles WHERE handle=?1")
@@ -275,18 +274,9 @@ pub(super) async fn availability(
             .take(5).map(|candidate| json!({"handle":format!("{candidate}.social.baudeberries.com"),"method":"numericSuffix"})).collect();
         json!({"$type":"com.atproto.temp.checkHandleAvailability#resultUnavailable","suggestions":suggestions})
     };
-    reply(json!({"handle":handle,"result":result}), 200)
+    Ok(json!({"handle": handle, "result": result}))
 }
 
-#[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
-pub(super) enum Change {
-    Done,
-    Unavailable,
-    Pending,
-}
-
-/// Publish the signed directory operation before changing the local handle.
-/// The reservation and operation survive a worker restart.
 #[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn change(
     env: &worker::Env,
@@ -410,4 +400,26 @@ async fn process_one(env: &worker::Env, account: Option<&str>) -> worker::Result
 #[cfg(any(target_arch = "wasm32", feature = "worker-coverage"))]
 pub(super) async fn process_updates(env: &worker::Env) -> worker::Result<()> {
     process_one(env, None).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::managed_label;
+    #[test]
+    fn validates_managed_namespace() {
+        assert_eq!(
+            managed_label("alice-2.social.baudeberries.com"),
+            Some("alice-2")
+        );
+        for invalid in [
+            "admin.social.baudeberries.com",
+            "a.social.baudeberries.com",
+            "-alice.social.baudeberries.com",
+            "alice.other.social.baudeberries.com",
+            "Alice.social.baudeberries.com",
+            "alice.example.com",
+        ] {
+            assert_eq!(managed_label(invalid), None);
+        }
+    }
 }

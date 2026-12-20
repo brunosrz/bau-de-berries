@@ -10,7 +10,8 @@ import {cleanError} from '#/lib/strings/errors'
 import {isOverMaxGraphemeCount} from '#/lib/strings/helpers'
 import {logger} from '#/logger'
 import {type ImageMeta} from '#/state/gallery'
-import {useProfileUpdateMutation} from '#/state/queries/profile'
+import {useMutation} from '@tanstack/react-query'
+import {updateSocialProfile, uploadSocialProfileImage} from '#/lib/baudeberries'
 import {ErrorMessage} from '#/view/com/util/error/ErrorMessage'
 import {EditableUserAvatar} from '#/view/com/util/UserAvatar'
 import {UserBanner} from '#/view/com/util/UserBanner'
@@ -132,7 +133,7 @@ function DialogInner({
     mutateAsync: updateProfileMutation,
     error: updateProfileError,
     isError: isUpdateProfileError,
-  } = useProfileUpdateMutation()
+  } = useMutation({mutationFn: updateSocialProfile})
   /*
    * Covers the whole save, not just the profile mutation: links are written
    * first, and a second save started meanwhile would create every new link's
@@ -245,23 +246,21 @@ function DialogInner({
     setIsSaving(true)
     setImageError('')
     try {
-      const nextLinks = linksDirty ? editedLinks : undefined
-      // the profile can only point at link records that already exist
-      const written = nextLinks
-        ? await writeProfileLinks(profile.did, nextLinks, storedLinks ?? [])
+      // As imagens são enviadas à biblioteca da conta antes de associá-las ao perfil.
+      const avatarUrl = newUserAvatar === null ? '' : newUserAvatar
+        ? await uploadSocialProfileImage(newUserAvatar.path, newUserAvatar.mime) : undefined
+      const bannerUrl = newUserBanner === null ? '' : newUserBanner
+        ? await uploadSocialProfileImage(newUserBanner.path, newUserBanner.mime) : undefined
+      const linksInput = linksDirty
+        ? editedLinks?.map(({url, title}) => ({url, title}))
         : undefined
       await updateProfileMutation({
-        profile,
-        updates: {
-          displayName: displayName.trimEnd(),
-          description: description.trimEnd(),
-          ...(pronouns !== initialPronouns && {pronouns: pronouns.trim()}),
-          ...(written && {
-            links: written.refs.length ? written.refs : undefined,
-          }),
-        },
-        newUserAvatar,
-        newUserBanner,
+        displayName: displayName.trimEnd(),
+        bio: description.trimEnd(),
+        pronouns: pronouns.trim(),
+        links: linksInput,
+        avatarUrl,
+        bannerUrl,
       })
       const pronounsChange = describePronounsChange(
         initialPronouns,
@@ -271,18 +270,10 @@ function DialogInner({
       if (pronounsChange) {
         ax.metric('profile:pronouns:save', pronounsChange)
       }
-      if (nextLinks && written) {
-        logProfileLinkChanges(
-          ax,
-          storedLinks ?? [],
-          nextLinks.map((link, i) => ({...link, uri: written.refs[i].uri})),
-        )
-        setOwnProfileLinksCache(profile.did, nextLinks, written.refs)
-        await written.deleteRemoved()
-      }
       control.close(() => onUpdate?.())
       Toast.show(_(msg({message: 'Profile updated', context: 'toast'})))
     } catch (e: any) {
+      setImageError(cleanError(e))
       logger.error('Failed to update user profile', {message: String(e)})
       // left set on success, so Save stays off while the dialog closes
       isSavingRef.current = false

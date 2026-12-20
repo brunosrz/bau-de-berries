@@ -147,19 +147,19 @@ pub(super) async fn handle(
     }
 
     let result = match (kind, id, request.method()) {
-        ("games", None, Method::Get) => list_games(&request, env).await,
-        ("game-sync", None, Method::Post) => sync_rawg(&request, env).await,
-        ("game", Some(id), Method::Get) => get_game(&request, env, id).await,
+        ("games", None, Method::Get) => list_games(request, env).await,
+        ("game-sync", None, Method::Post) => sync_rawg(request, env).await,
+        ("game", Some(id), Method::Get) => get_game(request, env, id).await,
         ("game-add", None, Method::Post) => write_game(request, env, None).await,
         ("game", Some(id), Method::Put) => write_game(request, env, Some(id)).await,
-        ("game", Some(id), Method::Delete) => delete_game(&request, env, id).await,
-        ("wishlist", None, Method::Get) => list_wishlist(&request, env).await,
-        ("wishlist-game", Some(id), Method::Post) => add_wishlist(&request, env, id).await,
-        ("wishlist-game", Some(id), Method::Delete) => remove_wishlist(&request, env, id).await,
+        ("game", Some(id), Method::Delete) => delete_game(request, env, id).await,
+        ("wishlist", None, Method::Get) => list_wishlist(request, env).await,
+        ("wishlist-game", Some(id), Method::Post) => add_wishlist(request, env, id).await,
+        ("wishlist-game", Some(id), Method::Delete) => remove_wishlist(request, env, id).await,
         ("orders-checkout", None, Method::Post) => checkout(request, env).await,
-        ("orders", None, Method::Get) => list_orders(&request, env).await,
+        ("orders", None, Method::Get) => list_orders(request, env).await,
         ("order", _, Method::Get) => match opaque_id.as_deref() {
-            Some(id) => get_order(&request, env, id).await,
+            Some(id) => get_order(request, env, id).await,
             None => error_response(
                 origin.as_deref(),
                 404,
@@ -167,8 +167,8 @@ pub(super) async fn handle(
                 "pedido não encontrado",
             ),
         },
-        ("rewards", None, Method::Get) => get_rewards(&request, env).await,
-        ("purchases", None, Method::Get) => list_purchases(&request, env).await,
+        ("rewards", None, Method::Get) => get_rewards(request, env).await,
+        ("purchases", None, Method::Get) => list_purchases(request, env).await,
         _ => error_response(
             origin.as_deref(),
             405,
@@ -204,10 +204,12 @@ fn route(path: &str) -> Option<(&'static str, Option<i32>, Option<String>)> {
     if path == "/purchases/me" {
         return Some(("purchases", None, None));
     }
-    if let Some(id) = path.strip_prefix("/orders/") {
-        if !id.is_empty() && !id.contains('/') && id.len() <= 64 {
-            return Some(("order", None, Some(id.to_owned())));
-        }
+    if let Some(id) = path.strip_prefix("/orders/")
+        && !id.is_empty()
+        && !id.contains('/')
+        && id.len() <= 64
+    {
+        return Some(("order", None, Some(id.to_owned())));
     }
     if let Some(id) = path.strip_prefix("/games/find/") {
         return id
@@ -896,8 +898,8 @@ async fn checkout(request: &mut Request, env: &Env) -> Result<Response> {
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let account_id = D1Type::Text(&user.account.id);
     let database = env.d1("DB")?;
-    if provided_idempotency_key.is_some() {
-        if let Some(response) = replay_checkout(
+    if provided_idempotency_key.is_some()
+        && let Some(response) = replay_checkout(
             &database,
             &user.account.id,
             &idempotency_key,
@@ -905,9 +907,8 @@ async fn checkout(request: &mut Request, env: &Env) -> Result<Response> {
             origin.as_deref(),
         )
         .await?
-        {
-            return Ok(response);
-        }
+    {
+        return Ok(response);
     }
     let mut new_games = Vec::new();
     let mut already_owned = Vec::new();
@@ -1016,8 +1017,8 @@ async fn checkout(request: &mut Request, env: &Env) -> Result<Response> {
             .bind_refs([&reward_id, &account, &delta, &balance, &id])?);
     }
     if let Err(error) = database.batch(statements).await {
-        if provided_idempotency_key.is_some() {
-            if let Some(response) = replay_checkout(
+        if provided_idempotency_key.is_some()
+            && let Some(response) = replay_checkout(
                 &database,
                 &user.account.id,
                 &idempotency_key,
@@ -1025,9 +1026,8 @@ async fn checkout(request: &mut Request, env: &Env) -> Result<Response> {
                 origin.as_deref(),
             )
             .await?
-            {
-                return Ok(response);
-            }
+        {
+            return Ok(response);
         }
         if !is_checkout_conflict_error(&error.to_string()) {
             return Err(error);

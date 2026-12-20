@@ -70,7 +70,7 @@ pub(super) async fn handle(mut req: Request, env: &Env, method: &str) -> Result<
         if crate::atproto_data::document_url(one("recipientDid")).is_none() {
             return reply(json!({"error":"InvalidRequest"}), 400);
         }
-        let val=db.prepare(&format!("SELECT p.{column} enabled FROM ozone_inbox_preferences p JOIN forum_accounts a ON a.id=p.account_id WHERE a.atproto_did=?1"))
+        let val=db.prepare(format!("SELECT p.{column} enabled FROM ozone_inbox_preferences p JOIN forum_accounts a ON a.id=p.account_id WHERE a.atproto_did=?1"))
    .bind_refs([&D1Type::Text(one("recipientDid"))])?.first::<i32>(Some("enabled")).await?.unwrap_or(1);
         return reply(json!({"enabled":val!=0}), 200);
     }

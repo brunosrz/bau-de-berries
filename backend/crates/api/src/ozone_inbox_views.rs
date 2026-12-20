@@ -386,7 +386,7 @@ pub(super) async fn handle(
             return Ok(invalid());
         };
         let row = db
-            .prepare(&format!("{REPORTS} AND r.report_number=?3"))
+            .prepare(format!("{REPORTS} AND r.report_number=?3"))
             .bind_refs([
                 &D1Type::Text(account),
                 &D1Type::Text(EPOCH),

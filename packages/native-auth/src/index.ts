@@ -50,8 +50,7 @@ export function installNativeAuth(options: {
     lastCode = code;
 
     try {
-      const exchangePath =
-        `${apiBase.pathname}/auth/mobile/exchange` || '/auth/mobile/exchange';
+      const exchangePath = `${apiBase.pathname.replace(/\/$/, '')}/auth/mobile/exchange`;
       const response = await fetch(new URL(exchangePath, apiBase.origin), {
         method: 'POST',
         credentials: 'include',

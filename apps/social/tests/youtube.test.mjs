@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { youtubeVideoId } from '../web/youtube.ts';
+import { youtubeVideoId } from '../src/lib/social-youtube.ts';
 
 test('reconhece links públicos de vídeos e transmissões', () => {
   const id = 'MB6wjOV0EDI';
