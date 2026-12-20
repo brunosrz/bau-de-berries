@@ -1,0 +1,80 @@
+name: Build release candidates
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-candidate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Release candidate (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: web
+            os: ubuntu-latest
+          - target: android-site
+            os: ubuntu-latest
+          - target: android-loja
+            os: ubuntu-latest
+          - target: android-social
+            os: ubuntu-latest
+          - target: ios-site
+            os: macos-15-intel
+          - target: ios-loja
+            os: macos-15-intel
+          - target: ios-social
+            os: macos-15-intel
+          - target: desktop-linux
+            os: ubuntu-latest
+          - target: desktop-windows
+            os: windows-latest
+          - target: desktop-macos
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      VERCEL_ENV: production
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.13.1
+      - uses: pnpm/action-setup@v6.1.0
+        with:
+          version: 11.5.0
+      - uses: actions/setup-java@v6
+        if: startsWith(matrix.target, 'android-')
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        if: startsWith(matrix.target, 'android-')
+        with:
+          packages: platform-tools platforms;android-37.2 build-tools;37.0.0
+      - run: pnpm install --frozen-lockfile
+      - name: Build and record provenance
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash utils/build-release-target.sh "$TARGET"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-${{ matrix.target }}
+          path: release-out/*
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

@@ -1,0 +1,57 @@
+{
+  "name": "@baudeberries/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aplicativo desktop do ecossistema Baú de Berries",
+  "main": "main.cjs",
+  "scripts": {
+    "check": "prettier --check package.json *.cjs tests/*.cjs",
+    "lint": "oxlint --deny-warnings main.cjs",
+    "typecheck": "node --check main.cjs",
+    "test": "node --test tests/*.test.cjs",
+    "desktop:dev": "electron .",
+    "desktop:package": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "com.baudeberries.desktop",
+    "productName": "Baú de Berries",
+    "files": [
+      "main.cjs",
+      "navigation.cjs",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Network",
+      "icon": "assets/icon.png",
+      "executableName": "baudeberries"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "assets/icon.png",
+      "executableName": "baudeberries"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.social-networking",
+      "icon": "assets/icon.png",
+      "executableName": "baudeberries"
+    },
+    "artifactName": "baudeberries-desktop-${version}-${os}-${arch}.${ext}"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "author": "Baú de Berries",
+  "desktopName": "com.baudeberries.desktop"
+}

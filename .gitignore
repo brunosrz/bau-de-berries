@@ -39,3 +39,8 @@ apps/social/.expo-export/
 
 # Relatórios locais de testes
 **/junit.xml
+
+apps/desktop/release/
+release-out/
+
+**/.output-release/

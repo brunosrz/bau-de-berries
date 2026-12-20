@@ -11,7 +11,8 @@
     "lint": "oxlint --deny-warnings src vite.config.ts",
     "check": "prettier --check src tests vite.config.ts tsconfig.json package.json --ignore-path ../../.prettierignore",
     "i18n:compile": "paraglide-js compile --project ../../packages/i18n/project.inlang --outdir src/paraglide --emit-ts-declarations",
-    "test": "pnpm i18n:compile && node --test tests/*.test.mjs"
+    "test": "pnpm i18n:compile && node --test tests/*.test.mjs",
+    "build:release": "vite build --mode release"
   },
   "dependencies": {
     "@baudeberries/api-client": "workspace:*",
