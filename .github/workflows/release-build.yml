@@ -69,6 +69,12 @@ jobs:
         if: startsWith(matrix.target, 'android-')
         with:
           packages: platform-tools platforms;android-37.2 build-tools;37.0.0
+      - name: Selecionar Xcode para Swift 6.2
+        if: matrix.target == 'ios-social'
+        shell: bash
+        run: |
+          test -d /Applications/Xcode_26.2.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - name: Build and record provenance
         shell: bash
