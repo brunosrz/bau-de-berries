@@ -215,6 +215,20 @@ class SheetView: ExpoView {
 
   // MARK: - Presentation
 
+  private func presentingViewController() -> UIViewController? {
+    var responder: UIResponder? = self
+    while let current = responder {
+      if var controller = current as? UIViewController {
+        while let presented = controller.presentedViewController {
+          controller = presented
+        }
+        return controller
+      }
+      responder = current.next
+    }
+    return nil
+  }
+
   func present() {
     guard !self.isOpen,
           !self.isOpening,
@@ -222,7 +236,7 @@ class SheetView: ExpoView {
           let innerView = self.innerView,
           let contentHeight = self.measureContentHeight(),
           contentHeight > 0 || self.fullHeight,
-          let rvc = self.reactViewController() else {
+          let rvc = self.presentingViewController() else {
       return
     }
 
