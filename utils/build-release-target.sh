@@ -6,7 +6,7 @@ tmp="$RUNNER_TEMP"
 gradle_release() {
   local project="$1" attempt log="$tmp/gradle-release.log"
   for attempt in 1 2 3; do
-    if "$project/gradlew" --no-daemon --max-workers=2 --project-dir "$project" :app:assembleRelease :app:bundleRelease > "$log" 2>&1; then
+    if "$project/gradlew" --no-daemon --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" --project-dir "$project" :app:assembleRelease :app:bundleRelease > "$log" 2>&1; then
       cat "$log"
       return 0
     fi
