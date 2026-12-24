@@ -12,7 +12,8 @@
     "check": "prettier --check src tests vite.config.ts tsconfig.json package.json",
     "i18n:compile": "paraglide-js compile --project ../../packages/i18n/project.inlang --outdir src/paraglide --emit-ts-declarations",
     "test": "node --test tests/*.test.mjs",
-    "graphql:schema:check": "cargo run --manifest-path ../../backend/Cargo.toml -p api --bin export_schema | pnpm exec prettier --parser graphql | diff -u ../../backend/schema.graphql -"
+    "graphql:schema:check": "cargo run --manifest-path ../../backend/Cargo.toml -p api --bin export_schema | pnpm exec prettier --parser graphql | diff -u ../../backend/schema.graphql -",
+    "build:release": "vite build --mode release"
   },
   "dependencies": {
     "@baudeberries/api-client": "workspace:*",

@@ -250,8 +250,9 @@ bucket_name = "bau-de-berries-local"
   const csrf = session.data.accountSession.csrfToken;
   // Exercita o editor real antes dos testes diretos dos contratos GraphQL.
   const composeButton = `Array.from(document.querySelectorAll('[aria-label]')).find(el => /^(Compose new post|Criar nova publicação|Escrever nova publicação)$/i.test(el.getAttribute('aria-label') || ''))`;
-  await until(`!!(${composeButton})`);
-  await evaluate(`(${composeButton}).click()`);
+  await until(
+    `(() => { const button = ${composeButton}; if (!button) return false; button.click(); return true; })()`,
+  );
   await until("!!document.querySelector('[contenteditable=true]')");
   const browserPostText = 'Publicação criada pelo editor no navegador';
   await evaluate("document.querySelector('[contenteditable=true]').focus()");

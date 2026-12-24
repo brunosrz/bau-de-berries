@@ -52,6 +52,8 @@ jobs:
         run: cargo test --manifest-path backend/Cargo.toml --workspace
       - name: Test Worker domain logic on the native target
         run: cargo test --manifest-path backend/Cargo.toml --workspace --features api/worker-coverage
+      - name: Test release promotion contracts
+        run: node --test utils/release.test.mjs
       - name: Test coverage gate
         run: python3 -m unittest discover -s backend/scripts -p test_check_rust_coverage.py
       - name: Test social protocol database contracts
@@ -91,9 +93,11 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
       - name: Build
+        if: github.event_name != 'push'
         run: pnpm build
 
   social_native_bundle:
+    if: github.event_name != 'push'
     name: Bundle Social Android and iOS with Metro
     runs-on: ubuntu-latest
     steps:
@@ -111,6 +115,7 @@ jobs:
         run: pnpm --filter @baudeberries/social native:bundle
 
   social_web_distribution:
+    if: github.event_name != 'push'
     name: Build Social web distribution
     runs-on: ubuntu-latest
     steps:
@@ -138,6 +143,7 @@ jobs:
           if-no-files-found: error
 
   mobile_android:
+    if: github.event_name != 'push'
     name: Build Capacitor Android apps
     runs-on: ubuntu-latest
     permissions:
@@ -169,6 +175,7 @@ jobs:
         run: apps/loja-mobile/android/gradlew --no-daemon --project-dir apps/loja-mobile/android assembleDebug
 
   mobile_ios:
+    if: github.event_name != 'push'
     name: Build Capacitor iOS app (${{ matrix.app }})
     runs-on: macos-15-intel
     strategy:

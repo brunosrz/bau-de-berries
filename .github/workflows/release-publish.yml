@@ -1,0 +1,61 @@
+name: Publish approved release
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Número do PR já integrado
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: publish-release-pr-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      # Apenas código da branch padrão é executado neste contexto privilegiado.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.13.1
+      - name: Resolve merged PR and successful runs
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+        run: node utils/resolve-release.mjs
+      - name: Download candidate artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.resolve.outputs.run }}
+        run: gh run download "$RUN_ID" --pattern 'release-*' --dir "$RUNNER_TEMP/candidates"
+      - name: Verify provenance and checksums
+        env:
+          TREE: ${{ steps.resolve.outputs.tree }}
+          RUN_ID: ${{ steps.resolve.outputs.run }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head }}
+        run: node utils/verify-release.mjs "$RUNNER_TEMP/candidates" "$RUNNER_TEMP/publish" "$TREE" "$RUN_ID" "$HEAD_SHA"
+      - name: Publish verified files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.resolve.outputs.pr }}
+          MERGE_SHA: ${{ steps.resolve.outputs.merge }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head }}
+          RELEASE_DIR: ${{ runner.temp }}/publish
+        run: node utils/publish-release.mjs

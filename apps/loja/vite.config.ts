@@ -10,6 +10,7 @@ import { resolveSocialApiUrl } from "@baudeberries/api-client/deployment";
 
 export default defineConfig(({ mode }) => {
   const capacitorBuild = mode === "capacitor";
+  const releaseBuild = mode === "release";
   const appDirectory = fileURLToPath(new URL(".", import.meta.url));
   const capacitorOutput = resolve(appDirectory, ".output-capacitor");
   const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -51,7 +52,8 @@ export default defineConfig(({ mode }) => {
           : {}),
       }),
       nitro({
-        preset: capacitorBuild ? "static" : "vercel",
+        preset: capacitorBuild ? "static" : releaseBuild ? "node-server" : "vercel",
+        ...(releaseBuild ? { output: { dir: resolve(appDirectory, ".output-release") } } : {}),
         ...(capacitorBuild ? { prerender: { routes: ["/"], crawlLinks: false } } : {}),
         ...(capacitorBuild
           ? {
