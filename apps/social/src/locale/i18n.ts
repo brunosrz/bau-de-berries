@@ -9,7 +9,8 @@ import '@formatjs/intl-numberformat/locale-data/en.js'
 import '@formatjs/intl-displaynames/locale-data/en.js'
 
 import {useEffect, useState} from 'react'
-import {i18n} from '@lingui/core'
+import {i18n, type Messages} from '@lingui/core'
+import {brandMessages} from '#/locale/brand-messages'
 import {enUS as defaultLocale} from 'date-fns/locale/en-US'
 
 import {sanitizeAppLanguageSetting} from '#/locale/helpers'
@@ -69,13 +70,25 @@ import {messages as messagesZh_HK} from '@baudeberries/i18n/lingui/zh-HK'
 import {messages as messagesZh_TW} from '@baudeberries/i18n/lingui/zh-TW'
 import {useLanguagePrefs} from '#/state/preferences'
 
+const brandedCatalogs = new WeakMap<Messages, Messages>()
+
+// Keep Lingui message IDs stable while adapting translated text to the Social brand.
+function activateSocialCatalog({locale, messages}: {locale: AppLanguage; messages: Messages}) {
+  let catalog = brandedCatalogs.get(messages)
+  if (!catalog) {
+    catalog = brandMessages({...messagesEn, ...messages})
+    brandedCatalogs.set(messages, catalog)
+  }
+  i18n.loadAndActivate({locale, messages: catalog})
+}
+
 /**
  * We do a dynamic import of just the catalog that we need
  */
 export async function dynamicActivate(locale: AppLanguage) {
   switch (locale) {
     case AppLanguage.an: {
-      i18n.loadAndActivate({locale, messages: messagesAn})
+      activateSocialCatalog({locale, messages: messagesAn})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/es').then(m => m.es),
         import('@formatjs/intl-pluralrules/locale-data/an.js'),
@@ -87,7 +100,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.ast: {
-      i18n.loadAndActivate({locale, messages: messagesAst})
+      activateSocialCatalog({locale, messages: messagesAst})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/es').then(m => m.es),
         import('@formatjs/intl-pluralrules/locale-data/ast.js'),
@@ -97,7 +110,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.ca: {
-      i18n.loadAndActivate({locale, messages: messagesCa})
+      activateSocialCatalog({locale, messages: messagesCa})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/ca').then(m => m.ca),
         import('@formatjs/intl-pluralrules/locale-data/ca.js'),
@@ -107,7 +120,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.cs: {
-      i18n.loadAndActivate({locale, messages: messagesCs})
+      activateSocialCatalog({locale, messages: messagesCs})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/cs').then(m => m.cs),
         import('@formatjs/intl-pluralrules/locale-data/cs.js'),
@@ -117,7 +130,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.cy: {
-      i18n.loadAndActivate({locale, messages: messagesCy})
+      activateSocialCatalog({locale, messages: messagesCy})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/cy').then(m => m.cy),
         import('@formatjs/intl-pluralrules/locale-data/cy.js'),
@@ -127,7 +140,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.da: {
-      i18n.loadAndActivate({locale, messages: messagesDa})
+      activateSocialCatalog({locale, messages: messagesDa})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/da').then(m => m.da),
         import('@formatjs/intl-pluralrules/locale-data/da.js'),
@@ -137,7 +150,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.de: {
-      i18n.loadAndActivate({locale, messages: messagesDe})
+      activateSocialCatalog({locale, messages: messagesDe})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/de').then(m => m.de),
         import('@formatjs/intl-pluralrules/locale-data/de.js'),
@@ -147,7 +160,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.el: {
-      i18n.loadAndActivate({locale, messages: messagesEl})
+      activateSocialCatalog({locale, messages: messagesEl})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/el').then(m => m.el),
         import('@formatjs/intl-pluralrules/locale-data/el.js'),
@@ -157,7 +170,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.en_GB: {
-      i18n.loadAndActivate({locale, messages: messagesEn_GB})
+      activateSocialCatalog({locale, messages: messagesEn_GB})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/en-GB').then(m => m.enGB),
         import('@formatjs/intl-pluralrules/locale-data/en.js'),
@@ -167,7 +180,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.eo: {
-      i18n.loadAndActivate({locale, messages: messagesEo})
+      activateSocialCatalog({locale, messages: messagesEo})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/eo').then(m => m.eo),
         import('@formatjs/intl-pluralrules/locale-data/eo.js'),
@@ -177,7 +190,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.es: {
-      i18n.loadAndActivate({locale, messages: messagesEs})
+      activateSocialCatalog({locale, messages: messagesEs})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/es').then(m => m.es),
         import('@formatjs/intl-pluralrules/locale-data/es.js'),
@@ -187,7 +200,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.eu: {
-      i18n.loadAndActivate({locale, messages: messagesEu})
+      activateSocialCatalog({locale, messages: messagesEu})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/eu').then(m => m.eu),
         import('@formatjs/intl-pluralrules/locale-data/eu.js'),
@@ -197,7 +210,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.fi: {
-      i18n.loadAndActivate({locale, messages: messagesFi})
+      activateSocialCatalog({locale, messages: messagesFi})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/fi').then(m => m.fi),
         import('@formatjs/intl-pluralrules/locale-data/fi.js'),
@@ -207,7 +220,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.fr: {
-      i18n.loadAndActivate({locale, messages: messagesFr})
+      activateSocialCatalog({locale, messages: messagesFr})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/fr').then(m => m.fr),
         import('@formatjs/intl-pluralrules/locale-data/fr.js'),
@@ -217,7 +230,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.fy: {
-      i18n.loadAndActivate({locale, messages: messagesFy})
+      activateSocialCatalog({locale, messages: messagesFy})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/fy').then(m => m.fy),
         import('@formatjs/intl-pluralrules/locale-data/fy.js'),
@@ -227,7 +240,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.ga: {
-      i18n.loadAndActivate({locale, messages: messagesGa})
+      activateSocialCatalog({locale, messages: messagesGa})
       await Promise.all([
         import('@formatjs/intl-pluralrules/locale-data/ga.js'),
         import('@formatjs/intl-numberformat/locale-data/ga.js'),
@@ -236,7 +249,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return undefined
     }
     case AppLanguage.gd: {
-      i18n.loadAndActivate({locale, messages: messagesGd})
+      activateSocialCatalog({locale, messages: messagesGd})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/gd').then(m => m.gd),
         import('@formatjs/intl-pluralrules/locale-data/gd.js'),
@@ -246,7 +259,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.gl: {
-      i18n.loadAndActivate({locale, messages: messagesGl})
+      activateSocialCatalog({locale, messages: messagesGl})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/gl').then(m => m.gl),
         import('@formatjs/intl-pluralrules/locale-data/gl.js'),
@@ -256,7 +269,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.hi: {
-      i18n.loadAndActivate({locale, messages: messagesHi})
+      activateSocialCatalog({locale, messages: messagesHi})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/hi').then(m => m.hi),
         import('@formatjs/intl-pluralrules/locale-data/hi.js'),
@@ -266,7 +279,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.hu: {
-      i18n.loadAndActivate({locale, messages: messagesHu})
+      activateSocialCatalog({locale, messages: messagesHu})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/hu').then(m => m.hu),
         import('@formatjs/intl-pluralrules/locale-data/hu.js'),
@@ -276,7 +289,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.ia: {
-      i18n.loadAndActivate({locale, messages: messagesIa})
+      activateSocialCatalog({locale, messages: messagesIa})
       await Promise.all([
         import('@formatjs/intl-pluralrules/locale-data/ia.js'),
         import('@formatjs/intl-numberformat/locale-data/ia.js'),
@@ -285,7 +298,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return undefined
     }
     case AppLanguage.id: {
-      i18n.loadAndActivate({locale, messages: messagesId})
+      activateSocialCatalog({locale, messages: messagesId})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/id').then(m => m.id),
         import('@formatjs/intl-pluralrules/locale-data/id.js'),
@@ -295,7 +308,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.it: {
-      i18n.loadAndActivate({locale, messages: messagesIt})
+      activateSocialCatalog({locale, messages: messagesIt})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/it').then(m => m.it),
         import('@formatjs/intl-pluralrules/locale-data/it.js'),
@@ -305,7 +318,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.ja: {
-      i18n.loadAndActivate({locale, messages: messagesJa})
+      activateSocialCatalog({locale, messages: messagesJa})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/ja').then(m => m.ja),
         import('@formatjs/intl-pluralrules/locale-data/ja.js'),
@@ -315,7 +328,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.km: {
-      i18n.loadAndActivate({locale, messages: messagesKm})
+      activateSocialCatalog({locale, messages: messagesKm})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/km').then(m => m.km),
         import('@formatjs/intl-pluralrules/locale-data/km.js'),
@@ -325,7 +338,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.ko: {
-      i18n.loadAndActivate({locale, messages: messagesKo})
+      activateSocialCatalog({locale, messages: messagesKo})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/ko').then(m => m.ko),
         import('@formatjs/intl-pluralrules/locale-data/ko.js'),
@@ -335,7 +348,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.ne: {
-      i18n.loadAndActivate({locale, messages: messagesNe})
+      activateSocialCatalog({locale, messages: messagesNe})
       await Promise.all([
         import('@formatjs/intl-pluralrules/locale-data/ne.js'),
         import('@formatjs/intl-numberformat/locale-data/ne.js'),
@@ -344,7 +357,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return undefined
     }
     case AppLanguage.nl: {
-      i18n.loadAndActivate({locale, messages: messagesNl})
+      activateSocialCatalog({locale, messages: messagesNl})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/nl').then(m => m.nl),
         import('@formatjs/intl-pluralrules/locale-data/nl.js'),
@@ -354,7 +367,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.pl: {
-      i18n.loadAndActivate({locale, messages: messagesPl})
+      activateSocialCatalog({locale, messages: messagesPl})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/pl').then(m => m.pl),
         import('@formatjs/intl-pluralrules/locale-data/pl.js'),
@@ -364,7 +377,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.pt_BR: {
-      i18n.loadAndActivate({locale, messages: messagesPt_BR})
+      activateSocialCatalog({locale, messages: messagesPt_BR})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/pt-BR').then(m => m.ptBR),
         import('@formatjs/intl-pluralrules/locale-data/pt.js'),
@@ -374,7 +387,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.pt_PT: {
-      i18n.loadAndActivate({locale, messages: messagesPt_PT})
+      activateSocialCatalog({locale, messages: messagesPt_PT})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/pt').then(m => m.pt),
         import('@formatjs/intl-pluralrules/locale-data/pt-PT.js'),
@@ -384,7 +397,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.ro: {
-      i18n.loadAndActivate({locale, messages: messagesRo})
+      activateSocialCatalog({locale, messages: messagesRo})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/ro').then(m => m.ro),
         import('@formatjs/intl-pluralrules/locale-data/ro.js'),
@@ -394,7 +407,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.ru: {
-      i18n.loadAndActivate({locale, messages: messagesRu})
+      activateSocialCatalog({locale, messages: messagesRu})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/ru').then(m => m.ru),
         import('@formatjs/intl-pluralrules/locale-data/ru.js'),
@@ -404,7 +417,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.sv: {
-      i18n.loadAndActivate({locale, messages: messagesSv})
+      activateSocialCatalog({locale, messages: messagesSv})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/sv').then(m => m.sv),
         import('@formatjs/intl-pluralrules/locale-data/sv.js'),
@@ -414,7 +427,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.th: {
-      i18n.loadAndActivate({locale, messages: messagesTh})
+      activateSocialCatalog({locale, messages: messagesTh})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/th').then(m => m.th),
         import('@formatjs/intl-pluralrules/locale-data/th.js'),
@@ -424,7 +437,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.tr: {
-      i18n.loadAndActivate({locale, messages: messagesTr})
+      activateSocialCatalog({locale, messages: messagesTr})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/tr').then(m => m.tr),
         import('@formatjs/intl-pluralrules/locale-data/tr.js'),
@@ -434,7 +447,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.uk: {
-      i18n.loadAndActivate({locale, messages: messagesUk})
+      activateSocialCatalog({locale, messages: messagesUk})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/uk').then(m => m.uk),
         import('@formatjs/intl-pluralrules/locale-data/uk.js'),
@@ -444,7 +457,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.vi: {
-      i18n.loadAndActivate({locale, messages: messagesVi})
+      activateSocialCatalog({locale, messages: messagesVi})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/vi').then(m => m.vi),
         import('@formatjs/intl-pluralrules/locale-data/vi.js'),
@@ -454,7 +467,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.zh_CN: {
-      i18n.loadAndActivate({locale, messages: messagesZh_CN})
+      activateSocialCatalog({locale, messages: messagesZh_CN})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/zh-CN').then(m => m.zhCN),
         import('@formatjs/intl-pluralrules/locale-data/zh.js'),
@@ -464,7 +477,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.zh_HK: {
-      i18n.loadAndActivate({locale, messages: messagesZh_HK})
+      activateSocialCatalog({locale, messages: messagesZh_HK})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/zh-HK').then(m => m.zhHK),
         import('@formatjs/intl-pluralrules/locale-data/zh.js'),
@@ -474,7 +487,7 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.zh_TW: {
-      i18n.loadAndActivate({locale, messages: messagesZh_TW})
+      activateSocialCatalog({locale, messages: messagesZh_TW})
       const [dateLocale] = await Promise.all([
         import('date-fns/locale/zh-TW').then(m => m.zhTW),
         import('@formatjs/intl-pluralrules/locale-data/zh.js'),
@@ -484,51 +497,51 @@ export async function dynamicActivate(locale: AppLanguage) {
       return dateLocale
     }
     case AppLanguage.ar: {
-      i18n.loadAndActivate({locale, messages: messages_ar})
+      activateSocialCatalog({locale, messages: messages_ar})
       return defaultLocale
     }
     case AppLanguage.az: {
-      i18n.loadAndActivate({locale, messages: messages_az})
+      activateSocialCatalog({locale, messages: messages_az})
       return defaultLocale
     }
     case AppLanguage.bn: {
-      i18n.loadAndActivate({locale, messages: messages_bn})
+      activateSocialCatalog({locale, messages: messages_bn})
       return defaultLocale
     }
     case AppLanguage.br: {
-      i18n.loadAndActivate({locale, messages: messages_br})
+      activateSocialCatalog({locale, messages: messages_br})
       return defaultLocale
     }
     case AppLanguage.en_CA: {
-      i18n.loadAndActivate({locale, messages: messages_en_CA})
+      activateSocialCatalog({locale, messages: messages_en_CA})
       return defaultLocale
     }
     case AppLanguage.fr_CA: {
-      i18n.loadAndActivate({locale, messages: messages_fr_CA})
+      activateSocialCatalog({locale, messages: messages_fr_CA})
       return defaultLocale
     }
     case AppLanguage.haw: {
-      i18n.loadAndActivate({locale, messages: messages_haw})
+      activateSocialCatalog({locale, messages: messages_haw})
       return defaultLocale
     }
     case AppLanguage.kab: {
-      i18n.loadAndActivate({locale, messages: messages_kab})
+      activateSocialCatalog({locale, messages: messages_kab})
       return defaultLocale
     }
     case AppLanguage.kw: {
-      i18n.loadAndActivate({locale, messages: messages_kw})
+      activateSocialCatalog({locale, messages: messages_kw})
       return defaultLocale
     }
     case AppLanguage.lt: {
-      i18n.loadAndActivate({locale, messages: messages_lt})
+      activateSocialCatalog({locale, messages: messages_lt})
       return defaultLocale
     }
     case AppLanguage.lv: {
-      i18n.loadAndActivate({locale, messages: messages_lv})
+      activateSocialCatalog({locale, messages: messages_lv})
       return defaultLocale
     }
     default: {
-      i18n.loadAndActivate({locale, messages: messagesEn})
+      activateSocialCatalog({locale, messages: messagesEn})
       return defaultLocale
     }
   }

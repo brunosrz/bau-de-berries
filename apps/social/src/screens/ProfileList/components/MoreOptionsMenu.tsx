@@ -387,7 +387,7 @@ export function MoreOptionsMenu({
             authorDid: list.creator.did,
             url: shareLink,
             title: l({
-              message: `“${list.name}” list by @${list.creator.handle} on Bluesky`,
+              message: `“${list.name}” list by @${list.creator.handle} on Baú de Berries Social`,
               comment:
                 'Prefilled subject line when sharing a list to email or Reddit',
             }),
