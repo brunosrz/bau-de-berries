@@ -35,6 +35,13 @@ base64 = "0.22.1"
 pbkdf2 = "0.12.2"
 
 [profile.release]
+incremental = false
+
+[profile.dev]
+incremental = false
+
+[profile.test]
+incremental = false
 opt-level = "s"
 lto = true
 codegen-units = 1
