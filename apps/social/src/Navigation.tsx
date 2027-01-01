@@ -56,7 +56,7 @@ import {
   type RootNavigatorParams,
   type SearchTabNavigatorParams,
 } from '#/lib/routes/types'
-import {bskyTitle} from '#/lib/strings/headings'
+import {socialTitle} from '#/lib/strings/headings'
 import {emitSoftReset} from '#/state/events'
 import {useUnreadNotifications} from '#/state/queries/notifications/unread'
 import {useSession} from '#/state/session'
@@ -188,7 +188,7 @@ const Tab = createBottomTabNavigator<BottomTabNavigatorParams>()
  */
 function commonScreens(Stack: typeof Flat, unreadCountLabel?: string) {
   const title = (page: MessageDescriptor) =>
-    bskyTitle(i18n._(page), unreadCountLabel)
+    socialTitle(i18n._(page), unreadCountLabel)
 
   return (
     <>
@@ -282,7 +282,7 @@ function commonScreens(Stack: typeof Flat, unreadCountLabel?: string) {
         name="Profile"
         getComponent={() => ProfileScreen}
         options={({route}) => ({
-          title: bskyTitle(`@${route.params.name}`, unreadCountLabel),
+          title: socialTitle(`@${route.params.name}`, unreadCountLabel),
         })}
       />
       <Stack.Screen
@@ -947,7 +947,7 @@ const FlatNavigator = ({
   const t = useTheme()
   const numUnread = useUnreadNotifications()
   const screenListeners = useWebScrollRestoration()
-  const title = (page: MessageDescriptor) => bskyTitle(i18n._(page), numUnread)
+  const title = (page: MessageDescriptor) => socialTitle(i18n._(page), numUnread)
 
   return (
     <Flat.Navigator

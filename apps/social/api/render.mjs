@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { socialBrandHead } from '../scripts/seo-brand.mjs';
 import { resolveSocialApiUrl } from '../../../packages/api-client/src/deployment.mjs';
 
 const origin = 'https://social.baudeberries.com';
@@ -77,6 +78,8 @@ export default async function render(request, response) {
       locale +
       '.png';
     const metadata = [
+      socialBrandHead,
+      '<meta name="description" content="' + escape(description) + '"/>',
       '<link rel="canonical" href="' + canonical + '"/>',
       '<link rel="alternate" hreflang="pt-BR" href="' +
         origin +
@@ -102,11 +105,21 @@ export default async function render(request, response) {
       '<meta property="og:type" content="' +
         (kind === 'post' ? 'article' : 'profile') +
         '"/>',
+      '<meta property="og:site_name" content="Baú de Berries Social"/>',
+      '<meta property="og:image:type" content="image/png"/>',
+      '<meta property="og:image:width" content="1200"/>',
+      '<meta property="og:image:height" content="630"/>',
+      '<meta property="og:image:alt" content="' + escape(title) + '"/>',
       '<meta property="og:title" content="' + escape(title) + '"/>',
       '<meta property="og:description" content="' + escape(description) + '"/>',
       '<meta property="og:url" content="' + canonical + '"/>',
       '<meta property="og:image" content="' + image + '"/>',
       '<meta name="twitter:card" content="summary_large_image"/>',
+      '<meta name="twitter:title" content="' + escape(title) + '"/>',
+      '<meta name="twitter:description" content="' +
+        escape(description) +
+        '"/>',
+      '<meta name="twitter:image:alt" content="' + escape(title) + '"/>',
       '<meta name="twitter:image" content="' + image + '"/>',
       '<script type="application/ld+json">' +
         JSON.stringify({
@@ -136,10 +149,7 @@ export default async function render(request, response) {
         '<html lang="' + (locale === 'pt' ? 'pt-BR' : locale) + '"',
       )
       .replace(/<title>.*?<\/title>/, '<title>' + escape(title) + '</title>')
-      .replace(
-        /<meta name="description"[^>]*>/,
-        '<meta name="description" content="' + escape(description) + '"/>',
-      )
+      .replace(/<meta name="description"[^>]*>/g, '')
       .replace('</head>', metadata + '\n</head>')
       .replace('<div id="root"></div>', '<div id="root">' + content + '</div>');
     response.setHeader('Content-Type', 'text/html; charset=utf-8');

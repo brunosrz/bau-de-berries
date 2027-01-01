@@ -72,7 +72,7 @@ export function ShareSheetItems({
     authorDid: postAuthor.did,
     url: toShareUrl(href),
     title: l({
-      message: `Post by @${postAuthor.handle} on Bluesky`,
+      message: `Post by @${postAuthor.handle} on Baú de Berries Social`,
       comment: 'Prefilled subject line when sharing a post to email or Reddit',
     }),
     loggedInOnlyNotice: hideInPWI
